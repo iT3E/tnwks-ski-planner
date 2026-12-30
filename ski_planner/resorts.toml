@@ -1,0 +1,264 @@
+# The register of resorts (Design Doc, sections 4.1.2 and 4.4, Appendix A).
+#
+# report: "link_only" is the default. "read" needs a note in
+# docs/resort-terms/<id>.md that says "Reading: allowed", and a reader. No
+# resort has them yet.
+#
+# Point and heights: the Wikipedia page of each resort (49 Degrees North:
+# Wikidata), read on 2026-12-30. The forecast uses the middle of base and top.
+# Station: the SNOTEL station for the score, with none where Appendix A has none.
+
+[[resort]]
+id = "mt-bachelor"
+name = "Mt. Bachelor"
+state = "OR"
+lat = 44.003
+lon = -121.677
+base_ft = 5700
+top_ft = 9065
+link = "https://www.mtbachelor.com/the-mountain/mountain-report/"
+
+[[resort]]
+id = "49-degrees-north"
+name = "49 Degrees North"
+state = "WA"
+lat = 48.301
+lon = -117.563
+base_ft = 3923
+top_ft = 5774
+link = "https://www.ski49n.com/mountain-info/expanded-conditions"
+
+[[resort]]
+id = "mt-spokane"
+name = "Mt. Spokane"
+state = "WA"
+lat = 47.922
+lon = -117.097
+base_ft = 3818
+top_ft = 5889
+link = "https://www.mtspokane.com/conditions"
+station = "707:WA:SNTL"
+
+[[resort]]
+id = "bluewood"
+name = "Bluewood"
+state = "WA"
+lat = 46.082
+lon = -117.851
+base_ft = 4545
+top_ft = 5670
+link = "https://bluewood.com/"
+station = "824:WA:SNTL"
+
+[[resort]]
+id = "loup-loup"
+name = "Loup Loup"
+state = "WA"
+lat = 48.3947
+lon = -119.9128
+base_ft = 4040
+top_ft = 5280
+link = "https://skitheloup.org/"
+
+[[resort]]
+id = "timberline"
+name = "Timberline"
+state = "OR"
+lat = 45.33
+lon = -121.71
+base_ft = 4000
+top_ft = 8540
+link = "https://timberlinelodge.com/conditions/"
+station = "651:OR:SNTL"
+
+[[resort]]
+id = "mt-hood-skibowl"
+name = "Mt. Hood Skibowl"
+state = "OR"
+lat = 45.3019
+lon = -121.7732
+base_ft = 3500
+top_ft = 5027
+link = "https://skibowl.com/winter-condition-and-lift-status/"
+station = "655:OR:SNTL"
+
+[[resort]]
+id = "willamette-pass"
+name = "Willamette Pass"
+state = "OR"
+lat = 43.6
+lon = -122.036
+base_ft = 5120
+top_ft = 6683
+link = "https://www.willamettepass.ski/"
+station = "388:OR:SNTL"
+
+[[resort]]
+id = "mission-ridge"
+name = "Mission Ridge"
+state = "WA"
+lat = 47.292
+lon = -120.399
+base_ft = 4570
+top_ft = 6820
+link = "https://www.missionridge.com/mountain-report/"
+station = "507:WA:SNTL"
+
+[[resort]]
+id = "mt-ashland"
+name = "Mt. Ashland"
+state = "OR"
+lat = 42.0833
+lon = -122.7167
+base_ft = 6350
+top_ft = 7500
+link = "https://www.mtashland.com/"
+station = "341:OR:SNTL"
+
+[[resort]]
+id = "mt-hood-meadows"
+name = "Mt. Hood Meadows"
+state = "OR"
+lat = 45.3289
+lon = -121.6625
+base_ft = 4523
+top_ft = 7300
+link = "https://www.skihood.com/"
+station = "651:OR:SNTL"
+
+[[resort]]
+id = "anthony-lakes"
+name = "Anthony Lakes"
+state = "OR"
+lat = 44.964
+lon = -118.235
+base_ft = 7100
+top_ft = 8000
+link = "https://www.anthonylakes.com/"
+station = "1245:OR:SNTLT"
+
+[[resort]]
+id = "crystal-mountain"
+name = "Crystal Mountain"
+state = "WA"
+lat = 46.93
+lon = -121.48
+base_ft = 4400
+top_ft = 7012
+link = "https://www.crystalmountainresort.com/"
+station = "642:WA:SNTL"
+
+[[resort]]
+id = "hoodoo"
+name = "Hoodoo"
+state = "OR"
+lat = 44.409
+lon = -121.872
+base_ft = 4668
+top_ft = 5703
+link = "https://hoodoo.com/"
+station = "526:OR:SNTL"
+
+[[resort]]
+id = "stevens-pass"
+name = "Stevens Pass"
+state = "WA"
+lat = 47.7447
+lon = -121.0889
+base_ft = 4061
+top_ft = 5845
+link = "https://www.stevenspass.com/"
+station = "791:WA:SNTL"
+
+[[resort]]
+id = "summit-at-snoqualmie"
+name = "Summit at Snoqualmie"
+state = "WA"
+lat = 47.424
+lon = -121.416
+base_ft = 2610
+top_ft = 5420
+link = "https://www.summitatsnoqualmie.com/"
+station = "672:WA:SNTL"
+
+[[resort]]
+id = "mt-baker"
+name = "Mt. Baker"
+state = "WA"
+lat = 48.862
+lon = -121.654
+base_ft = 3500
+top_ft = 5089
+link = "https://www.mtbaker.us/"
+station = "909:WA:SNTL"
+
+[[resort]]
+id = "white-pass"
+name = "White Pass"
+state = "WA"
+lat = 46.638
+lon = -121.391
+base_ft = 4500
+top_ft = 6500
+link = "https://skiwhitepass.com/"
+station = "692:WA:SNTL"
+
+# Names and IDs from the station list of the USDA, read on 2026-12-30. A
+# station with water = false measures the depth only and stays out of the score.
+
+[[station]]
+id = "707:WA:SNTL"
+name = "Quartz Peak"
+
+[[station]]
+id = "824:WA:SNTL"
+name = "Touchet"
+
+[[station]]
+id = "651:OR:SNTL"
+name = "Mt Hood Test Site"
+
+[[station]]
+id = "655:OR:SNTL"
+name = "Mud Ridge"
+
+[[station]]
+id = "388:OR:SNTL"
+name = "Cascade Summit"
+
+[[station]]
+id = "507:WA:SNTL"
+name = "Grouse Camp"
+
+[[station]]
+id = "341:OR:SNTL"
+name = "Big Red Mountain"
+
+[[station]]
+id = "1245:OR:SNTLT"
+name = "Anthony Lake"
+water = false
+
+[[station]]
+id = "642:WA:SNTL"
+name = "Morse Lake"
+
+[[station]]
+id = "526:OR:SNTL"
+name = "Hogg Pass"
+
+[[station]]
+id = "791:WA:SNTL"
+name = "Stevens Pass"
+
+[[station]]
+id = "672:WA:SNTL"
+name = "Olallie Meadows"
+
+[[station]]
+id = "909:WA:SNTL"
+name = "Wells Creek"
+
+[[station]]
+id = "692:WA:SNTL"
+name = "Pigtail Peak"
