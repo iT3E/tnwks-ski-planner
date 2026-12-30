@@ -9,7 +9,7 @@ from pathlib import Path
 DEFAULT_ROUTER = "http://router.ski-planner.svc.cluster.local:8002/route"
 # The design asks for the hour of the trip and names none (section 4.1.4).
 DEFAULT_DEPART = "06:00"
-# Each read is about 250 of the 10,000 calls a day that Open-Meteo permits, and
+# Each read is about 130 of the 10,000 calls a day that Open-Meteo permits, and
 # a model has a new run every 6 hours. A shorter interval gives nothing new.
 MIN_INTERVAL = timedelta(hours=1)
 

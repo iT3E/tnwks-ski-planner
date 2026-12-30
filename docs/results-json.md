@@ -34,3 +34,6 @@ rules.decide([rules.Resort(id=resort["id"], votes=votes, drives={"a": 95})], {"a
 `drives` holds the minutes of each start, `None` for a drive that nobody
 knows, and `rules.NO_ROUTE` where no road goes. `ski_planner/router.py` asks
 the router for them and rounds them.
+
+`examples/results.json` is a file that `poc` made from real answers of the
+sources of 2026-12-30. The page can use it with no cluster and no network.
