@@ -7,6 +7,7 @@ of the unit tests. The starts are Olympia and Yakima, and the router is the
 stub of tests/test_web.py.
 """
 
+import base64
 import json
 import os
 import sys
@@ -31,6 +32,12 @@ STARTS = [
     {"name": "Olympia", "lat": 47.04, "lon": -122.9, "limit_min": 240},
     {"name": "Yakima", "lat": 46.6, "lon": -120.51, "limit_min": 240},
 ]
+SHEETS = {
+    "levels": [("phone-call",), ("phone-call-dark",), ("phone-why",), ("phone-factor",)],
+    "others": [("phone-mountain",), ("phone-starts",), ("phone-no-pick",), ("phone-old",)],
+    "full": [("phone-call-full", n) for n in range(4)],
+    "factors": [("factor-weather",), ("factor-station",), ("factor-drive",), ("phone-map",)],
+}
 SOFTWARE_GL = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 
 
@@ -60,6 +67,24 @@ class Pages(unittest.TestCase):
         cls.browser = play.chromium.launch(args=SOFTWARE_GL)
         cls.addClassCleanup(cls.browser.close)
         SHOTS.mkdir(parents=True, exist_ok=True)
+        cls.addClassCleanup(cls.sheets)
+
+    @classmethod
+    def sheets(cls):
+        """Four pictures side by side, to look at them faster."""
+
+        def tag(name, part=0):
+            data = base64.b64encode((SHOTS / f"{name}.jpg").read_bytes()).decode()
+            style = "width:390px;height:844px;object-fit:cover;object-position:0 "
+            return f'<img style="{style}{-844 * part}px" src="data:image/jpeg;base64,{data}">'
+
+        page = cls.browser.new_page(viewport={"width": 1590, "height": 844})
+        for name, parts in SHEETS.items():
+            tags = "".join(tag(*part) for part in parts if (SHOTS / f"{part[0]}.jpg").is_file())
+            style = "margin:0;display:flex;gap:10px;background:#777"
+            page.set_content(f'<body style="{style}">{tags}</body>')
+            page.wait_for_timeout(300)
+            page.screenshot(path=SHOTS / f"sheet-{name}.jpg", type="jpeg", quality=80)
 
     def open(
         self, where="", size=PHONE, dark=False, starts=STARTS, day=SNOWY, browser=None, wait=".days"
@@ -221,7 +246,10 @@ class Pages(unittest.TestCase):
         page.locator(".start-map canvas").scroll_into_view_if_needed()
         page.wait_for_timeout(2500)
         self.check(page)
+        self.shot(page, "phone-map")
+        page.evaluate("scrollTo(0, 0)")
         self.shot(page, "phone-starts")
+        page.locator(".start-map canvas").scroll_into_view_if_needed()
         page.locator(".start-map canvas").click(position={"x": 150, "y": 160})
         expect(page.locator(".start")).to_have_count(3)
         page.get_by_role("link", name="See the call").click()
