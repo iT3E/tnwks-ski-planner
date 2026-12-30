@@ -4,7 +4,18 @@
 # library of Python only, so there is nothing to install.
 
 # Base image pinned by tag and digest (Debian 13 "trixie", Python 3.13).
-FROM python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+FROM python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS base
+
+# The map library, the fonts and the elevation tiles, each with a checksum, so
+# that the browser calls no third party. Only these files start a new download.
+FROM base AS assets
+WORKDIR /src
+COPY ski_planner/__init__.py ski_planner/register.py ski_planner/*.toml /src/ski_planner/
+COPY ski_planner/web/__init__.py ski_planner/web/assets.py ski_planner/web/tiles.lock \
+     /src/ski_planner/web/
+RUN python3 -m ski_planner.web.assets /assets
+
+FROM base
 
 ARG VERSION=0
 RUN groupadd --gid 10001 app \
@@ -13,6 +24,7 @@ RUN groupadd --gid 10001 app \
 
 # Code only, owned by root and read-only for the app user.
 COPY ski_planner/ /app/ski_planner/
+COPY --from=assets /assets/ /app/assets/
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -20,6 +32,8 @@ ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp \
     APP_VERSION=${VERSION}
 
+# The port of the command serve.
+EXPOSE 8080
 WORKDIR /app
 USER 10001:10001
 ENTRYPOINT ["python3", "-m", "ski_planner"]

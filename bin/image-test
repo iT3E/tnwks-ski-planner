@@ -26,6 +26,27 @@ if [ "${rc}" -ne 2 ]; then
 fi
 echo "::endgroup::"
 
+echo "::group::The server, with no network and a read-only file system"
+run --network none -v "${PWD}/examples:/results:ro" --entrypoint python3 "${image}" -c '
+import json, subprocess, sys, time, urllib.request
+at = "http://127.0.0.1:8080"
+server = subprocess.Popen([sys.executable, "-m", "ski_planner", "serve"])
+try:
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(at + "/healthz")
+            break
+        except OSError:
+            time.sleep(0.2)
+    tiles = json.load(urllib.request.urlopen(at + "/tiles/index.json"))["tiles"]
+    for path in ("/", "/api/results", "/vendor/maplibre-gl.mjs", f"/tiles/{tiles[-1]}.png"):
+        assert urllib.request.urlopen(at + path).status == 200, path
+finally:
+    server.terminate()
+sys.exit(server.wait(20))
+'
+echo "::endgroup::"
+
 echo "::group::Unit tests, inside the image"
 run --network none --tmpfs /tmp:rw,size=64m \
   -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -w /tests \

@@ -27,6 +27,8 @@ class Config:
     contact: str
     version: str
     log_level: str
+    port: int
+    assets_dir: Path
 
 
 def load(env: Mapping[str, str] = os.environ) -> Config:
@@ -47,6 +49,10 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
     level = (env.get("LOG_LEVEL") or "INFO").upper()
     if level not in ("DEBUG", "INFO", "WARNING", "ERROR"):
         raise ConfigError("LOG_LEVEL is not DEBUG, INFO, WARNING or ERROR")
+    try:
+        port = int(env.get("PORT") or 8080)
+    except ValueError:
+        raise ConfigError("PORT is not a whole number") from None
     return Config(
         results_dir=folder,
         interval=interval,
@@ -55,4 +61,6 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         contact=env.get("CONTACT") or "",
         version=env.get("APP_VERSION") or "0",
         log_level=level,
+        port=port,
+        assets_dir=Path(env.get("ASSETS_DIR") or "/app/assets"),
     )

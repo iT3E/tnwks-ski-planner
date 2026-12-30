@@ -1,0 +1,253 @@
+"""The pages in a real browser, on a phone and on a desk.
+
+  ASSETS_DIR=... SHOTS_DIR=... python3 tests/page/page_test.py
+
+It needs Playwright and the files of ski_planner.web.assets, so it is no part
+of the unit tests. The starts are Olympia and Yakima, and the router is the
+stub of tests/test_web.py.
+"""
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from playwright.sync_api import expect, sync_playwright
+from test_web import CLOSURES, DRY, EXAMPLE, SNOWY, StubRouter
+
+from ski_planner.web import api, server
+
+ASSETS = Path(os.environ["ASSETS_DIR"])
+SHOTS = Path(os.environ["SHOTS_DIR"])
+PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "has_touch": True}
+DESK = {"viewport": {"width": 1440, "height": 900}}
+STARTS = [
+    {"name": "Olympia", "lat": 47.04, "lon": -122.9, "limit_min": 240},
+    {"name": "Yakima", "lat": 46.6, "lon": -120.51, "limit_min": 240},
+]
+SOFTWARE_GL = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+
+
+def fresh_example() -> str:
+    """The example, as if the read was one hour ago."""
+    text = EXAMPLE.read_text()
+    read = (datetime.now(UTC) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return text.replace(json.loads(text)["run_at"], read)
+
+
+class Pages(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        (Path(folder.name) / "results.json").write_text(fresh_example())
+        cls.server = server.Server(
+            ("127.0.0.1", 0), api.Results(Path(folder.name)), StubRouter(), CLOSURES, ASSETS
+        )
+        cls.at = f"http://127.0.0.1:{cls.server.server_address[1]}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.server.shutdown)
+        play = sync_playwright().start()
+        cls.addClassCleanup(play.stop)
+        cls.chromium = play.chromium
+        cls.browser = play.chromium.launch(args=SOFTWARE_GL)
+        cls.addClassCleanup(cls.browser.close)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+
+    def open(self, where="", size=PHONE, dark=False, starts=STARTS, day=SNOWY, browser=None):
+        context = (browser or self.browser).new_context(
+            **size, color_scheme="dark" if dark else "light", reduced_motion="reduce"
+        )
+        self.addCleanup(context.close)
+        context.add_init_script(
+            "if (!localStorage.getItem('ski.starts')) localStorage.setItem('ski.starts', "
+            + json.dumps(json.dumps(starts))
+            + ")"
+        )
+        page = context.new_page()
+        self.faults, self.outside = [], []
+        page.on("pageerror", lambda e: self.faults.append(str(e)))
+        page.on("console", lambda m: m.type == "error" and self.faults.append(m.text))
+
+        def seen(request):
+            if not request.url.startswith((self.at, "blob:", "data:")):
+                self.outside.append(request.url)
+
+        page.on("request", seen)
+        page.goto(self.at + "/")
+        page.wait_for_selector(".days")
+        if day:
+            index = [d["date"] for d in json.loads(EXAMPLE.read_text())["days"]].index(day)
+            page.locator(".days button").nth(index).click()
+        if where:
+            page.evaluate("w => { location.hash = w }", where)
+        page.wait_for_load_state("networkidle")
+        return page
+
+    def check(self, page):
+        """No fault, no other host, nothing wider than the window."""
+        self.assertEqual(self.faults, [])
+        self.assertEqual(self.outside, [])
+        wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+        self.assertLessEqual(wide, 0)
+        small = page.evaluate(
+            """() => [...document.querySelectorAll('button, .rows a, .all a, #tabs a, select')]
+              .filter(e => e.offsetParent && !e.closest('.maplibregl-map'))
+              .filter(e => e.getBoundingClientRect().height < 44)
+              .map(e => e.className + ' ' + e.textContent)"""
+        )
+        self.assertEqual(small, [])
+
+    def shot(self, page, name, **more):
+        page.wait_for_timeout(400)
+        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=70, **more)
+
+    def test_the_call(self):
+        page = self.open()
+        pick = page.locator(".call h1").inner_text()
+        self.assertIn(
+            pick.lower(), {r["name"].lower() for r in self.server.results.get()["resorts"]}
+        )
+        call = page.locator(".call")
+        expect(call).to_contain_text("weather centers put it close to their best resort")
+        expect(call).to_contain_text("Low confidence")
+        expect(call).to_contain_text("The app cannot check yet if the resort is open")
+        expect(call).to_contain_text("This is a test version")
+        expect(call).to_contain_text("no track record yet")
+        self.assertNotIn("Yakima", call.inner_text())
+        self.check(page)
+        self.shot(page, "phone-call")
+        self.shot(page, "phone-call-full", full_page=True)
+
+    def test_the_call_in_the_dark(self):
+        page = self.open(dark=True)
+        self.check(page)
+        self.shot(page, "phone-call-dark")
+
+    def test_the_call_on_a_desk(self):
+        page = self.open(size=DESK)
+        self.check(page)
+        self.shot(page, "desk-call")
+
+    def test_four_levels_each_one_tap_deeper(self):
+        page = self.open()
+        page.get_by_role("link", name="Why this one").click()
+        self.assertEqual(page.locator(".rows").first.locator("li").count(), 3)
+        expect(page.locator(".deep")).to_contain_text("One against it")
+        expect(page.locator(".deep")).to_contain_text("The runner-up")
+        self.check(page)
+        self.shot(page, "phone-why")
+        page.locator(".rows a").first.click()
+        expect(page.locator("h1")).to_have_text("The spread of the votes")
+        self.check(page)
+        self.shot(page, "phone-factor")
+        page.get_by_role("link", name="The source").click()
+        expect(page.locator(".deep")).to_contain_text("ecmwf_ifs")
+        self.check(page)
+        page.get_by_role("link", name="The Call").click()
+        page.wait_for_selector(".call h1")
+
+    def test_each_factor_and_source(self):
+        page = self.open()
+        for key in ("votes", "weather", "station", "drive"):
+            for level in ("factor", "source"):
+                page.evaluate("w => { location.hash = w }", f"#/{level}/crystal-mountain/{key}")
+                page.wait_for_selector(".levels .here")
+                self.check(page)
+            page.evaluate("w => { location.hash = w }", f"#/factor/crystal-mountain/{key}")
+            page.wait_for_selector(".levels .here")
+            self.shot(page, f"factor-{key}")
+
+    def test_what_flips_it(self):
+        page = self.open()
+        pick = page.locator(".flip .answer .sign").inner_text()
+        slider = page.locator(".flip input")
+        slider.press("End")
+        self.assertNotEqual(page.locator(".flip .answer .sign").inner_text(), pick)
+        page.get_by_role("button", name="Your limit").click()
+        page.locator(".flip input").press("Home")
+        page.get_by_role("button", name="Use this limit").click()
+        page.wait_for_selector(".call[aria-busy=false]")
+        saved = page.evaluate("JSON.parse(localStorage.getItem('ski.starts'))[0].limit_min")
+        self.assertEqual(saved, 120)
+        self.check(page)
+
+    def test_no_pick(self):
+        page = self.open(day=DRY)
+        expect(page.locator("h1")).to_have_text("No resort gets much new snow")
+        self.assertEqual(page.get_by_text("confidence").count(), 0)
+        self.check(page)
+        self.shot(page, "phone-no-pick")
+        page = self.open(starts=[{**STARTS[0], "limit_min": 15}])
+        expect(page.locator("h1")).to_have_text("No resort fits each limit")
+        expect(page.locator(".call")).to_contain_text("The nearest is")
+        self.check(page)
+
+    def test_a_first_visit(self):
+        page = self.open(starts=[], day=None)
+        expect(page.locator("h1")).to_have_text("Where do you start?")
+        page.get_by_role("link", name="Add a start").click()
+        page.locator(".towns").get_by_role("button", name="Olympia").click()
+        page.locator(".towns").get_by_role("button", name="Yakima").click()
+        expect(page.locator(".start")).to_have_count(2)
+        page.locator(".start-map canvas").scroll_into_view_if_needed()
+        page.wait_for_timeout(2500)
+        self.check(page)
+        self.shot(page, "phone-starts")
+        page.locator(".start-map canvas").click(position={"x": 150, "y": 160})
+        expect(page.locator(".start")).to_have_count(3)
+        page.get_by_role("link", name="See the call").click()
+        page.wait_for_selector(".call h1")
+        page.reload()
+        page.wait_for_selector(".call h1")
+        self.assertEqual(self.outside, [])
+
+    def test_the_mountain(self):
+        for name, size, dark in (("phone", PHONE, False), ("desk", DESK, True)):
+            with self.subTest(size=name):
+                page = self.open("#/mountain/crystal-mountain", size=size, dark=dark)
+                page.wait_for_selector(".land[data-ready=yes]", timeout=90_000)
+                looking = page.locator(".looking")
+                expect(looking).to_have_text("You look at the south side")
+                self.shot(page, f"{name}-mountain")
+                page.get_by_role("button", name="Turn right").click()
+                page.get_by_role("button", name="Turn right").click()
+                expect(looking).not_to_have_text("You look at the south side")
+                self.check(page)
+
+    def test_one_finger_turns_the_mountain(self):
+        page = self.open("#/mountain/mt-baker")
+        page.wait_for_selector(".land[data-ready=yes]", timeout=90_000)
+        before = page.locator(".looking").inner_text()
+        page.mouse.move(100, 300)
+        page.mouse.down()
+        page.mouse.move(340, 300, steps=6)
+        page.mouse.up()
+        self.assertNotEqual(page.locator(".looking").inner_text(), before)
+        self.check(page)
+
+    def test_a_phone_with_no_webgl(self):
+        browser = self.chromium.launch(args=["--disable-3d-apis"])
+        self.addCleanup(browser.close)
+        page = self.open("#/mountain/mt-baker", browser=browser)
+        expect(page.locator(".looking")).to_contain_text("does not work on this phone")
+        page.evaluate("location.hash = '#/starts'")
+        expect(page.locator(".deep")).to_contain_text("Choose a town")
+        page.evaluate("location.hash = '#/'")
+        page.wait_for_selector(".call h1")
+        self.assertEqual(self.outside, [])
+
+    def test_backcountry_says_nothing_yet(self):
+        page = self.open("#/backcountry")
+        expect(page.locator("h1")).to_have_text("Backcountry comes later")
+        self.check(page)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

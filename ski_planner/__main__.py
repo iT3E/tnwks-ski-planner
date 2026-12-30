@@ -2,6 +2,7 @@
 
 poc   read the forecasts and the stations, and write results.json, one time
       or each INTERVAL_MINUTES
+serve the pages, and the call for the starts of a group, on PORT
 """
 
 import argparse
@@ -15,6 +16,8 @@ from datetime import UTC, datetime
 
 from . import config, open_meteo, poc, register, snotel
 from .fetch import Fetcher
+from .router import Router
+from .web import api, server
 
 log = logging.getLogger("ski_planner")
 
@@ -23,8 +26,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="ski-planner", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    parser.add_argument("command", choices=("poc",))
-    parser.parse_args(argv)
+    parser.add_argument("command", choices=("poc", "serve"))
+    args = parser.parse_args(argv)
     try:
         settings = config.load()
     except config.ConfigError as e:
@@ -33,7 +36,19 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=settings.log_level, format="%(levelname)s %(name)s %(message)s", stream=sys.stderr
     )
-    return run_poc(settings)
+    return run_serve(settings) if args.command == "serve" else run_poc(settings)
+
+
+def run_serve(settings: config.Config) -> int:
+    return server.run(
+        server.Server(
+            ("", settings.port),
+            api.Results(settings.results_dir),
+            Router(settings.router_url, settings.depart),
+            register.load().closures,
+            settings.assets_dir,
+        )
+    )
 
 
 def run_poc(settings: config.Config) -> int:

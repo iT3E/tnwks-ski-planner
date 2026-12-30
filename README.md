@@ -9,6 +9,7 @@ page says how sure the answer is. The design is effort 0024 in tnwks-coe.
 | Command | What it does |
 | --- | --- |
 | `poc` | Reads the forecasts and the snow stations, and writes [results.json](docs/results-json.md) |
+| `serve` | The pages and the call for the starts of a group. [docs/web.md](docs/web.md) has the routes |
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -17,6 +18,8 @@ page says how sure the answer is. The design is effort 0024 in tnwks-coe.
 | `ROUTER_URL` | the router in the cluster | Address of the Valhalla route call, for the server |
 | `DEPART_AT` | `06:00` | Local time of the start of a drive, for the server |
 | `CONTACT` | empty | Text for the name that each request carries |
+| `PORT` | `8080` | Port of the server |
+| `ASSETS_DIR` | `/app/assets` | Map library, fonts and elevation tiles, from the image build |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
 The image runs as user 10001 with a read-only file system and needs no secret.
@@ -31,6 +34,7 @@ The image runs as user 10001 with a read-only file system and needs no secret.
 | `fetch.py`, `open_meteo.py`, `snotel.py` | The readers of the sources |
 | `router.py` | The client of our router |
 | `poc.py` | The file for the page |
+| `web/` | The server, the pages and the fetch of the map data |
 
 Tests: `python3 -m unittest discover -s tests -t tests`, or `task test` for the
 image.
