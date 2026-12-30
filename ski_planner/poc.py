@@ -61,14 +61,14 @@ def read_stations(fetcher: Fetcher, register: Register, now: datetime) -> dict[s
     day = skiday.last_complete_day(now)
     out = {}
     for station, readings in found.items():
-        water = snotel.new_water(readings, day)
-        if water is None:
+        water, pair = snotel.new_water(readings, day), snotel.day_readings(readings, day)
+        if water is None or pair is None:
             log.warning("source %s: no value for %s", snotel.source_key(station), day)
             continue
         out[station] = {
             "cm": float(snow.shown(water * snow.SNOW_CM_PER_MM)),
             "url": register.stations[station].link,
-            "time": _time(skiday.window(day)[1]),
+            "time": _time(pair[1].source_time),
         }
     return out
 
@@ -117,6 +117,8 @@ def _resort(resort, day: date, votes: dict, stations: dict[str, dict]) -> dict:
             else {
                 "cm": float(snow.shown(f.value)),
                 "model": f.model,
+                "source_time": None if f.source_time is None else _time(f.source_time),
+                "source_time_basis": f.source_time_basis,
                 "read_at": _time(f.read_at),
                 "url": f.link,
             }

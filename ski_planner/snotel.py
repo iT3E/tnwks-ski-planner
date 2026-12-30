@@ -114,9 +114,9 @@ def read(
     return parse(fetcher.get_json(url(stations, now)), stations, now)
 
 
-def new_water(readings: Iterable[facts.Fact], ski_day) -> float | None:
-    """The gain of water in the snow in the 24 hours of a ski day, in mm. A
-    loss is melt or a sensor that settles, and counts as no new water."""
+def day_readings(readings: Iterable[facts.Fact], ski_day) -> tuple[facts.Fact, facts.Fact] | None:
+    """The two readings that stand for the start and the end of a ski day. Each
+    one has its own time, which can be before 07:00."""
     ends = []
     for mark in skiday.window(ski_day):
         near = [
@@ -128,5 +128,12 @@ def new_water(readings: Iterable[facts.Fact], ski_day) -> float | None:
             return None
         # The newest reading, and the newest read of it: a station can correct
         # a value later.
-        ends.append(max(near, key=lambda f: (f.source_time, f.read_at)).value)
-    return max(0.0, round(ends[1] - ends[0], 2))
+        ends.append(max(near, key=lambda f: (f.source_time, f.read_at)))
+    return ends[0], ends[1]
+
+
+def new_water(readings: Iterable[facts.Fact], ski_day) -> float | None:
+    """The gain of water in the snow in the 24 hours of a ski day, in mm. A
+    loss is melt or a sensor that settles, and counts as no new water."""
+    pair = day_readings(readings, ski_day)
+    return None if pair is None else max(0.0, round(pair[1].value - pair[0].value, 2))

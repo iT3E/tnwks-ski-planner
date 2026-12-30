@@ -19,6 +19,11 @@ and follows `Retry-After`. It calls no other host, also after a redirect.
   each model. On 2026-12-30 the file of GEM Global was from May, although the
   forecast was new. A file that ends before the forecast does not describe it.
   The time is then the last hour of the forecast minus the length of a run.
+- **A short run.** The runs of ECMWF at 06 and 18 UTC end after 144 hours, and
+  Open-Meteo gives the later hours from the run before. A run file that is not
+  older than 24 hours is right for the hours up to its end. A later day has the
+  basis `run_before`, and its time is the time in the file minus 6 hours. The
+  horizon and the limit of 24 hours count from that earlier time.
 - **An old run.** A run older than 24 hours is a missing vote.
 - **A day that is not whole.** A model with one missing hour in the 24 hours
   gives no vote for that day.
