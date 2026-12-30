@@ -122,6 +122,7 @@ class Pages(unittest.TestCase):
     def check(self, page):
         """No fault, no other host, nothing wider than the window."""
         self.assertEqual(self.faults, [])
+        self.assertNotIn("[object", page.locator("body").inner_text())
         self.assertEqual(self.outside, [])
         wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
         self.assertLessEqual(wide, 0)
@@ -266,6 +267,7 @@ class Pages(unittest.TestCase):
         page.locator(".towns").get_by_role("button", name="Olympia").click()
         page.locator(".towns").get_by_role("button", name="Yakima").click()
         expect(page.locator(".start")).to_have_count(2)
+        expect(page.locator(".dot-start")).to_have_count(2)
         page.locator(".start-map canvas").scroll_into_view_if_needed()
         page.wait_for_timeout(2500)
         self.check(page)
@@ -275,6 +277,7 @@ class Pages(unittest.TestCase):
         page.locator(".start-map canvas").scroll_into_view_if_needed()
         page.locator(".start-map canvas").click(position={"x": 150, "y": 160})
         expect(page.locator(".start")).to_have_count(3)
+        expect(page.locator(".dot-start")).to_have_count(3)
         page.get_by_role("link", name="See the call").click()
         page.wait_for_selector(".call h1")
         page.reload()

@@ -20,7 +20,7 @@ function h(tag, props, ...children) {
     if (name.startsWith("on")) e.addEventListener(name.slice(2), value);
     else e.setAttribute(name === "className" ? "class" : name, value === true ? "" : value);
   }
-  e.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  e.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
   return e;
 }
 function s(tag, props, ...children) {
@@ -97,7 +97,7 @@ async function ask() {
   }
   const mine = (asking = new AbortController());
   state.busy = true;
-  render();
+  if (document.querySelector(".call")) render();
   try {
     const answer = await fetch("/api/call", {
       method: "POST",
@@ -669,7 +669,12 @@ function sourcePage(id, key) {
 
 // --- the starts ---------------------------------------------------------------
 
-let startMap;
+let startMap = null;
+function closeStartMap() {
+  startMap?.view?.close();
+  startMap = null;
+}
+
 function addStart(place) {
   if (state.starts.length >= MAX_STARTS) return;
   change(() =>
@@ -687,26 +692,37 @@ function startsPage() {
   const full = state.starts.length >= MAX_STARTS;
   const step = (i, by) =>
     change(() => (state.starts[i].limit_min = Math.min(600, Math.max(15, state.starts[i].limit_min + by))));
-  const box = h("div", { className: "start-map", role: "application", "aria-label": "Map: tap to add a start" });
-  if (!full)
+  // The map stays open while the list changes, so it keeps its place.
+  if (startMap?.dark !== isDark()) closeStartMap();
+  startMap?.view?.setStarts(state.starts);
+  const mine = startMap ?? {
+    dark: isDark(),
+    box: h("div", { className: "start-map", role: "application", "aria-label": "Map: tap to add a start" }),
+  };
+  const { box } = mine;
+  if (!full && !startMap) {
+    startMap = mine;
     queueMicrotask(async () => {
       try {
         const { openStartMap } = await import("./mountain.js");
-        if (!box.isConnected) return;
-        startMap = await openStartMap(box, {
+        if (startMap !== mine) return;
+        mine.view = await openStartMap(box, {
           towns: TOWNS,
           resorts: state.data.resorts,
-          starts: state.starts,
           dark: isDark(),
           onTown: addStart,
           onPoint: (lat, lon) => {
             if (lat > AREA.south && lat < AREA.north && lon > AREA.west && lon < AREA.east) addStart({ name: "A point on the map", lat, lon });
           },
         });
+        if (startMap === mine) mine.view.setStarts(state.starts);
+        else mine.view.close();
       } catch {
-        box.replaceWith(h("p", { className: "soft" }, "The map does not work on this phone. Choose a town."));
+        box.classList.add("flat");
+        box.replaceChildren(h("p", { className: "soft" }, "The map does not work on this phone. Choose a town."));
       }
     });
+  }
   return h(
     "div",
     { className: "deep" },
@@ -921,8 +937,8 @@ function route() {
 function render() {
   if (!state.data) return;
   mountain?.close();
-  startMap?.close();
-  mountain = startMap = undefined;
+  mountain = undefined;
+  if (!location.hash.startsWith("#/starts") || state.starts.length >= MAX_STARTS) closeStartMap();
   bar();
   if (!state.data.days.length) {
     tabs("resorts");

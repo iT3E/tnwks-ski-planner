@@ -167,7 +167,7 @@ function oneFingerTurns(map, signal) {
   addEventListener("pointercancel", up, { signal });
 }
 
-export async function openStartMap(box, { towns, resorts, starts, dark, onPoint, onTown }) {
+export async function openStartMap(box, { towns, resorts, dark, onPoint, onTown }) {
   const m = await maplibre();
   const look = LOOK[dark ? "dark" : "light"];
   const water = dark ? "#0a1420" : "#c4d5e3";
@@ -228,10 +228,14 @@ export async function openStartMap(box, { towns, resorts, starts, dark, onPoint,
   };
   for (const r of resorts) place("dot-resort", r.name, r);
   for (const t of towns) place("dot-town", t.name, t, () => onTown(t));
-  const pins = starts.map((s, i) => place("dot-start", String(i + 1), s));
+  let pins = [];
+  const setStarts = (starts) => {
+    for (const pin of pins) pin.remove();
+    pins = starts.map((s, i) => place("dot-start", String(i + 1), s));
+  };
   const zoomed = () => box.classList.toggle("near", map.getZoom() > 6.4);
   map.on("zoom", zoomed);
   zoomed();
   map.on("click", (e) => onPoint(e.lngLat.lat, e.lngLat.lng));
-  return { map, close: () => map.remove(), pins };
+  return { setStarts, close: () => map.remove() };
 }

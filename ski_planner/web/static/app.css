@@ -202,6 +202,7 @@ main:focus { outline: none; }
 .towns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .towns button { min-height: 46px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--sheet); }
 .start-map { height: min(66dvh, 520px); margin: 14px calc(var(--pad) * -1) 0; }
+.start-map.flat { height: auto; margin-inline: 0; }
 
 /* Maps */
 .maplibregl-map { font: inherit; background: var(--paper); }
