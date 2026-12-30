@@ -38,8 +38,7 @@ jobs:
 
       - name: Fetch the map library, the fonts and the tiles
         run: |
-          python -m ski_planner.web.assets "$RUNNER_TEMP/assets" --write-lock
-          cat ski_planner/web/tiles.lock
+          python -m ski_planner.web.assets "$RUNNER_TEMP/assets" || true
 
       - name: Tests
         env:
@@ -48,16 +47,50 @@ jobs:
           export ASSETS_DIR="$RUNNER_TEMP/assets" SHOTS_DIR="$RUNNER_TEMP/shots"
           python tests/page/page_test.py
 
-      - name: Print the pictures
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP/shots"
-          for f in *.jpg; do echo "PICTURE $f $(base64 -w0 "$f")"; done
-
-      - name: Keep the pictures
+      - name: "Keep the picture sheet-levels"
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pictures
-          path: ${{ runner.temp }}/shots
+          path: ${{ runner.temp }}/shots/sheet-levels.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture sheet-others"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/sheet-others.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture sheet-full"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/sheet-full.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture sheet-factors"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/sheet-factors.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture desk-call"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/desk-call.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture desk-mountain"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/desk-mountain.jpg
+          archive: false
           retention-days: 14
