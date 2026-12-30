@@ -18,13 +18,19 @@ minutes. The answer has:
 
 | Field | Meaning |
 | --- | --- |
-| `pick`, `reason` | The resort, or `null` with the reason: `no_new_snow`, `no_resort_in_limits` (then `nearest`), `no_open_resort`, `drives_not_known`, `no_forecast` |
+| `pick`, `reason` | The resort, or `null` with the reason: `no_new_snow`, `no_resort_in_limits` (then `nearest`), `no_open_resort`, `drives_not_known`, `no_forecast`, `forecasts_too_old` |
 | `confidence`, `confidence_before_steps`, `confidence_steps` | The level, the level from the votes alone, and each step down |
 | `backers` | The centers that back the pick |
 | `runner_up` | The answer of the same rule when the pick is closed |
 | `drives[]` | For each start the state of each resort. Only the first start gets minutes (design, section 4.1.4) |
 | `ranking[]` | Each resort in the order of the rule |
 | `flips` | The same rule again, with less snow at the pick, or with another limit for the first start |
+
+## Old forecasts
+
+When `run_at` is older than 12 hours, the page says so at the top. When it is
+older than 24 hours there is no pick and no list, only "The forecasts are too
+old", and the server does not ask the router.
 
 ## Privacy
 
@@ -46,9 +52,9 @@ browser calls no third party, and the content policy of the page forbids it.
 | Elevation tiles | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data | Open data, with the [credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) that the page shows |
 
 There are TILE_COUNT tiles, TILE_SIZE in total: Washington and Oregon to zoom 8, and 4 to
-5 km to each side of a resort at zoom 13. `tiles.lock` holds the checksum of each
-tile. After a change of the register or of the zooms, run the command with
-`--write-lock`.
+5 km to each side of a resort at zoom 13. One checksum covers
+all tiles. After a change of the register or of the zooms, the command prints
+the new one.
 
 ## Snow by height
 

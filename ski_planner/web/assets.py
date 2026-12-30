@@ -1,11 +1,11 @@
 """Fetch what the pages need, so that the browser calls no third party.
 
-  python3 -m ski_planner.web.assets FOLDER [--write-lock]
+  python3 -m ski_planner.web.assets FOLDER
 
 The image build runs this. It writes the map library and the fonts to
 FOLDER/vendor, and the elevation tiles to FOLDER/tiles. Each package has the
-checksum of its registry here, and each tile has one in tiles.lock. A file
-that changed stops the build.
+checksum of its registry here, and the tiles have one checksum together. A
+file that changed stops the build.
 """
 
 import argparse
@@ -23,8 +23,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .. import register
-
-LOCK = Path(__file__).resolve().parent / "tiles.lock"
 
 NPM = "https://registry.npmjs.org/"
 # Package, version, checksum of the registry, and its files.
@@ -63,6 +61,9 @@ PACKAGES = (
 
 # Terrain Tiles on AWS Open Data. The page and docs/web.md hold the credits.
 TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"
+# After a change of the register or of the zooms, the command prints the new
+# checksum. Look at the 3D view of the resort before you put it here.
+TILES_SHA256 = "not known yet"
 # The map of the starts: Washington and Oregon.
 REGION = (41.9, 49.1, -124.9, -116.6)  # south, north, west, east
 REGION_ZOOMS = (5, 6, 7, 8)
@@ -131,53 +132,36 @@ def fetch_packages(folder: Path) -> int:
     return size
 
 
-def read_lock() -> dict[Tile, str]:
-    lines = LOCK.read_text().split("\n") if LOCK.is_file() else []
-    lock = {}
-    for line in lines:
-        if line and not line.startswith("#"):
-            name, checksum = line.split()
-            z, x, y = map(int, name.split("/"))
-            lock[z, x, y] = checksum
-    return lock
-
-
-def fetch_tiles(folder: Path, tiles: list[Tile], write_lock: bool) -> int:
-    lock = read_lock()
-    if not write_lock and set(lock) != set(tiles):
-        raise SystemExit("tiles.lock does not match the register: run with --write-lock")
+def fetch_tiles(folder: Path, tiles: list[Tile]) -> tuple[int, str]:
+    """The size of all tiles, and one checksum over their names and content."""
 
     def one(tile: Tile) -> tuple[str, int]:
         z, x, y = tile
         body = download(f"{TILES}{z}/{x}/{y}.png")
-        checksum = hashlib.sha256(body).hexdigest()
-        if not write_lock and checksum != lock[tile]:
-            raise SystemExit(f"tile {z}/{x}/{y}: the checksum is different")
         place = folder / str(z) / str(x)
         place.mkdir(parents=True, exist_ok=True)
         (place / f"{y}.png").write_bytes(body)
-        return checksum, len(body)
+        return f"{z}/{x}/{y} {hashlib.sha256(body).hexdigest()}\n", len(body)
 
     with ThreadPoolExecutor(THREADS) as pool:
         done = list(pool.map(one, tiles))
-    if write_lock:
-        rows = [f"{z}/{x}/{y} {c}" for (z, x, y), (c, _) in zip(tiles, done, strict=True)]
-        LOCK.write_text("# zoom/x/y and sha256 of each elevation tile\n" + "\n".join(rows) + "\n")
     size = sum(n for _, n in done)
     index = {"bytes": size, "tiles": [f"{z}/{x}/{y}" for z, x, y in tiles]}
     (folder / "index.json").write_text(json.dumps(index, separators=(",", ":")))
-    return size
+    return size, hashlib.sha256("".join(line for line, _ in done).encode()).hexdigest()
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--write-lock", action="store_true")
     args = parser.parse_args(argv)
     tiles = wanted(register.load().resorts)
     library = fetch_packages(args.folder / "vendor")
-    size = fetch_tiles(args.folder / "tiles", tiles, args.write_lock)
+    size, found = fetch_tiles(args.folder / "tiles", tiles)
     print(f"library and fonts: {library / 1e6:.1f} MB, {len(tiles)} tiles: {size / 1e6:.1f} MB")
+    if found != TILES_SHA256:
+        print(f"the tiles are different: TILES_SHA256 is {found} now", file=sys.stderr)
+        return 1
     return 0
 
 

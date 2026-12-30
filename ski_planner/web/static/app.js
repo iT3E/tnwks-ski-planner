@@ -6,7 +6,7 @@ import { Ridge } from "./ridge.js";
 import { TOWNS } from "./towns.js";
 
 const $ = (id) => document.getElementById(id);
-const OLD_HOURS = 12;
+const READ_AGAIN_MS = 10 * 60000;
 const MAX_STARTS = 6;
 const AREA = { south: 41.5, north: 49.5, west: -125, east: -116 };
 
@@ -618,7 +618,7 @@ const SOURCES = {
       return [
         h("h3", null, say.CENTERS[k]),
         v
-          ? facts([["Value", raw(v.cm, "cm")], ["Model", v.model], ["Read", say.clock(v.read_at)], ["Age", say.ago(v.read_at)], ["Link", out(v.url)]])
+          ? facts([["Value", raw(v.cm, "cm")], ["Model", v.model], ["Run", say.runOf(v)], ["Our read", say.ago(v.read_at) + ", " + say.clock(v.read_at)], ["Link", out(v.url)]])
           : h("p", { className: "source soft" }, "No value for this day. A missing value is never 0."),
       ];
     }),
@@ -832,6 +832,16 @@ function mountainPage(id) {
 
 // --- the rest ------------------------------------------------------------------
 
+const readLine = () => "The last read was " + say.ago(state.data.run_at) + ", " + say.clock(state.data.run_at) + ".";
+
+const oldNote = () =>
+  h("p", { className: "old", role: "status" }, h("b", null, "These forecasts are old. "), readLine() + " New snow and wind can be different now.");
+
+function tooOldPage() {
+  const [head, more] = say.NO_PICK.forecasts_too_old;
+  return h("div", { className: "deep" }, h("h1", null, head), h("p", null, readLine()), h("p", null, more));
+}
+
 function backcountryPage() {
   return h(
     "div",
@@ -860,10 +870,9 @@ function footer() {
 }
 
 function bar() {
-  const old = Date.now() - Date.parse(state.data?.run_at) > OLD_HOURS * 3600000;
   $("bar").replaceChildren(
     h("a", { className: "sign", href: "#/" }, "Ski planner"),
-    h("span", { className: "test" }, old ? "Old forecast" : "Test version"),
+    h("span", { className: "test" }, "Test version"),
     h(
       "button",
       {
@@ -921,28 +930,47 @@ function render() {
     return;
   }
   const strip = document.querySelector(".days")?.scrollLeft;
-  const [tab, page] = route();
+  const age = say.freshness(state.data);
+  // An old file is no base for a place to go: only this text stays.
+  const [tab, page] = age === "too_old" && !location.hash.startsWith("#/backcountry") ? ["resorts", tooOldPage()] : route();
   tabs(tab);
-  $("page").replaceChildren(page);
+  $("page").replaceChildren(...(age === "old" ? [oldNote()] : []), page);
   if (strip) document.querySelector(".days")?.scrollTo({ left: strip });
+}
+
+let lastRead = 0;
+async function read() {
+  const answer = await fetch("/api/results");
+  if (!answer.ok) throw new Error("no results");
+  state.data = await answer.json();
+  lastRead = Date.now();
+  for (const r of state.data.resorts) names[r.id] = r.name;
+  if (!dayOf()) state.day = state.data.days[0]?.date ?? null;
 }
 
 async function start() {
   theme(memory.get("theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   bar();
   try {
-    const answer = await fetch("/api/results");
-    if (!answer.ok) throw new Error();
-    state.data = await answer.json();
+    await read();
   } catch {
     $("page").replaceChildren(
       h("div", { className: "deep" }, h("h1", null, "No forecast yet"), h("p", null, "The first read is not complete, or the server is not there. Try again in a few minutes.")),
     );
     return;
   }
-  for (const r of state.data.resorts) names[r.id] = r.name;
-  // The next day with much snow is one tap away. The page opens on the next day.
-  state.day = state.data.days[0]?.date ?? null;
+  // A phone can keep the page open for days, so it reads again when it wakes.
+  addEventListener("visibilitychange", async () => {
+    if (document.hidden || Date.now() - lastRead < READ_AGAIN_MS) return;
+    try {
+      const before = state.data.run_at;
+      await read();
+      if (state.data.run_at !== before) await ask();
+    } catch {
+      // The file of before stays, and its age is on the page.
+    }
+    render();
+  });
   addEventListener("hashchange", () => {
     render();
     scrollTo(0, 0);

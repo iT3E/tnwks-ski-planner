@@ -11,7 +11,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -35,6 +35,13 @@ FLIP_LIMIT_STEP_MIN = rules.DRIVE_ROUNDING_MIN
 LEAST_SHARE = 0.2
 LAYER_STEP_M = 100
 LAYER_EDGE_M = 600
+
+
+# An old file is never shown as a new one. After the first limit the page says
+# how old it is, and after the second there is no pick.
+OLD_AFTER = timedelta(hours=12)
+TOO_OLD_AFTER = timedelta(hours=24)
+TOO_OLD = "forecasts_too_old"
 
 
 class BadRequest(Exception):
@@ -85,6 +92,9 @@ def with_layers(data: dict) -> dict:
     for day in data["days"]:
         for row in day["resorts"]:
             row["snow_by_elevation"] = snow_by_elevation(places[row["id"]], row)
+    age(data, datetime.now(UTC))  # a file with no good time is no result
+    data["old_after_hours"] = OLD_AFTER / timedelta(hours=1)
+    data["too_old_after_hours"] = TOO_OLD_AFTER / timedelta(hours=1)
     return data
 
 
@@ -250,6 +260,26 @@ def _state(minutes: int | None, limit: int) -> str:
     return "not_known" if minutes is None else rules.drive_state(minutes, limit)
 
 
+def _no_call(day: date) -> dict:
+    """The forecasts are too old: no pick, no list, and no question to the router."""
+    return {
+        "date": day.isoformat(),
+        "pick": None,
+        "reason": TOO_OLD,
+        "nearest": None,
+        "rules_version": rules.RULES_VERSION,
+        "confidence": None,
+        "confidence_before_steps": None,
+        "confidence_steps": [],
+        "backers": [],
+        "runner_up": None,
+        "drives": [],
+        "ranking": [],
+        "flips": {"snow": [], "limit": []},
+        "floor_cm": float(rules.FLOOR_CM),
+    }
+
+
 def make_call(
     data: Mapping,
     day: date,
@@ -261,6 +291,8 @@ def make_call(
     found = [d for d in data["days"] if d["date"] == day.isoformat()]
     if not found:
         raise BadRequest("no_such_day")
+    if age(data, now) > TOO_OLD_AFTER:
+        return _no_call(day)
     minutes = drives(router, starts, data["resorts"], day, closures)
     limits = {str(i): s.limit_min for i, s in enumerate(starts)}
     inputs = [rule_input(row, minutes, now) for row in found[0]["resorts"]]

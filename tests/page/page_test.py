@@ -34,10 +34,10 @@ STARTS = [
 SOFTWARE_GL = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 
 
-def fresh_example() -> str:
-    """The example, as if the read was one hour ago."""
+def example(hours: float = 1) -> str:
+    """The example, as if the read was some hours ago."""
     text = EXAMPLE.read_text()
-    read = (datetime.now(UTC) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    read = (datetime.now(UTC) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return text.replace(json.loads(text)["run_at"], read)
 
 
@@ -46,7 +46,8 @@ class Pages(unittest.TestCase):
     def setUpClass(cls):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
-        (Path(folder.name) / "results.json").write_text(fresh_example())
+        (Path(folder.name) / "results.json").write_text(example())
+        cls.file = Path(folder.name) / "results.json"
         cls.server = server.Server(
             ("127.0.0.1", 0), api.Results(Path(folder.name)), StubRouter(), CLOSURES, ASSETS
         )
@@ -60,7 +61,9 @@ class Pages(unittest.TestCase):
         cls.addClassCleanup(cls.browser.close)
         SHOTS.mkdir(parents=True, exist_ok=True)
 
-    def open(self, where="", size=PHONE, dark=False, starts=STARTS, day=SNOWY, browser=None):
+    def open(
+        self, where="", size=PHONE, dark=False, starts=STARTS, day=SNOWY, browser=None, wait=".days"
+    ):
         context = (browser or self.browser).new_context(
             **size, color_scheme="dark" if dark else "light", reduced_motion="reduce"
         )
@@ -81,7 +84,7 @@ class Pages(unittest.TestCase):
 
         page.on("request", seen)
         page.goto(self.at + "/")
-        page.wait_for_selector(".days")
+        page.wait_for_selector(wait)
         if day:
             index = [d["date"] for d in json.loads(EXAMPLE.read_text())["days"]].index(day)
             page.locator(".days button").nth(index).click()
@@ -187,6 +190,25 @@ class Pages(unittest.TestCase):
         page = self.open(starts=[{**STARTS[0], "limit_min": 15}])
         expect(page.locator("h1")).to_have_text("No resort fits each limit")
         expect(page.locator(".call")).to_contain_text("The nearest is")
+        self.check(page)
+
+    def test_an_old_file(self):
+        self.addCleanup(self.file.write_text, example())
+        self.file.write_text(example(13))
+        page = self.open()
+        expect(page.locator(".old")).to_contain_text(
+            "These forecasts are old. The last read was 13 h ago"
+        )
+        self.assertLess(page.locator(".old").bounding_box()["y"], 100)
+        self.check(page)
+        self.shot(page, "phone-old")
+        self.file.write_text(example(25))
+        page = self.open(day=None, wait="h1")
+        expect(page.locator("h1")).to_have_text("The forecasts are too old")
+        for where in ("#/why/mt-baker", "#/mountain/mt-baker", "#/starts"):
+            page.evaluate("w => { location.hash = w }", where)
+            expect(page.locator("h1")).to_have_text("The forecasts are too old")
+        self.assertEqual(page.locator(".days, .all, .flip").count(), 0)
         self.check(page)
 
     def test_a_first_visit(self):

@@ -57,6 +57,7 @@ export const NO_PICK = {
   no_open_resort: ["No resort is open", "Each resort in the limits says that it is closed."],
   drives_not_known: ["Drives not known", "Our router gave no answer, so there is no pick. Try again in a minute."],
   no_forecast: ["No forecast for this day", "No weather center gave a value for a resort in the limits."],
+  forecasts_too_old: ["The forecasts are too old", "There is no pick until the next read of the weather centers works."],
   no_people: ["Nobody drives yet", "Add a start and a drive limit, and the app makes the call."],
 };
 
@@ -97,6 +98,20 @@ export const REMOVED = {
   over_limit: "past a limit",
   drive_not_known: "drive not known",
 };
+
+// How old the file is: "new", "old" or "too_old". The limits are the server's.
+export function freshness(data, now = Date.now()) {
+  const hours = (now - Date.parse(data.run_at)) / 3600000;
+  if (hours > data.too_old_after_hours) return "too_old";
+  return hours > data.old_after_hours ? "old" : "new";
+}
+
+// The time of the run behind a vote. A file without this field is good too.
+export function runOf(vote, now = Date.now()) {
+  if (!vote.source_time) return "not known";
+  const basis = vote.source_time_basis ? " (" + String(vote.source_time_basis).replaceAll("_", " ") + ")" : "";
+  return ago(vote.source_time, now) + ", " + clock(vote.source_time) + basis;
+}
 
 export const arrived = (row) => KEYS.filter((k) => row.votes[k]).length;
 

@@ -10,7 +10,7 @@ import math
 import tempfile
 import threading
 import unittest
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import fakes  # noqa: F401
@@ -50,10 +50,10 @@ def data():
     return api.with_layers(json.loads(EXAMPLE.read_text()))
 
 
-def call(day=SNOWY, starts=(OLYMPIA, YAKIMA), router=None, results=None):
+def call(day=SNOWY, starts=(OLYMPIA, YAKIMA), router=None, results=None, now=NOW):
     starts = [start_of(x) for x in starts]
     day = date.fromisoformat(day)
-    return api.make_call(results or data(), day, starts, router or StubRouter(), CLOSURES, NOW)
+    return api.make_call(results or data(), day, starts, router or StubRouter(), CLOSURES, now)
 
 
 class Call(unittest.TestCase):
@@ -105,6 +105,19 @@ class Call(unittest.TestCase):
         self.assertLessEqual(len(router.asked), 2 * api.ROUTER_THREADS)
         self.assertEqual(set(answer["drives"][0]["minutes"].values()), {None})
         self.assertEqual(set(answer["drives"][0]["state"].values()), {"not_known"})
+
+    def test_an_old_file_gives_no_pick(self):
+        read = datetime.fromisoformat(data()["run_at"])
+        at_the_limit, router = read + timedelta(hours=24), StubRouter()
+        self.assertIsNotNone(call(now=at_the_limit)["pick"])
+        answer = call(now=at_the_limit + timedelta(seconds=1), router=router)
+        self.assertEqual((answer["reason"], answer["pick"]), ("forecasts_too_old", None))
+        self.assertEqual((answer["ranking"], answer["runner_up"], router.asked), ([], None, []))
+        self.assertEqual(set(answer), set(call()))
+
+    def test_the_page_gets_the_limits_of_age(self):
+        file = data()
+        self.assertEqual((file["old_after_hours"], file["too_old_after_hours"]), (12, 24))
 
     def test_a_day_with_no_vote(self):
         results = data()
@@ -314,6 +327,8 @@ class Http(unittest.TestCase):
         self.assertEqual(self.ask("GET", "/healthz")[0].status, 200)
         self.assertEqual(self.ask("GET", "/api/results")[0].status, 503)
         self.assertEqual(self.post()[0].status, 503)
+        self.results.write_text(EXAMPLE.read_text().replace('"run_at"', '"ran_at"'))
+        self.assertEqual(self.ask("GET", "/api/results")[0].status, 503)
         self.results.write_text('{"schema": 2}')
         self.assertEqual(self.ask("GET", "/api/results")[0].status, 503)
 
@@ -376,9 +391,6 @@ class Tiles(unittest.TestCase):
         for r in resorts:
             for zoom, _ in assets.RESORT_ZOOMS:
                 self.assertIn((zoom, *assets.tile_at(r.lat, r.lon, zoom)), tiles)
-
-    def test_the_lock_matches_the_register(self):
-        self.assertEqual(set(assets.read_lock()), set(assets.wanted(register.load().resorts)))
 
 
 if __name__ == "__main__":

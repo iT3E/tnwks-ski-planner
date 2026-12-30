@@ -11,8 +11,7 @@ FROM python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305
 FROM base AS assets
 WORKDIR /src
 COPY ski_planner/__init__.py ski_planner/register.py ski_planner/*.toml /src/ski_planner/
-COPY ski_planner/web/__init__.py ski_planner/web/assets.py ski_planner/web/tiles.lock \
-     /src/ski_planner/web/
+COPY ski_planner/web/__init__.py ski_planner/web/assets.py /src/ski_planner/web/
 RUN python3 -m ski_planner.web.assets /assets
 
 FROM base
