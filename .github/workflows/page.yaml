@@ -38,7 +38,7 @@ jobs:
 
       - name: Fetch the map library, the fonts and the tiles
         run: |
-          python -m ski_planner.web.assets "$RUNNER_TEMP/assets" || true
+          python -m ski_planner.web.assets "$RUNNER_TEMP/assets"
 
       - name: Tests
         env:
@@ -63,19 +63,19 @@ jobs:
           archive: false
           retention-days: 14
 
-      - name: "Keep the picture sheet-full"
+      - name: "Keep the picture phone-call"
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ${{ runner.temp }}/shots/sheet-full.jpg
+          path: ${{ runner.temp }}/shots/phone-call.jpg
           archive: false
           retention-days: 14
 
-      - name: "Keep the picture sheet-factors"
+      - name: "Keep the picture phone-mountain"
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ${{ runner.temp }}/shots/sheet-factors.jpg
+          path: ${{ runner.temp }}/shots/phone-mountain.jpg
           archive: false
           retention-days: 14
 
