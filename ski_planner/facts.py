@@ -8,6 +8,7 @@ from datetime import date, datetime
 # How the time of the source is known.
 STATED = "stated"  # the source gives it
 ESTIMATED = "estimated"  # we compute it from the data, see docs/sources.md
+RUN_BEFORE = "run_before"  # from the run before the newest one, time computed
 NOT_GIVEN = "not_given"  # the source gives none, so nobody knows the age
 
 FORECAST_SNOW = "forecast_snow"
@@ -64,7 +65,7 @@ class Fact:
             self.model,
             self.ski_day,
             self.source_time.timestamp() if self.source_time else None,
-            f"{self.value:.2f}",
+            f"{self.value:.6f}",
             self.unit,
         )
         return "f_" + hashlib.sha256(repr(parts).encode()).hexdigest()[:24]

@@ -5,11 +5,12 @@ import unittest
 import urllib.error
 from datetime import UTC, date, datetime, timedelta
 from email.message import Message
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from fakes import FakeFetcher, station_fact
 
-from ski_planner import open_meteo, register, skiday, snotel
+from ski_planner import open_meteo, register, skiday, snotel, snow
 from ski_planner.fetch import Fetcher, SourceError, _KnownHosts
 
 UTC = UTC
@@ -46,9 +47,10 @@ def forecast(places, hours, start, water=1.0, temperature=-5.0, wind=20.0):
 
 
 def meta(start, hours):
+    """The end in a real file is one step after the last value."""
     return {
         "last_run_initialisation_time": int(start.timestamp()),
-        "data_end_time": int(start.timestamp()) + hours * 3600,
+        "data_end_time": int(start.timestamp()) + (hours + 1) * 3600,
     }
 
 
@@ -86,6 +88,83 @@ class OpenMeteo(unittest.TestCase):
     def test_a_model_never_gives_a_day_past_its_horizon(self):
         """The run has 180 hours, and the design uses 7 days of it."""
         self.assertEqual(self.days(self.read("icon_global", 180))[-1], "2027-01-05")
+
+    def test_the_exact_edge_of_each_horizon(self):
+        """The forecast goes on for one more day, so only the horizon can end
+        the votes. The hours are written here again, to catch a wrong table."""
+        horizons = {
+            "ecmwf_ifs": 360,
+            "ncep_rrfs_conus": 84,
+            "gfs_global": 384,
+            "gem_hrdps_continental": 48,
+            "gem_global": 240,
+            "icon_global": 168,
+            "ukmo_global_deterministic_10km": 168,
+            "ncep_nbm_conus": 264,
+        }
+        self.assertEqual(set(horizons), set(MODEL))
+        hour = timedelta(hours=1)
+        # ECMWF and GFS reach further than the 10 days shown, so ask for more.
+        with (
+            mock.patch.object(skiday, "DAYS_SHOWN", 20),
+            mock.patch.object(open_meteo, "FORECAST_DAYS", 22),
+        ):
+            for name, hours in horizons.items():
+                with self.subTest(name):
+                    day = date(2026, 12, 31) + timedelta(days=hours // 24)
+                    run = skiday.window(day)[1] - hours * hour
+                    now = run + hour
+                    found = self.read(name, hours + 24, run=run, now=now)
+                    self.assertEqual(self.days(found)[-1], str(day))
+                    found = self.read(name, hours + 25, run=run - hour, now=now)
+                    self.assertEqual(self.days(found)[-1], str(day - timedelta(days=1)))
+
+    SHORT_RUN = datetime(2026, 12, 30, 18, tzinfo=UTC)
+    NIGHT = datetime(2026, 12, 31, 2, tzinfo=UTC)
+
+    def test_a_short_run_keeps_its_votes_and_the_run_before_gives_the_rest(self):
+        """ECMWF at 18 UTC ends after 144 hours, on 5 January at 18:00."""
+        about = meta(self.SHORT_RUN, 144)
+        found = self.read("ecmwf_ifs", 360, run=self.SHORT_RUN, about=about, now=self.NIGHT)
+        self.assertEqual(len(found), 10 * len(REGISTER.resorts))
+        runs = {f.ski_day.isoformat(): (f.source_time, f.source_time_basis) for f in found}
+        own, before = (self.SHORT_RUN, "stated"), (self.RUN, "run_before")
+        for day, run in runs.items():
+            with self.subTest(day):
+                self.assertEqual(run, own if day <= "2027-01-05" else before)
+
+    def test_the_first_hour_after_a_run_is_of_the_run_before(self):
+        end = skiday.window(date(2027, 1, 1))[1]
+        for hours, basis in ((48, "stated"), (47, "run_before")):
+            run = end - timedelta(hours=48)
+            found = self.read("gfs_global", 384, run=run, about=meta(run, hours))
+            day = {f.source_time_basis for f in found if f.ski_day == date(2027, 1, 1)}
+            self.assertEqual(day, {basis})
+
+    def test_the_horizon_counts_from_the_run_before(self):
+        """ICON at 18 UTC ends after 120 hours. 7 days from 12 UTC end before
+        07:00 on 6 January, and 7 days from 18 UTC end after it."""
+        about = meta(self.SHORT_RUN, 120)
+        found = self.read("icon_global", 174, run=self.SHORT_RUN, about=about, now=self.NIGHT)
+        self.assertEqual(self.days(found)[-1], "2027-01-05")
+
+    def test_a_run_before_that_is_too_old_gives_no_vote(self):
+        run = datetime(2026, 12, 30, 6, tzinfo=UTC)  # 20 hours, and 26 for the one before
+        found = self.read("ecmwf_ifs", 360, run=run, about=meta(run, 144), now=self.NIGHT)
+        self.assertEqual(self.days(found)[-1], "2027-01-04")
+        self.assertEqual({f.source_time_basis for f in found}, {"stated"})
+
+    def test_a_short_run_file_that_is_old_does_not_count(self):
+        run = self.NIGHT - timedelta(hours=24, minutes=1)
+        with self.assertRaisesRegex(SourceError, "^run_time_not_known$"):
+            self.read("ecmwf_ifs", 360, run=run, about=meta(run, 144), now=self.NIGHT)
+
+    def test_the_snow_is_rounded_once(self):
+        """4.946 is 4.9. By way of 4.95 it would be 5.0."""
+        for water, shown in ((4.946, "4.9"), (4.95, "5.0"), (4.949, "4.9"), (0.15, "0.2")):
+            with self.subTest(water):
+                fact = self.read("gfs_global", 384, water=water / 24)[0]
+                self.assertEqual(str(snow.shown(fact.value)), shown)
 
     def test_an_old_run_is_a_missing_vote(self):
         self.read("gfs_global", 384, run=NOW - timedelta(hours=24))
@@ -179,6 +258,12 @@ class Snotel(unittest.TestCase):
         self.assertIsNotNone(snotel.new_water(near, self.DAY))
         far = self.parse(self.answer({"2026-12-29 04:00": 22.3} | end))
         self.assertIsNone(snotel.new_water(far, self.DAY))
+
+    def test_the_readings_of_a_day_keep_their_own_time(self):
+        found = self.parse(self.answer({"2026-12-29 07:00": 22.3, "2026-12-30 05:00": 22.9}))
+        start, end = snotel.day_readings(found, self.DAY)
+        self.assertEqual(start.source_time, datetime(2026, 12, 29, 15, tzinfo=UTC))
+        self.assertEqual(end.source_time, datetime(2026, 12, 30, 13, tzinfo=UTC))
 
     def test_a_loss_is_no_new_water(self):
         found = self.parse(self.answer({"2026-12-29 07:00": 9.0, "2026-12-30 07:00": 8.0}))

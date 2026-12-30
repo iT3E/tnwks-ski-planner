@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from fakes import FakeFetcher
 
-from ski_planner import config, open_meteo, poc, register, rules, snotel
+from ski_planner import config, open_meteo, poc, register, rules, skiday, snotel
 from ski_planner.fetch import SourceError
 
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
@@ -20,9 +20,9 @@ REGISTER = register.load()
 SNOW = {"white-pass": 9.0, "stevens-pass": 8.0}
 
 
-def sources(now=NOW, snow=SNOW, fail=(), wind=20.0):
+def sources(now=NOW, snow=SNOW, fail=(), wind=20.0, run=None, run_hours=400, reading="07:00"):
     """The outside world: one amount of water a day for each resort."""
-    run = now - timedelta(hours=9)
+    run = run or now - timedelta(hours=9)
     first = datetime(now.year, now.month, now.day, tzinfo=UTC) - timedelta(days=1)
     times = [int(first.timestamp()) + 3600 * n for n in range(13 * 24)]
 
@@ -46,7 +46,7 @@ def sources(now=NOW, snow=SNOW, fail=(), wind=20.0):
         about = {"elementCode": "WTEQ", "storedUnitCode": "in"}
         values = [
             {"date": "2026-12-29 07:00", "value": 22.3},
-            {"date": "2026-12-30 07:00", "value": 22.9},
+            {"date": "2026-12-30 " + reading, "value": 22.9},
         ]
         data = [{"stationElement": about, "values": values}]
         return [{"stationTriplet": "692:WA:SNTL", "data": data}]
@@ -56,7 +56,10 @@ def sources(now=NOW, snow=SNOW, fail=(), wind=20.0):
             return SourceError("http_503")
         if "meta.json" in url:
             start = int(run.timestamp())
-            return {"last_run_initialisation_time": start, "data_end_time": start + 400 * 3600}
+            return {
+                "last_run_initialisation_time": start,
+                "data_end_time": start + run_hours * 3600,
+            }
         if urlsplit(url).hostname == open_meteo.HOST:
             return [place(r) for r in REGISTER.resorts]
         return station()
@@ -104,7 +107,10 @@ class Poc(unittest.TestCase):
         r = self.resort(data)
         votes = r.pop("votes")
         self.assertEqual(set(votes), {"ecmwf", "noaa", "canada", "dwd", "ukmo"})
-        self.assertEqual(set(votes["noaa"]), {"cm", "model", "read_at", "url"})
+        keys = {"cm", "model", "source_time", "source_time_basis", "read_at", "url"}
+        self.assertEqual(set(votes["noaa"]), keys)
+        self.assertEqual(votes["noaa"]["source_time"], "2026-12-30T12:37:00Z")
+        self.assertEqual(votes["noaa"]["source_time_basis"], "stated")
         self.assertEqual((votes["noaa"]["cm"], votes["noaa"]["model"]), (9.0, "ncep_rrfs_conus"))
         self.assertEqual(votes["noaa"]["read_at"], "2026-12-30T21:37:00Z")
         self.assertEqual(
@@ -131,6 +137,33 @@ class Poc(unittest.TestCase):
         self.assertEqual(models, ["ncep_rrfs_conus"] * 3 + ["gfs_global"])
         data = self.run_poc(fail=["ncep_rrfs_conus"])
         self.assertEqual(self.resort(data)["votes"]["noaa"]["model"], "gfs_global")
+
+    def test_hrdps_votes_for_48_hours_and_then_gem_global(self):
+        edge = skiday.window(date(2027, 1, 1))[1] - timedelta(hours=48)
+        hrdps, gem = "gem_hrdps_continental", "gem_global"
+        for run, models in (
+            (edge, [hrdps, hrdps, gem]),
+            (edge - timedelta(hours=1), [hrdps, gem, gem]),
+        ):
+            data = self.run_poc(run=run)
+            found = [self.resort(data, day=n)["votes"]["canada"]["model"] for n in range(3)]
+            self.assertEqual(found, models)
+
+    def test_a_vote_from_the_run_before_says_so(self):
+        run = datetime(2026, 12, 30, 18, tzinfo=UTC)
+        data = self.run_poc(datetime(2026, 12, 31, 2, tzinfo=UTC), run=run, run_hours=145)
+        votes = [self.resort(data, day=n)["votes"]["ecmwf"] for n in range(7)]
+        found = [(v["source_time"], v["source_time_basis"]) for v in votes]
+        own = ("2026-12-30T18:00:00Z", "stated")
+        self.assertEqual(found, [own] * 6 + [("2026-12-30T12:00:00Z", "run_before")])
+
+    def test_a_vote_is_rounded_once(self):
+        data = self.run_poc(snow={"white-pass": 4.946})
+        self.assertEqual(self.resort(data)["votes"]["ecmwf"]["cm"], 4.9)
+
+    def test_the_station_has_the_time_of_its_reading(self):
+        station = self.resort(self.run_poc(reading="05:00"))["station"]
+        self.assertEqual((station["cm"], station["time"]), (15.2, "2026-12-30T13:00:00Z"))
 
     def test_a_failed_source_is_null_and_never_the_old_value(self):
         self.run_poc()

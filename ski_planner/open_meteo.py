@@ -19,6 +19,9 @@ SOURCE = "Open-Meteo"
 # hours. Open-Meteo keeps the last run when a center stops, so an old run is a
 # missing vote. Section 6 gives 24 hours for the alert on a stopped source.
 RUN_MAX_AGE = timedelta(hours=24)
+# The time from one run to the next. On 2026-12-30 the run files of five of the
+# models gave 6 hours.
+RUN_STEP = timedelta(hours=6)
 FORECAST_DAYS = skiday.DAYS_SHOWN + 2
 PAST_DAYS = 1
 
@@ -119,25 +122,43 @@ def parse_hours(place: dict) -> dict[datetime, tuple[float | None, ...]]:
     }
 
 
-def run_time(
-    model: Model, meta: dict | None, last_hour: datetime, last_asked: datetime
-) -> tuple[datetime, str]:
-    """The time of the run, and how we know it.
+@dataclass(frozen=True)
+class Run:
+    start: datetime
+    basis: str
+    end: datetime  # the first hour that the run does not reach
 
-    The file of a model can stop while the forecast goes on: on 2026-12-30 the
-    file of GEM Global was from May. A file that ends before the forecast does
-    not describe it. The last hour minus the length of a run is then the time.
+    def of(self, at: datetime) -> tuple[datetime, str]:
+        """The time of the run that gave the value of this hour, and how we
+        know it. After the end of a short run the values are from a run before."""
+        if at < self.end:
+            return self.start, self.basis
+        return self.start - RUN_STEP, facts.RUN_BEFORE
+
+
+def run_time(
+    model: Model, meta: dict | None, last_hour: datetime, last_asked: datetime, now: datetime
+) -> Run:
+    """The newest run of the forecast.
+
+    A forecast can go on after its newest run. The runs of ECMWF at 06 and 18
+    UTC end after 144 hours, and Open-Meteo gives the later hours from the run
+    before. So a fresh file is right also when it ends before the forecast.
+
+    A file can also stop while the forecast goes on: on 2026-12-30 the file of
+    GEM Global was from May. Such a file does not describe the forecast. The
+    last hour minus the length of a run is then the time.
     """
     try:
         start, end = _utc(meta["last_run_initialisation_time"]), _utc(meta["data_end_time"])
-        if end >= last_hour:
-            return start, facts.STATED
+        if end >= last_hour or now - start <= RUN_MAX_AGE:
+            return Run(start, facts.STATED, end)
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         pass
     if last_hour >= last_asked:
         # The forecast goes on after our request, so its end is not known.
         raise SourceError("run_time_not_known")
-    return last_hour - model.length, facts.ESTIMATED
+    return Run(last_hour - model.length, facts.ESTIMATED, last_hour + snow.HOUR)
 
 
 def read(
@@ -156,10 +177,10 @@ def read(
         filled = [t for h in hours for t, (p, c, _) in h.items() if p is not None and c is not None]
         if not filled:
             raise SourceError("no_values")
-        start, basis = run_time(model, meta, max(filled), max(hours[0]))
+        run = run_time(model, meta, max(filled), max(hours[0]), now)
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError, OSError):
         raise SourceError("unknown_format") from None
-    if now - start > RUN_MAX_AGE:
+    if now - run.start > RUN_MAX_AGE:
         raise SourceError("old_run")
 
     out = []
@@ -167,7 +188,10 @@ def read(
         for day in skiday.days_to_call(now):
             begin, end = skiday.window(day)
             total = snow.window_snow(hourly, begin, end)
-            if total is None or end > start + model.horizon:
+            source_time, basis = run.of(end)
+            if total is None or end > source_time + model.horizon:
+                continue
+            if now - source_time > RUN_MAX_AGE:
                 continue
             detail = {"water_mm": round(total[0], 2), "height_m": resort.middle_m}
             temperature, wind = snow.window_weather(hourly, begin, end)
@@ -179,11 +203,13 @@ def read(
                 facts.Fact(
                     kind=facts.FORECAST_SNOW,
                     source_key=model.source_key,
-                    value=round(total[1], 2),
+                    # 6 decimals remove the noise of the sum and no more: the
+                    # one real rounding is snow.shown.
+                    value=round(total[1], 6),
                     unit="cm",
                     source=SOURCE,
                     link=link(model, resort),
-                    source_time=start,
+                    source_time=source_time,
                     source_time_basis=basis,
                     read_at=now,
                     resort_id=resort.id,
