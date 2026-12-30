@@ -26,6 +26,7 @@ from ski_planner.web import api, server
 
 ASSETS = Path(os.environ["ASSETS_DIR"])
 SHOTS = Path(os.environ["SHOTS_DIR"])
+WARM = "2027-01-06"  # the snow line is above the base of some resorts
 PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "has_touch": True}
 DESK = {"viewport": {"width": 1440, "height": 900}}
 STARTS = [
@@ -36,7 +37,7 @@ SHEETS = {
     "levels": [("phone-call",), ("phone-call-dark",), ("phone-why",), ("phone-factor",)],
     "others": [("phone-mountain",), ("phone-starts",), ("phone-no-pick",), ("phone-old",)],
     "full": [("phone-call-full", n) for n in range(4)],
-    "factors": [("factor-weather",), ("factor-station",), ("factor-drive",), ("phone-map",)],
+    "factors": [("factor-weather",), ("factor-station",), ("factor-drive",), ("phone-source",)],
 }
 SOFTWARE_GL = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 
@@ -149,6 +150,12 @@ class Pages(unittest.TestCase):
         expect(call).to_contain_text("This is a test version")
         expect(call).to_contain_text("no track record yet")
         self.assertNotIn("Yakima", call.inner_text())
+        # On a phone the picture is above the name, and the backers are in the
+        # first window.
+        self.assertLess(page.locator(".art").bounding_box()["y"], 200)
+        backers = page.locator(".backers").bounding_box()
+        self.assertLess(backers["y"] + backers["height"], 844 - 64)
+        expect(page.get_by_role("button", name="Use this limit")).to_be_hidden()
         self.check(page)
         self.shot(page, "phone-call")
         self.shot(page, "phone-call-full", full_page=True)
@@ -166,7 +173,7 @@ class Pages(unittest.TestCase):
     def test_four_levels_each_one_tap_deeper(self):
         page = self.open()
         page.get_by_role("link", name="Why this one").click()
-        self.assertEqual(page.locator(".rows").first.locator("li").count(), 3)
+        expect(page.locator(".rows").first.locator("li")).to_have_count(3)
         expect(page.locator(".deep")).to_contain_text("One against it")
         expect(page.locator(".deep")).to_contain_text("The runner-up")
         self.check(page)
@@ -177,6 +184,8 @@ class Pages(unittest.TestCase):
         self.shot(page, "phone-factor")
         page.get_by_role("link", name="The source").click()
         expect(page.locator(".deep")).to_contain_text("ecmwf_ifs")
+        expect(page.locator(".deep")).to_contain_text("Model run")
+        self.shot(page, "phone-source")
         self.check(page)
         page.get_by_role("link", name="The Call").click()
         page.wait_for_selector(".call h1")
@@ -204,6 +213,20 @@ class Pages(unittest.TestCase):
         page.wait_for_selector(".call[aria-busy=false]")
         saved = page.evaluate("JSON.parse(localStorage.getItem('ski.starts'))[0].limit_min")
         self.assertEqual(saved, 120)
+        self.check(page)
+
+    def test_a_value_of_the_run_before(self):
+        file = json.loads(example())
+        vote = next(d for d in file["days"] if d["date"] == SNOWY)
+        vote = next(r for r in vote["resorts"] if r["id"] == "mt-baker")["votes"]
+        vote["dwd"]["source_time_basis"] = "run_before"
+        for field in ("source_time", "source_time_basis"):
+            vote["ukmo"].pop(field, None)  # a file of before has no such field
+        self.addCleanup(self.file.write_text, example())
+        self.file.write_text(json.dumps(file))
+        page = self.open("#/source/mt-baker/votes")
+        expect(page.locator(".deep")).to_contain_text("The value comes from the run before")
+        expect(page.locator(".deep")).to_contain_text("not known")
         self.check(page)
 
     def test_no_pick(self):
@@ -261,7 +284,7 @@ class Pages(unittest.TestCase):
     def test_the_mountain(self):
         for name, size, dark in (("phone", PHONE, False), ("desk", DESK, True)):
             with self.subTest(size=name):
-                page = self.open("#/mountain/crystal-mountain", size=size, dark=dark)
+                page = self.open("#/mountain/crystal-mountain", size=size, dark=dark, day=WARM)
                 page.wait_for_selector(".land[data-ready=yes]", timeout=90_000)
                 looking = page.locator(".looking")
                 expect(looking).to_have_text("You look at the south side")

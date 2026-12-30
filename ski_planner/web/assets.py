@@ -63,7 +63,7 @@ PACKAGES = (
 TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"
 # After a change of the register or of the zooms, the command prints the new
 # checksum. Look at the 3D view of the resort before you put it here.
-TILES_SHA256 = "not known yet"
+TILES_SHA256 = "36333fbd82946b70de1242970a9258c1a5a8889f13437d068f38fb5d436f7007"
 # The map of the starts: Washington and Oregon.
 REGION = (41.9, 49.1, -124.9, -116.6)  # south, north, west, east
 REGION_ZOOMS = (5, 6, 7, 8)

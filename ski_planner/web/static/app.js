@@ -405,14 +405,14 @@ function callPage() {
   return h(
     "div",
     { className: "first" },
+    h("div", { className: "top" }, days()),
+    art(resort, row, caption),
     h(
       "div",
       { className: "column" },
-      days(),
       h("div", { className: "call", "aria-busy": String(state.busy) }, body, call && startLine(), call && flip(), everyResort()),
       footer(),
     ),
-    art(resort, row, caption),
   );
 }
 
@@ -618,7 +618,7 @@ const SOURCES = {
       return [
         h("h3", null, say.CENTERS[k]),
         v
-          ? facts([["Value", raw(v.cm, "cm")], ["Model", v.model], ["Run", say.runOf(v)], ["Our read", say.ago(v.read_at) + ", " + say.clock(v.read_at)], ["Link", out(v.url)]])
+          ? facts([["Value", raw(v.cm, "cm")], ["Model", v.model], ["Model run", say.runOf(v)], ...(v.source_time_basis === "run_before" ? [["Note", "The value comes from the run before. The newest run does not reach this day"]] : []), ["Our read", say.ago(v.read_at) + ", " + say.clock(v.read_at)], ["Link", out(v.url)]])
           : h("p", { className: "source soft" }, "No value for this day. A missing value is never 0."),
       ];
     }),

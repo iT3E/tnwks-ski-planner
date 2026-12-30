@@ -44,6 +44,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   min-height: 100dvh;
@@ -56,6 +57,7 @@ h1, h2, h3, .sign { font-family: var(--sign); font-weight: 700; line-height: 0.9
 h2 { font-size: 30px; }
 h3 { font-size: 23px; }
 p { text-wrap: pretty; max-width: 62ch; }
+.deep > p + p, .deep > .group + p, .beside > p + p { margin-top: 14px; }
 a { color: inherit; text-underline-offset: 3px; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
@@ -73,7 +75,7 @@ main:focus { outline: none; }
   min-height: 56px;
   padding: env(safe-area-inset-top) var(--pad) 0;
 }
-#bar .sign { font-size: 24px; margin-right: auto; }
+#bar .sign { font-size: 24px; margin-right: auto; text-decoration: none; padding: 10px 0; }
 .test { border: 1.5px solid var(--ink); border-radius: 5px; padding: 3px 8px; font-size: 14px; }
 .icon-button { width: 44px; height: 44px; display: grid; place-items: center; margin-right: -10px; }
 .icon-button svg, #tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
@@ -94,7 +96,7 @@ main:focus { outline: none; }
 
 /* The days */
 .days { display: flex; gap: 4px; overflow-x: auto; padding: 4px var(--pad) 10px; scrollbar-width: none; }
-.days button { flex: 1 0 56px; height: 84px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 8px; line-height: 1.1; }
+.days button { flex: 1 0 44px; height: 84px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 8px; line-height: 1.1; }
 .days .fall { width: 26px; height: 0; background: var(--ridge); border-radius: 3px 3px 0 0; }
 .days .floor { width: 34px; height: 1.5px; background: var(--ridge); margin-bottom: 7px; }
 .days .name { font-size: 14px; color: var(--soft); }
@@ -104,13 +106,13 @@ main:focus { outline: none; }
 .days [aria-pressed="true"] .fall, .days [aria-pressed="true"] .floor { background: currentColor; }
 
 /* Level 1: the call */
-.art { position: relative; }
-.art canvas { display: block; width: 100%; height: clamp(230px, 38dvh, 340px); }
+.art { display: block; text-decoration: none; }
+.art canvas { display: block; width: 100%; height: clamp(170px, 25dvh, 300px); }
 .art canvas.empty { height: 20px; }
 .key { font-size: 14px; color: var(--soft); padding: 6px var(--pad) 0; }
 .call { padding: 0 var(--pad); }
 .call > * + * { margin-top: 18px; }
-.day-name { color: var(--soft); padding-top: 14px; }
+.day-name { color: var(--soft); padding-top: 10px; }
 .call .name { font-size: clamp(58px, 18.5vw, 116px); line-height: 0.82; letter-spacing: -0.012em; text-transform: uppercase; margin-top: 6px; margin-left: -2px; }
 .call .name.long { font-size: clamp(48px, 15vw, 96px); }
 .call .name.words { font-size: clamp(44px, 12.5vw, 80px); text-transform: none; line-height: 0.9; }
@@ -213,7 +215,8 @@ main:focus { outline: none; }
 .near .dot-town span { display: block; }
 .dot-start { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--glow); color: var(--on-glow); font: 700 20px/1 var(--sign); pointer-events: none; }
 
-.mountain { position: relative; }
+.mountain .stage { position: relative; }
+.beside footer { padding-inline: 0; }
 .mountain .land { height: min(62dvh, 640px); touch-action: none; }
 .mountain .land.flat { height: auto; }
 .mountain .flat canvas { display: block; width: 100%; height: 300px; }
@@ -241,15 +244,14 @@ footer p + p { margin-top: 10px; }
   body { padding-bottom: 0; }
   #tabs { position: absolute; inset: 0 var(--pad) auto auto; width: 390px; background: none; border: 0; z-index: 1; margin-right: 180px; }
   #tabs a { height: 56px; grid-auto-flow: column; align-items: center; gap: 8px; font-size: 16px; }
-  .first { display: grid; grid-template-columns: minmax(420px, 560px) 1fr; }
-  .first > .column { grid-column: 1; grid-row: 1; }
-  .first > .art { grid-column: 2; grid-row: 1; position: sticky; top: 0; height: 100dvh; align-self: start; }
+  .first { display: grid; grid-template: auto 1fr / minmax(420px, 560px) minmax(0, 1fr); }
+  .first > .top, .first > .column { grid-column: 1; }
+  .first > .art { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 0; height: 100dvh; align-self: start; }
   .first > .art canvas { height: calc(100dvh - 60px); }
   .call .name { font-size: 104px; }
   .call .name.long { font-size: 84px; }
   .call .name.words { font-size: 68px; }
   .mountain { display: grid; grid-template-columns: 1fr 400px; }
   .mountain .land { height: calc(100dvh - 56px); }
-  .mountain .stage { position: relative; }
   .start-map { margin-inline: 0; }
 }

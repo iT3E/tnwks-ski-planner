@@ -109,8 +109,8 @@ export function freshness(data, now = Date.now()) {
 // The time of the run behind a vote. A file without this field is good too.
 export function runOf(vote, now = Date.now()) {
   if (!vote.source_time) return "not known";
-  const basis = vote.source_time_basis ? " (" + String(vote.source_time_basis).replaceAll("_", " ") + ")" : "";
-  return ago(vote.source_time, now) + ", " + clock(vote.source_time) + basis;
+  const guess = vote.source_time_basis === "estimated" ? ". Our estimate, because the source gives no time" : "";
+  return ago(vote.source_time, now) + ", " + clock(vote.source_time) + guess;
 }
 
 export const arrived = (row) => KEYS.filter((k) => row.votes[k]).length;

@@ -51,7 +51,7 @@ browser calls no third party, and the content policy of the page forbids it.
 | Barlow Condensed, Atkinson Hyperlegible Next | npm (Fontsource), with checksums | SIL Open Font License 1.1 |
 | Elevation tiles | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data | Open data, with the [credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) that the page shows |
 
-There are TILE_COUNT tiles, TILE_SIZE in total: Washington and Oregon to zoom 8, and 4 to
+There are 615 tiles, 70.4 MB in total: Washington and Oregon to zoom 8, and 4 to
 5 km to each side of a resort at zoom 13. One checksum covers
 all tiles. After a change of the register or of the zooms, the command prints
 the new one.
