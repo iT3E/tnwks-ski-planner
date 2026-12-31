@@ -146,6 +146,50 @@ def _possible(item: Mapping, now: datetime) -> dict:
     }
 
 
+def _marks(item: Mapping) -> list[dict]:
+    """What stays of a reading that has ended: that it was here, and when it ended.
+    No rating, no text and no link."""
+    if item["map_danger"] is not None:
+        return []
+    return [
+        {"center": item["center"], "zone": item["zone"], "band": band, "ended": item["expires"]}
+        for band in BANDS
+        if item["ratings"][band]["danger"] in WORDS
+    ]
+
+
+def _mark(item: Mapping) -> dict:
+    if item["band"] not in BANDS:
+        raise ValueError("band")
+    return {
+        "center": _text(item["center"]),
+        "zone": _text(item["zone"]),
+        "band": item["band"],
+        "ended": time_of(item["ended"]).isoformat(),
+    }
+
+
+def _ended(marks: Iterable, readings: list[dict], now: datetime) -> list[dict]:
+    """The marks that may stay: for 72 hours, and not beside a new reading. One that
+    nobody can read goes. It only gives a reason, so no High can go with it."""
+    new = {(x["center"], x["zone"]) for x in readings}
+    found: dict[tuple, dict] = {}
+    for raw in marks if isinstance(marks, list) else ():
+        try:
+            mark = _mark(raw)
+            key, at = (mark["center"], mark["zone"], mark["band"]), time_of(mark["ended"])
+            is_new = key not in found or time_of(found[key]["ended"]) < at
+            if key[:2] not in new and at <= now <= at + ISSUE_MAX_AGE and is_new:
+                found[key] = mark
+        except BAD_ITEM:
+            continue
+    return [found[key] for key in sorted(found)]
+
+
+def _end_of(marks: list[dict]) -> datetime:
+    return max(time_of(x["ended"]) for x in marks) + ISSUE_MAX_AGE
+
+
 def _on_map(item: Mapping) -> dict:
     if type(item["danger"]) is not int or not NO_RATING < item["danger"] < HIGH:
         raise ValueError("danger")
@@ -219,7 +263,7 @@ def needed(
         "possible_high": [],
         "zones_on_map": [],
     }
-    too_old = 0
+    too_old, over = 0, []
     is_lost = not isinstance(copy, Mapping) or copy.get("schema") != center_feed.SCHEMA
     copy = {} if is_lost else copy
     # A request that is still to come: a clock was wrong, and what that turn has
@@ -246,7 +290,9 @@ def needed(
                     # Its High is not over, so it stays for that only.
                     found["held"].append(item)
                     ends.append(high_to)
-                elif _is_high(item) and expires > now:
+                elif expires <= now:
+                    over += _marks(item)
+                elif _is_high(item):
                     too_old += 1
             except BAD_ITEM:
                 is_lost = True
@@ -293,9 +339,15 @@ def needed(
             }
     except BAD_ITEM:
         pass
+    marks = copy.get("ended")
+    marks = _ended([*(marks if isinstance(marks, list) else ()), *over], found["readings"], now)
+    if marks:
+        ends.append(_end_of(marks))
     if not ends:
         return Kept(None, None, too_old)
     kept = {"schema": center_feed.SCHEMA, "tried_at": tried_at, **found, "faults": faults}
+    if marks:
+        kept["ended"] = marks
     return Kept(kept, max(ends), too_old)
 
 
@@ -322,7 +374,14 @@ def _of_row(
         data |= {"possible_high": [*possible, *lost(center, since, zones)]}
         data["tried_at"] = since.isoformat()
     kept = needed(data, now, keep, center, zones)
-    return Kept(None, None, kept.too_old) if row.delete_after < now else kept
+    if row.delete_after >= now:
+        return kept
+    # All of it is over. Only the marks say so.
+    marks = (kept.copy or {}).get("ended")
+    if not marks:
+        return Kept(None, None, kept.too_old)
+    only = needed({"schema": center_feed.SCHEMA, "ended": marks}, now, keep, center)
+    return replace(only, too_old=kept.too_old)
 
 
 class _OpensFirst:
@@ -401,7 +460,9 @@ def _turn(
     copy = center_feed.update(
         setting, _OpensFirst(fetcher, begin), kept.copy, wanted, now, keep, center
     )
-    new = needed(copy, now, keep, center)
+    # The reader does not know the marks. One stays only for a zone that we want.
+    marks = [x for x in (kept.copy or {}).get("ended", ()) if x["zone"] in wanted]
+    new = needed({**copy, "ended": marks}, now, keep, center)
     if new.copy is None:
         if row is not None:
             rows.remove(row)

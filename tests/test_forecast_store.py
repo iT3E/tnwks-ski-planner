@@ -356,11 +356,13 @@ class Ends(unittest.TestCase):
             turn(rows, fake)
             data, end = json.loads(rows.row[0]), rows.row[1]
             self.assertIsNotNone(needed(data, end - HOUR / 60, center=SAMPLE).copy)
-            self.assertIsNone(needed(data, end + HOUR / 60, center=SAMPLE).copy)
+            # After that only the marks of what has ended are left.
+            left = needed(data, end + HOUR / 60, center=SAMPLE).copy or {}
+            self.assertEqual({k for k, v in left.items() if v} - {"schema", "ended"}, set())
 
     def test_a_restart_deletes_before_the_first_request(self):
         turn(self.rows, Fake(layer(p=3, q=1), product(), LOW_Q))
-        later = NOW + 90 * HOUR
+        later = NOW + 100 * HOUR
         self.rows.done.clear()
         self.rows.breaks = {"open"}
         with self.assertRaises(Broken):
@@ -380,6 +382,88 @@ class Ends(unittest.TestCase):
         self.assertIsNotNone(self.rows.row[2])
         self.assertNotIn("Considerable", names(self.stored()))
         self.assertIn("Low", names(self.stored()))
+
+    def codes(self, now, name="p"):
+        item = base.NoAnswerLosesAHigh().item(page(self.rows, now), name, now)
+        self.assertEqual((item["line"], item["rank"]), (None, None))
+        return {x["code"] for x in item["reasons"]} & {"level_expired", "level_not_read"}
+
+    def test_a_reading_that_ended_leaves_only_its_reason(self):
+        turn(self.rows, Fake(layer(p=3, q=1), product(), LOW_Q))
+        end = NOW + 22 * HOUR
+        self.assertNotIn("ended", self.stored())
+        for hours in (1, 5, 30, 60, 72):
+            now = end + hours * HOUR
+            before = self.rows.row
+            self.assertEqual(self.codes(now), {"level_expired"}, hours)  # no turn since
+            turn(self.rows, Fake(TIMEOUT), now)
+            self.assertEqual(self.codes(now), {"level_expired"}, hours)
+            marks = self.stored()["ended"]
+            self.assertEqual(len(marks), 6)
+            for mark in marks:
+                self.assertEqual(set(mark), {"center", "zone", "band", "ended"})
+                self.assertEqual(mark["ended"], end.isoformat())
+            words = {"Low", "Moderate", "Considerable", "https://example.org/sample"}
+            self.assertEqual(names(self.stored()) & words, set(), hours)
+            self.assertEqual(feed.levels(self.stored(), DAY), [])
+            # The next good answer takes the marks of its zone away.
+            rows, self.rows = self.rows, MemoryRows()
+            self.rows.row = before
+            times = {
+                "published_time": (now - HOUR).isoformat(),
+                "expires_time": (now + 20 * HOUR).isoformat(),
+            }
+            turn(self.rows, Fake(layer(p=1, q=1), product(1, 1, 1, 1, **times), TIMEOUT), now)
+            self.assertEqual({x["zone"] for x in self.stored()["ended"]}, {"zone-q"}, hours)
+            self.rows = rows
+        for later in (end + 73 * HOUR, end + 80 * HOUR):
+            self.assertEqual(self.codes(later), {"level_not_read"})
+            turn(self.rows, Fake(TIMEOUT), later)
+            self.assertNotIn("ended", self.stored())
+            self.assertEqual(self.codes(later), {"level_not_read"})
+
+    def test_a_mark_changes_nothing_but_the_reason(self):
+        look = base.NoAnswerLosesAHigh()
+        mark = {"center": SAMPLE.id, "zone": "zone-p", "ended": (NOW - HOUR).isoformat()}
+        marks = [{**mark, "band": band} for band in feed.BANDS]
+        silent = Fake(layer(p=1, q=1), TIMEOUT, LOW_Q)
+        for level, is_stopped in ((1, False), (4, True)):
+            copy = base.update(Fake(layer(p=level, q=1), TIMEOUT, LOW_Q), None, PQ)
+            without, found = (look.page(x, NOW) for x in (copy, {**copy, "ended": marks}))
+            self.assertEqual(found["call"], without["call"])
+            self.assertEqual(found["call"]["text"] == "No call today", is_stopped)
+            pairs = zip(found["places"], without["places"], strict=True)
+            for item, old in pairs:
+                self.assertEqual({**item, "reasons": 0}, {**old, "reasons": 0})
+            item = look.item({**copy, "ended": marks}, now=NOW)
+            self.assertIn("level_expired", [x["code"] for x in item["reasons"]])
+        # A High that is only possible stays, in the storage too.
+        self.rows.put(None, Row({**copy, "ended": marks}, NOW + 72 * HOUR))
+        turn(self.rows, silent, NOW + 3 * HOUR)
+        look.assert_stops(page(self.rows, NOW + 3 * HOUR), now=NOW + 3 * HOUR)
+        # Not each band, a time that is not here yet or too old, or no mark at all.
+        for odd in (
+            marks[:2],
+            [{**x, "ended": (NOW + HOUR).isoformat()} for x in marks],
+            [{**x, "ended": (NOW - 73 * HOUR).isoformat()} for x in marks],
+            [{**x, "center": "other"} for x in marks],
+            [None, {}, {**mark, "band": "x"}, {**mark, "band": []}, 5],
+            "x",
+            {"x": 1},
+        ):
+            stored = needed({**copy, "ended": odd}, NOW, center=SAMPLE).copy
+            self.assertEqual(stored["possible_high"], copy["possible_high"])
+            for some in (stored, {**copy, "ended": odd}):
+                item = look.item(some, now=NOW)
+                codes = [x["code"] for x in item["reasons"]]
+                self.assertIn("level_not_read", codes, odd)
+                self.assertNotIn("level_expired", codes, odd)
+
+    def test_a_band_with_no_rating_leaves_no_mark(self):
+        turn(self.rows, Fake(layer(p=3, q=1), product(1, 1, 0, 3), LOW_Q))
+        turn(self.rows, Fake(TIMEOUT), NOW + 23 * HOUR)
+        bands = [x["band"] for x in self.stored()["ended"] if x["zone"] == "zone-p"]
+        self.assertEqual(bands, ["lower", "upper"])
 
     def test_an_old_row_gives_no_level_when_nobody_deletes_it(self):
         """The collector does not run. The page only reads."""

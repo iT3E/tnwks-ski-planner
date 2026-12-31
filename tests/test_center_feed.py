@@ -462,6 +462,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             {n: make.ground() for n in "pq"},
             {n: make.votes(read_at=now) for n in "pq"},
             zones_on_map=feed.zones_on_map(json.loads(json.dumps(copy))),
+            ended=feed.ended(json.loads(json.dumps(copy))),
         )
         return view.view(ON, places, lambda: inputs, DAY, now)
 

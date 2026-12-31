@@ -32,6 +32,7 @@ from ski_planner.backcountry.danger import (
     ski_hours,
     sounds_high,
 )
+from ski_planner.backcountry.place import Ended
 from ski_planner.skiday import MOUNTAIN_TIME
 
 
@@ -499,6 +500,18 @@ def zones_on_map(copy: Mapping | None) -> list[MapZone]:
         try:
             at = time_of(item["read_at"])
             found.append(MapZone(item["center"], item["zone"], item["danger"], at))
+        except BAD_ITEM:
+            continue
+    return found
+
+
+def ended(copy: Mapping | None) -> list[Ended]:
+    """The readings that the storage has deleted at their end, for Inputs.ended."""
+    found = []
+    for item in (copy or {}).get("ended") or ():
+        try:
+            band, at = BAND_NAMES[item["band"]], time_of(item["ended"])
+            found.append(Ended(item["center"], item["zone"], band, at))
         except BAD_ITEM:
             continue
     return found

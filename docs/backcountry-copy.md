@@ -14,6 +14,9 @@ does not read it.
 | The collector, at its start and then at least each hour | `tick` | Deletes what is over, asks the center when 3 hours are over, stores the result |
 | The page, for each view | `for_page` | Reads the row and leaves out what is over. It never writes |
 
+The page gives `feed.levels`, `feed.zones_on_map` and `feed.ended` of this copy to the
+rules, as `levels`, `zones_on_map` and `ended` of `Inputs`.
+
 A copy in the memory of the page gets old. So the page calls `for_page` each time, and
 does not keep the result.
 
@@ -35,6 +38,7 @@ after its read. **So these times are our proposal:**
 | A reading with a High | Its High stays in `held` after the keep time, until its end time, or 72 hours after its issue time when that is earlier |
 | A High with no reading (`possible_high`) | With an answer that clears it, or after 72 hours |
 | The levels of the map below High, the time of the last request, the fault codes | After 6 hours |
+| The mark of a reading that ended (`ended[]`) | With the next reading of its zone, or 72 hours after that end. It has the center, the zone, the band and the end time, and no rating. It only gives the reason "past its end time" in place of "no data" |
 | The row | With its last part. `delete_after` has this time |
 
 - The old parts go **before** the request. So they also go after a restart, when the
