@@ -42,7 +42,14 @@ TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio
 SHEETS = {
     "next-states": ["next-no-pick", "next-no-map", "next-first", "next-loading"],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
-    "next-moves": ["next-near", "next-lift", "next-run", "next-turned"],
+    "next-moves": [
+        "next-near",
+        "next-lift",
+        "next-run",
+        "next-turned",
+        "next-summary",
+        "next-sources",
+    ],
     "next-full": ["next-below", "next-resorts", "next-opened", "next-list", "next-end"],
 }
 NO_NAME = """const real = WebGL2RenderingContext.prototype.getParameter;
@@ -207,6 +214,43 @@ class NextPage(unittest.TestCase):
         expect(name).to_have_text("Crystal Mountain")
         wide = page.evaluate("document.documentElement.scrollWidth")
         self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        self.clean(["CONTEXT_LOST"])
+
+    def test_2d_the_summary(self):
+        self.addCleanup(self.file.write_text, self.file.read_text())
+        self.file.write_text(example())
+        page = self.open()
+        self.day(page, SNOWY)
+        part = page.get_by_role("region", name="Automatic summary")
+        expect(part).to_be_visible(timeout=60_000)
+        items = part.locator("> ul > li")
+        links = [items.nth(k).get_by_role("link").count() for k in range(items.count())]
+        self.assertTrue(links)
+        self.assertTrue(all(links), "a sentence has no source")
+        more = part.get_by_role("button").first
+        more.scroll_into_view_if_needed()
+        part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
+        self.shot(page, "next-summary")
+        more.click()
+        expect(part.get_by_role("button", name="Fewer sources")).to_have_count(1)
+        self.assertGreater(items.first.get_by_role("link").count(), 1)
+        self.shot(page, "next-sources")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        self.clean(["CONTEXT_LOST"])
+
+    def test_2e_an_old_summary_is_not_shown(self):
+        def old(route):
+            data = route.fetch().json()
+            for day in data["days"]:
+                day["summary"]["good_until"] = "2026-01-01T00:00:00Z"
+            route.fulfill(json=data)
+
+        page = self.open(before=lambda p: p.route("**/api/results", old))
+        self.day(page, SNOWY)
+        expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
+        expect(page.get_by_role("region", name="Automatic summary")).to_have_count(0)
         self.clean(["CONTEXT_LOST"])
 
     def test_2c_the_list_with_no_start(self):

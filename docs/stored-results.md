@@ -86,6 +86,8 @@ list is private, so the table has one row at most and no history:
 - When `PLACES_FILE` is empty, the next run of the collector **deletes** the row. The
   page drops the places from its memory at its next read, one minute later at most.
   While the page cannot reach the database, it keeps the last ones.
+- The results of the resorts are stored first. The places wait 61 seconds before
+  their read, and a stop in that time ends the collector with no read.
 - With no forecast, or with a list that the app refuses, the row stays, and its
   `run_at` tells the age.
 

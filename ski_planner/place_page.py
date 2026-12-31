@@ -51,10 +51,13 @@ def with_age(data: Mapping, now: datetime) -> dict:
     }
 
 
-def _stop(route: Mapping, day: date) -> tuple[dict | None, bool]:
+def _stop(route: Mapping, day: date) -> tuple[dict | None, bool | None]:
     """Where the drive of this day ends, and if the road to the trailhead is
-    closed. With a closed road and no known parking there is no drive."""
+    closed. There is no drive with a closed road and no known parking, with no
+    known trailhead, or on a road that is not plowed and has no known dates."""
     access, head = route["winter_access"], route["trailhead"]
+    if head is None or (access["plowed"] is False and not access["closures"]):
+        return None, None
     closed = any(
         Closure("", c["name"], head["lat"], head["lon"], c["from"], c["until"], c["url"]).closed_on(
             day
@@ -92,9 +95,9 @@ def drives(
         return out
 
     def state(row: Mapping, limit: int) -> Callable:
-        def of(stop: Mapping | None, _: bool) -> str:
+        def of(stop: Mapping | None, closed: bool | None) -> str:
             if stop is None:
-                return ROAD_CLOSED
+                return ROAD_CLOSED if closed else rules.NOT_KNOWN
             value = row[key(stop)]
             if value is None:
                 return rules.NOT_KNOWN
@@ -103,7 +106,7 @@ def drives(
         return of
 
     def shown(row: Mapping) -> Callable:
-        def of(stop: Mapping | None, _: bool) -> int | None:
+        def of(stop: Mapping | None, _: bool | None) -> int | None:
             value = None if stop is None else row[key(stop)]
             return None if value is None or value >= rules.NO_ROUTE else value
 
@@ -113,7 +116,11 @@ def drives(
         "date": day.isoformat(),
         "depart_at": router.depart.strftime("%H:%M"),
         "ends": by_route(
-            lambda stop, closed: {"name": stop and stop["name"], "road_to_trailhead_closed": closed}
+            lambda stop, closed: {
+                "name": stop and stop["name"],
+                "stand_in": stop and stop["stand_in"],
+                "road_to_trailhead_closed": closed,
+            }
         ),
         "drives": [
             {

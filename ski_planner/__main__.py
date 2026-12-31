@@ -119,13 +119,32 @@ def store_run(settings, places, fetcher, newest, now: datetime) -> str:
             store.migrate()
             file = settings.results_dir / poc.FILE
             store.save_page(json.loads(file.read_text(encoding="utf-8")))
-            store_places(store, settings)
             way = Router(settings.router_url, settings.depart)
             commands.run_all(store, places, fetcher, newest, way, now)
         return "stored"
     except Exception as e:
         log_stop(e)
         return "failed"
+
+
+def store_list(settings: config.Config) -> str:
+    try:
+        with open_store(settings) as store:
+            store_places(store, settings)
+        return "stored"
+    except Exception as e:
+        log_stop(e)
+        return "failed"
+
+
+def store_parts(todo: list[Callable[[], str]]) -> str:
+    """Each part in its order. A part that failed stays in the list, with the
+    ones after it, for the next try."""
+    while todo:
+        if todo[0]() == "failed":
+            return "failed"
+        todo.pop(0)
+    return "stored"
 
 
 def store_until(stop: threading.Event, until: datetime, again: Callable[[], str]) -> str:
@@ -195,23 +214,25 @@ def run_poc(settings: config.Config) -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     places, newest = register.load(), reports.Newest()
-    backcountry = place_weather.Newest()
+    backcountry = place_weather.Newest(stop.wait)
     while True:
         started = datetime.now(UTC)
         fetcher = Fetcher(poc.HOSTS, settings.version, settings.contact, poc.API_HOSTS)
         if settings.database_uri:
             fetcher = Once(fetcher)
         result = poc.run(fetcher, places, settings.results_dir, started, newest)
+        todo: list[Callable[[], str]] = []
+        if settings.database_uri:
+            # The resorts first: the places wait a minute before their read.
+            todo.append(lambda at=started, f=fetcher: store_run(settings, places, f, newest, at))
+            store_parts(todo)
         result["places"] = backcountry.update(
             fetcher, settings.places_file, settings.results_dir, started
         )
         if settings.database_uri:
+            todo.append(lambda: store_list(settings))
             until = started + (settings.interval or timedelta())
-            result["database"] = store_until(
-                stop,
-                until,
-                lambda at=started, f=fetcher: store_run(settings, places, f, newest, at),
-            )
+            result["database"] = store_until(stop, until, lambda t=todo: store_parts(t))
         result["requests"] = dict(fetcher.requests)
         now = datetime.now(UTC)
         used = resource.getrusage(resource.RUSAGE_SELF)
