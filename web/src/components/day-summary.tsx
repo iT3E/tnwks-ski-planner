@@ -49,7 +49,7 @@ export function DaySummary(props: {
       )}
       {(ratings.length > 0 || missing > 0) && (
         <div className="mt-3 grid gap-2">
-          <h3 className="text-[13px] font-bold">More published avalanche ratings</h3>
+          <h3 className="text-[13px] font-bold">Published avalanche ratings</h3>
           {ratings.length > 0 && (
             <ul className="grid gap-2">
               {ratings.map((r) => (

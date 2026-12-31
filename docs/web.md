@@ -178,6 +178,11 @@ tap opens the resort: its map, its five forecasts and what the rule says about i
 The open resort is in the address as `#resort=<id>`, so that the back button
 closes it. The map of a resort loads only when the resort is on the page.
 
+With a start, "Compare" shows the same resorts as dots: up is more new snow, left is
+a shorter drive from the first start. The dashed line is the limit of that start, and a
+resort that the rule left out is grey. The chart gives no order. A resort with no
+forecast or no drive time is named under the chart, and never drawn at 0.
+
 To change a version, change `web/package.json` and let npm write the lock file, in
 the image that the Dockerfile names. Nobody writes the lock file by hand.
 

@@ -53,6 +53,7 @@ SHEETS = {
         "next-places",
         "next-route",
         "next-ratings",
+        "next-both",
     ],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": [
@@ -62,6 +63,8 @@ SHEETS = {
         "next-turned",
         "next-summary",
         "next-sources",
+        "next-compare",
+        "next-chosen",
     ],
     "next-full": ["next-below", "next-resorts", "next-opened", "next-list", "next-end"],
 }
@@ -203,7 +206,7 @@ class NextPage(unittest.TestCase):
         page = self.open()
         self.day(page, SNOWY)
         section = page.get_by_role("region", name="All resorts")
-        rows = section.get_by_role("button")
+        rows = section.get_by_role("listitem").get_by_role("button")
         resorts = json.loads(self.file.read_text())["resorts"]
         expect(rows).to_have_count(len(resorts))
         expect(rows.first).to_contain_text("Crystal Mountain")
@@ -232,6 +235,47 @@ class NextPage(unittest.TestCase):
         expect(name).to_have_text("Crystal Mountain")
         wide = page.evaluate("document.documentElement.scrollWidth")
         self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        self.clean(["CONTEXT_LOST"])
+
+    def test_2f_snow_against_drive(self):
+        page = self.open()
+        self.day(page, SNOWY)
+        part = page.get_by_role("region", name="All resorts")
+        part.get_by_role("button", name="Compare").click()
+        chart = part.get_by_role("slider", name="Resorts by drive time")
+        expect(chart).to_have_attribute("aria-valuetext", re.compile("Crystal Mountain, .* inches"))
+        self.assertGreater(part.locator("[data-dot]").count(), 10)
+        part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
+        self.shot(page, "next-compare")
+        chart.focus()
+        page.keyboard.press("Home")
+        first = chart.get_attribute("aria-valuetext")
+        page.keyboard.press("ArrowRight")
+        self.assertNotEqual(chart.get_attribute("aria-valuetext"), first)
+        # A tap on a dot shows the numbers of its resort, or of one on top of it.
+        dot = part.locator("[data-dot='white-pass']").bounding_box()
+        x, y = dot["x"] + dot["width"] / 2, dot["y"] + dot["height"] / 2
+        for _ in range(4):
+            page.touchscreen.tap(x, y)
+            if "White Pass" in chart.get_attribute("aria-valuetext"):
+                break
+        expect(part.get_by_role("button", name=re.compile("White Pass.*Open"))).to_be_visible()
+        self.shot(page, "next-chosen")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        part.get_by_role("button", name=re.compile("White Pass.*Open")).click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("White Pass")
+        # From the chart to what stands behind the resort, and back to the pick.
+        why = page.get_by_role("region", name="Why White Pass")
+        why.get_by_role("button", name="of new snow by 7 AM").click()
+        expect(why.get_by_text("Middle", exact=False).first).to_be_visible()
+        why.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
+        self.shot(page, "next-both")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        page.go_back()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
+        expect(page.get_by_role("region", name="Why Crystal Mountain")).to_be_visible()
         self.clean(["CONTEXT_LOST"])
 
     def test_2d_the_summary(self):
@@ -273,6 +317,7 @@ class NextPage(unittest.TestCase):
 
     def test_2c_the_list_with_no_start(self):
         page = self.open(starts=[])
+        expect(page.get_by_role("button", name="Compare")).to_have_count(0)
         rows = page.get_by_role("region", name="All resorts").get_by_role("button")
         rows.nth(3).click()
         expect(page.get_by_text("Add your start to see the drive and the pick.")).to_be_visible()
@@ -389,12 +434,27 @@ class NextPage(unittest.TestCase):
                 "line": line,
             }
 
+        def sentence(text, credit):
+            url = "https://example.org/forecast"
+            source = {"name": "Example Avalanche Center", "place": "p-1", "url": url}
+            kind = {"kind": "published_danger", "conflict": False}
+            return kind | {"text": text, "sources": [source], "credit": credit}
+
+        listed = True
+
         def made_up(route):
             data = route.fetch().json()
             row = {"places": [], "band": "above the trees"}
             for day in data["days"]:
                 day["summary"]["good_until"] = "2099-01-01T00:00:00Z"
-                day["summary"]["items"] = []
+                day["summary"]["items"] = [
+                    sentence("Sentence one.", credit("Example rating C") | {"ours": "It is ours."}),
+                    sentence("Sentence two.", credit("Example rating D") | {"ours": ""}),
+                    sentence("Sentence three.", None),
+                ]
+                if not listed:
+                    day["summary"].pop("ratings_not_shown", None)
+                    continue
                 day["summary"]["ratings_not_shown"] = [
                     row | {"zone": "Example Zone 1", "credit": credit("Example rating A")},
                     row | {"zone": "Example Zone 2", "credit": credit("Example rating B")},
@@ -405,16 +465,28 @@ class NextPage(unittest.TestCase):
         page = self.open(query="?detail=flat", before=lambda p: p.route("**/api/results", made_up))
         self.day(page, SNOWY)
         part = page.get_by_role("region", name="Automatic summary")
-        for rating in "AB":
+        for rating in "ABC":
             line = part.get_by_text(credit(f"Example rating {rating}")["line"])
             expect(line).to_be_visible()
         links = part.get_by_role("link", name="Read the forecast of Example Avalanche Center")
-        expect(links).to_have_count(2)
+        expect(links).to_have_count(3)
+        expect(part.get_by_text("Sentence one.")).to_be_visible()
+        expect(part.get_by_text("It is ours.")).to_be_visible()
+        expect(part.get_by_text(re.compile("Sentence (two|three)|rating D"))).to_have_count(0)
         expect(part.get_by_text("Example Zone 3")).to_have_count(0)
-        expect(part.get_by_text("1 published rating is not shown")).to_be_visible()
+        expect(part.get_by_text("3 published ratings are not shown")).to_be_visible()
         part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
         self.shot(page, "next-ratings")
         self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        self.clean()
+        # A server that does not know the list yet.
+        listed = False
+        page = self.open(query="?detail=flat", before=lambda p: p.route("**/api/results", made_up))
+        self.day(page, SNOWY)
+        part = page.get_by_role("region", name="Automatic summary")
+        expect(part.get_by_text("Sentence one.")).to_be_visible()
+        expect(part.get_by_text(re.compile("Sentence (two|three)|rating D"))).to_have_count(0)
+        expect(part.get_by_text("2 published ratings are not shown")).to_be_visible()
         self.clean()
 
     def test_4_loading_and_errors(self):
