@@ -15,7 +15,7 @@ import backcountry_sample as make
 from backcountry_sample import DAY, NOW, ON, ROOT
 
 from ski_planner import center_feed
-from ski_planner.backcountry import danger, feed, shared, view
+from ski_planner.backcountry import cautions, danger, feed, shared, view
 from ski_planner.backcountry.danger import Touch
 from ski_planner.backcountry.feed import Center, FeedError
 from ski_planner.backcountry.place import Inputs, Place
@@ -981,21 +981,23 @@ class RandomAnswers(unittest.TestCase):
     """Good, late, failed, odd and renamed answers in any order. Beside the code, a
     list of each High that an answer has shown is kept here. A High leaves this
     list only by its end time, or by a good answer for its zone that is not older.
-    While it is there, the page has no rank, or the place has a line with it."""
+    While it is there, the page has no rank, or the place has a line with it. Each
+    page is made for the next ski day and for the one after it."""
 
-    SEED = 20261231
-    RUNS = 250
+    SEEDS = (20261231, 1, 2, 3, 4)
+    RUNS = 50  # for each seed
 
     def test_no_high_is_lost_and_no_level_is_lower(self):
-        rng = random.Random(self.SEED)
         self.pages = self.stops = self.ranks = 0
         with self.assertLogs("ski_planner.center_feed"):
-            for number in range(self.RUNS):
-                self.run_one(rng, number)
+            for seed in self.SEEDS:
+                rng = random.Random(seed)
+                for number in range(self.RUNS):
+                    self.run_one(rng, (seed, number))
         # The test looks at enough pages of both kinds.
-        self.assertGreater(self.pages, 4000)
-        self.assertGreater(self.stops, 2000)
-        self.assertGreater(self.ranks, 300)
+        self.assertGreater(self.pages, 8000)
+        self.assertGreater(self.stops, 4000)
+        self.assertGreater(self.ranks, 400)
 
     def forecast(self, rng, now):
         """Most come out at 18:00 for the next day. Some do not."""
@@ -1060,7 +1062,11 @@ class RandomAnswers(unittest.TestCase):
                 at = now + hours * HOUR
                 if hours:
                     copy = update(Fake(None), copy, PQ, at)
-                self.look(places, touched, copy, at, good, seen, on_map, (number, at))
+                local = at.astimezone(MOUNTAIN_TIME)
+                first = local.date() + timedelta(days=local.hour >= 17)
+                for ski_day in (first, first + timedelta(days=1)):
+                    msg = (number, at.isoformat(), ski_day.isoformat())
+                    self.look(places, touched, copy, at, ski_day, good, seen, on_map, msg)
             now += 3 * HOUR
 
     def one_update(self, rng, now, copy, forecasts, good, seen, on_map):
@@ -1103,6 +1109,8 @@ class RandomAnswers(unittest.TestCase):
                 else:
                     seen[n] = [x for x in seen[n] if x["from"] != "new name"]
                 continue
+            # The old name is back, so nothing stands under a new name.
+            seen[n] = [x for x in seen[n] if x["from"] != "new name"]
             is_read = kind[n] == "good" and not (map_kind == "odd" and n == "p")
             bands = item["bands"]
             is_now = item["issued"] <= now < item["ends"]
@@ -1110,6 +1118,10 @@ class RandomAnswers(unittest.TestCase):
                 seen[n] = [
                     x for x in seen[n] if x["from"] == "bands" and x["issued"] > item["issued"]
                 ]
+                if level >= 4:
+                    # The old answer has a High too, and the map can already have
+                    # the one of the next forecast. They look the same.
+                    seen[n].append({"from": "map", "until": item["ends"]})
             elif level >= 4:
                 seen[n].append({"from": "map"})
             if is_read and max(bands) >= 4:
@@ -1123,15 +1135,24 @@ class RandomAnswers(unittest.TestCase):
                 good[n] = item
         return copy
 
-    def look(self, places, touched, copy, now, good, seen, on_map, msg):
+    @staticmethod
+    def counts(x, mine, ski_day, now):
+        """Must this High show on the page of this ski day?"""
+        if x["from"] == "bands":
+            return x["ends"] > now and any(x["bands"][i] >= 4 for i in mine)
+        # Until the end of the old answer, its own levels are there.
+        return "until" not in x or x["until"] < danger.ski_hours(ski_day)[1]
+
+    def look(self, places, touched, copy, now, ski_day, good, seen, on_map, msg):
         copy = json.loads(json.dumps(copy))
+        votes = make.votes(read_at=now, ski_day=ski_day, window=cautions.window(ski_day))
         inputs = Inputs(
-            feed.levels(copy, DAY),
+            feed.levels(copy, ski_day),
             {n: make.ground() for n in "pq"},
-            {n: make.votes(read_at=now) for n in "pq"},
+            {n: votes for n in "pq"},
             zones_on_map=feed.zones_on_map(copy),
         )
-        found = view.view(ON, places, lambda: inputs, DAY, now)
+        found = view.view(ON, places, lambda: inputs, ski_day, now)
         self.assertEqual(found["failed_checks"], [], msg)
         items = {x["id"]: x for x in found["places"]}
         ranks = {x["rank"] for x in items.values()} - {None}
@@ -1139,18 +1160,15 @@ class RandomAnswers(unittest.TestCase):
         self.ranks += bool(ranks)
         for n in "pq":
             line = items[n]["line"]
-            danger = line["published"]["danger"] if line else 0
+            level = line["published"]["danger"] if line else 0
             mine = [shared.BANDS.index(band) for band in touched[n]]
-            is_high = any(
-                x["from"] != "bands" or (x["ends"] > now and any(x["bands"][i] >= 4 for i in mine))
-                for x in seen[n]
-            )
-            if is_high and danger < 4:
+            is_high = any(self.counts(x, mine, ski_day, now) for x in seen[n])
+            if is_high and level < 4:
                 self.stops += 1
                 self.assertEqual(ranks, set(), (msg, n, seen[n]))
                 self.assertEqual(found["call"]["text"], "No call today", (msg, n, seen[n]))
             if line:
-                self.assertEqual(danger, max(good[n]["bands"][i] for i in mine), (msg, n))
+                self.assertEqual(level, max(good[n]["bands"][i] for i in mine), (msg, n))
                 self.assertLessEqual(on_map[n], max(good[n]["bands"]), (msg, n))
 
 
