@@ -1,0 +1,171 @@
+"""The published forecast of a center, from the answers of its feed (rules 2,
+5 and 7). Pure functions: center_feed.py makes the requests.
+
+Only what a level needs is copied: the ratings, the times, the zone, the name of
+the center and the link. The name of the forecaster, the texts and the travel
+advice are never copied.
+
+A rating has no date in the feed, only "current" or "tomorrow". Only "current"
+is read, and it counts for one ski day: the first one that starts after the issue
+time. A forecast with a late end time says nothing on a second day.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+from ski_planner.backcountry.danger import DAY_START, NO_RATING, WORDS, Level
+from ski_planner.skiday import MOUNTAIN_TIME
+
+BANDS = ("lower", "middle", "upper")
+NO_RATING_WORD = "No rating"
+NO_RATING_CODES = (-1, 0)
+
+
+class FeedError(Exception):
+    """An answer that gives no level. The text is a short code, and never text
+    or a level of the center: it can go to a log."""
+
+
+@dataclass(frozen=True)
+class Center:
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Zone:
+    id: int
+    name: str
+    highest: int | None = field(repr=False)  # the level on the map of the center
+
+
+def _map(value: object) -> Mapping:
+    if not isinstance(value, Mapping):
+        raise FeedError("other_shape")
+    return value
+
+
+def _list(value: object) -> list:
+    if not isinstance(value, list):
+        raise FeedError("other_shape")
+    return value
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise FeedError("credit_missing")
+    return value.strip()
+
+
+def time_of(value: object) -> datetime:
+    """A time with its offset. A time without one is not guessed."""
+    try:
+        at = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise FeedError("time_unreadable") from None
+    if at.utcoffset() is None:
+        raise FeedError("time_unreadable")
+    return at
+
+
+def zones(layer: object, center: Center) -> dict[str, Zone]:
+    """The zones of the center by name, from its map layer."""
+    found: dict[str, Zone] = {}
+    for item in _list(_map(layer).get("features")):
+        item = _map(item)
+        about = _map(item.get("properties"))
+        if about.get("center_id") != center.id:
+            continue
+        number, name, level = item.get("id"), about.get("name"), about.get("danger_level")
+        if type(number) is not int or not isinstance(name, str):
+            raise FeedError("other_shape")
+        if name in found:
+            raise FeedError("zone_twice")
+        found[name] = Zone(number, name, level if type(level) is int else None)
+    return found
+
+
+def _rating(value: object) -> dict:
+    if type(value) is int and value in WORDS:
+        return {"danger": value, "rating": WORDS[value]}
+    if type(value) is int and value in NO_RATING_CODES:
+        return {"danger": NO_RATING, "rating": NO_RATING_WORD}
+    return {"danger": None, "rating": None}
+
+
+def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> dict:
+    """One forecast as plain JSON (docs/backcountry-feed.md), or a FeedError."""
+    product = _map(product)
+    if product.get("product_type") != "forecast":
+        raise FeedError("not_a_forecast")
+    if product.get("status") != "published":
+        raise FeedError("not_published")
+    if _map(product.get("avalanche_center")).get("id") != center.id:
+        raise FeedError("other_center")
+    mine = [z for z in _list(product.get("forecast_zone")) if _map(z).get("id") == zone.id]
+    if len(mine) != 1:
+        raise FeedError("other_zone")
+    current = [d for d in _list(product.get("danger")) if _map(d).get("valid_day") == "current"]
+    if len(current) != 1:
+        raise FeedError("no_single_current_rating")
+    issued, expires = time_of(product.get("published_time")), time_of(product.get("expires_time"))
+    if expires <= issued:
+        raise FeedError("time_unreadable")
+    link = _text(mine[0].get("url"))
+    if not link.startswith("https://"):
+        raise FeedError("credit_missing")
+    ratings = {band: _rating(current[0].get(band)) for band in BANDS}
+    # The map of the center shows one level for each zone. If it is higher than
+    # each band here, one of the two is not up to date, and we do not choose.
+    highest = max((r["danger"] or 0 for r in ratings.values()), default=0)
+    if zone.highest is not None and zone.highest > highest:
+        raise FeedError("map_is_higher_than_forecast")
+    return {
+        "center": center.id,
+        "center_name": center.name,
+        "zone": zone.name,
+        "link": link,
+        "issued": issued.isoformat(),
+        "expires": expires.isoformat(),
+        "read_at": read_at.isoformat(),
+        "ratings": ratings,
+    }
+
+
+def last_ski_day(issued: datetime) -> date:
+    """The one ski day of a "current" rating: the first that starts at or after
+    the issue time."""
+    local = issued.astimezone(MOUNTAIN_TIME)
+    start = datetime.combine(local.date(), DAY_START, MOUNTAIN_TIME)
+    return local.date() if local <= start else local.date() + timedelta(days=1)
+
+
+def levels(copy: Mapping | None, ski_day: date) -> list[Level]:
+    """The levels of the copy for the rules. A reading that cannot be read gives
+    none, so its place has no level."""
+    found: list[Level] = []
+    for item in (copy or {}).get("readings", ()):
+        try:
+            issued = time_of(item["issued"])
+            if ski_day > last_ski_day(issued):
+                continue
+            found += [
+                Level(
+                    center=item["center"],
+                    zone=item["zone"],
+                    band=band,
+                    danger=item["ratings"][band]["danger"],
+                    issued=issued,
+                    valid_from=issued,
+                    valid_to=time_of(item["expires"]),
+                    read_at=time_of(item["read_at"]),
+                    center_name=item["center_name"],
+                    rating=item["ratings"][band]["rating"],
+                    link=item["link"],
+                )
+                for band in BANDS
+            ]
+        except (FeedError, KeyError, TypeError):
+            continue
+    return found

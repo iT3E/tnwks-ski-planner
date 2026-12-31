@@ -831,11 +831,11 @@ class Off(unittest.TestCase):
                     self.assertNotIn(node.id, {"print", "open"}, path.name)
                 elif isinstance(node, ast.Attribute):
                     self.assertNotIn(node.attr, {"now", "today", "utcnow"}, path.name)
-        door = {"ski_planner.backcountry.view"}
+        door = {"ski_planner.backcountry.view", "ski_planner.backcountry.feed"}
         others = sorted(PACKAGE.parent.rglob("*.py"))
         # Not an empty list, or this test would check nothing.
         self.assertGreater(len(others), len(SOURCES) + 10)
-        self.assertEqual(len(SOURCES), 8)
+        self.assertEqual(len(SOURCES), 9)
         for path in others:
             if PACKAGE in path.parents:
                 continue
