@@ -1,10 +1,12 @@
 """The client of our router, against recorded and stub answers."""
 
+import http.client
 import io
 import json
 import unittest
 import urllib.error
 from datetime import date, time
+from unittest import mock
 
 import fakes  # noqa: F401
 
@@ -24,6 +26,13 @@ ANSWER = {
         "summary": {"has_highway": True, "time": 12950.86, "length": 297.853},
     }
 }
+
+
+class Cut(io.BytesIO):
+    """An answer that ends before its length."""
+
+    def read(self, *_):
+        raise http.client.IncompleteRead(b"47.04")
 
 
 class Drives(unittest.TestCase):
@@ -59,6 +68,20 @@ class Drives(unittest.TestCase):
     def test_no_road_is_an_answer(self):
         error = self.http_error(400, {"error_code": 442, "error": "No path could be found"})
         self.assertEqual(self.drive(error), (NO_ROUTE, None))
+
+    def test_a_cut_answer_is_an_error_of_the_router(self):
+        for code, answer in (
+            ("broken_answer", lambda *_, **__: Cut()),
+            ("broken_answer", mock.Mock(side_effect=http.client.BadStatusLine("47.04"))),
+            (
+                "http_400",
+                mock.Mock(side_effect=urllib.error.HTTPError("http://x", 400, "", None, Cut())),
+            ),
+        ):
+            router = Router("http://router.example:8002/route", time(6, 0), answer)
+            with self.subTest(code), self.assertRaises(RouterError) as e:
+                router.drive(OLYMPIA, CRYSTAL, date(2026, 12, 31), CLOSURES)
+            self.assertEqual(str(e.exception), code)
 
     def test_errors_hold_no_start_point(self):
         for answer in (

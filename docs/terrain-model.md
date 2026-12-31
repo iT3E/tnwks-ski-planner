@@ -36,6 +36,28 @@ stays below 8 GiB. The result has counts and a pass or a fail, and no class.
 
 A pixel of the public map with an unknown color counts as not equal.
 
+## How to run it
+
+The workflow `Terrain check` runs it on a machine of GitHub (4 cores, 16 GB).
+It starts by hand only, from `main`. It has a token that can only read, no secret,
+and no map or class in the log or the files: the only file it keeps has counts.
+The programs of others run in a container with a hard limit of 14 GiB, and get no
+token. The limit of 8 GiB for a pass stays, so a run can finish and still fail.
+
+| Stage | What it does | It stops |
+| --- | --- | --- |
+| 1 | Installs the packages and the code | Above 20 minutes or 8 GiB of disk |
+| 2 | Runs both versions on one tile of 2 km, with no comparison, and works out what the full square needs | When the full square needs more than 5 hours or 12 GiB |
+| 3 | Runs the check on the full square | After 325 minutes |
+
+Stage 3 needs `stage_2_run`: the number of a run of stage 2 that a person has
+read. That run must have passed, with the same files. A run that breaks, or that
+reaches a limit, is no pass and no fail.
+
+The numbers of stage 2 are an estimate (`trial.py`). For v3.0, the flow program
+cuts the full square into 9 tiles that overlap, and the small tile is only one, so
+the full square has about 13 times the work and not 3 times.
+
 ## What can lower the match
 
 - The tree canopy is a newer edition of the same year. The author of the public

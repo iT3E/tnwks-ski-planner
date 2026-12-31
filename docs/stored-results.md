@@ -33,13 +33,14 @@ new file with the next number.
 | `calls` | A call that is new | `outcome`, `pick`, `confidence`, `steps`, `rules_version` |
 | `call_resorts`, `call_votes`, `call_drives` | The inputs and the ranking of a call | `snow_in` and `median_in` are the inches that the rule compared, `raw_cm` is the value of the source, and `fact_id` leads to it |
 | `call_choices` | What each method would pick | `picker` is `rule` or a rival |
-| `call_publications` | A change of the current call | `published_at` |
+| `call_publications` | A change of the current call | `published_at` is the start of the run, `stored_at` the clock at the write |
 | `scores` | A day and a method | `ratio`: water at the station of the pick, divided by the most at any station |
 | `vote_errors` | A day, center and resort | Forecast against the station, for the correction after 30 days. The correction is off (`CORRECTION_ON` in `snow.py`) until the page has it too, so `factor` is 1 in each vote |
 
-The view `current_calls` has the newest call of each day. `score_summary` has the
-averages of each method, apart for each `rules_version`. To compare two
-methods, use `average_on_pick_days`.
+The view `current_calls` has the newest call of each day, and no row for a day whose
+newest call is of the reference (see below). `score_summary` has the averages of each
+method, apart for each `rules_version` and for the reference. To compare two methods,
+use `average_on_pick_days`.
 
 ## A fact
 
@@ -61,8 +62,38 @@ source that failed on its last read has no current value.
 
 `people`, `drives` and `call_drives` are private. Only the person sees the own
 minutes. When a person is deleted, the drives go too. Nothing writes a person
-yet: with no person there is a call with the outcome `no_people`, and no score of
-a method. `vote_errors` grows from the first day.
+yet. A call with nobody in `people` has the outcome `no_people`, and no score of a
+method. `vote_errors` grows from the first day.
+
+## Whose starts the score uses
+
+The rule needs start points, so a score needs them too. While the app has no active
+person, it uses two public towns: Olympia and Yakima, with a limit of 240 minutes for
+each. Migration 4 puts them in `people`, with fixed IDs and `reference` set. They are
+nobody.
+
+- **They are off while an active person exists.** Then the call and the score use the
+  people only. When the last person leaves, the two towns are back.
+- **What they can judge.** Only resorts within 4 hours of both towns. On 30 December
+  2026 these were 8 of the 18: Snoqualmie, White Pass, Stevens Pass, Mt. Hood Meadows,
+  Mt. Hood Skibowl, Timberline, Crystal Mountain and Mission Ridge. Each has a station.
+  A closed pass can change the list. The score says nothing about the other ten.
+- **When it starts.** A day has a score only when a call with starts was stored before
+  20:00 Pacific on the evening before. Days before that have no score.
+- **Each drive must be known.** With one drive missing the rule would choose from fewer
+  resorts, so the call has the outcome `drives_not_known` and no choices. The score
+  takes the newest complete call of the 24 hours before that evening. With none, the day
+  has no row in `scores`. A day on which the rule chose nothing has a row with the
+  status `no_pick`.
+- **What the ratio says.** It is against the best of all measured stations, also those
+  outside the 4 hours. So only the comparison between methods counts, not the level.
+- **How to know them.** `reference` is true in the rows of `people`, `calls` and
+  `scores`, and the log line of the call says "reference starts". `score_summary` has
+  them in rows of their own.
+- **No page shows them.** `current_calls` leaves them out. A page that reads `calls` or
+  `scores` itself must do the same: this pick is not the pick of the reader.
+- **A way back is safe.** The two rows are not `active`. Release 0.21.0 and older read
+  active rows only, so they see nobody. Delete nothing.
 
 ## The results of the page
 
