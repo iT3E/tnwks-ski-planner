@@ -3,6 +3,18 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.2.0 - 2026-12-31
+
+### Added
+
+* The reports of Mt. Bachelor and Mt. Spokane: new snow, base, open lifts or trails and the time, on the page of the resort. The open status goes to the resort call for the next ski day. All other resorts stay link only, with a note on their terms
+* Storage in PostgreSQL for the forecasts, station values, reports, calls and the daily score. It is off until DATABASE_URI is set, and a database that fails does not stop the page
+
+### Changed
+
+* All values are in US units, and the rule uses inches: the floor and the closeness are 2.0 in. A weather center with less than that at its best resort backs nobody, and its vote still counts
+* A report of zero open lifts or trails never takes a resort out of the call. The page shows the zero with its time, and the confidence is one step lower
+
 ## v0.1.0 - 2026-12-31
 
 ### Added
