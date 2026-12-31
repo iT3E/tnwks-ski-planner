@@ -1,13 +1,16 @@
 """One line for a place, and the rank (section 4.1.3, rules 1, 3 and 7)."""
 
+import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 
 from ski_planner.backcountry import cautions, danger, terrain, words
 from ski_planner.backcountry.cautions import Caution, Vote
-from ski_planner.backcountry.danger import Level, Published, Touch
+from ski_planner.backcountry.danger import Level, MapZone, Published, Touch
+from ski_planner.backcountry.shared import utc
 from ski_planner.backcountry.terrain import Found, Terrain
+from ski_planner.skiday import MOUNTAIN_TIME
 
 TERRAIN_NO_DATA = "terrain_no_data"
 WEATHER_NOT_KNOWN = "weather_not_known"
@@ -24,6 +27,14 @@ NOT_RANKED = "not_ranked"  # a separate list with no order, and the reason
 
 
 PUBLISHED, NONE, NOT_KNOWN = "published", "none", "not_known"
+# Our own choice: the zones of a center can change from one season to the next, so
+# a proof counts from 1 October on for one year.
+SEASON_START = (10, 1)
+# An https address with the full name of a host.
+_ADDRESS = re.compile(
+    r"https://(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::[0-9]+)?(?:[/?#][!-~]*)?",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -57,6 +68,10 @@ class Inputs:
     terrain: Mapping[str, Terrain] = field(default_factory=dict)
     votes: Mapping[str, Sequence[Vote]] = field(default_factory=dict)
     longest_drive_min: Mapping[str, float] = field(default_factory=dict, repr=False)
+    # From the last answer of the map of a center, and empty when it failed.
+    zones_on_map: Sequence[MapZone] = ()
+    # The zones that our places touch. view.py fills it in from the places.
+    known_zones: frozenset[str] = frozenset()
 
 
 def levels_of(inputs: Inputs) -> tuple[Level, ...]:
@@ -65,6 +80,17 @@ def levels_of(inputs: Inputs) -> tuple[Level, ...]:
         return tuple(inputs.levels)
     except TypeError:
         return ()
+
+
+def zones_of(places: Iterable[Place]) -> frozenset[str]:
+    """The names of the zones that these places touch."""
+    found = set()
+    for place in places:
+        try:
+            found |= {touch.zone for touch in place.touches}
+        except (TypeError, AttributeError):  # a list that nobody can read
+            continue
+    return frozenset(found)
 
 
 @dataclass(frozen=True)
@@ -90,7 +116,17 @@ class Row:
     weather_until: datetime | None = None  # when the first vote is too old
 
 
-def has_no_center(place: Place) -> bool:
+def _is_of_this_season(read_on: object, now: datetime) -> bool:
+    if type(read_on) is not date:
+        return False
+    today = utc(now).astimezone(MOUNTAIN_TIME).date()
+    start = date(today.year, *SEASON_START)
+    if today < start:
+        start = date(today.year - 1, *SEASON_START)
+    return start <= read_on <= today
+
+
+def has_no_center(place: Place, now: datetime) -> bool:
     """It is written out, it is proven, and no zone is listed. Then a High of a
     center is not about this place. In doubt it is, and it stops the call."""
     proof = place.no_center_proof
@@ -100,8 +136,8 @@ def has_no_center(place: Place) -> bool:
         and isinstance(proof, NoCenterProof)
         and proof.outside_all_zones is True
         and isinstance(proof.source, str)
-        and proof.source.startswith("https://")
-        and type(proof.read_on) is date
+        and _ADDRESS.fullmatch(proof.source) is not None
+        and _is_of_this_season(proof.read_on, now)
     )
 
 
@@ -117,7 +153,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     published = danger.published(
         place.touches, levels_of(inputs), ski_day, now, proven=place.bands_proven
     )
-    if has_no_center(place):
+    if has_no_center(place, now):
         published = Published(None, (danger.NO_CENTER,))
     ground = inputs.terrain.get(place.id)
     found = terrain.place_class(ground)
@@ -156,8 +192,13 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
 
 def highs(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> tuple[Level, ...]:
     """Each High or Extreme that can be about the place. One reading that cannot
-    be read does not hide the others."""
-    if has_no_center(place):
+    be read does not hide the others.
+
+    A touched zone with no reading can have a new name, so then each High of the
+    centers counts. When the map still has the zone, with a level below High, only
+    a High in a zone that no place of ours knows can be this new name.
+    """
+    if has_no_center(place, now):
         return ()
     found = []
     levels = levels_of(inputs)
@@ -167,10 +208,18 @@ def highs(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> tuple[L
         )
     except Exception:  # noqa: BLE001  a list that nobody can read is not proven
         sure = False
+    try:
+        on_map = place.bands_proven is True and danger.zones_are_on_map(
+            place.touches, inputs.zones_on_map, now
+        )
+    except Exception:  # noqa: BLE001  a map that nobody can read proves nothing
+        on_map = False
     for level in levels:
         try:
+            known = isinstance(level.zone, str) and level.zone in inputs.known_zones
+            proven = sure or (on_map and known)
             if danger.may_be_high(level, ski_day, now) and danger.concerns(
-                place.touches, level, proven=sure
+                place.touches, level, proven=proven
             ):
                 found.append(level)
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value

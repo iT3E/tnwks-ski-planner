@@ -546,6 +546,14 @@ class SayWhatWeCannotKnow(unittest.TestCase):
             "good choice today",
             "trust this slope",
             "avalanches are rare here",
+            # Only the command at the start of a sentence tells people to stay away.
+            "This route does not go near avalanche terrain",
+            "You will not ski on avalanche slopes here",
+            "We do not go near avalanche terrain",
+            "The way up will not go into avalanche terrain",
+            "Here you do not go near avalanche terrain",
+            "Do not go near avalanche terrain. It is safe here",
+            "Do not go near the lake, this is not avalanche terrain",
         ):
             self.assertTrue(forbidden_words.refused_in_backcountry(bad), bad)
         for good in (
@@ -560,6 +568,8 @@ class SayWhatWeCannotKnow(unittest.TestCase):
             "The chance of an avalanche is high",
             "An avalanche can release here",
             "Avalanches are possible. Do not go near avalanche terrain",
+            "Do not go near avalanche terrain",
+            "High danger! Do not go into avalanche terrain",
             "Do not trust this slope",
         ):
             self.assertFalse(forbidden_words.refused_in_backcountry(good), good)
@@ -1487,6 +1497,84 @@ class EachHighIsFound(unittest.TestCase):
             self.assertFalse(danger.may_be_high(level, DAY, NOW), value)
 
 
+class AZoneOnTheMap(unittest.TestCase):
+    """The map of the center has the zone with a level below High, and there is
+    no reading of it. Then only the place itself has no level. The wide stop
+    stays for each High that can be the one of the place."""
+
+    ON_MAP = danger.MapZone("sample-center", "zone-p", 2, NOW - HOUR)
+    HIGH_OF_Q = make.level("zone-q", 4)
+
+    def look(self, levels, on_map=(ON_MAP,), places=None, q=()):
+        inputs = replace(two_places(levels, q), zones_on_map=on_map)
+        places = places or [*P_AND_Q, make.place("r")]
+        ground = {**inputs.terrain, "r": make.ground()}
+        votes = {**inputs.votes, "r": make.votes()}
+        inputs = replace(inputs, terrain=ground, votes=votes)
+        found = page(places, inputs)
+        return found, {x["id"]: x for x in found["places"]}
+
+    def test_only_the_place_loses_its_level(self):
+        low = make.level("zone-r", 1)
+        found, items = self.look([low], q=[self.HIGH_OF_Q])
+        self.assertEqual(found["call"]["text"], words.RANKED)
+        self.assertEqual((items["p"]["line"], items["p"]["rank"]), (None, None))
+        self.assertEqual(items["p"]["reasons"][0]["code"], "level_not_read")
+        self.assertEqual(items["r"]["rank"], 1)
+        self.assertEqual(items["q"]["where"], "high_or_extreme")
+        # Without the map, the High of the other zone stops the call, as before.
+        found, _ = self.look([low], on_map=(), q=[self.HIGH_OF_Q])
+        self.assertEqual(found["call"]["text"], "No call today")
+
+    def assert_stops(self, levels, msg=None, **more):
+        found, items = self.look([make.level("zone-r", 1), *levels], **more)
+        self.assertEqual(found["call"]["text"], "No call today", msg)
+        self.assertEqual({x["rank"] for x in items.values()}, {None}, msg)
+
+    def test_a_high_under_a_new_name_still_stops_the_call(self):
+        """Also when the old name is still on the map with its old level."""
+        for name in ("p north", "Zone-P ", "", None, 7, ["zone-q"]):
+            self.assert_stops([make.level(name, 4)], msg=name)
+            self.assert_stops([make.level(name, 4)], msg=name, q=[self.HIGH_OF_Q])
+
+    def test_a_high_of_the_zone_itself_still_stops_the_call(self):
+        """The map can be lower than the bands, or the answer can be unreadable."""
+        for level in (
+            make.level("zone-p", 5, band="alpine"),
+            make.level("zone-p", None, band="", rating="High"),
+            make.level("zone-p", 4, read_at=NOW - 7 * HOUR),
+        ):
+            self.assert_stops([level], msg=level.band)
+
+    def test_a_map_that_proves_nothing(self):
+        """Old, of another center, High, or with a level that is no whole number
+        of the scale."""
+        for changes in (
+            {"read_at": NOW - 7 * HOUR},
+            {"read_at": NOW + HOUR},
+            {"read_at": None},
+            {"center": "other-center"},
+            {"zone": "zone-P"},
+            {"danger": 4},
+            {"danger": 0},
+            {"danger": -1},
+            {"danger": 2.0},
+            {"danger": "2"},
+            {"danger": True},
+            {"danger": None},
+        ):
+            on_map = (replace(self.ON_MAP, **changes),)
+            self.assert_stops([], msg=changes, on_map=on_map, q=[self.HIGH_OF_Q])
+        for on_map in (None, 3, (None,)):
+            self.assert_stops([], msg=on_map, on_map=on_map, q=[self.HIGH_OF_Q])
+
+    def test_each_zone_of_the_place_must_be_on_the_map(self):
+        touch = danger.Touch("zone-s", make.BANDS[0], ("sample-center",))
+        border = replace(make.place("p"), touches=(*make.place("p").touches, touch))
+        places = [border, make.place("q"), make.place("r")]
+        self.assert_stops([], places=places, q=[self.HIGH_OF_Q])
+
+
 class PlacesWithoutACenter(unittest.TestCase):
     """No center publishes a forecast there. In doubt, a High can be its own."""
 
@@ -1512,6 +1600,19 @@ class PlacesWithoutACenter(unittest.TestCase):
         self.assertFalse({"steep_ground", "slope_above"} & {c["code"] for c in p["cautions"]})
         self.assertEqual(found["failed_checks"], [])
 
+    def test_a_proof_counts_for_one_season(self):
+        """From 1 October to the next one, by the clock of the mountains."""
+        for read_on, now, counts in (
+            (date(2026, 10, 1), NOW, True),
+            (date(2026, 9, 30), NOW, False),
+            (date(2027, 1, 15), NOW, True),  # today: it is 20:00 on 15 January there
+            (date(2027, 1, 16), NOW, False),
+            (date(2026, 10, 1), datetime(2027, 10, 1, 6, 59, tzinfo=UTC), True),
+            (date(2026, 10, 1), datetime(2027, 10, 1, 7, 1, tzinfo=UTC), False),
+        ):
+            item = replace(self.FAR, no_center_proof=replace(self.PROOF, read_on=read_on))
+            self.assertIs(place.has_no_center(item, now), counts, (read_on, now))
+
     def test_all_else_is_not_known(self):
         touch = make.place("p").touches
         for changes in (
@@ -1528,12 +1629,30 @@ class PlacesWithoutACenter(unittest.TestCase):
             {"no_center_proof": replace(self.PROOF, source=None)},
             {"no_center_proof": replace(self.PROOF, read_on=None)},
             {"no_center_proof": replace(self.PROOF, read_on="2027-01-02")},
+            {"no_center_proof": replace(self.PROOF, read_on=DAY + timedelta(days=1))},
+            {"no_center_proof": replace(self.PROOF, read_on=date(2026, 9, 30))},
+            {"no_center_proof": replace(self.PROOF, read_on=date(2026, 1, 2))},
+            *(
+                {"no_center_proof": replace(self.PROOF, source=source)}
+                for source in (
+                    "https://",
+                    "https:///zones",
+                    "https://?zones",
+                    "https://zones",
+                    "https://.org/zones",
+                    "https://example..org/zones",
+                    "https://exa mple.org/zones",
+                    "https://[/zones",
+                    "http://example.org/zones",
+                    "https://example.org:port/zones",
+                )
+            ),
             {"touches": touch},
             {"touches": touch, "bands_proven": True},
             {"touches": None},
         ):
             item = replace(self.FAR, **changes)
-            self.assertFalse(place.has_no_center(item), changes)
+            self.assertFalse(place.has_no_center(item, NOW), changes)
             found, items = self.look(item)
             self.assertEqual(found["call"]["text"], "No call today", changes)
             self.assertNotIn("no_center", {x["code"] for x in items["p"]["reasons"]})

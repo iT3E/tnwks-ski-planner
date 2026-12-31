@@ -30,8 +30,10 @@ _CANNOT_TELL = (
     r"(?:the|today's|how|what|where|when|if|whether)\b"
 )
 
-# "Do not go near avalanche terrain" tells people to stay away.
-_GO_AWAY = r"(?:go|ski|ride|enter|travel|cross|stop|stay|wait)[ ](?:near|in|into|on|under|below)\b"
+# "Do not go near avalanche terrain" tells people to stay away. Only this command,
+# at the start of a sentence: "this route does not go near avalanche terrain" says
+# that a place has no danger. The rest of the sentence is still read.
+_STAY_AWAY = re.compile(r"(^\s*|[.!?]\s+)do not go (?:near|in|into|on|under|below) ")
 
 
 def _one_of(*parts: str) -> re.Pattern:
@@ -52,7 +54,7 @@ _REFUSED = _one_of(
     r"no avalanches",
     rf"avalanches?{_GAP}{_FEW_WORDS}(?:unlikely|impossible|rare|uncommon)",
     r"(?<!not )(?<!never )trust (?:this|that|the|these) (?:slopes?|snow\w*|terrain|bowl|face)",
-    rf"(?:{_NOT}|can not){_GAP}(?!{_CANNOT_TELL}|{_GO_AWAY}){_FEW_WORDS}avalanche",
+    rf"(?:{_NOT}|can not){_GAP}(?!{_CANNOT_TELL}){_FEW_WORDS}avalanche",
     rf"(?:{_NOT}|unlikely|impossible){_GAP}{_FEW_WORDS}(?:slide|slides|sliding|slid|release)",
     rf"{_LITTLE}\W+(?:\w+\W+)?{_CHANCE}{_GAP}{_FEW_WORDS}{_SLIDE}",
     rf"{_CHANCE}{_GAP}{_FEW_WORDS}{_SLIDE}{_GAP}{_FEW_WORDS}{_IS_LITTLE}",
@@ -93,4 +95,5 @@ def _find(text: str, *lists: re.Pattern) -> list[str]:
     if strange := [c for c in plain if c.isalpha() and not c.isascii()]:
         return strange
     # The text as it is counts too: a sign that nobody sees can split two words.
-    return [x for found in lists for x in found.findall(plain) or found.findall(text.lower())]
+    plain, as_it_is = (_STAY_AWAY.sub(r"\1keep out of ", x) for x in (plain, text.lower()))
+    return [x for found in lists for x in found.findall(plain) or found.findall(as_it_is)]

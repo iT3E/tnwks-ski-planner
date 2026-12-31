@@ -66,7 +66,9 @@ def view(
     failed: list[str] = []
     try:
         inputs = load()
-        inputs = replace(inputs, levels=places_.levels_of(inputs))
+        inputs = replace(
+            inputs, levels=places_.levels_of(inputs), known_zones=places_.zones_of(places)
+        )
     except Exception:  # noqa: BLE001  any fault of a source is "No data"
         inputs = Inputs()
         failed.append("inputs_not_loaded")
@@ -148,7 +150,12 @@ def _source(level: Level) -> dict:
 
 
 def _unique(levels: Iterable[Level]) -> list[Level]:
-    return list(dict.fromkeys(levels))
+    """Compared and not hashed: a name that is a list has no hash."""
+    found: list[Level] = []
+    for level in levels:
+        if level not in found:
+            found.append(level)
+    return found
 
 
 def _shown(row: Row, now: datetime) -> list[Level]:
