@@ -45,6 +45,10 @@ CENTER = {m.name: m.center for m in open_meteo.MODELS}
 DAY = date(2026, 12, 31)
 # Olympia and Yakima, the two public start towns of Appendix C.
 PEOPLE = [Person("p1", 47.04, -122.90, 240), Person("p2", 46.60, -120.51, 240)]
+REFERENCE = [
+    Person("5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0001", 47.04, -122.90, 240, True),
+    Person("5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0002", 46.60, -120.51, 240, True),
+]
 SNOW = {"white-pass": 9.0, "stevens-pass": 8.0, "mt-spokane": 30.0}
 
 
@@ -94,6 +98,16 @@ def sources(now=NOW, snow=SNOW, fail=(), water=None, page=None, bachelor=None):
     return FakeFetcher(answer)
 
 
+def station_answer(*inches):
+    """The water at the station of White Pass at 07:00 of 30 and 31 December."""
+    dates = ("2026-12-30 07:00", "2026-12-31 07:00")
+    values = [{"date": d, "value": v} for d, v in zip(dates, inches, strict=True)]
+    element = {"elementCode": "WTEQ", "storedUnitCode": "in"}
+    return [
+        {"stationTriplet": "692:WA:SNTL", "data": [{"stationElement": element, "values": values}]}
+    ]
+
+
 class FakeRouter(router.Router):
     """Minutes by resort, and a record of what was asked."""
 
@@ -114,6 +128,32 @@ class FakeRouter(router.Router):
 
 
 FAR = FakeRouter({"mt-spokane": 300})
+
+
+class NoAnswerFor(FakeRouter):
+    """The router gives no drive to one resort."""
+
+    def __init__(self, resort):
+        super().__init__({"mt-spokane": 300})
+        self.end = next((r.lat, r.lon) for r in REGISTER.resorts if r.id == resort)
+
+    def drive(self, start, end, ski_day, closures):
+        if end == self.end:
+            raise router.RouterError("broken_answer")
+        return super().drive(start, end, ski_day, closures)
+
+
+class Slow(FakeRouter):
+    """Each drive takes 20 seconds of a clock of its own."""
+
+    def __init__(self):
+        super().__init__({"mt-spokane": 300})
+        self.clock, self.pairs = 1000.0, []
+
+    def drive(self, start, end, ski_day, closures):
+        self.clock += 20
+        self.pairs.append((start, end, ski_day))
+        return super().drive(start, end, ski_day, closures)
 
 
 class Flow(unittest.TestCase):
@@ -202,6 +242,48 @@ class Flow(unittest.TestCase):
         self.collect()
         call = self.decide()[DAY]
         self.assertEqual((call.call.outcome, call.choices), (rules.NO_PEOPLE, {}))
+
+    def test_the_reference_starts_give_a_call_that_says_so(self):
+        self.store.the_people = REFERENCE
+        self.collect()
+        calls = self.decide()
+        self.assertEqual({c.reference for c in calls.values()}, {True})
+        self.assertEqual(
+            (calls[DAY].call.pick, set(calls[DAY].limits.values())), ("white-pass", {240})
+        )
+        self.store.the_people = [*REFERENCE, PEOPLE[0]]
+        calls = self.decide()
+        self.assertEqual({c.reference for c in calls.values()}, {False})
+        self.assertEqual(calls[DAY].limits, {"p1": 240})
+        self.store.the_people = REFERENCE
+        self.assertEqual({c.reference for c in self.decide().values()}, {True})
+
+    def test_the_log_says_that_a_call_is_of_the_reference(self):
+        logging.disable(logging.NOTSET)
+        self.collect()
+        for people, there in ((REFERENCE, True), (PEOPLE, False)):
+            self.store.the_people = people
+            with self.assertLogs("ski_planner.commands", "INFO") as log:
+                self.decide()
+            self.assertEqual({"(reference starts" in x for x in log.output}, {there})
+
+    def test_the_call_of_a_person_is_the_same_with_and_without_the_reference(self):
+        """Also on the first morning, when the call of the evening before was of the
+        reference, and the station got nothing of what it said."""
+        found = []
+        for others in (REFERENCE, []):
+            self.store = MemoryStore(others)
+            self.collect()
+            self.assertEqual(self.decide()[DAY].reference, bool(others))
+            self.store.the_people = [*others, PEOPLE[1]]
+            self.station(DAY, 2.0)
+            morning = datetime(2026, 12, 31, 18, 20, tzinfo=UTC)
+            self.collect(morning)
+            found.append(self.decide(morning))
+        self.assertEqual(found[0], found[1])
+        call = found[0][date(2027, 1, 1)]
+        self.assertEqual((call.call.outcome, call.reference), (rules.PICK, False))
+        self.assertIn(rules.STEP_MISSED, call.call.steps)
 
     def test_a_router_that_is_down_is_not_a_drive_past_the_limit(self):
         self.collect()
@@ -331,6 +413,131 @@ class Flow(unittest.TestCase):
         self.assertEqual((vote.raw_cm, vote.factor, str(vote.snow_in)), (9.0, 0.5, "1.8"))
         rival = next(v for v in call.votes if (v.resort_id, v.center) == ("white-pass", "nbm"))
         self.assertEqual(rival.factor, 1.0)
+
+
+class ReferenceRuns:
+    """Runs of the reference that lack a drive. A subclass gives self.store."""
+
+    MORNING = datetime(2026, 12, 31, 18, 20, tzinfo=UTC)
+
+    def run_at(self, at, way):
+        commands.collect(self.store, REGISTER, sources(at), at)
+        return commands.decide(self.store, REGISTER, way, at)[0]
+
+    def rule_score(self):
+        """The score of the rule for 31 December, or None when the day has none."""
+        water = station_answer(20.0, 20.4)
+        commands.collect(self.store, REGISTER, sources(self.MORNING, water=water), self.MORNING)
+        found = commands.score(self.store, REGISTER, self.MORNING)[DAY]
+        return next((s for s in found if s.picker == "rule"), None)
+
+    def test_a_missing_drive_gives_no_pick_and_no_score(self):
+        new = self.run_at(NOW, NoAnswerFor("white-pass"))
+        self.assertEqual((new.call.outcome, new.call.pick), (rules.DRIVES_NOT_KNOWN, None))
+        self.assertEqual((new.choices, new.reference), ({}, True))
+        self.assertIsNone(self.rule_score())
+
+    def test_a_day_with_no_pick_is_not_a_day_with_no_complete_run(self):
+        commands.collect(self.store, REGISTER, sources(NOW, snow={}), NOW)
+        new = commands.decide(self.store, REGISTER, FAR, NOW)[0]
+        self.assertEqual(new.call.outcome, rules.NO_NEW_SNOW)
+        self.assertEqual(self.rule_score().status, rules.SCORE_NO_PICK)
+
+    def test_a_later_complete_run_stores_the_pick(self):
+        """The same forecast, and only the drive is new."""
+        self.run_at(NOW, NoAnswerFor("white-pass"))
+        new = self.run_at(NOW + timedelta(hours=1), FAR)
+        self.assertEqual((new.call.outcome, new.call.pick), (rules.PICK, "white-pass"))
+        score = self.rule_score()
+        self.assertEqual((score.status, score.resort_id), (rules.SCORED, "white-pass"))
+
+    def test_an_incomplete_run_does_not_hide_the_complete_one_before(self):
+        self.run_at(NOW, FAR)
+        self.forget_the_drives()
+        new = self.run_at(NOW + timedelta(hours=6), NoAnswerFor("white-pass"))
+        self.assertEqual(new.call.outcome, rules.DRIVES_NOT_KNOWN)
+        self.assertEqual(self.rule_score().resort_id, "white-pass")
+
+    def test_a_complete_run_of_two_days_before_is_too_old(self):
+        self.run_at(NOW - timedelta(days=1), FAR)
+        self.forget_the_drives()
+        commands.collect(self.store, REGISTER, sources(NOW), NOW)
+        commands.decide(self.store, REGISTER, NoAnswerFor("white-pass"), NOW)
+        self.assertIsNone(self.rule_score())
+
+    def test_a_run_asks_for_ten_minutes_and_the_next_one_goes_on(self):
+        slow = Slow()
+        with mock.patch.object(commands, "monotonic", lambda: slow.clock):
+            for n in range(2):
+                at = NOW + timedelta(hours=6 * n)
+                commands.collect(self.store, REGISTER, sources(at), at)
+                calls = commands.decide(self.store, REGISTER, slow, at)
+                self.assertEqual(len(slow.pairs), 30 * (n + 1))
+                self.assertEqual(calls[-1].call.outcome, rules.DRIVES_NOT_KNOWN)
+        self.assertEqual(len(set(slow.pairs)), 60)  # none was asked two times
+        self.assertEqual(calls[0].call.pick, "white-pass")  # the next day is complete
+
+
+class ReferenceInMemory(ReferenceRuns, unittest.TestCase):
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.store = MemoryStore(REFERENCE)
+
+    def forget_the_drives(self):
+        self.store.the_drives.clear()
+
+    def test_the_log_of_a_day_with_no_complete_run(self):
+        self.run_at(NOW, NoAnswerFor("white-pass"))
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("ski_planner.commands", "INFO") as log:
+            self.rule_score()
+        self.assertIn("day 2026-12-31: no complete call", " ".join(log.output))
+
+    def test_a_person_still_gets_a_call_with_a_missing_drive(self):
+        """As before: the rule leaves the resort out and says so."""
+        self.store.the_people = PEOPLE
+        new = self.run_at(NOW, NoAnswerFor("white-pass"))
+        self.assertEqual((new.call.outcome, new.call.pick), (rules.PICK, "stevens-pass"))
+        self.assertIn("rule", new.choices)
+
+
+class RunAll(unittest.TestCase):
+    """The score and the calls do not wait for each other."""
+
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.store = MemoryStore(REFERENCE)
+        at = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
+        commands.collect(self.store, REGISTER, sources(at), at)
+        commands.decide(self.store, REGISTER, FAR, at)
+        self.store.the_drives.clear()
+        self.before = len(self.store.calls)
+
+    def run_all(self, way):
+        at = datetime(2026, 12, 31, 18, 20, tzinfo=UTC)
+        water = station_answer(20.0, 20.4)
+        commands.run_all(self.store, REGISTER, sources(at, water=water), None, way, at)
+
+    def test_a_broken_way_to_the_calls_leaves_the_score(self):
+        way = FakeRouter()
+        with (
+            mock.patch.object(way, "drive", side_effect=RuntimeError("not expected")),
+            self.assertRaises(RuntimeError),
+        ):
+            self.run_all(way)
+        self.assertEqual(self.store.scores[DAY, "rule"].resort_id, "white-pass")
+        self.assertEqual(len(self.store.calls), self.before)
+
+    def test_a_broken_score_leaves_the_calls(self):
+        with (
+            mock.patch.object(self.store, "save_scores", side_effect=RuntimeError("not expected")),
+            self.assertRaises(RuntimeError),
+        ):
+            self.run_all(FAR)
+        self.assertEqual(self.store.scores, {})
+        self.assertGreater(len(self.store.calls), self.before)
 
 
 class BothPaths(unittest.TestCase):
@@ -558,6 +765,34 @@ class Command(unittest.TestCase):
         self.assertEqual(votes, file)
         self.assertEqual(len(votes), 18 * 5)
 
+    def test_the_page_is_stored_before_the_calls(self):
+        """The calls can take minutes, or fail, and the page waits for neither."""
+        order = []
+
+        class Watched(MemoryStore):
+            def __getattribute__(self, name):
+                if name in ("save_page", "begin_run", "people", "publish", "save_scores"):
+                    order.append(name)
+                return super().__getattribute__(name)
+
+        self.store = Watched(REFERENCE)
+        self.poc(lambda _: self.store, DATABASE_URI=self.URI)
+        self.assertEqual((order[0], order.count("save_page")), ("save_page", 1))
+        self.assertIn("publish", order)
+
+    def test_the_page_gets_nothing_of_the_reference(self):
+        """The reference has a pick in the storage, and the file and the row that the
+        page reads hold no pick, no start and no word of it."""
+        self.store = MemoryStore(REFERENCE)
+        code, result = self.poc(lambda _: self.store, DATABASE_URI=self.URI)
+        self.assertEqual((code, result["database"]), (0, "stored"))
+        self.assertIn(rules.PICK, {c.call.outcome for c in self.store.calls.values()})
+        text = self.file.read_text()
+        self.assertEqual(self.store.pages, [json.loads(text)])
+        shown = (text + json.dumps(result)).lower()
+        for word in ("reference", "olympia", "yakima", "pick", *(p.id for p in REFERENCE)):
+            self.assertNotIn(word, shown)
+
     def test_a_database_that_fails_stops_nothing(self):
         def broken(_):
             raise OSError("no way to " + self.URI)
@@ -573,6 +808,33 @@ class Command(unittest.TestCase):
         c = config.load(self.env | {"DATABASE_URI": self.URI})
         self.assertEqual(c.database_uri, self.URI)
         self.assertNotIn("db.example", repr(c))
+
+
+def empty_database(test):
+    """A new database: the migrations have run, and nobody is in it."""
+    import psycopg
+
+    from ski_planner.postgres import PostgresStore
+
+    logging.disable(logging.CRITICAL)
+    test.addCleanup(logging.disable, logging.NOTSET)
+    url = os.environ["TEST_POSTGRES_URL"]
+    with psycopg.connect(url, autocommit=True) as db:
+        db.execute("DROP SCHEMA public CASCADE")
+        db.execute("CREATE SCHEMA public")
+    store = PostgresStore(url)
+    test.addCleanup(store.close)
+    store.migrate()
+    return url, store
+
+
+@unittest.skipUnless(os.environ.get("TEST_POSTGRES_URL"), "no TEST_POSTGRES_URL")
+class ReferenceInPostgres(ReferenceRuns, unittest.TestCase):
+    def setUp(self):
+        _, self.store = empty_database(self)
+
+    def forget_the_drives(self):
+        self.store.db.execute("DELETE FROM drives")
 
 
 @unittest.skipUnless(os.environ.get("TEST_POSTGRES_URL"), "no TEST_POSTGRES_URL")
@@ -636,6 +898,63 @@ class FlowInPostgres(unittest.TestCase):
         self.assertEqual(morning[0], morning[1])
         self.assertEqual((evening[0]["calls"], morning[0]["scores"]), (10, 8))
         self.assertGreater(morning[0]["vote_errors"], 0)
+
+    def test_the_reference_from_an_empty_table_to_the_score(self):
+        from ski_planner import postgres
+
+        url, store = empty_database(self)
+
+        def one(sql):
+            return tuple(store.db.execute(sql).fetchone().values())
+
+        self.assertEqual(one("SELECT count(*) FROM people WHERE NOT reference"), (0,))
+        page = {"schema": 1, "run_at": "2026-12-30T21:37:00Z", "days": []}
+        store.save_page(page)
+        commands.collect(store, REGISTER, sources(NOW), NOW)
+        commands.decide(store, REGISTER, FAR, NOW)
+        call = "SELECT pick, reference FROM calls WHERE ski_day = '2026-12-31'"
+        self.assertEqual(one(call), ("white-pass", True))
+        self.assertEqual(one("SELECT count(*) FROM calls WHERE NOT reference"), (0,))
+
+        morning = datetime(2026, 12, 31, 18, 20, tzinfo=UTC)
+        water = station_answer(20.0, 20.4)
+        commands.collect(store, REGISTER, sources(morning, water=water), morning)
+        commands.score(store, REGISTER, morning)
+        rule = "SELECT status, resort_id, ratio::float, reference FROM scores WHERE picker = 'rule'"
+        self.assertEqual(one(rule), ("scored", "white-pass", 1.0, True))
+        self.assertEqual(one("SELECT count(*) FROM scores WHERE NOT reference"), (0,))
+        summary = "SELECT reference, days_scored FROM score_summary WHERE picker = 'rule'"
+        self.assertEqual(one(summary), (True, 1))
+
+        # The page has no way to the reference: it shows the same with no such table.
+        self.assertEqual(one("SELECT count(*) FROM current_calls"), (0,))
+        self.assertEqual(postgres.newest_page(url, 1), page)
+        store.db.execute("DROP TABLE people, drives, calls, call_choices, scores CASCADE")
+        self.assertEqual(postgres.newest_page(url, 1), page)
+        self.assertEqual(postgres.stored_places(url, 1), {})
+
+    def test_a_person_gets_the_same_call_with_and_without_the_reference(self):
+        found = []
+        morning = datetime(2026, 12, 31, 18, 20, tzinfo=UTC)
+        water = station_answer(20.0, 20.1)
+        for forget in (False, True):
+            _, store = empty_database(self)
+            if forget:
+                store.db.execute("DELETE FROM people WHERE reference")
+            commands.collect(store, REGISTER, sources(NOW), NOW)
+            commands.decide(store, REGISTER, FAR, NOW)
+            store.db.execute(
+                "INSERT INTO people (id, area_lat, area_lon, limit_minutes) VALUES "
+                "('aaaaaaaa-0000-4000-8000-00000000000a', 46.60, -120.51, 240)"
+            )
+            commands.collect(store, REGISTER, sources(morning, water=water), morning)
+            found.append(commands.decide(store, REGISTER, FAR, morning))
+            shown = store.db.execute("SELECT id FROM current_calls ORDER BY ski_day").fetchall()
+            self.assertLessEqual({c.id for c in found[-1]}, {r["id"] for r in shown})
+            store.close()
+        self.assertEqual(found[0], found[1])
+        self.assertEqual({c.reference for c in found[0]}, {False})
+        self.assertEqual(found[0][0].call.outcome, rules.PICK)
 
     def test_the_command_against_a_database_that_is_not_there(self):
         settings = config.load(
