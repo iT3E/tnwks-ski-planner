@@ -1,12 +1,13 @@
 import { ChevronDown, Split, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import type { Results, Summary } from "@/lib/api";
+import { useId, useState } from "react";
+import { useClock } from "@/components/use-clock";
+import type { Summary } from "@/lib/api";
 import {
   danger,
+  hasTop,
   type Held,
-  longDay,
-  mayBeHigh,
   NO_PLACE,
+  type OutOfTerm,
   type Rating,
   ratingWhere,
   secure,
@@ -15,6 +16,7 @@ import {
   summaryHeld,
   summaryItems,
   summaryRatings,
+  summaryTerms,
   summaryUnsourced,
 } from "@/lib/words";
 import { cn } from "@/lib/utils";
@@ -35,33 +37,8 @@ function SourceLink({ source, children }: { source: Source; children: React.Reac
   );
 }
 
-/**
- * The time, exact at the end of the summary. The clock of the page looks once a minute,
- * and a timer to the end would stop while the device sleeps, so this looks each second.
- */
-function useEnd(until: string | null | undefined, now: number): number {
-  const [passed, setPassed] = useState(0);
-  useEffect(() => {
-    const end = Date.parse(until ?? "");
-    if (Number.isNaN(end)) return;
-    const look = () => {
-      if (Date.now() >= end) setPassed(end);
-    };
-    look();
-    const clock = setInterval(look, 1000);
-    document.addEventListener("visibilitychange", look);
-    window.addEventListener("pageshow", look);
-    return () => {
-      clearInterval(clock);
-      document.removeEventListener("visibilitychange", look);
-      window.removeEventListener("pageshow", look);
-    };
-  }, [until]);
-  return Math.max(now, passed);
-}
-
 /** The text of the server for the time after good_until, with its links. */
-function After({ after }: { after: { text: string; links: string[] } }) {
+export function After({ after }: { after: { text: string; links: string[] } }) {
   return (
     <div>
       <p className="text-[15px] leading-snug font-semibold">{after.text}</p>
@@ -74,49 +51,25 @@ function After({ after }: { after: { text: string; links: string[] } }) {
   );
 }
 
-type Day = Pick<Results["days"][number], "date" | "summary">;
-function PossibleHigh(props: { day: Day; names: Record<string, string>; now: number }) {
-  const { date, summary } = props.day;
-  const now = useEnd(summary?.good_until, props.now);
-  const head = useId();
-  if (!mayBeHigh(summary)) return null;
-  const { high } = summaryHeld(summary, now, props.names);
-  const after = summaryAfter(summary, now);
-  if (!high.length && !after) return null;
+/** A rating that is outside of its own valid time. The line does not say the rating. */
+export function TermLine({ line, strong }: { line: OutOfTerm; strong?: boolean }) {
   return (
-    <section aria-labelledby={head + " " + head + "day"} className="grid gap-2">
-      <div>
-        <h2 id={head} className="text-base font-bold">
-          {high.length ? "Avalanche danger: read this first" : "Avalanche danger"}
-        </h2>
-        <p id={head + "day"} className="text-[13px] text-muted-foreground">
-          {longDay(date)}
-        </p>
-      </div>
-      {high.length > 0 && (
-        <ul className="grid gap-2">
-          {high.map((h) => (
-            <NotShown key={h.key} held={h} />
-          ))}
-        </ul>
+    <div
+      className={cn(
+        "rounded-xl px-3.5 pt-3 leading-snug",
+        strong ? "border-2 border-foreground text-[15px]" : "bg-muted text-[13px]",
+        !line.url && "pb-3",
       )}
-      {after && <After after={after} />}
-    </section>
+    >
+      <p>{line.text}</p>
+      {line.url && <Forecast url={line.url}>Read the official forecast</Forecast>}
+    </div>
   );
-}
-/**
- * The ratings that may be High, for the top of a screen. After good_until the text of the
- * server stands there in their place. It never takes the focus.
- */
-export function PossibleHighs(props: { days: Day[]; names: Record<string, string>; now: number }) {
-  return props.days.map((day) => (
-    <PossibleHigh key={day.date} day={day} names={props.names} now={props.now} />
-  ));
 }
 
 /**
  * The sentences of the server about this day, each with its sources, and the ratings. Those
- * that may be High are in PossibleHighs, and nothing of them is here a second time.
+ * that are or may be High are in Warnings, and nothing of them is here a second time.
  */
 export function DaySummary(props: {
   summary: Summary | null | undefined;
@@ -128,16 +81,17 @@ export function DaySummary(props: {
   opened?: boolean;
 }) {
   const { summary, names, day, opened } = props;
-  const now = useEnd(summary?.good_until, props.now);
+  const now = useClock([summary], props.now);
   const head = useId();
   const items = summaryItems(summary, now).filter((item) => !opened || danger(item));
   const unsourced = opened ? 0 : summaryUnsourced(summary, now);
   const { list: ratings, missing } = summaryRatings(summary, now);
   const { other } = summaryHeld(summary, now, names);
-  const after = mayBeHigh(summary) ? null : summaryAfter(summary, now);
+  const terms = summaryTerms(summary, now).other;
+  const after = hasTop(summary) ? null : summaryAfter(summary, now);
   if (!summary) return null;
-  if (!(items.length || unsourced || ratings.length || missing || other.length || after))
-    return null;
+  const lines = items.length || unsourced || other.length || terms.length;
+  if (!(lines || ratings.length || missing || after)) return null;
   const more = summary.more_conflicts;
   return (
     <section aria-labelledby={head} className="border-t pt-4">
@@ -180,6 +134,13 @@ export function DaySummary(props: {
           </ul>
         </div>
       )}
+      {terms.length > 0 && (
+        <div className="mt-3 grid gap-2">
+          {terms.map((t) => (
+            <TermLine key={t.text + t.url} line={t} />
+          ))}
+        </div>
+      )}
       {(ratings.length > 0 || missing > 0) && (
         <div className="mt-3 grid gap-2">
           <h3 className="text-[13px] font-bold">Published avalanche ratings</h3>
@@ -206,7 +167,7 @@ export function DaySummary(props: {
   );
 }
 
-function Forecast({ url, children }: { url: string; children: React.ReactNode }) {
+export function Forecast({ url, children }: { url: string; children: React.ReactNode }) {
   return (
     <a
       href={url}
@@ -223,7 +184,7 @@ function Forecast({ url, children }: { url: string; children: React.ReactNode })
  * A rating that may not show. The texts are those of the server, and nothing here says
  * the rating. One that may be High has a mark, a frame and the warning in bold.
  */
-function NotShown({ held }: { held: Held }) {
+export function NotShown({ held }: { held: Held }) {
   const source = sourceText(held.source);
   // Most often it is the page of the official forecast, and that link is here already.
   const link = held.source?.url;
@@ -266,7 +227,7 @@ function NotShown({ held }: { held: Held }) {
 }
 
 /** The line of the server and the link, always in sight. No color judges a rating. */
-function CreditLine({ credit }: { credit: Rating["credit"] }) {
+export function CreditLine({ credit }: { credit: Rating["credit"] }) {
   return (
     <div className="text-[13px] leading-snug">
       <p>{credit.line}</p>
@@ -298,7 +259,7 @@ function OtherRating({ rating, names }: { rating: Rating; names: Record<string, 
   );
 }
 
-function Differ() {
+export function Differ() {
   return (
     <span className="mb-1 flex items-center gap-1.5 text-[13px] font-bold text-amber-900">
       <Split aria-hidden="true" className="size-3.5" />

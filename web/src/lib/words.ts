@@ -168,7 +168,7 @@ export function most(rows: Row[]): number | null {
  */
 function over(summary: Summary, now: number): boolean {
   if (summary.good_until) return !(now < Date.parse(summary.good_until));
-  return summary.items.length + (summary.ratings_not_shown ?? []).length > 0;
+  return (summary.items ?? []).length + (summary.ratings_not_shown ?? []).length > 0;
 }
 const fresh = (summary: Summary | null | undefined, now: number): summary is Summary =>
   !!summary && !over(summary, now);
@@ -185,15 +185,39 @@ export const danger = (item: Item) => item.credit !== null || item.kind === "pub
 // Our own sentence about a rating also has to say that it is ours.
 const credited = (item: Item) => !danger(item) || (whole(item.credit) && !!item.credit.ours);
 
+/** High or Extreme, as a word or as a number, in the way of the server. */
+export function soundsHigh(rating: string): boolean {
+  return /\b(high|extreme)\b/i.test(rating) || /(^|[^\d.])[45](?!\d)/.test(rating);
+}
+type Term = { valid_from: string | null; valid_to: string | null } | null | undefined;
+/**
+ * Is a rating outside of its own valid time? This does not hang on the server, because a
+ * page can be old. A time that is missing or that nobody can read hides nothing.
+ */
+export function outOfTerm(term: Term, now: number): "early" | "late" | null {
+  if (now >= Date.parse(term?.valid_to ?? "")) return "late";
+  if (now < Date.parse(term?.valid_from ?? "")) return "early";
+  return null;
+}
+const top = (credit: Partial<Credit> | null | undefined) =>
+  whole(credit) && soundsHigh(credit.rating);
+
 /**
  * The sentences that the page may show now. After good_until a fact is too old. One
- * without a link to its source stays out.
+ * without a link to its source stays out. A High rating is not here: summaryTop has it.
  */
 export function summaryItems(summary: Summary | null | undefined, now: number): Item[] {
   if (!fresh(summary, now)) return [];
-  return summary.items
+  return (summary.items ?? [])
     .filter(credited)
-    .map((item) => ({ ...item, sources: item.sources.filter((s) => secure(s.url)) }))
+    .filter((item) => !danger(item) || !(top(item.credit) || outOfTerm(item.credit, now)))
+    .map((item) => {
+      const sources = (item.sources ?? []).filter((s) => secure(s.url));
+      // The credit of a rating is complete here, and it is a source with a link.
+      if (item.credit && !sources.length)
+        sources.push({ name: item.credit.center, place: "", url: item.credit.url });
+      return { ...item, sources };
+    })
     .filter((item) => item.sources.length > 0);
 }
 
@@ -219,7 +243,7 @@ export function heldWhere(
   row: Pick<NotUsable, "places" | "zone" | "band">,
   names: Record<string, string>,
 ): string {
-  const places = row.places.map((id) => names[id] ?? id).join(", ");
+  const places = (row.places ?? []).map((id) => names[id] ?? id).join(", ");
   const band = row.band && (row.band in BANDS ? bandName(row.band).toLowerCase() : row.band);
   return [places || NO_PLACE, row.zone, band].filter(Boolean).join(", ");
 }
@@ -257,9 +281,14 @@ export function sourceText(source: NotUsable["source"]): string | null {
   );
 }
 
-/** These stand at the top of the page, and with them the text for after their end. */
-export function mayBeHigh(summary: Summary | null | undefined): boolean {
-  return (summary?.ratings_not_usable ?? []).some((row) => row.may_be_high);
+/** Something of this day belongs to the top of the page, and with it the text for after. */
+export function hasTop(summary: Summary | null | undefined): boolean {
+  if (!summary) return false;
+  return (
+    (summary.ratings_not_usable ?? []).some((row) => row.may_be_high) ||
+    (summary.items ?? []).some((item) => danger(item) && credited(item) && top(item.credit)) ||
+    (summary.ratings_not_shown ?? []).some((row) => top(row.credit))
+  );
 }
 /** Ratings that say the same of more than one spot. */
 export type Held = Omit<NotUsable, "places" | "zone" | "band"> & { key: string; where: string[] };
@@ -271,7 +300,9 @@ export function summaryHeld(
 ): { high: Held[]; other: Held[] } {
   const found = new Map<string, Held>();
   for (const row of (fresh(summary, now) && summary.ratings_not_usable) || []) {
-    const { places: _places, zone: _zone, band: _band, ...same } = row;
+    if (outOfTerm(row.source, now)) continue;
+    const { places: _places, zone: _zone, band: _band, ...rest } = row;
+    const same = { ...rest, reasons: row.reasons ?? [] };
     const key = JSON.stringify(same);
     const held = found.get(key) ?? {
       ...same,
@@ -294,7 +325,7 @@ export function summaryAfter(
 ): { text: string; links: string[] } | null {
   const after = summary?.after_good_until;
   if (!summary || !after || !over(summary, now)) return null;
-  return { text: after.text, links: after.official_forecasts.filter(secure) };
+  return { text: after.text, links: (after.official_forecasts ?? []).filter(secure) };
 }
 
 /**
@@ -303,7 +334,9 @@ export function summaryAfter(
  */
 export function summaryUnsourced(summary: Summary | null | undefined, now: number): number {
   if (!fresh(summary, now)) return 0;
-  return summary.items.filter((i) => !danger(i) && !i.sources.some((s) => secure(s.url))).length;
+  return (summary.items ?? []).filter(
+    (item) => !danger(item) && !(item.sources ?? []).some((s) => secure(s.url)),
+  ).length;
 }
 
 export type Rating = {
@@ -314,16 +347,157 @@ export type Rating = {
   credit: Credit;
 };
 /**
- * The published ratings that no sentence shows, and how many the page has to leave out
- * because their credit is not complete. The page says that number.
+ * The published ratings under High that no sentence shows, and how many the page has to
+ * leave out because their credit is not complete. The page says that number.
  */
 export function summaryRatings(
   summary: Summary | null | undefined,
   now: number,
 ): { list: Rating[]; missing: number } {
   if (!fresh(summary, now)) return { list: [], missing: 0 };
-  const all = summary.ratings_not_shown ?? [];
-  const list = all.flatMap((r) => (whole(r.credit) ? [{ ...r, credit: r.credit }] : []));
-  const shown = summaryItems(summary, now).filter(danger).length;
-  return { list, missing: all.length - list.length + summary.items.filter(danger).length - shown };
+  const all = (summary.ratings_not_shown ?? []).flatMap((r) =>
+    whole(r.credit) ? [{ ...r, places: r.places ?? [], credit: r.credit }] : [],
+  );
+  const bare = (summary.items ?? []).filter((item) => danger(item) && !credited(item));
+  return {
+    list: all.filter((r) => !top(r.credit) && !outOfTerm(r.credit, now)),
+    missing: (summary.ratings_not_shown ?? []).length - all.length + bare.length,
+  };
+}
+
+/** A published rating of High or Extreme, with our sentence about it when there is one. */
+export interface Published {
+  key: string;
+  text: string | null;
+  where: string[];
+  conflict: boolean;
+  credit: Credit;
+  /** The sources that are not the page of the credit. */
+  sources: Item["sources"];
+}
+/** The published High ratings that hold now, Extreme first. */
+export function summaryPublished(
+  summary: Summary | null | undefined,
+  now: number,
+  names: Record<string, string>,
+): Published[] {
+  if (!fresh(summary, now)) return [];
+  const found = new Map<string, Published>();
+  for (const item of summary.items ?? []) {
+    const { credit, text } = item;
+    if (!danger(item) || !credited(item) || !credit) continue;
+    if (!top(credit) || outOfTerm(credit, now)) continue;
+    const sources = (item.sources ?? []).filter((x) => secure(x.url) && x.url !== credit.url);
+    const key = JSON.stringify([text, credit]);
+    found.set(key, { key, text, where: [], conflict: item.conflict, credit, sources });
+  }
+  for (const row of summary.ratings_not_shown ?? []) {
+    const { credit } = row;
+    if (!whole(credit) || !top(credit) || outOfTerm(credit, now)) continue;
+    const key = JSON.stringify([!!row.conflict, credit]);
+    const one = found.get(key) ?? {
+      key,
+      text: null,
+      where: [],
+      conflict: !!row.conflict,
+      credit,
+      sources: [],
+    };
+    const where = ratingWhere(row, (row.places ?? []).map((id) => names[id] ?? id)) || NO_PLACE;
+    if (!one.where.includes(where)) one.where.push(where);
+    found.set(key, one);
+  }
+  const first = (p: Published) => (/extreme|5/i.test(p.credit.rating) ? 0 : 1);
+  return [...found.values()].sort((a, b) => first(a) - first(b));
+}
+
+export interface OutOfTerm {
+  text: string;
+  url: string | null;
+}
+/**
+ * One line for each rating that is outside of its own valid time, so that it does not go
+ * without a word. The line never says the rating. Those that are or may be High are apart.
+ */
+export function summaryTerms(
+  summary: Summary | null | undefined,
+  now: number,
+): { high: OutOfTerm[]; other: OutOfTerm[] } {
+  const lines = { high: new Map<string, OutOfTerm>(), other: new Map<string, OutOfTerm>() };
+  if (!fresh(summary, now)) return { high: [], other: [] };
+  const add = (high: boolean, term: Term, url: string | null) => {
+    const out = outOfTerm(term, now);
+    if (!out || !term) return;
+    const at = out === "early" ? term.valid_from : term.valid_to;
+    const verb = out === "early" ? "starts " : "ended ";
+    const text = "An avalanche rating is not shown now. Its valid time " + verb + when(at ?? "") + ".";
+    lines[high ? "high" : "other"].set(text + url, { text, url: secure(url) ? url : null });
+  };
+  for (const { credit } of [
+    ...(summary.items ?? []).filter((item) => danger(item) && credited(item)),
+    ...(summary.ratings_not_shown ?? []).filter((row) => whole(row.credit)),
+  ])
+    if (credit) add(top(credit), credit, credit.url);
+  for (const row of summary.ratings_not_usable ?? [])
+    add(row.may_be_high, row.source, row.official_forecast);
+  return { high: [...lines.high.values()], other: [...lines.other.values()] };
+}
+
+/** All that stands at the top of a screen for one day. */
+export interface Top {
+  published: Published[];
+  possible: Held[];
+  terms: OutOfTerm[];
+  after: { text: string; links: string[] } | null;
+}
+export function summaryTop(
+  summary: Summary | null | undefined,
+  now: number,
+  names: Record<string, string>,
+): Top | null {
+  if (!hasTop(summary)) return null;
+  const made = {
+    published: summaryPublished(summary, now, names),
+    possible: summaryHeld(summary, now, names).high,
+    terms: summaryTerms(summary, now).high,
+    after: summaryAfter(summary, now),
+  };
+  const none = !(made.published.length || made.possible.length || made.terms.length || made.after);
+  return none ? null : made;
+}
+/** Each time at which something of the ratings comes or goes. */
+export function summaryTimes(summary: Summary | null | undefined): number[] {
+  if (!summary) return [];
+  const terms: Term[] = [
+    ...(summary.items ?? []).map((item) => item.credit),
+    ...(summary.ratings_not_shown ?? []).map((row) => row.credit),
+    ...(summary.ratings_not_usable ?? []).map((row) => row.source),
+  ];
+  const all = [summary.good_until, ...terms.flatMap((t) => [t?.valid_from, t?.valid_to])];
+  return all.map((at) => Date.parse(at ?? "")).filter((at) => !Number.isNaN(at));
+}
+
+/** A server that says nothing has no avalanche part. A word that is new here is no "ok". */
+export function avalancheState(data: Results | null): "off" | "ok" | "missing" {
+  const state = data?.avalanche_state;
+  if (state === undefined || state === "off") return "off";
+  return state === "ok" ? "ok" : "missing";
+}
+/** With the part on, a day without a summary has lost its ratings too. */
+export function ratingsMissing(data: Results | null, dates: string[]): boolean {
+  const state = avalancheState(data);
+  if (state !== "ok") return state === "missing";
+  return dates.some((date) => !data?.days.find((d) => d.date === date)?.summary);
+}
+/** The official forecasts that the page knows: of its places, and of the server's texts. */
+export function officialLinks(
+  centers: ({ name: string; url: string } | null)[],
+  data: Results | null,
+): { name: string; url: string }[] {
+  const found = new Map<string, string>();
+  for (const c of centers) if (c && secure(c.url)) found.set(c.url, c.name);
+  for (const day of data?.days ?? [])
+    for (const url of day.summary?.after_good_until?.official_forecasts ?? [])
+      if (secure(url) && !found.has(url)) found.set(url, url.replace(/^https:\/\/(www\.)?/, ""));
+  return [...found].map(([url, name]) => ({ name, url }));
 }

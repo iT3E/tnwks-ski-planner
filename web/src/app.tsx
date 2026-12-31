@@ -2,7 +2,7 @@ import { ChevronRight, Clock, CloudOff, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Credits } from "@/components/credits";
 import { DayPicker } from "@/components/day-picker";
-import { DaySummary, PossibleHighs } from "@/components/day-summary";
+import { DaySummary } from "@/components/day-summary";
 import { MountainView } from "@/components/mountain-view";
 import { PickPanel } from "@/components/pick-panel";
 import { Places } from "@/components/places";
@@ -15,9 +15,20 @@ import { ResortList } from "@/components/resort-list";
 import { useOpened } from "@/components/use-opened";
 import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
+import { Unread, Warnings } from "@/components/warnings";
 import type { Call, Row } from "@/lib/api";
 import { usePlanner } from "@/lib/planner";
-import { ageOf, ago, known, longDay, mayBeHigh, NO_PICK, WORTH_IN } from "@/lib/words";
+import {
+  ageOf,
+  ago,
+  hasTop,
+  known,
+  longDay,
+  NO_PICK,
+  officialLinks,
+  ratingsMissing,
+  WORTH_IN,
+} from "@/lib/words";
 import type { Choice } from "@/scene/scene";
 
 // With no start there is no pick, and the page shows a mountain that has a map.
@@ -61,6 +72,10 @@ export function App() {
     () => ({ ...Object.fromEntries((places?.places ?? []).map((p) => [p.id, p.name])), ...names }),
     [places, names],
   );
+  const links = useMemo(
+    () => officialLinks((places?.places ?? []).map((p) => p.avalanche_center), data),
+    [places, data],
+  );
   const waits = plan.busy && !call;
   const id = waits ? null : shownResort(age === "too_old" ? null : call, rows);
   // The mountain of before stays while the next answer is on its way.
@@ -86,7 +101,7 @@ export function App() {
   };
   // The column scrolls by itself on a desk, and a warning at its top has to be in sight.
   const warn = (date: string | null) => {
-    if (mayBeHigh(data?.days.find((d) => d.date === date)?.summary)) column.current?.scrollTo(0, 0);
+    if (hasTop(data?.days.find((d) => d.date === date)?.summary)) column.current?.scrollTo(0, 0);
   };
   const open = (next: string | null) => {
     setOpened(next);
@@ -100,7 +115,11 @@ export function App() {
         data={places}
         starts={plan.starts}
         now={now}
-        ratings={data?.days ?? []}
+        results={data}
+        failed={plan.failed}
+        since={plan.since}
+        onRetry={plan.retry}
+        links={links}
         names={spots}
         onBack={() => openPlaces(false)}
       />
@@ -128,9 +147,18 @@ export function App() {
       </div>
       <main
         ref={column}
+        data-column
         className="relative z-10 -mt-6 grid content-start gap-5 rounded-t-[1.75rem] bg-background px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] lg:mt-0 lg:h-dvh lg:overflow-y-auto lg:rounded-none lg:border-l lg:px-7 lg:pt-7"
       >
-        <PossibleHighs days={rated} names={spots} now={now} />
+        <Warnings
+          days={rated}
+          names={spots}
+          now={now}
+          missing={ratingsMissing(data, rated.map((d) => d.date))}
+          links={links}
+          data={data}
+        />
+        {plan.since && <Unread since={plan.since} />}
         {data && age === "old" && (
           <Alert className="border-amber-600/30 bg-amber-50 text-amber-950">
             <Clock />

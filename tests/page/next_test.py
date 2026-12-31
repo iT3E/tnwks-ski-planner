@@ -45,6 +45,34 @@ TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio
   .filter(([, w, h]) => w < 43.5 || h < 43.5)"""
 SHEETS = {
     "next-states": [
+        "next-published",
+        "next-high",
+        "next-missing",
+        "next-failed",
+        "next-places-published",
+        "next-places-missing",
+        "next-term",
+        "next-news",
+        "desk-published",
+        "desk-high",
+        "desk-missing",
+        "desk-failed",
+        "desk-places-published",
+        "desk-places-missing",
+        "desk-news",
+        "next-ratings",
+        "next-both",
+        "next-held",
+        "next-after",
+        "next-too-old",
+        "next-places-high",
+        "next-places-after",
+        "desk-places-high",
+        "next-high-opened",
+        "desk-high-opened",
+        "next-high-source",
+    ],
+    "next-faults": [
         "next-no-pick",
         "next-no-map",
         "next-first",
@@ -54,21 +82,12 @@ SHEETS = {
         "next-change",
         "next-places",
         "next-route",
-        "next-ratings",
-        "next-both",
-        "next-high",
-        "next-held",
-        "next-after",
-        "next-too-old",
-        "next-places-high",
-        "next-places-after",
-        "desk-high",
-        "desk-places-high",
-        "next-high-opened",
-        "desk-high-opened",
-        "next-high-source",
+        "next-error",
+        "next-old",
+        "next-zero",
+        "next-flat",
+        "next-slow",
     ],
-    "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": [
         "next-near",
         "next-lift",
@@ -130,17 +149,21 @@ def held_ratings():
     )
 
 
+def term():
+    """The times of a made-up rating that holds now: the tests run on any day."""
+    now = datetime.now(UTC)
+    times = {"issued_at": -2, "valid_from": -2, "valid_to": 20}
+    return {key: zulu(now + timedelta(hours=hours)) for key, hours in times.items()}
+
+
 def published(rating, zone):
     line = f"Source: Example Avalanche Center. Published rating: {rating}. Issued 6:00 PM."
     credit = {
         "center": "Example Avalanche Center",
         "rating": rating,
-        "issued_at": "2027-01-05T02:00:00Z",
-        "valid_from": "2027-01-05T02:00:00Z",
-        "valid_to": "2027-01-06T02:00:00Z",
         "url": "https://example.org/forecast",
         "line": line,
-    }
+    } | term()
     row = {"places": ["q"], "zone": zone, "band": "near_treeline"}
     return row | {"conflict": False, "credit": credit}
 
@@ -497,12 +520,9 @@ class NextPage(unittest.TestCase):
             return {
                 "center": "Example Avalanche Center",
                 "rating": rating,
-                "issued_at": "2027-01-05T02:00:00Z",
-                "valid_from": "2027-01-05T02:00:00Z",
-                "valid_to": "2027-01-06T02:00:00Z",
                 "url": "https://example.org/forecast",
                 "line": line,
-            }
+            } | term()
 
         def sentence(text, credit):
             url = "https://example.org/forecast"
@@ -567,7 +587,16 @@ class NextPage(unittest.TestCase):
         expect(part.get_by_text("2 published ratings are not shown")).to_be_visible()
         self.clean()
 
-    def with_ratings(self, change=lambda made: None, too_old=False, until=None, on=True, **options):
+    def with_ratings(
+        self,
+        change=lambda made: None,
+        too_old=False,
+        until=None,
+        on=True,
+        state="ok",
+        script="",
+        **options,
+    ):
         """The page with the ratings of held_ratings() on one day."""
         made = held_ratings()
         self.assertEqual(
@@ -575,15 +604,23 @@ class NextPage(unittest.TestCase):
         )
         fields = ("items", "ratings_not_shown", "ratings_not_usable", "after_good_until")
         made = {key: made[key] for key in (*fields, "places_not_shown")}
+        for row in made["ratings_not_usable"]:
+            if row["source"]:
+                row["source"] |= term()
         change(made)
         until = until or datetime.now(UTC) + timedelta(hours=9)
 
-        self.on = on
+        self.on, self.down, self.reads = on, False, 0
 
         def results(route):
+            self.reads += 1
+            if self.down:
+                return route.fulfill(status=503, json={})
             data = route.fetch().json()
             if not self.on:
                 return route.fulfill(json=data)
+            if state != "absent":
+                data["avalanche_state"] = state
             if too_old:
                 data["run_at"] = zulu(datetime.now(UTC) - timedelta(hours=30))
             for day in data["days"]:
@@ -618,6 +655,8 @@ class NextPage(unittest.TestCase):
 
         def before(page):
             page.clock.install()
+            if script:
+                page.add_init_script(script)
             page.route("**/api/results", results)
             page.route("**/api/places", places)
             page.route("**/api/place-drives", drives)
@@ -690,8 +729,12 @@ class NextPage(unittest.TestCase):
                 box = high.bounding_box()
                 self.assertLess(box["y"] + box["height"], pick.bounding_box()["y"])
                 self.assertEqual(
-                    self.headings(page)[:2],
-                    ["H2 Avalanche danger: read this first", "H1 Crystal Mountain"],
+                    self.headings(page)[:3],
+                    [
+                        "H2 Avalanche danger: read this first",
+                        "H3 Not clear: a rating that we could not use",
+                        "H1 Crystal Mountain",
+                    ],
                 )
                 self.shot(page, name)
                 # With the keys: from the days to the first link, the second, and the pick.
@@ -840,10 +883,11 @@ class NextPage(unittest.TestCase):
                 expect(day).to_be_focused()
                 order = self.headings(page)
                 self.assertEqual(
-                    order[:3],
+                    order[:4],
                     [
                         "H1 Backcountry weather",
                         "H2 Avalanche danger: read this first",
+                        "H3 Not clear: a rating that we could not use",
                         next(h for h in order if "Example Place 1" in h),
                     ],
                 )
@@ -876,9 +920,11 @@ class NextPage(unittest.TestCase):
                 expect(held).to_be_focused()
                 held.evaluate("(e) => { window.held = e; }")
                 self.on = True
+                # The page stays in sight, and its own clock reads again.
                 page.clock.fast_forward("00:11:00")
-                page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
                 expect(self.high(page)).to_be_visible()
+                spoken = page.locator("[aria-live=polite][data-news]")
+                expect(spoken).to_have_text("Avalanche warning at the top of this page")
                 expect(held).to_be_focused()
                 self.assertTrue(page.evaluate("document.activeElement === window.held"))
                 self.clean()
@@ -955,6 +1001,304 @@ class NextPage(unittest.TestCase):
         expect(page.get_by_text("Example line")).to_have_count(0)
         self.open_a_resort(page)
         expect(part).to_have_count(0)
+        self.clean()
+
+    def one_published(self, made):
+        """A sentence of the server about a made-up High, and one in the list."""
+        text = "Example Avalanche Center published High for Example Place 2."
+        url = "https://example.org/forecast"
+        credit = published("High", "")["credit"] | {"ours": "This sentence is ours."}
+        source = {"name": "Example Avalanche Center", "place": "q", "url": url}
+        item = {"kind": "published_danger", "conflict": False, "places": ["q"]}
+        made["items"] = [item | {"text": text, "sources": [source], "credit": credit}]
+        made["ratings_not_shown"] = [
+            published("Extreme", "Example Zone 5"),
+            published("Example rating A", "Example Zone 6"),
+        ]
+        made["ratings_not_usable"] = made["ratings_not_usable"][:1]
+
+    def test_3n_a_published_high_is_at_the_top_of_both_screens(self):
+        for size, kind in ((PHONE, "next"), (DESK, "desk")):
+            with self.subTest(kind):
+                page, part = self.with_ratings(self.one_published, size=size)
+                for screen in ("published", "places-published"):
+                    if screen == "places-published":
+                        page.get_by_role("button", name="Backcountry weather").click()
+                        expect(self.high(page)).to_have_count(0)
+                        day = page.get_by_role("radio", name="Tuesday, January 5")
+                        day.scroll_into_view_if_needed()
+                        day.click()
+                    high = self.high(page)
+                    expect(high).to_have_count(1)
+                    # The two kinds have their own heads, and the published ones are first.
+                    heads = high.get_by_role("heading", level=3)
+                    expect(heads).to_have_text(
+                        [
+                            "Published by the avalanche center",
+                            "Not clear: a rating that we could not use",
+                        ]
+                    )
+                    cards = high.locator("ul:not(ul ul) > li")
+                    expect(cards).to_have_count(3)
+                    expect(cards.nth(0)).to_contain_text("Published rating: Extreme")
+                    expect(cards.nth(0)).to_contain_text("Example Zone 5, near treeline")
+                    expect(cards.nth(1)).to_contain_text("Published rating: High")
+                    expect(cards.nth(1)).to_contain_text("published High for Example Place 2.")
+                    expect(cards.nth(1)).to_contain_text("This sentence is ours.")
+                    expect(cards.nth(2)).to_contain_text("newer or higher rating")
+                    self.assertNotRegex(cards.nth(2).inner_text(), RATING_WORDS)
+                    for card in (0, 1):
+                        credit = cards.nth(card).get_by_text("Source: Example Avalanche Center.")
+                        expect(credit).to_be_visible()
+                        link = cards.nth(card).get_by_role("link")
+                        expect(link).to_have_attribute("href", "https://example.org/forecast")
+                    self.assertEqual(page.evaluate("scrollY"), 0)
+                    first = cards.nth(0).get_by_text("Published rating").first.bounding_box()
+                    self.assertLess(first["y"] + first["height"], page.viewport_size["height"])
+                    if screen == "published":
+                        pick = page.get_by_role("heading", level=1).bounding_box()
+                        box = high.bounding_box()
+                        self.assertLess(box["y"] + box["height"], pick["y"])
+                        # Not a second time in the summary, which keeps the other rating.
+                        expect(page.get_by_text("Published rating: High")).to_have_count(2)
+                        expect(part.get_by_text("Example rating A").first).to_be_visible()
+                        expect(part.get_by_text(re.compile("High|Extreme"))).to_have_count(0)
+                    else:
+                        card = page.get_by_role("article").first.bounding_box()
+                        box = high.bounding_box()
+                        self.assertLess(box["y"] + box["height"], card["y"])
+                    self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+                    self.shot(page, f"{kind}-{screen}")
+                page.clock.fast_forward("10:00:00")
+                self.over(page)
+                self.clean()
+
+    def test_3o_a_rating_has_its_own_start_and_end(self):
+        def at(minutes):
+            return zulu(datetime.now(UTC) + timedelta(minutes=minutes))
+
+        def terms(made):
+            made["items"] = None
+            made["ratings_not_usable"] = []
+            ends, starts = published("High", "Example Zone 5"), published("High", "Example Zone 6")
+            low = published("Example rating A", "Example Zone 7")
+            ends["credit"]["valid_to"] = low["credit"]["valid_to"] = at(30)
+            starts["credit"]["valid_from"] = at(60)
+            made["ratings_not_shown"] = [ends, starts, low]
+
+        page, part = self.with_ratings(terms)
+        high = self.high(page)
+        starts = high.get_by_text("An avalanche rating is not shown now. Its valid time starts")
+        ended = high.get_by_text("An avalanche rating is not shown now. Its valid time ended")
+        expect(high.get_by_text("Example Zone 5, near treeline")).to_be_visible()
+        expect(page.get_by_text("Example Zone 6")).to_have_count(0)
+        expect(starts).to_be_visible()
+        expect(ended).to_have_count(0)
+        expect(part.get_by_text("Example rating A").first).to_be_visible()
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        self.shot(page, "next-term")
+        # No new answer: the page looks at the times by itself.
+        self.down = True
+        page.clock.fast_forward("00:31:00")
+        expect(page.get_by_text("Example Zone 5")).to_have_count(0)
+        expect(ended).to_be_visible()
+        expect(starts).to_be_visible()
+        expect(page.get_by_text("Example rating A")).to_have_count(0)
+        expect(part.get_by_text("Its valid time ended")).to_be_visible()
+        page.clock.fast_forward("00:30:00")
+        expect(high.get_by_text("Example Zone 6, near treeline")).to_be_visible()
+        expect(starts).to_have_count(0)
+        self.clean(["503"])
+
+    def test_3p_the_avalanche_information_is_missing(self):
+        name = "The avalanche information could not be loaded"
+
+        def nothing(made):
+            made |= {"items": [], "ratings_not_shown": [], "ratings_not_usable": []}
+            made["after_good_until"] = None
+
+        for size, kind in ((PHONE, "next"), (DESK, "desk")):
+            for state in ("missing", "a_new_word"):
+                with self.subTest(kind=kind, state=state):
+                    page, _ = self.with_ratings(nothing, size=size, state=state)
+                    box = page.get_by_role("region", name=name)
+                    expect(box).to_be_visible()
+                    link = box.get_by_role("link", name="Official forecast: Example Avalanche")
+                    expect(link).to_have_count(1)
+                    expect(link).to_have_attribute("href", LINK)
+                    pick = page.get_by_role("heading", level=1)
+                    self.assertLess(box.bounding_box()["y"], pick.bounding_box()["y"])
+                    self.assertNotRegex(box.inner_text(), RATING_WORDS)
+                    self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+                    if state == "missing":
+                        self.shot(page, f"{kind}-missing")
+                    page.get_by_role("button", name="Backcountry weather").click()
+                    expect(pick).to_be_focused()
+                    expect(box).to_be_visible()
+                    expect(link).to_have_count(1)
+                    card = page.get_by_role("article").first
+                    self.assertLess(box.bounding_box()["y"], card.bounding_box()["y"])
+                    if state == "missing":
+                        self.shot(page, f"{kind}-places-missing")
+                    self.clean()
+
+        for state in ("off", "absent", "ok"):
+            with self.subTest(state=state):
+                page, _ = self.with_ratings(nothing, state=state)
+                words = re.compile("avalanche", re.I)
+                expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
+                expect(page.get_by_text(words)).to_have_count(0)
+                page.get_by_role("button", name="Backcountry weather").click()
+                expect(page.get_by_role("article")).to_have_count(2)
+                expect(page.get_by_role("region", name=name)).to_have_count(0)
+                self.clean()
+
+        # The part is on, and the summary of the day could not be made.
+        def no_summary(route):
+            data = route.fetch().json() | {"avalanche_state": "ok"}
+            for day in data["days"]:
+                if day["date"] == SNOWY:
+                    day["summary"] = None
+            route.fulfill(json=data)
+
+        page = self.open(
+            query="?detail=flat", before=lambda p: p.route("**/api/results", no_summary)
+        )
+        self.day(page, DRY)
+        box = page.get_by_role("region", name=name)
+        expect(box).to_have_count(0)
+        self.day(page, SNOWY)
+        expect(box).to_be_visible()
+        # No list of places and no link of the server: the text is still there.
+        expect(box.get_by_role("link")).to_have_count(0)
+        self.clean()
+
+    def test_3q_the_results_fail_and_the_places_load(self):
+        for size, name in ((PHONE, "next-failed"), (DESK, "desk-failed")):
+            with self.subTest(name):
+                page, _ = self.with_ratings(on=False, size=size)
+                self.down = True
+                page.goto(self.at + "/next/?detail=flat&again=1#places")
+                box = page.get_by_role("alert")
+                expect(box).to_contain_text("Today's results could not be loaded")
+                expect(box).to_contain_text("Something can be missing on this screen.")
+                expect(page.get_by_role("article")).to_have_count(2)
+                self.assertLess(
+                    box.bounding_box()["y"],
+                    page.get_by_role("article").first.bounding_box()["y"],
+                )
+                self.assertNotRegex(box.inner_text(), re.compile("avalanche|danger|rating", re.I))
+                self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+                self.shot(page, name)
+                self.down, self.on = False, True
+                box.get_by_role("button", name="Try again").click()
+                expect(box).to_have_count(0)
+                page.get_by_role("radio", name="Tuesday, January 5").click()
+                expect(self.high(page)).to_be_visible()
+                self.clean(["503"])
+
+    def minutes(self, page, count):
+        """Each minute of the page's clock by itself, with time for the server to answer."""
+        for _ in range(count):
+            before = self.reads
+            page.clock.fast_forward("01:00")
+            page.wait_for_timeout(60)
+            if self.reads != before:
+                page.wait_for_timeout(700)
+
+    def test_3r_a_page_that_stays_in_sight_reads_again(self):
+        """No event of a wake-up here: only the clock goes on."""
+        page, _ = self.with_ratings(on=False)
+        expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
+        self.assertEqual(self.reads, 1)
+        self.on = True
+        self.minutes(page, 9)
+        self.assertEqual(self.reads, 1)
+        expect(self.high(page)).to_have_count(0)
+        self.minutes(page, 3)
+        self.assertEqual(self.reads, 2)
+        expect(self.high(page)).to_be_visible()
+        old = page.get_by_text("We could not load new results")
+        expect(old).to_have_count(0)
+        # The server goes away. The page asks seldom, and says that nothing new came.
+        self.down = True
+        self.minutes(page, 40)
+        self.assertGreater(self.reads, 4)
+        self.assertLess(self.reads, 9)
+        expect(self.high(page)).to_be_visible()
+        expect(old).to_be_visible()
+        page.get_by_role("button", name="Backcountry weather").click()
+        expect(old).to_be_visible()
+        # The reads that failed did not make the ratings new: their end stays.
+        page.clock.fast_forward("09:00:00")
+        page.get_by_role("radio", name="Tuesday, January 5").click()
+        self.over(page)
+        self.down = False
+        self.minutes(page, 12)
+        expect(old).to_have_count(0)
+        self.clean(["503"])
+
+    def test_3s_a_new_warning_while_somebody_reads_below(self):
+        # The second time as in a browser that does not hold the page in its place.
+        no_anchor = """const real = CSS.supports.bind(CSS);
+        CSS.supports = (...a) => a[0] !== "overflow-anchor" && real(...a);
+        addEventListener("DOMContentLoaded", () => {
+          const s = document.createElement("style");
+          s.textContent = "* { overflow-anchor: none !important }";
+          document.head.append(s);
+        });"""
+        for size, name in ((PHONE, "next-news"), (DESK, "desk-news")):
+            for script in ("", no_anchor):
+                with self.subTest(name=name, anchor=not script):
+                    page, _ = self.with_ratings(on=False, size=size, script=script)
+                    section = page.get_by_role("region", name="All resorts")
+                    row = section.get_by_role("listitem").nth(3)
+                    row.evaluate("(e) => e.scrollIntoView({ block: 'center' })")
+                    page.wait_for_timeout(500)
+                    held = row.get_by_role("button")
+                    held.evaluate("(e) => e.focus({ preventScroll: true })")
+                    before = row.bounding_box()["y"]
+                    self.on = True
+                    page.clock.fast_forward("00:11:00")
+                    high = self.high(page)
+                    expect(high).to_have_count(1)
+                    button = page.get_by_role("button", name="Avalanche warning")
+                    expect(button).to_be_visible()
+                    # Nothing moved under the finger, and the focus stays.
+                    self.assertAlmostEqual(row.bounding_box()["y"], before, delta=1.5)
+                    expect(held).to_be_focused()
+                    expect(high).not_to_be_in_viewport()
+                    spoken = page.locator("[aria-live=polite][data-news]")
+                    expect(spoken).to_have_text("Avalanche warning at the top of this page")
+                    self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+                    if not script:
+                        self.shot(page, name)
+                    button.click()
+                    head = high.get_by_role("heading", level=2)
+                    expect(head).to_be_in_viewport()
+                    expect(head).to_be_focused()
+                    expect(button).to_have_count(0)
+                    # The same warning in a later answer is not new.
+                    row.evaluate("(e) => e.scrollIntoView({ block: 'center' })")
+                    page.clock.fast_forward("00:11:00")
+                    page.wait_for_timeout(900)
+                    expect(high).to_have_count(1)
+                    expect(button).to_have_count(0)
+                    self.clean()
+
+    def test_3t_a_row_with_missing_parts(self):
+        def bare(made):
+            row = made["ratings_not_usable"][0]
+            del row["reasons"], row["places"]
+            rating = published("High", "Example Zone 5")
+            del rating["places"]
+            made["ratings_not_usable"], made["ratings_not_shown"] = [row], [rating]
+
+        page, _ = self.with_ratings(bare)
+        high = self.high(page)
+        expect(high.get_by_text("Example Zone 5, near treeline")).to_be_visible()
+        expect(high.get_by_text(re.compile("^Place not known, Example Zone"))).to_be_visible()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
         self.clean()
 
     def test_4_loading_and_errors(self):

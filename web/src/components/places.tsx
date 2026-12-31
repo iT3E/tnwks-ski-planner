@@ -1,10 +1,10 @@
 import { ArrowLeft, Clock, CloudOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { PossibleHighs } from "@/components/day-summary";
 import { Lines, Out, Reason, Soft } from "@/components/detail";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Unread, Warnings } from "@/components/warnings";
 import { CENTERS, type Results, type Start } from "@/lib/api";
 import {
   askPlaceDrives,
@@ -21,7 +21,7 @@ import {
   weatherRows,
   yearlyText,
 } from "@/lib/places";
-import { ago, CENTER_NAMES, clock, dayNumber, feet, inches, longDay, mayBeHigh, weekday } from "@/lib/words";
+import { ago, CENTER_NAMES, clock, dayNumber, feet, hasTop, inches, longDay, ratingsMissing, weekday } from "@/lib/words";
 
 /** The drives of this day. Null while they are on their way, and when there are none. */
 function useDrives(run: string, day: string | null, starts: Start[]) {
@@ -232,8 +232,13 @@ export function Places(props: {
   data: PlacesData;
   starts: Start[];
   now: number;
-  /** The results that the page has, for the ratings that may be High. */
-  ratings: Results["days"];
+  /** The results that the page has, for the avalanche warnings. */
+  results: Results | null;
+  /** They could not be loaded, or they are from this time and no new ones came. */
+  failed: boolean;
+  since: number | null;
+  onRetry(): void;
+  links: { name: string; url: string }[];
   names: Record<string, string>;
   onBack(): void;
 }) {
@@ -244,13 +249,14 @@ export function Places(props: {
   const hours = (now - Date.parse(data.run_at)) / 3600000;
   const tooOld = !(hours <= data.too_old_after_hours);
   const { drives, failed } = useDrives(data.run_at, tooOld ? null : day, starts);
+  const ratings = props.results?.days ?? [];
   const choose = (next: string) => {
     // The warning comes in above the days, so the top has to be in sight.
-    if (mayBeHigh(props.ratings.find((d) => d.date === next)?.summary)) scrollTo(0, 0);
+    if (hasTop(ratings.find((d) => d.date === next)?.summary)) scrollTo(0, 0);
     setDay(next);
   };
   // With no day to choose, each day has its ratings.
-  const rated = props.ratings.filter((d) => tooOld || !day || d.date === day);
+  const rated = ratings.filter((d) => tooOld || !day || d.date === day);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     scrollTo(0, 0);
@@ -284,9 +290,20 @@ export function Places(props: {
             Test version
           </Badge>
         </div>
-        <div className="mt-4 grid gap-5 empty:hidden">
-          <PossibleHighs days={rated} names={props.names} now={now} />
-        </div>
+        <Warnings
+          className="mt-4"
+          days={rated}
+          names={props.names}
+          now={now}
+          missing={ratingsMissing(props.results, tooOld || !day ? [] : [day])}
+          links={props.links}
+          data={props.results}
+        />
+        {(props.failed || props.since) && (
+          <div className="mt-4">
+            <Unread since={props.since} onRetry={props.failed ? props.onRetry : undefined} />
+          </div>
+        )}
         <p className="mt-3 text-base font-bold">{data.call}</p>
         <ul className="mt-2 grid list-disc gap-1 pl-5 text-sm leading-snug text-muted-foreground">
           {data.notice.map((t) => (

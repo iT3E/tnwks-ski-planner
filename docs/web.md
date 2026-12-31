@@ -28,24 +28,49 @@ sentence, or in the list of `ratings_not_shown` under the sentences, also when t
 no sentence. A rating whose credit is not complete is not shown, and the page says how
 many these are.
 
-The ratings of `ratings_not_usable` are on the page too, without a tap. Those that may be
-High are at the top of the column, above the pick, and at the top of the backcountry
-screen for the day that is chosen there. They stand in a frame with a mark, and not a
-second time in the summary. A warning that comes in later does not move the focus. The
-other ratings are below the sentences. Each has the texts of the server: the warning,
-"No call today", the reasons, and the link to the official forecast. The page never says
-the rating there. Rows that say the same are one row with all of their places. A rating
-with no place says "Place not known". The source of a possible High stays when one of its
-times is missing, and the page says which time is not known.
+Some things stand at the top of the column, above the pick, and at the top of the
+backcountry screen for the day that is chosen there. They are not a second time in the
+summary, and the two kinds have their own head:
 
-An open resort takes the place of the weather in the summary. The avalanche ratings stay:
-the possible High at the top, and each other rating under the resort.
+- **Published**: a rating of High or Extreme that counts, with the line and the link of its
+  credit, and our sentence when there is one. The page reads this from `credit.rating` in
+  the same way as `sounds_high` in `backcountry/danger.py`.
+- **Not clear**: a row of `ratings_not_usable` that may be High, with the texts of the
+  server: the warning, "No call today", the reasons, and the link to the official forecast.
+  The page never says the rating there.
+
+The other rows of `ratings_not_usable` are below the sentences, without a tap. Rows that
+are the same in everything are one row with all of their places. A rating with no place says
+"Place not known". The source of a possible High stays when one of its times is missing, and
+the page says which time is not known.
+
+An open resort takes the place of the weather in the summary. The avalanche ratings stay.
+A warning that comes in later does not move the focus or the text that a person reads. A
+screen reader says it, and a person who has scrolled down gets a button to the top.
 
 At `good_until` the sentences and the ratings go away, also in a page that stays open or
-on a device that slept. The page then shows `after_good_until` in the place of the
-possible High, or else in the summary, and nothing when it is `null`. When the weather is
-too old to show, the ratings of each day are still there, because they have their own
+on a device that slept. The page then shows `after_good_until` at the top or in the
+summary, where the ratings were, and nothing when it is `null`. An end that nobody can read
+is over. Each rating also has its own times: the page hides it before `valid_from` and from
+`valid_to` on, and one line says that a rating is not shown and since when. When the weather
+is too old to show, the ratings of each day are still there, because they have their own
 times.
+
+`avalanche_state` in the results says if the part is on:
+
+| Value | On the new page |
+|---|---|
+| no field, `"off"` | Nothing |
+| `"ok"` | The ratings. A day with no `summary` is as `"missing"` |
+| `"missing"`, or a value that the page does not know | A box at the top of both screens: the information could not be loaded, with the links to the official forecasts that the page has |
+
+The old page has no ratings. With the part on it has one line that says so, with a link to
+the new page.
+
+The new page reads the results again when it is in sight and the last read is over 10
+minutes old. After a read that failed it waits 1 minute, then 2, 4 and 8, and then 10. The
+results of before stay with their own times, and the page says from when they are. With no
+results at all, the backcountry screen says that something can be missing there.
 
 ## Where the results come from
 

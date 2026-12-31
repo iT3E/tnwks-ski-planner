@@ -1,7 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Call, Report, Results, Summary } from "./api.ts";
-import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, mayBeHigh, most, noneOpen, ratingWhere, removedText, sourceText, standing, summaryAfter, summaryHeld, summaryItems, summaryRatings, summaryUnsourced, unnamedRuns } from "./words.ts";
+import {
+  ageOf,
+  avalancheState,
+  confidenceText,
+  duration,
+  hasTop,
+  inches,
+  liftsOpen,
+  longDay,
+  most,
+  noneOpen,
+  officialLinks,
+  outOfTerm,
+  ratingsMissing,
+  ratingWhere,
+  removedText,
+  soundsHigh,
+  sourceText,
+  standing,
+  summaryAfter,
+  summaryHeld,
+  summaryItems,
+  summaryPublished,
+  summaryRatings,
+  summaryTerms,
+  summaryTimes,
+  summaryTop,
+  summaryUnsourced,
+  unnamedRuns,
+} from "./words.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const report = (fields: Report["fields"]): Report => ({ state: "read", url: "https://example.org/", fields });
@@ -206,8 +235,8 @@ test("the ratings that may not show come with their reasons, the possible High f
   assert.deepEqual(summaryHeld(off, NOW, names), { high: [], other: [] });
   assert.equal(summaryAfter(off, NOW + 1000), null);
   assert.equal(summaryAfter(null, NOW), null);
-  assert.deepEqual([made({}), off, null].map(mayBeHigh), [true, false, false]);
-  assert.equal(mayBeHigh(made({ ratings_not_usable: [{ ...row, may_be_high: false }] })), false);
+  assert.deepEqual([made({}), off, null].map(hasTop), [true, false, false]);
+  assert.equal(hasTop(made({ ratings_not_usable: [{ ...row, may_be_high: false }] })), false);
 });
 
 test("the source of a possible High stays when a part of it is not known", () => {
@@ -241,4 +270,206 @@ test("the source of a possible High stays when a part of it is not known", () =>
     "Source: name not known. Issue time not known. Valid time not known. Read time not known.",
   );
   assert.equal(sourceText(null), null);
+});
+
+const CREDIT = {
+  center: "Example Avalanche Center",
+  rating: "High",
+  issued_at: "2027-01-05T02:00:00Z",
+  valid_from: "2027-01-05T02:00:00Z",
+  valid_to: "2027-01-06T02:00:00Z",
+  url: "https://example.org/forecast",
+  line: "Source: Example Avalanche Center.",
+};
+const HELD = {
+  places: ["p-1"],
+  zone: "Zone 1",
+  band: "below_treeline",
+  may_be_high: true,
+  text: "A warning.",
+  call: "No call today",
+  reasons: [{ code: "a", text: "A reason." }],
+  official_forecast: "https://example.org/forecast",
+  source: null as object | null,
+};
+const made = (change: object) =>
+  ({
+    label: "Automatic summary",
+    good_until: "2027-01-05T20:00:00Z",
+    more_conflicts: 0,
+    items: [],
+    after_good_until: { text: "Out of date.", official_forecasts: ["https://example.org/forecast"] },
+    ...change,
+  }) as unknown as Summary;
+const row = (change: object = {}, more: object = {}) => ({
+  places: ["p-1"],
+  zone: "Zone 1",
+  band: null,
+  conflict: false,
+  credit: { ...CREDIT, ...change },
+  ...more,
+});
+
+test("a published High is at the top, and nowhere a second time", () => {
+  const high = ["High", "high", "Extreme", "4 - High", "5", "4.0"];
+  const under = ["Low", "Moderate", "Considerable", "No rating", "Higher ground", "14", "0.4", ""];
+  assert.deepEqual(high.map(soundsHigh), high.map(() => true));
+  assert.deepEqual(under.map(soundsHigh), under.map(() => false));
+
+  const ours = { ...CREDIT, ours: "This sentence is ours." };
+  const item = { kind: "published_danger", text: "One.", conflict: true, sources: [], credit: ours };
+  const all = made({
+    items: [item, { ...item, text: "Two.", credit: { ...ours, rating: "Low" } }],
+    ratings_not_shown: [
+      row({}, { zone: "Zone 2" }),
+      row({}, { zone: "Zone 3", places: undefined }),
+      row({ rating: "Extreme" }),
+      row({ rating: "Low" }),
+      row({ line: "" }),
+    ],
+  });
+  const found = summaryPublished(all, NOW, { "p-1": "Example Place" });
+  // Extreme first. Rows with the same credit are one, with all of their spots.
+  assert.deepEqual(found.map((p) => [p.credit.rating, p.text, p.where, p.conflict]), [
+    ["Extreme", null, ["Zone 1, Example Place"], false],
+    ["High", "One.", [], true],
+    ["High", null, ["Zone 2, Example Place", "Zone 3"], false],
+  ]);
+  assert.deepEqual(summaryItems(all, NOW).map((i) => i.text), ["Two."]);
+  assert.deepEqual(summaryRatings(all, NOW).list.map((r) => r.credit.rating), ["Low"]);
+  assert.equal(summaryRatings(all, NOW).missing, 1);
+  assert.equal(hasTop(all), true);
+  assert.equal(hasTop(made({ ratings_not_shown: [row({ rating: "Low" })] })), false);
+  // After the end only the text for that time is there.
+  const later = Date.parse("2027-01-05T20:00:00Z");
+  assert.deepEqual(summaryTop(all, later, {}), {
+    published: [],
+    possible: [],
+    terms: [],
+    after: { text: "Out of date.", links: ["https://example.org/forecast"] },
+  });
+});
+
+test("a rating is over at its own end and hidden before its own start", () => {
+  const term = { valid_from: "2027-01-05T10:00:00Z", valid_to: "2027-01-05T18:00:00Z" };
+  const at = (iso: string) => outOfTerm(term, Date.parse("2027-01-05T" + iso + "Z"));
+  assert.deepEqual(
+    ["09:59:59", "10:00:00", "17:59:59", "18:00:00"].map(at),
+    ["early", null, null, "late"],
+  );
+  // A time that nobody can read hides nothing.
+  for (const bad of [null, undefined, {}, { valid_from: null, valid_to: "" }, { valid_from: "x", valid_to: "y" }])
+    assert.equal(outOfTerm(bad as null, NOW), null);
+
+  for (const [change, words] of [
+    [{ valid_to: "2027-01-05T15:00:00Z" }, "ended 7:00 AM Tuesday, January 5."],
+    [{ valid_from: "2027-01-05T15:00:01Z" }, "starts 7:00 AM Tuesday, January 5."],
+  ] as const) {
+    const source = { ...CREDIT, read_at: null, ...change };
+    const all = made({
+      items: [
+        { kind: "published_danger", text: "One.", conflict: false, sources: [], credit: { ...source, ours: "Ours." } },
+      ],
+      ratings_not_shown: [row(change), row({ rating: "Low", ...change })],
+      ratings_not_usable: [{ ...HELD, source }, { ...HELD, may_be_high: false, source }],
+    });
+    const top = summaryTop(all, NOW, {});
+    assert.deepEqual([top?.published, top?.possible, top?.after], [[], [], null]);
+    // It does not go without a word, and the line does not say the rating.
+    const line = {
+      text: "An avalanche rating is not shown now. Its valid time " + words,
+      url: "https://example.org/forecast",
+    };
+    assert.deepEqual(summaryTerms(all, NOW), { high: [line], other: [line] });
+    assert.deepEqual(summaryItems(all, NOW), []);
+    assert.deepEqual(summaryRatings(all, NOW), { list: [], missing: 0 });
+    assert.deepEqual(summaryHeld(all, NOW, {}), { high: [], other: [] });
+    assert.ok(summaryTimes(all).includes(Date.parse(Object.values(change)[0] ?? "")));
+  }
+  assert.deepEqual(summaryTimes(made({ good_until: "x", ratings_not_shown: [row({ valid_to: "x", valid_from: "x" })] })), []);
+});
+
+test("an end that nobody can read counts as over", () => {
+  const all = (good_until: string) =>
+    made({ good_until, ratings_not_shown: [row()], ratings_not_usable: [HELD] });
+  assert.equal(summaryTop(all("2027-01-05T20:00:00Z"), NOW, {})?.after, null);
+  for (const bad of ["x", "2027-13-45T99:00:00Z", "soon"]) {
+    const top = summaryTop(all(bad), NOW, {});
+    assert.deepEqual([top?.published, top?.possible, top?.after?.text], [[], [], "Out of date."], bad);
+    assert.deepEqual(summaryRatings(all(bad), NOW).list, [], bad);
+  }
+});
+
+test("only rows that are the same in everything are one row", () => {
+  const source = { ...CREDIT, rating: undefined, line: undefined, read_at: "2027-01-05T03:00:00Z" };
+  const first = { ...HELD, source };
+  const count = (other: object) => {
+    const { high, other: rest } = summaryHeld(made({ ratings_not_usable: [first, other] }), NOW, {});
+    return high.length + rest.length;
+  };
+  assert.equal(count({ ...first, zone: "Zone 2", band: null, places: ["p-2"] }), 1);
+  for (const change of [
+    { may_be_high: false },
+    { text: "Another warning." },
+    { call: "Another call" },
+    { reasons: [] },
+    { reasons: [{ code: "b", text: "A reason." }] },
+    { reasons: [{ code: "a", text: "Another reason." }] },
+    { official_forecast: "https://example.org/another" },
+    { source: null },
+    { source: { ...source, center: "Another Center" } },
+    { source: { ...source, issued_at: "2027-01-05T02:30:00Z" } },
+    { source: { ...source, valid_from: "2027-01-05T02:30:00Z" } },
+    { source: { ...source, valid_to: "2027-01-06T02:30:00Z" } },
+    { source: { ...source, read_at: "2027-01-05T03:30:00Z" } },
+    { source: { ...source, url: "https://example.org/another" } },
+  ])
+    assert.equal(count({ ...first, ...change }), 2, JSON.stringify(change));
+});
+
+test("a row with a part that is not there does not break the page", () => {
+  const { places: _p, reasons: _r, ...bare } = HELD;
+  const all = made({
+    items: undefined,
+    ratings_not_usable: [bare, { ...bare, places: null, reasons: null, zone: null, band: null }],
+    ratings_not_shown: [{ credit: CREDIT }, { credit: null }],
+    after_good_until: { text: "Out of date." },
+  });
+  const top = summaryTop(all, NOW, {});
+  assert.deepEqual(top?.possible.map((h) => [h.where, h.reasons]), [
+    [["Place not known, Zone 1, below treeline", "Place not known"], []],
+  ]);
+  assert.deepEqual(top?.published.map((p) => p.where), [["Place not known"]]);
+  assert.equal(summaryRatings(all, NOW).missing, 1);
+  assert.equal(summaryUnsourced(all, NOW), 0);
+  assert.deepEqual(summaryAfter(all, NOW + 1e9)?.links, []);
+});
+
+test("the state of the avalanche part", () => {
+  const data = (state: unknown, summary: Summary | null = made({})) =>
+    ({ avalanche_state: state, days: [{ date: "a", resorts: [], summary }] }) as unknown as Results;
+  assert.deepEqual([undefined, "off", "ok", "missing", "new_word", null, ""].map((s) => avalancheState(data(s))), [
+    "off",
+    "off",
+    "ok",
+    "missing",
+    "missing",
+    "missing",
+    "missing",
+  ]);
+  assert.equal(avalancheState(null), "off");
+  // The part is on, and the day has no summary or is not there.
+  assert.equal(ratingsMissing(data("ok"), ["a"]), false);
+  assert.equal(ratingsMissing(data("ok", null), ["a"]), true);
+  assert.equal(ratingsMissing(data("ok"), ["b"]), true);
+  assert.equal(ratingsMissing(data("off", null), ["a"]), false);
+  assert.equal(ratingsMissing(data("missing"), []), true);
+
+  const centers = [{ name: "Example Center", url: "https://example.org/forecast" }, null, { name: "X", url: "http://x" }];
+  const more = made({ after_good_until: { text: "", official_forecasts: ["https://example.org/forecast", "https://www.example.org/b"] } });
+  assert.deepEqual(officialLinks(centers, data("missing", more)), [
+    { name: "Example Center", url: "https://example.org/forecast" },
+    { name: "example.org/b", url: "https://www.example.org/b" },
+  ]);
+  assert.deepEqual(officialLinks([], null), []);
 });

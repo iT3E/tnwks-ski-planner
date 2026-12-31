@@ -116,6 +116,8 @@ export interface Results {
   too_old_after_hours: number;
   report_old_after_hours: number;
   floor_in: number;
+  /** "off", "ok" or "missing". A server with no avalanche part does not send it. */
+  avalanche_state?: string | null;
   resorts: Resort[];
   days: { date: string; resorts: Row[]; summary?: Summary | null }[];
 }

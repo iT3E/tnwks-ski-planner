@@ -559,8 +559,16 @@ class Page(unittest.TestCase):
                 self.assertNotIn(word, text, path.name)
 
     def test_no_avalanche_source(self):
+        """Only the line that sends a person to the new page has the word."""
+        line = 'h("p", { className: "old" }, "Avalanche warnings are only on the new page. ", '
+        field = '"avalanche_state" in state.data && state.data.avalanche_state !== "off"'
+        app = (server.STATIC / "app.js").read_text()
+        self.assertEqual([app.count(line), app.count(field)], [1, 1])
         for path in self.FILES:
-            self.assertNotRegex(path.read_text().lower(), "nwac|avalanche")
+            text = path.read_text()
+            if path.name == "app.js":
+                text = text.replace(line, "").replace(field, "")
+            self.assertNotRegex(text.lower(), "nwac|avalanche", path.name)
 
 
 class Tiles(unittest.TestCase):
