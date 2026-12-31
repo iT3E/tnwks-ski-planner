@@ -223,6 +223,7 @@ class NextPage(unittest.TestCase):
         )
         self.day(page, NO_MAP)
         expect(page.get_by_text("We have no map of this resort yet.")).to_be_visible()
+        expect(page.get_by_role("button", name="Zoom in")).to_have_count(0)
         self.shot(page, "next-no-map")
         self.clean()
         page = self.open(starts=[])
