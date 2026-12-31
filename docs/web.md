@@ -173,3 +173,17 @@ pages in Chromium on a phone size and a desk size, in the workflow `page.yaml`,
 and keeps the pictures as an artifact. `tests/page/next_test.py` does the same for
 the new page, and measures its size and its speed. The unit tests of the new page
 run in the Node stage of the image build.
+
+## The preview site
+
+With `PREVIEW_DIR` set, `serve` shows samples and asks no other host. The live
+site never sets it. The folder has two files, and `examples/` has both:
+
+- `results.json`: a sample of the results. The server moves its days, so that the
+  first one is the next ski day. The numbers are not a forecast.
+- `drives.json`: fixed minutes from each town of the page to each resort, from the
+  public OSRM demo server. They know no traffic and no closed pass. A start that
+  is not a town of the list gets no drive time.
+
+Each page has a strip on top that says so. Code of a branch can remove the strip,
+so the name of the host is the real mark of a preview.

@@ -29,6 +29,8 @@ class Config:
     log_level: str
     port: int
     assets_dir: Path
+    # A folder with samples, for the preview site only. None: the real site.
+    preview_dir: Path | None = None
     # Empty: no database, and nothing is stored. Not in the text of the object,
     # because the address holds a password.
     database_uri: str = field(default="", repr=False)
@@ -56,6 +58,9 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         port = int(env.get("PORT") or 8080)
     except ValueError:
         raise ConfigError("PORT is not a whole number") from None
+    preview = Path(env["PREVIEW_DIR"]) if env.get("PREVIEW_DIR") else None
+    if preview and not all((preview / f).is_file() for f in ("results.json", "drives.json")):
+        raise ConfigError("PREVIEW_DIR has no results.json and drives.json")
     return Config(
         results_dir=folder,
         interval=interval,
@@ -66,5 +71,6 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         log_level=level,
         port=port,
         assets_dir=Path(env.get("ASSETS_DIR") or "/app/assets"),
+        preview_dir=preview,
         database_uri=(env.get("DATABASE_URI") or "").strip(),
     )

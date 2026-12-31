@@ -67,9 +67,13 @@ class File:
 
     def __init__(self, path: Path):
         self.type = TYPES[path.suffix]
-        self.body = path.read_bytes()
-        self.packed = gzip.compress(self.body, 6, mtime=0) if path.suffix in PACKED else None
-        self.tag = '"' + hashlib.sha256(self.body).hexdigest()[:20] + '"'
+        self.can_pack = path.suffix in PACKED
+        self.hold(path.read_bytes())
+
+    def hold(self, body: bytes) -> None:
+        self.body = body
+        self.packed = gzip.compress(body, 6, mtime=0) if self.can_pack else None
+        self.tag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
 
 
 def load_files(static: Path, assets: Path) -> dict[str, File]:
@@ -106,12 +110,17 @@ class Server(ThreadingHTTPServer):
         assets: Path,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         static: Path = STATIC,
+        mark: Callable[[bytes], bytes] | None = None,
     ):
         self.results = results
         self.router = router
         self.closures = closures
         self.now = now
         self.files = load_files(static, assets)
+        # "/" and "/index.html" are one file, so each file gets the mark one time.
+        for file in {id(f): f for f in self.files.values()}.values() if mark else ():
+            if file.type == TYPES[".html"]:
+                file.hold(mark(file.body))
         self.tiles = assets / "tiles"
         self.calls = threading.BoundedSemaphore(MAX_CALLS)
         super().__init__(address, Handler)
