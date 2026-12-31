@@ -31,18 +31,6 @@ jobs:
         with:
           python-version: "3.13"
 
-      # Temporary, for the map data of step 2. It goes away before the review.
-      - name: Carry the map data
-        run: |
-          python tools/carry.py "$RUNNER_TEMP/carry.html"
-
-      - name: "Keep the map data"
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: ${{ runner.temp }}/carry.html
-          archive: false
-          retention-days: 3
-
       - name: Install Playwright
         run: |
           python -m pip install --disable-pip-version-check "playwright==1.66.1"
