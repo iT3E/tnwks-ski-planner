@@ -155,6 +155,12 @@ of it.
 The page keeps the starts in the browser, under the same name as the old page.
 It computes no pick.
 
+Under the numbers of a resort, each tap gives more: a reason, then its numbers,
+then "Source" with the model, its run, our read and the link. "What would change it"
+shows `flips` as text: the answer of the same rule with less snow at the pick, or
+with another drive limit. The page makes none of these answers. A report that is too
+old, or has no time, shows no numbers.
+
 The list "All resorts" has one row for each resort, in the order of `ranking[]`. A
 tap opens the resort: its map, its five forecasts and what the rule says about it.
 The open resort is in the address as `#resort=<id>`, so that the back button

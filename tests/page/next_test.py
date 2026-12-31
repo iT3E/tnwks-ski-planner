@@ -40,7 +40,15 @@ TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio
   })
   .filter(([, w, h]) => w < 43.5 || h < 43.5)"""
 SHEETS = {
-    "next-states": ["next-no-pick", "next-no-map", "next-first", "next-loading"],
+    "next-states": [
+        "next-no-pick",
+        "next-no-map",
+        "next-first",
+        "next-loading",
+        "next-why",
+        "next-source",
+        "next-change",
+    ],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": [
         "next-near",
@@ -215,6 +223,36 @@ class NextPage(unittest.TestCase):
         wide = page.evaluate("document.documentElement.scrollWidth")
         self.assertLessEqual(wide, 390, "the page scrolls to the side")
         self.clean(["CONTEXT_LOST"])
+
+    def test_2f_each_tap_gives_more(self):
+        """From the pick to a reason, to its numbers, to the source of each number."""
+        page = self.open(query="?detail=flat")
+        self.day(page, SNOWY)
+        why = page.get_by_role("region", name="Why Crystal Mountain")
+        votes = why.get_by_role("button", name="forecasts put it near their best")
+        expect(votes).to_have_attribute("aria-expanded", "false")
+        votes.click()
+        expect(why.get_by_text("A full dot backs this resort.")).to_be_visible()
+        top = "e => e.scrollIntoView({block: 'start'})"
+        why.evaluate(top)
+        self.shot(page, "next-why")
+        self.assertEqual(why.get_by_text("Model run", exact=True).count(), 0)
+        why.get_by_role("button", name="Source", exact=True).click()
+        expect(why.get_by_text("Model run", exact=True).first).to_be_visible()
+        links = why.get_by_role("link").evaluate_all("all => all.map(a => a.href)")
+        self.assertTrue(links and all(u.startswith("https://") for u in links), links)
+        votes.evaluate(top)
+        self.shot(page, "next-source")
+        votes.click()
+        why.get_by_role("button", name="of new snow by 7 AM").click()
+        why.get_by_role("button", name="What would change it").click()
+        expect(why.get_by_text("As forecast").first).to_be_visible()
+        expect(why.get_by_text("not known", exact=True)).to_have_count(0)
+        why.evaluate(top)
+        self.shot(page, "next-change")
+        for button in why.get_by_role("button").all():
+            self.assertGreaterEqual(button.bounding_box()["height"], 44)
+        self.clean()
 
     def test_2d_the_summary(self):
         self.addCleanup(self.file.write_text, self.file.read_text())

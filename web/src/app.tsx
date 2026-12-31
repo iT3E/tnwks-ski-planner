@@ -134,6 +134,7 @@ export function App() {
                 busy={false}
                 now={now}
                 names={names}
+                starts={plan.starts}
               />
             ) : !plan.starts.length ? (
               <header>
@@ -163,6 +164,7 @@ export function App() {
                 busy={plan.busy}
                 now={now}
                 names={names}
+                starts={plan.starts}
               />
             ) : (
               <Loading />

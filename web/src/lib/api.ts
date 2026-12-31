@@ -22,18 +22,35 @@ export interface Report {
     read_at?: string | null;
     lifts_open?: number | null;
     trails_open?: number | null;
+    new_24h_in?: number | null;
+    new_48h_in?: number | null;
+    new_72h_in?: number | null;
+    base_in?: number | null;
+    top_in?: number | null;
     none_open?: "lifts" | "trails" | null;
     none_open_time?: string | null;
   };
 }
+/** One forecast, with where it comes from. */
+export interface Vote {
+  snow_in: number;
+  model: string;
+  source_time: string | null;
+  source_time_basis?: string | null;
+  read_at: string;
+  url: string;
+}
 export interface Row {
   id: string;
-  votes: Record<Center, { snow_in: number } | null>;
+  votes: Record<Center, Vote | null>;
   votes_arrived: number;
   median_in: number | null;
   temp_f: number | null;
   wind_mph: number | null;
   snow_line_ft: number | null;
+  /** Height in feet and new snow in inches, from low to high. */
+  snow_by_elevation?: [number, number][] | null;
+  station?: { snow_in: number; time: string; url: string } | null;
   report: Report;
 }
 /** Sentences of the server, from docs/summary.md. The page never writes one. */
@@ -69,6 +86,14 @@ export type Reason =
   | "no_forecast"
   | "forecasts_too_old";
 export type DriveState = "in_the_limit" | "close_to_the_limit" | "over_the_limit" | "not_known";
+/** The answer of the same rule with one number changed. */
+export interface Flip {
+  less_in?: number;
+  limit_min?: number;
+  pick: string | null;
+  reason: Reason;
+  nearest: string | null;
+}
 export interface Call {
   date: string;
   pick: string | null;
@@ -79,6 +104,8 @@ export interface Call {
   confidence_steps: string[];
   backers: Center[];
   votes_arrived: number;
+  centers?: Partial<Record<Center, { best_in: number | null; below_floor: boolean }>>;
+  flips?: { snow: Flip[]; limit: Flip[] };
   runner_up: string | null;
   drives: { state: Record<string, DriveState>; minutes?: Record<string, number | null> }[];
   ranking: {
