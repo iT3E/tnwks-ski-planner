@@ -217,6 +217,7 @@ class Contract:
             # A High under such a name on the map stops the call, and is stored.
             the_map = layer(p=1, q=1, r=4)
             the_map["features"][3]["properties"]["name"] = "zone" + odd + "x"
+            self.assertEqual(feed.highs_on_map(the_map, SAMPLE), {""}, ascii(odd))
             now += 3 * HOUR
             turn(self.rows, Fake(the_map, product(1, 1, 1, 1), LOW_Q), now)
             look.assert_stops(page(self.rows, now), ascii(odd), now)
@@ -366,6 +367,19 @@ class Ends(unittest.TestCase):
             turn(self.rows, None, later)
         self.assertEqual(self.rows.done, ["read", "remove", "open"])
         self.assertIsNone(self.rows.row)
+
+    def test_an_old_part_goes_also_when_the_update_breaks_off(self):
+        """One zone is over, the other is not, and the program stops in the request."""
+        soon = {"expires_time": (NOW + 4 * HOUR).isoformat()}
+        turn(self.rows, Fake(layer(p=3, q=1), product(**soon), LOW_Q))
+        self.assertIn("Considerable", names(self.stored()))
+        broken = mock.Mock()
+        broken.get_json.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            turn(self.rows, broken, NOW + 5 * HOUR)
+        self.assertIsNotNone(self.rows.row[2])
+        self.assertNotIn("Considerable", names(self.stored()))
+        self.assertIn("Low", names(self.stored()))
 
     def test_an_old_row_gives_no_level_when_nobody_deletes_it(self):
         """The collector does not run. The page only reads."""
