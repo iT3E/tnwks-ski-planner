@@ -6,6 +6,7 @@ random inputs from a fixed seed, so a failure repeats.
 
 import ast
 import contextlib
+import importlib.util
 import io
 import json
 import random
@@ -81,6 +82,15 @@ def page(places, inputs, setting=ON, day=DAY, now=NOW) -> dict:
 
 def one(inputs: Inputs, bands=make.BANDS[:1]) -> place.Row:
     return rows_of([make.place("p", bands)], inputs)["p"]
+
+
+def texts_of(value) -> list[str]:
+    """Each text of a result. A rating of a center is not a text of ours."""
+    if isinstance(value, dict):
+        return [t for k, v in value.items() if k not in ("rating", "word") for t in texts_of(v)]
+    if isinstance(value, list):
+        return [t for v in value for t in texts_of(v)]
+    return [value] if isinstance(value, str) else []
 
 
 def simple_inputs(**changes) -> Inputs:
@@ -521,7 +531,37 @@ class SayWhatWeCannotKnow(unittest.TestCase):
         rng = random.Random(9)
         for _ in range(50):
             places, inputs = random_inputs(rng)
-            self.assertEqual(forbidden_words.refused(json.dumps(page(places, inputs))), [])
+            for text in texts_of(page(places, inputs)):
+                self.assertEqual(forbidden_words.refused(text), [], text)
+
+    def test_all_that_the_summary_and_the_places_refuse(self):
+        """The one list is never looser than the lists that it replaces."""
+        for bad in (
+            "unsafe",
+            "no real risk",
+            "low avalanche danger",
+            "free of danger",
+            "green light",
+            "no/danger",
+            "No. Danger",
+        ):
+            self.assertTrue(forbidden_words.refused(bad), bad)
+        old = []
+        for module, name in (("summary_rules", "FORBIDDEN"), ("places", "_SOUNDS_SAFE")):
+            if importlib.util.find_spec(f"ski_planner.{module}"):
+                found = importlib.import_module(f"ski_planner.{module}")
+                old += [getattr(found, name)] if hasattr(found, name) else []
+        parts = "no,low,little,zero,free of,without,risk,danger,hazard,hazards,free,real,official"
+        parts += ",avalanche,safe,unsafely,stable,secure,harmless,green light,good to go"
+        parts = (parts + ",go for it,go ahead").split(",")
+        rng = random.Random(22)
+        for _ in range(20000):
+            text = rng.choice(parts)
+            for _ in range(rng.randrange(3)):
+                gap = rng.choice((" ", "-", ", ", ": ", ". ", "/", " (", "\u200b"))
+                text += gap + rng.choice(parts)
+            if any(pattern.search(text) for pattern in old):
+                self.assertTrue(forbidden_words.refused(text), text)
 
     def test_each_place_has_the_fixed_texts(self):
         places, inputs = make.sample()
@@ -750,6 +790,22 @@ class CodeComputes(unittest.TestCase):
 
 class Credit(unittest.TestCase):
     """The credit is a required part of each level."""
+
+    def test_a_word_that_is_not_on_the_published_scale(self):
+        """An unknown word never counts as low, and each published word does."""
+        unknown = ("Safe", "0", "1", "Fine", "Green", "None", "Very Low", "Not low", "Low-ish")
+        for word in (*unknown, "Low or Moderate", "Lowest", "L", " ", "No rating"):
+            level = make.level("zone-p", 1, rating=word)
+            self.assertEqual(danger.fault(level, DAY, NOW), "level_without_credit", word)
+            row = one(simple_inputs(levels=[level]))
+            self.assertEqual((row.line, row.rank), (None, None), word)
+        for number in ("Safe", "0", "1", "Low", "", 6, -1, 0.0):
+            level = replace(make.level("zone-p", 1), danger=number)
+            self.assertEqual(danger.fault(level, DAY, NOW), "level_unreadable", number)
+        zero = replace(make.level("zone-p", 1), danger=0)
+        self.assertEqual(danger.fault(zero, DAY, NOW), "level_no_rating")
+        for number, word in danger.WORDS.items():
+            self.assertIsNone(danger.fault(make.level("zone-p", number, rating=word), DAY, NOW))
 
     def test_a_level_without_its_credit_does_not_leave_the_code(self):
         for change in (

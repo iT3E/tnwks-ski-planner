@@ -23,20 +23,20 @@ HIGH_NOT_PLACED = (
 LATE = "A center can change a level during the day. This page can be up to 3 hours late"
 
 REASONS = {
-    "no_band": "No official danger level: the place names no zone and elevation band",
-    "level_not_read": "No official danger level: no data",
-    "level_unreadable": "No official danger level: the data could not be read",
-    "level_no_rating": "No official danger level: the center gave no rating",
-    "level_read_too_old": "No official danger level: the last read is more than 6 hours old",
+    "no_band": "The official danger level is missing: the place names no zone and elevation band",
+    "level_not_read": "The official danger level is missing: no data",
+    "level_unreadable": "The official danger level is missing: the data could not be read",
+    "level_no_rating": "The official danger level is missing: the center gave no rating",
+    "level_read_too_old": "The official danger level is missing: the last read is more than 6 hours old",
     "forecast_not_out": NOT_OUT,
-    "level_ends_too_early": "No official danger level: it ends before the end of the ski day",
-    "level_valid_too_long": "No official danger level: its valid time is longer than 72 hours",
+    "level_ends_too_early": "The official danger level is missing: it ends before the end of the ski day",
+    "level_valid_too_long": "The official danger level is missing: its valid time is longer than 72 hours",
     "zones_not_proven": (
         "No data: it is not proven that the zones and elevation bands cover all of this place"
     ),
-    "level_starts_too_late": "No official danger level: it does not cover all of the ski day",
-    "level_expired": "No official danger level: the last one is past its end time",
-    "level_without_credit": "No official danger level: the credit of the center is missing",
+    "level_starts_too_late": "The official danger level is missing: it does not cover all of the ski day",
+    "level_expired": "The official danger level is missing: the last one is past its end time",
+    "level_without_credit": "The official danger level is missing: the credit of the center is missing",
     "terrain_no_data": "No data for the terrain of this place",
     "weather_not_known": "Weather not known",
     "day_is_over": "No rank: this ski day is over",

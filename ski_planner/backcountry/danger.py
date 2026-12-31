@@ -9,7 +9,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from ski_planner.forbidden_words import refused
 from ski_planner.skiday import MOUNTAIN_TIME
 
 # Rule 7: the valid time covers all of the ski day.
@@ -109,11 +108,9 @@ def credit_is_complete(level: Level) -> bool:
         return False
     if not level.link.startswith("https://"):
         return False
-    if refused(level.rating):
-        return False
-    # The words must name the same level as the number, and no other level.
-    named = {n for n, word in WORDS.items() if word.lower() in level.rating.lower().split()}
-    return named == {level.danger}
+    # Exactly the word of the published scale for this number. Any other word is
+    # not known, and a word that is not known never counts as a level.
+    return level.rating.strip().lower() == WORDS.get(level.danger, "").lower()
 
 
 def _broken(level: Level, now: datetime) -> str | None:
