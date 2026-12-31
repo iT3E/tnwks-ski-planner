@@ -227,7 +227,9 @@ test("the ratings that may not show come with their reasons, the possible High f
 
   // At the end only the text for that time stays, and nothing when there is none.
   assert.equal(summaryAfter(made({}), NOW), null);
-  assert.deepEqual(summaryHeld(made({}), NOW + 1000, names), { high: [], other: [] });
+  // A possible High waits a moment for the new answer, and the others do not.
+  assert.deepEqual(summaryHeld(made({}), NOW + 1000, names), { high, other: [] });
+  assert.deepEqual(summaryHeld(made({}), NOW + 1000 + HOLD_MS, names), { high: [], other: [] });
   assert.deepEqual(summaryAfter(made({}), NOW + 1000), {
     text: "Out of date.",
     links: ["https://example.org/forecast"],

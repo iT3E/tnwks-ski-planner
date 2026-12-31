@@ -349,8 +349,9 @@ export function summaryHeld(
   const found = new Map<string, Held>();
   for (const row of (holds(summary, now) && summary.ratings_not_usable) || []) {
     if (rowOut(row, now, day)) continue;
-    const { places: _places, zone: _zone, band: _band, ...rest } = row;
-    const same = { ...rest, reasons: row.reasons ?? [], may_be_high: possibly(row) };
+    const { places: _p, zone: _z, band: _b, reasons, may_be_high: _m, ...rest } = row;
+    // Both at the end, so that a row without one of them has the same key as an equal row.
+    const same = { ...rest, reasons: reasons ?? [], may_be_high: possibly(row) };
     const key = JSON.stringify(same);
     const held = found.get(key) ?? {
       ...same,
