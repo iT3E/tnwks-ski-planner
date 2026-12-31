@@ -6,12 +6,22 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 | Route | Answer |
 | --- | --- |
 | `GET /healthz` | 200 when the server runs, also with no results |
+| `GET /readyz` | 200 when there are results to show, else 503 |
 | `GET /` | The page, one app with an address for each level |
 | `GET /api/results` | The values of [results.json](results-json.md) in US units, for each resort and day |
 | `POST /api/call` | The call for `{"date": "2027-01-05", "starts": [{"lat": 47.04, "lon": -122.9, "limit_min": 240}]}` |
 | `GET /next/` | The new page. See "The new page" |
 | `GET /mountains/...` | `index.json` with the resorts that have a map, and two files for each. See "The map of a resort" |
 | `GET /vendor/...`, `GET /tiles/z/x/y.png` | The map library, the fonts and the elevation tiles |
+
+## Where the results come from
+
+With no `DATABASE_URI`, `serve` reads `results.json` in `RESULTS_DIR`. With one, it
+reads the newest row of `page_results` ([stored-results.md](stored-results.md)) and no
+file, so the page and the collector can run apart. It asks each minute, in a
+thread of its own. A visitor gets the last good results from the memory: a new
+read, a slow database or a lost one never stops the page. The page says how old
+the results are. A new server is ready (`/readyz`) when it has its first results.
 
 ## The units
 

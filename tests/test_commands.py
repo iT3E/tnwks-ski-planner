@@ -537,6 +537,7 @@ class Command(unittest.TestCase):
     def test_the_same_read_goes_to_the_file_and_to_the_storage(self):
         code, result = self.poc(lambda _: self.store, DATABASE_URI=self.URI)
         self.assertEqual((code, result["database"]), (0, "stored"))
+        self.assertEqual(self.store.pages, [json.loads(self.file.read_text())])
         self.assertEqual(len(self.fetcher.urls), len(set(self.fetcher.urls)))
         self.assertEqual(sum("ncep_nbm" in u for u in self.fetcher.urls), 2)
         day = json.loads(self.file.read_text())["days"][0]

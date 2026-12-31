@@ -1,0 +1,3 @@
+kind: Added
+body: 'With a database, the page reads its results from there and keeps the last good ones, so it can run apart from the collector'
+time: 2026-12-31T09:05:00.000000000Z

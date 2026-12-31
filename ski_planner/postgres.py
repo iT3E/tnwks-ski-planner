@@ -29,6 +29,25 @@ def migrations() -> list[tuple[int, str]]:
     return sorted(found)
 
 
+def newest_page(uri: str, schema: int, after: str | None = None) -> dict | None:
+    """The newest results of a schema, when they are newer than `after`. It takes
+    no lock, so it never waits for the collector, and it cannot write."""
+    with psycopg.connect(
+        uri,
+        autocommit=True,
+        row_factory=dict_row,
+        connect_timeout=5,
+        options="-c default_transaction_read_only=on -c statement_timeout=10s",
+    ) as db:
+        row = db.execute(
+            "SELECT data FROM page_results WHERE schema_version = %s "
+            "AND run_at > coalesce(%s::timestamptz, '-infinity') "
+            "ORDER BY run_at DESC LIMIT 1",
+            (schema, after),
+        ).fetchone()
+    return row and row["data"]
+
+
 class PostgresStore:
     def __init__(self, uri: str):
         # The error of psycopg can hold the host and the user, and never the
@@ -74,6 +93,17 @@ class PostgresStore:
                     )
                     done.append(version)
         return done
+
+    # --- the page ---
+
+    def save_page(self, data: Mapping) -> None:
+        """results.json as one row, so a reader sees all of a run or nothing.
+        No row is deleted: it is the record of what the page showed."""
+        self.db.execute(
+            "INSERT INTO page_results (run_at, schema_version, data) VALUES (%s, %s, %s) "
+            "ON CONFLICT (run_at) DO NOTHING",
+            (data["run_at"], data["schema"], Jsonb(data)),
+        )
 
     # --- collect ---
 
