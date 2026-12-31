@@ -46,7 +46,6 @@ KEEP = timedelta(hours=center_feed.KEEP_HOURS)
 # Our own number. An update takes a few minutes. When it is open for longer, the
 # collector stopped in it, and nobody knows what the center said.
 OPEN_MAX = timedelta(minutes=15)
-NEVER = timedelta(microseconds=-1)
 CLOCKS = timedelta(minutes=1)  # our own number: how far two clocks may differ
 RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
 
@@ -183,6 +182,13 @@ def _is_ahead(at: object, now: datetime) -> bool:
         return False
 
 
+def _seen(at: object, now: datetime) -> str:
+    """The time of a read. The clock of the page can be a little behind the one of
+    the collector, and then a read of just now is still to come."""
+    found = time_of(at)
+    return (now if now < found <= now + CLOCKS else found).isoformat()
+
+
 def _items(copy: Mapping, part: str) -> Iterable:
     items = copy.get(part)
     if items is None:
@@ -229,6 +235,7 @@ def needed(
         for raw in items:
             try:
                 item = _reading(raw)
+                item["read_at"] = _seen(item["read_at"], now)
                 expires, high_to = time_of(item["expires"]), high_ends(item)
                 kept_to = min(expires, time_of(item["read_at"]) + keep)
                 is_new = part == "readings" and timedelta(0) <= age_of(item["read_at"], now) <= keep
@@ -267,6 +274,7 @@ def needed(
     try:
         for raw in _items(copy, "zones_on_map"):
             item = _on_map(raw)
+            item["read_at"] = _seen(item["read_at"], now)
             if timedelta(0) <= age_of(item["read_at"], now) <= MAP_MAX_AGE:
                 found["zones_on_map"].append(item)
                 ends.append(time_of(item["read_at"]) + MAP_MAX_AGE)
@@ -274,8 +282,8 @@ def needed(
         found["zones_on_map"] = []
     tried_at, faults = None, {}
     try:
-        at = time_of(copy["tried_at"])
-        if timedelta(0) <= age_of(copy["tried_at"], now) <= MAP_MAX_AGE:
+        at = time_of(_seen(copy["tried_at"], now))
+        if timedelta(0) <= now - at <= MAP_MAX_AGE:
             tried_at = at.isoformat()
             ends.append(at + MAP_MAX_AGE)
             # A code of ours is one word. Anything else can be a text of the center.
@@ -296,14 +304,15 @@ def _of_row(
     now: datetime,
     keep: timedelta,
     center: Center,
-    open_max: timedelta,
+    open_max: timedelta | None,  # None: each open update is one that broke off
     zones: Collection[str] = (),
 ) -> Kept:
     if row is None:
         return Kept(None, None, 0)
     data = row.data
     since = row.open_since
-    if since is not None and not timedelta(0) <= now - since <= open_max:
+    is_running = open_max is not None and since and -CLOCKS <= now - since <= open_max
+    if since is not None and not is_running:
         # An update began, and its answers were never stored. The old data can
         # say "Low" where the center has said High since.
         since = min(since, now)
@@ -365,7 +374,7 @@ def _turn(
             rows.remove(row)
         return None
     # Only one collector runs at a time, so an open update is one that broke off.
-    kept = _of_row(row, now, keep, center, NEVER, wanted)
+    kept = _of_row(row, now, keep, center, None, wanted)
     if row is None and wanted:
         # The first start, or somebody has deleted the row. It can have held a High.
         kept = needed(None, now, keep, center, wanted)

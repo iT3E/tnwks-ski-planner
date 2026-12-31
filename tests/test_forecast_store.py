@@ -470,7 +470,21 @@ class NoCopyTakesAHigh(unittest.TestCase):
         self.rows.put(row := self.rows.read(), replace(row, open_since=now))
         self.assertEqual(self.look.item(page(self.rows, now + HOUR / 60), now=now)["rank"], 1)
         self.assert_stops(now + OPEN_MAX + HOUR / 60)
-        self.assert_stops(now - HOUR / 60, "the clock of the page is late")
+        # K6: the clock of the page is behind. Two clocks may differ by a minute.
+        for seconds in (1, 2, 60):
+            at = now - timedelta(seconds=seconds)
+            self.assertEqual(self.look.item(page(self.rows, at), now=at)["rank"], 1, seconds)
+        self.assert_stops(now - timedelta(seconds=61))
+        # The collector itself never takes an open update for a running one.
+        turn(self.rows, Fake(TIMEOUT), now - timedelta(seconds=30))
+        self.assert_stops(now - timedelta(seconds=30))
+
+    def test_a_page_with_a_late_clock_still_has_the_levels(self):
+        turn(self.rows, Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q))
+        for seconds in (0, 2, 60):
+            at = NOW - timedelta(seconds=seconds)
+            self.assertEqual(self.look.item(page(self.rows, at), now=at)["rank"], 1, seconds)
+        self.assert_stops(NOW - timedelta(seconds=61))
 
     def test_no_request_when_the_row_can_not_be_marked(self):
         self.low()

@@ -60,7 +60,8 @@ after its read. **So these times are our proposal:**
 - **A row that is gone** counts the same: somebody emptied the table, or the setting was
   off and on again. So the first start gives no rank until the map can be read and each
   zone that we want has answered. A row from a time that is more than a minute ahead
-  counts the same too, because a clock was wrong when it was written.
+  counts the same too, because a clock was wrong when it was written. Up to a minute
+  (our own number) counts as now: two clocks are never quite the same.
 - **A High that ends by its age**, with no new answer, gives one warning in the log with
   the number, and no zone. At that time no level is left either, so there is no rank.
 
