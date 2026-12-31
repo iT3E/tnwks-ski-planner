@@ -10,6 +10,7 @@ stub of tests/test_web.py.
 import base64
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -38,15 +39,22 @@ SHEETS = {
     "others": [("phone-mountain",), ("phone-starts",), ("phone-no-pick",), ("phone-old",)],
     "full": [("phone-call-full", n) for n in range(4)],
     "factors": [("factor-weather",), ("factor-station",), ("factor-drive",), ("phone-source",)],
+    "reports": [("report-factor",), ("report-source",), ("report-link-only",)],
 }
 SOFTWARE_GL = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 
 
 def example(hours: float = 1) -> str:
     """The example, as if the read was some hours ago."""
-    text = EXAMPLE.read_text()
-    read = (datetime.now(UTC) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return text.replace(json.loads(text)["run_at"], read)
+    file, stamp = json.loads(EXAMPLE.read_text()), "%Y-%m-%dT%H:%M:%SZ"
+    read = datetime.now(UTC) - timedelta(hours=hours)
+    later = read - datetime.fromisoformat(file["run_at"])
+    for day in file["days"]:
+        for row in day["resorts"]:
+            fields = row["report"]["fields"]
+            for k in {"time", "read_at", "none_open_time"} & {k for k, v in fields.items() if v}:
+                fields[k] = (datetime.fromisoformat(fields[k]) + later).strftime(stamp)
+    return json.dumps(file).replace(file["run_at"], read.strftime(stamp))
 
 
 class Pages(unittest.TestCase):
@@ -124,6 +132,12 @@ class Pages(unittest.TestCase):
         self.assertEqual(self.faults, [])
         self.assertNotIn("[object", page.locator("body").inner_text())
         self.assertEqual(self.outside, [])
+        # US units in each text and label, also in a drawing.
+        words = page.evaluate(
+            """() => [document.body.textContent, ...[...document.querySelectorAll('[aria-label], [alt]')]
+              .map(e => (e.ariaLabel ?? '') + ' ' + (e.getAttribute('alt') ?? ''))].join(' | ')"""
+        )
+        self.assertIsNone(re.search(r"\d\s?(cm|mm|m|km|km/h)\b|°\s?C\b|\bin (cm|km)\b", words))
         wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
         self.assertLessEqual(wide, 0)
         small = page.evaluate(
@@ -201,6 +215,100 @@ class Pages(unittest.TestCase):
             page.evaluate("w => { location.hash = w }", f"#/factor/crystal-mountain/{key}")
             page.wait_for_selector(".levels .here")
             self.shot(page, f"factor-{key}")
+
+    def test_the_reports_of_the_resorts(self):
+        first = json.loads(EXAMPLE.read_text())["days"][0]["date"]
+        page = self.open("#/factor/mt-spokane/station", day=first)
+        deep = page.locator(".deep")
+        expect(deep).to_contain_text("The resort reports 3.0 in of new snow in 24 hours")
+        expect(deep).to_contain_text("The resort is open.")
+        self.check(page)
+        self.shot(page, "report-factor")
+        page.evaluate("location.hash = '#/source/mt-spokane/station'")
+        expect(deep).to_contain_text("Open trails")
+        expect(deep.locator("a", has_text="www.mtspokane.com")).to_have_count(1)
+        self.check(page)
+        self.shot(page, "report-source")
+        page.evaluate("location.hash = '#/factor/mt-bachelor/station'")
+        expect(deep).to_contain_text("Open status not known.")
+        page.evaluate("location.hash = '#/factor/white-pass/station'")
+        expect(deep).to_contain_text("Report: link only")
+        expect(deep).to_contain_text(re.compile(r"\d\.\d in at the station"))
+        expect(deep).to_contain_text("We do not read the report of this resort")
+        self.check(page)
+        self.shot(page, "report-link-only")
+
+    def test_a_report_of_zero(self):
+        """The resort stays in the call, and the page says what its report says."""
+        file = json.loads(example())
+        first = file["days"][0]["date"]
+        rows = {r["id"]: r for r in file["days"][0]["resorts"]}
+        said = rows["mt-spokane"]["report"]["fields"]
+        said |= {"open_status": "not_known", "trails_open": 0, "none_open": "trails"}
+        said["none_open_time"] = said["time"]
+        for row in file["days"][0]["resorts"]:
+            if row["id"] != "mt-bachelor":  # so each pick of this day has a zero
+                row["report"] |= {"state": "read", "fields": said}
+        self.addCleanup(self.file.write_text, example())
+        self.file.write_text(json.dumps(file))
+        with_time = re.compile(
+            r"Report: 0 trails open, as of [A-Z][a-z]{2} \d{1,2}:\d\d [AP]M\. Check before you go\."
+        )
+        page = self.open(day=first)
+        expect(page.get_by_role("link", name="Why this one")).to_be_visible()
+        expect(page.locator(".call .none-open")).to_have_text(with_time)
+        self.check(page)
+        self.shot(page, "report-zero-call")
+        page = self.open("#/factor/mt-spokane/station", day=first)
+        expect(page.locator(".deep .none-open")).to_have_text(with_time)
+        expect(page.locator(".deep")).to_contain_text("Open status not known.")
+        page.evaluate("location.hash = '#/why/mt-spokane'")
+        expect(page.locator(".deep .none-open")).to_have_text(with_time)
+        page.evaluate("location.hash = '#/factor/mt-bachelor/station'")
+        expect(page.locator(".deep .none-open")).to_have_text(
+            "Report: 0 lifts running. The resort gives no time for it. Check before you go."
+        )
+        self.check(page)
+        # The zero of today says nothing about a later day.
+        page = self.open("#/factor/mt-bachelor/station")
+        expect(page.locator(".deep")).to_contain_text("Open status not known.")
+        expect(page.locator(".deep .none-open")).to_have_count(0)
+
+    def test_a_report_with_hostile_text_and_an_old_one(self):
+        file = json.loads(example())
+        rows = {r["id"]: r for r in file["days"][0]["resorts"]}
+        bad = "<img src=x onerror=alert(1)>"
+        rows["mt-spokane"]["report"]["fields"] |= {
+            "new_24h_cm": bad,
+            "open_status": bad,
+            "text": bad,
+        }
+        rows["mt-bachelor"]["report"]["fields"]["time"] = "2026-01-01T00:00:00Z"
+        old = {"time": "2026-01-01T00:00:00Z", "read_at": "2026-01-01T00:00:00Z"}
+        both = {"state": "read", "url": "https://example.org/"}
+        now = rows["mt-bachelor"]["report"]["fields"]["read_at"]
+        timed = {"none_open": "trails", "none_open_time": old["time"], "read_at": now}
+        rows["white-pass"]["report"] = both | {"fields": old | {"none_open": "lifts"}}
+        rows["crystal-mountain"]["report"] = both | {"fields": old | timed}
+        self.addCleanup(self.file.write_text, example())
+        self.file.write_text(json.dumps(file))
+        page = self.open("#/factor/mt-spokane/station", day=file["days"][0]["date"])
+        deep = page.locator(".deep")
+        expect(deep).to_contain_text("The resort reports no number for new snow")
+        expect(deep).to_contain_text("Open status not known.")
+        self.assertNotIn("onerror", page.content())
+        page.evaluate("location.hash = '#/source/mt-bachelor/station'")
+        expect(deep).to_contain_text("so we do not use it")
+        page.evaluate("location.hash = '#/factor/mt-bachelor/station'")
+        expect(deep).to_contain_text("The report is old")
+        # Its lifts are from our read of just now, so their zero stays.
+        expect(deep.locator(".none-open")).to_contain_text("The resort gives no time for it.")
+        for resort in ("white-pass", "crystal-mountain"):  # an old read, and an old zero
+            page.evaluate("w => { location.hash = w }", f"#/factor/{resort}/station")
+            expect(deep.locator("a[href='https://example.org/']")).to_have_count(1)
+            expect(deep.locator(f"a[href='#/source/{resort}/station']").first).to_be_visible()
+            expect(deep.locator(".none-open")).to_have_count(0)
+        self.check(page)
 
     def test_what_flips_it(self):
         page = self.open()

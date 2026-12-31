@@ -5,7 +5,6 @@ Pure functions: no network, no clock, no database.
 
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
 
 # Section 4.1.2, step 2: all water is snow at 0 C or colder, none at 2 C or
 # warmer, and a straight line between the two.
@@ -17,19 +16,17 @@ SNOW_CM_PER_MM = 1.0
 
 # Section 4.1.2, step 4: after 30 days of scores, correct each vote by its own
 # error at the station, with a factor between 0.5 and 2.
+# It is off for the call and the score. The page does not have it yet, and the
+# stored pick must be the pick that the page shows. The errors are stored, so
+# the factors can be computed later. Set this to True together with the page, and
+# raise RULES_VERSION in the same change. Without that, score_summary mixes
+# scores with the factor and scores without it.
+CORRECTION_ON = False
 CORRECTION_AFTER_DAYS = 30
 CORRECTION_MIN = 0.5
 CORRECTION_MAX = 2.0
 
 HOUR = timedelta(hours=1)
-# The page shows one decimal, so the rule uses one decimal too. A person can
-# then check each step of the rule with the numbers of the page.
-SHOWN_CM = Decimal("0.1")
-
-
-def shown(value_cm: float | Decimal) -> Decimal:
-    """The value with one decimal, and a half goes up."""
-    return Decimal(str(value_cm)).quantize(SHOWN_CM, rounding=ROUND_HALF_UP)
 
 
 def snow_share(temperature_c: float) -> float:

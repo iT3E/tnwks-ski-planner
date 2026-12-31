@@ -1,0 +1,3 @@
+kind: Added
+body: "Storage in PostgreSQL for the forecasts, station values, reports, calls and the daily score. It is off until DATABASE_URI is set, and a database that fails does not stop the page"
+time: 2026-12-31T04:00:00Z

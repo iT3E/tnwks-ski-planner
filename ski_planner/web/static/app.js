@@ -133,7 +133,7 @@ function art(resort, row, caption) {
     ridge.art = new Ridge(ridge.canvas);
   }
   ridge.canvas.setAttribute("aria-label", "The land around " + resort.name + ", seen from the south");
-  ridge.art.show(resort, row.snow_line_m);
+  ridge.art.show(resort, say.tileHeight(row.snow_line_ft));
   return h(
     "a",
     { className: "art", href: "#/mountain/" + resort.id, "aria-label": "Turn the mountain: " + resort.name },
@@ -143,8 +143,8 @@ function art(resort, row, caption) {
 }
 
 function days() {
-  const best = state.data.days.map((d) => Math.max(0, ...d.resorts.map((r) => r.median_cm ?? 0)));
-  const top = Math.max(10, ...best);
+  const best = state.data.days.map((d) => Math.max(0, ...d.resorts.map((r) => r.median_in ?? 0)));
+  const top = Math.max(4, ...best);
   return h(
     "div",
     { className: "days", role: "group", "aria-label": "Ski day" },
@@ -156,7 +156,7 @@ function days() {
         {
           type: "button",
           "aria-pressed": String(d.date === state.day),
-          "aria-label": say.longDay(d.date) + ", up to " + say.cm(best[i]) + " of new snow",
+          "aria-label": say.longDay(d.date) + ", up to " + say.inches(best[i]) + " of new snow",
           onclick: () => change(() => (state.day = d.date)),
         },
         fall,
@@ -213,9 +213,10 @@ function picked() {
     h(
       "dl",
       { className: "facts numbers" },
-      h("div", null, h("dt", null, "New snow by 07:00"), h("dd", null, say.cm(row.median_cm))),
+      h("div", null, h("dt", null, "New snow by 07:00"), h("dd", null, say.inches(row.median_in))),
       h("div", null, h("dt", null, "Your drive"), h("dd", null, say.duration(own.minutes[resort.id]))),
     ),
+    zeroNote(resort.id),
     h("p", null, h("b", null, say.capital(call.confidence) + " confidence. "), say.confidenceText(call)),
     h("p", { className: "soft" }, "Your drive is " + say.STATE[own.state[resort.id]] + ", without traffic."),
     groupLine(resort.id),
@@ -236,7 +237,7 @@ function noPick() {
     h("p", { className: "day-name" }, "Ski day: " + say.longDay(state.day)),
     h("h1", { className: "sign name words" }, head),
     call.reason === "no_new_snow" &&
-      h("p", null, "No median reaches " + call.floor_cm + " cm. " + more),
+      h("p", null, "No median reaches " + say.inches(call.floor_in) + ". " + more),
     call.reason !== "no_new_snow" && more && h("p", null, more),
     call.nearest && h("p", null, "The nearest is ", h("a", { href: "#/why/" + call.nearest }, names[call.nearest]), "."),
     call.reason === "drives_not_known" &&
@@ -268,7 +269,7 @@ function flip() {
       mode === "snow"
         ? i === 0
           ? "With the forecast as it is"
-          : "With " + one.less_cm + " cm less at " + names[pick]
+          : "With " + say.inches(one.less_in) + " less at " + names[pick]
         : "With a limit of " + say.duration(one.limit_min) + (i === home ? ", as now" : "");
     answer.replaceChildren(
       h("p", null, change),
@@ -285,7 +286,7 @@ function flip() {
     max: list.length - 1,
     step: 1,
     value: home,
-    "aria-label": mode === "snow" ? "Less snow at the pick, in cm" : "Your drive limit",
+    "aria-label": mode === "snow" ? "Less snow at the pick, in inches" : "Your drive limit",
     oninput: (e) => show(Number(e.target.value)),
   });
   slider.value = home;
@@ -315,14 +316,14 @@ function flip() {
       "div",
       { className: "ends" },
       mode === "snow"
-        ? [h("span", null, "forecast"), h("span", null, list[list.length - 1].less_cm + " cm less")]
+        ? [h("span", null, "forecast"), h("span", null, say.inches(list[list.length - 1].less_in) + " less")]
         : [h("span", null, say.duration(list[0].limit_min)), h("span", null, say.duration(list[list.length - 1].limit_min))],
     ),
     mode === "snow" &&
       h(
         "p",
         { className: "soft" },
-        first ? "The answer changes with " + list[first.from].less_cm + " cm less snow." : "No amount of missing snow here changes the answer.",
+        first ? "The answer changes with " + say.inches(list[first.from].less_in) + " less snow." : "No amount of missing snow here changes the answer.",
       ),
     use,
   );
@@ -334,8 +335,8 @@ function everyResort() {
   const rank = call ? Object.fromEntries(call.ranking.map((r) => [r.id, r])) : {};
   const order = call
     ? call.ranking.map((r) => rowOf(r.id))
-    : [...rows].sort((a, b) => (b.median_cm ?? -1) - (a.median_cm ?? -1));
-  const top = Math.max(5, ...rows.map((r) => r.median_cm ?? 0));
+    : [...rows].sort((a, b) => (b.median_in ?? -1) - (a.median_in ?? -1));
+  const top = Math.max(2, ...rows.map((r) => r.median_in ?? 0));
   return h(
     "section",
     { "aria-label": "All resorts" },
@@ -347,7 +348,7 @@ function everyResort() {
       order.map((row) => {
         const r = rank[row.id];
         const line = h("i");
-        line.style.width = Math.round(((row.median_cm ?? 0) / top) * 72) + "px";
+        line.style.width = Math.round(((row.median_in ?? 0) / top) * 72) + "px";
         const own = call?.drives[0];
         const parts = !call
           ? [resortOf(row.id).state === "WA" ? "Washington" : "Oregon"]
@@ -362,7 +363,7 @@ function everyResort() {
             "a",
             { href: "#/why/" + row.id },
             h("span", null, h("span", { className: "place" }, names[row.id]), h("span", { className: "sub" }, h("br"), parts.join(", "))),
-            h("span", { className: "amount" }, say.cm(row.median_cm), line),
+            h("span", { className: "amount" }, say.inches(row.median_in), line),
           ),
         );
       }),
@@ -381,10 +382,10 @@ function startLine() {
 function callPage() {
   const { call } = state;
   const rows = dayOf().resorts;
-  const most = rows.reduce((a, b) => ((b.median_cm ?? -1) > (a.median_cm ?? -1) ? b : a));
+  const most = rows.reduce((a, b) => ((b.median_in ?? -1) > (a.median_in ?? -1) ? b : a));
   const row = call?.pick ? rowOf(call.pick) : call?.nearest ? rowOf(call.nearest) : most;
   const resort = resortOf(row.id);
-  const line = row.snow_line_m === null ? "" : " Bold lines are above the snow line, near " + say.meters(row.snow_line_m) + ".";
+  const line = row.snow_line_ft === null ? "" : " Bold lines are above the snow line, near " + say.feet(row.snow_line_ft) + ".";
   const caption = (call?.pick === row.id ? "" : resort.name + ". ") + "The land from the south." + line;
   let body;
   if (state.problem)
@@ -455,6 +456,7 @@ function whyPage(id) {
     levels(1, id),
     h("h1", null, resort.name),
     h("p", { className: "soft" }, say.longDay(state.day) + (call?.pick === id ? ", the pick" : call ? ", not the pick" : "")),
+    zeroNote(id),
     h("p", { className: "label" }, call?.pick === id ? "Three reasons for it" : "Three facts"),
     h("ul", { className: "rows" }, list.map((x) => link(to(x), x.head, x.text))),
     h("p", { className: "label" }, "One against it"),
@@ -465,13 +467,35 @@ function whyPage(id) {
         "ul",
         { className: "rows" },
         second
-          ? link("#/why/" + second, names[second], say.cm(rowOf(second).median_cm) + " of new snow, your drive: " + say.duration(call.drives[0].minutes[second]))
+          ? link("#/why/" + second, names[second], say.inches(rowOf(second).median_in) + " of new snow, your drive: " + say.duration(call.drives[0].minutes[second]))
           : h("li", null, h("div", { className: "row" }, "No other resort can be the pick on this day.")),
       ),
     ],
     h("a", { className: "second-button", href: "#/mountain/" + id }, "Turn the mountain"),
   );
 }
+
+const zeroNote = (id) => {
+  const text = say.noneOpen(rowOf(id).report, state.data.report_old_after_hours);
+  return text && h("p", { className: "none-open" }, h("b", null, text));
+};
+const newestReport = (id) => say.reportOf(rowOf(id).report, state.data.report_old_after_hours);
+
+// The words on the report: the name of the row, and one line below it.
+function reportWords(r) {
+  if (r.kind === "link_only") return ["Report: link only", "We do not read the report of this resort. Open its page"];
+  if (r.kind === "missing") return ["No report now", "We could not read the report of this resort. Open its page"];
+  if (r.kind === "old")
+    return ["The report is old", (r.time ? "It is from " + say.clock(r.time) : "It gives no time") + ", so we do not use it. Open its page"];
+  const snow = Number.isFinite(r.new_24h_in) ? say.inches(r.new_24h_in) + " of new snow in 24 hours" : "no number for new snow";
+  return ["The resort reports " + snow, "Report of " + say.clock(r.time) + ". Open its page"];
+}
+
+const OPEN_WORDS = {
+  open: ["The resort is open. ", "Its own report says so, and it counts for the next ski day."],
+  closed: ["The resort is closed. ", "Its own report says so, so it cannot be the pick for the next ski day."],
+  not_known: ["Open status not known. ", "We have no report that tells it for this day, so the confidence is one step lower."],
+};
 
 const FACTORS = {
   votes: {
@@ -481,11 +505,11 @@ const FACTORS = {
       const rank = state.call?.ranking.find((r) => r.id === id);
       const fits = new Set(state.call ? state.call.ranking.filter((r) => !r.removed).map((r) => r.id) : dayOf().resorts.map((r) => r.id));
       const best = Object.fromEntries(
-        say.KEYS.map((k) => [k, Math.max(0, ...dayOf().resorts.filter((r) => fits.has(r.id) && r.votes[k]).map((r) => r.votes[k].cm))]),
+        say.KEYS.map((k) => [k, Math.max(0, ...dayOf().resorts.filter((r) => fits.has(r.id) && r.votes[k]).map((r) => r.votes[k].snow_in))]),
       );
-      const top = Math.max(5, ...Object.values(best), ...say.KEYS.map((k) => row.votes[k]?.cm ?? 0)) * 1.04;
+      const top = Math.max(2, ...Object.values(best), ...say.KEYS.map((k) => row.votes[k]?.snow_in ?? 0)) * 1.04;
       return [
-        h("p", null, "Each dot is the new snow that one center gives this resort. The line is the best value of the same center at a resort in the limits. A full dot backs this resort."),
+        h("p", null, "Each dot is the new snow that one center gives this resort. The line is the best value of the same center at a resort in the limits. A full dot backs this resort. A center with less than " + say.inches(state.data.floor_in) + " at its best resort backs nobody."),
         h(
           "div",
           { className: "spread numbers" },
@@ -497,13 +521,13 @@ const FACTORS = {
             rail.append(mark);
             if (v) {
               const dot = h("i", { className: rank?.backers.includes(k) ? "yes" : "" });
-              dot.style.left = (v.cm / top) * 100 + "%";
+              dot.style.left = (v.snow_in / top) * 100 + "%";
               rail.append(dot);
             }
-            return h("a", { href: "#/source/" + id + "/votes" }, h("span", null, say.CENTERS[k]), h("b", null, v ? say.cm(v.cm) : "no data"), rail);
+            return h("a", { href: "#/source/" + id + "/votes" }, h("span", null, say.CENTERS[k]), h("b", null, v ? say.inches(v.snow_in) : "no data"), rail);
           }),
         ),
-        h("p", { className: "soft" }, "Median: " + say.cm(row.median_cm) + ", at the middle height of " + say.meters(resortOf(id).mid_m) + "."),
+        h("p", { className: "soft" }, "Median: " + say.inches(row.median_in) + ", at the middle height of " + say.feet(resortOf(id).mid_ft) + "."),
       ];
     },
   },
@@ -513,7 +537,7 @@ const FACTORS = {
       const row = rowOf(id);
       return [
         heightFigure(resortOf(id), row),
-        h("p", null, "Strongest wind of one hour: " + say.wind(row.wind_kmh) + ". Mean temperature at the middle height: " + say.degrees(row.temp_c) + "."),
+        h("p", null, "Strongest wind of one hour: " + say.wind(row.wind_mph) + ". Mean temperature at the middle height: " + say.degrees(row.temp_f) + "."),
         h("p", { className: "soft" }, "The snow line is our estimate from the temperature. It is the height where half of the water falls as snow."),
       ];
     },
@@ -522,22 +546,26 @@ const FACTORS = {
     title: "Station against report",
     body(id) {
       const { station, report } = rowOf(id);
+      const said = newestReport(id);
+      const [title, line] = reportWords(said);
+      const [status, reason] = OPEN_WORDS[said.open_status] ?? OPEN_WORDS.not_known;
       return [
         h(
           "ul",
           { className: "rows" },
-          link("#/source/" + id + "/station", station ? say.cm(station.cm) + " at the station" : "No station value", station ? "Measured in the 24 hours to " + say.clock(station.time) : "This resort has no snow station near it, or it gave no value"),
+          link("#/source/" + id + "/station", station ? say.inches(station.snow_in) + " at the station" : "No station value", station ? "Measured in the 24 hours to " + say.clock(station.time) : "This resort has no snow station near it, or it gave no value"),
           h(
             "li",
             null,
             h(
               "a",
               { href: report.url, target: "_blank", rel: "noopener noreferrer" },
-              h("span", null, h("span", { className: "sign" }, report.state === "read" ? "Report of the resort" : "Report: link only"), h("p", null, "The app does not read it yet. Open the page of the resort")),
+              h("span", null, h("span", { className: "sign" }, title), h("p", null, line)),
             ),
           ),
         ),
-        h("p", null, h("b", null, "Open status not known. "), "No pick has high confidence before the app can read if a resort is open."),
+        zeroNote(id),
+        h("p", null, h("b", null, status), reason),
         h("p", { className: "soft" }, "The station tells about the past day, and not about the forecast."),
       ];
     },
@@ -559,23 +587,23 @@ const FACTORS = {
 };
 
 function heightFigure(resort, row) {
-  const low = Math.min(resort.base_m, row.snow_line_m ?? resort.base_m) - 150;
-  const high = Math.max(resort.top_m, Math.min(row.snow_line_m ?? 0, resort.top_m + 600)) + 150;
+  const low = Math.min(resort.base_ft, row.snow_line_ft ?? resort.base_ft) - 500;
+  const high = Math.max(resort.top_ft, Math.min(row.snow_line_ft ?? 0, resort.top_ft + 2000)) + 500;
   const y = (m) => 250 - ((Math.min(high, Math.max(low, m)) - low) / (high - low)) * 220;
   const mark = (name, m) => {
     const amount = say.snowAt(row.snow_by_elevation, m);
     return [
       s("line", { x1: 0, x2: 340, y1: y(m), y2: y(m), stroke: "var(--line)" }),
-      s("text", { x: 0, y: y(m) - 6 }, name + ", " + say.meters(m)),
-      s("text", { x: 340, y: y(m) - 5, "text-anchor": "end", class: "big" }, amount === null ? "" : say.cm(amount)),
+      s("text", { x: 0, y: y(m) - 6 }, name + ", " + say.feet(m)),
+      s("text", { x: 340, y: y(m) - 5, "text-anchor": "end", class: "big" }, amount === null ? "" : say.inches(amount)),
     ];
   };
-  const parts = [...mark("Top", resort.top_m), ...mark("Middle", resort.mid_m), ...mark("Base", resort.base_m)];
-  if (row.snow_line_m !== null) {
-    const at = y(row.snow_line_m);
+  const parts = [...mark("Top", resort.top_ft), ...mark("Middle", resort.mid_ft), ...mark("Base", resort.base_ft)];
+  if (row.snow_line_ft !== null) {
+    const at = y(row.snow_line_ft);
     parts.push(
       s("line", { x1: 0, x2: 340, y1: at, y2: at, stroke: "var(--glow)", "stroke-width": 3 }),
-      s("text", { x: 170, y: at + 18, "text-anchor": "middle" }, "Snow line, " + say.meters(row.snow_line_m)),
+      s("text", { x: 170, y: at + 18, "text-anchor": "middle" }, "Snow line, " + say.feet(row.snow_line_ft)),
     );
   }
   return s("svg", { viewBox: "0 0 340 280", class: "figure", role: "img", "aria-label": "New snow at the top, the middle and the base, with the snow line" }, ...parts);
@@ -618,7 +646,7 @@ const SOURCES = {
       return [
         h("h3", null, say.CENTERS[k]),
         v
-          ? facts([["Value", raw(v.cm, "cm")], ["Model", v.model], ["Model run", say.runOf(v)], ...(v.source_time_basis === "run_before" ? [["Note", "The value comes from the run before. The newest run does not reach this day"]] : []), ["Our read", say.ago(v.read_at) + ", " + say.clock(v.read_at)], ["Link", out(v.url)]])
+          ? facts([["Value", say.inches(v.snow_in)], ["Model", v.model], ["Model run", say.runOf(v)], ...(v.source_time_basis === "run_before" ? [["Note", "The value comes from the run before. The newest run does not reach this day"]] : []), ["Our read", say.ago(v.read_at) + ", " + say.clock(v.read_at)], ["Link", out(v.url)]])
           : h("p", { className: "source soft" }, "No value for this day. A missing value is never 0."),
       ];
     }),
@@ -626,10 +654,10 @@ const SOURCES = {
     const row = rowOf(id);
     return [
       facts([
-        ["Temperature", raw(row.temp_c, "°C") + ", median of the centers"],
-        ["Wind", raw(row.wind_kmh, "km/h") + ", median of the centers"],
-        ["Snow line", raw(row.snow_line_m, "m") + ", our estimate"],
-        ["Heights", "base " + resortOf(id).base_m + " m, middle " + resortOf(id).mid_m + " m, top " + resortOf(id).top_m + " m"],
+        ["Temperature", say.degrees(row.temp_f) + ", median of the centers"],
+        ["Wind", say.wind(row.wind_mph) + ", median of the centers"],
+        ["Snow line", say.feet(row.snow_line_ft) + ", our estimate"],
+        ["Heights", "base " + say.feet(resortOf(id).base_ft) + ", middle " + say.feet(resortOf(id).mid_ft) + ", top " + say.feet(resortOf(id).top_ft)],
         ["Read", say.clock(state.data.run_at)],
         ["Age", say.ago(state.data.run_at)],
         ["Link", out("https://open-meteo.com/en/docs")],
@@ -638,12 +666,28 @@ const SOURCES = {
   },
   station: (id) => {
     const { station, report } = rowOf(id);
+    const said = newestReport(id);
     return [
       station
-        ? facts([["Value", raw(station.cm, "cm")], ["Measured to", say.clock(station.time)], ["Age", say.ago(station.time)], ["Link", out(station.url)]])
+        ? facts([["Value", say.inches(station.snow_in)], ["Measured to", say.clock(station.time)], ["Age", say.ago(station.time)], ["Link", out(station.url)]])
         : h("p", null, "No station value. A missing value is never 0."),
       h("h3", null, "Report of the resort"),
-      facts([["State", report.state === "read" ? "read" : "link only"], ["Link", out(report.url)]]),
+      said.kind === "read"
+        ? facts([
+            ["New snow, 24 hours", say.inches(said.new_24h_in)],
+            ["New snow, 48 hours", say.inches(said.new_48h_in)],
+            ["New snow, 72 hours", say.inches(said.new_72h_in)],
+            ["Base", say.inches(said.base_in)],
+            ["Snow at the top", say.inches(said.top_in)],
+            ["Open lifts", raw(said.lifts_open, "")],
+            ["Open trails", raw(said.trails_open, "")],
+            ["Open on this ski day", { open: "yes", closed: "no" }[said.open_status] ?? "not known"],
+            ["Report of", say.clock(said.time)],
+            ["Age", say.ago(said.time)],
+            ["Read", said.read_at ? say.clock(said.read_at) : "not known"],
+            ["Link", out(report.url)],
+          ])
+        : [h("p", null, reportWords(said)[1] + "."), facts([["Link", out(report.url)]])],
     ];
   },
   drive: (id) => [
@@ -680,7 +724,7 @@ function addStart(place) {
   change(() =>
     state.starts.push({
       name: place.name,
-      // Two decimals are about 1 km: enough for a drive, and less than an address.
+      // Two decimals are about half a mile: enough for a drive, and less than an address.
       lat: Math.round(place.lat * 100) / 100,
       lon: Math.round(place.lon * 100) / 100,
       limit_min: state.starts[0]?.limit_min ?? 180,
@@ -727,7 +771,7 @@ function startsPage() {
     "div",
     { className: "deep" },
     h("h1", null, "Who drives from where"),
-    h("p", { className: "soft" }, "The starts stay in this browser. The server uses them for one answer and keeps nothing. A point on the map is rounded to about 1 km."),
+    h("p", { className: "soft" }, "The starts stay in this browser. The server uses them for one answer and keeps nothing. A point on the map is rounded to about half a mile."),
     state.starts.map((x, i) =>
       h(
         "section",
@@ -792,13 +836,13 @@ function mountainPage(id) {
       const canvas = h("canvas", { role: "img", "aria-label": "The land around " + resort.name });
       land.classList.add("flat");
       land.replaceChildren(canvas);
-      new Ridge(canvas).show(resort, row.snow_line_m);
+      new Ridge(canvas).show(resort, say.tileHeight(row.snow_line_ft));
       looking.textContent = "The 3D view does not work on this phone. This is the south side.";
       pad.remove();
     }
   });
   const table = row.snow_by_elevation;
-  const steps = [0, 5, 10, 20, 30];
+  const steps = [0, 2, 4, 8, 12];
   return h(
     "div",
     { className: "mountain" },
@@ -830,12 +874,12 @@ function mountainPage(id) {
                 chip.style.background = "rgb(" + low.map((c, i) => mix(c, high[i])).join(",") + ")";
                 return chip;
               }),
-              steps.map((v) => h("span", null, v === 30 ? "30 cm +" : v + " cm")),
+              steps.map((v) => h("span", null, v === 12 ? "12 in +" : v + " in")),
             ),
             h(
               "table",
               { className: "heights numbers" },
-              h("tbody", null, [["Top", resort.top_m], ["Middle", resort.mid_m], ["Base", resort.base_m]].map(([name, m]) => h("tr", null, h("th", { scope: "row" }, name + ", " + say.meters(m)), h("td", null, say.cm(say.snowAt(table, m)))))),
+              h("tbody", null, [["Top", resort.top_ft], ["Middle", resort.mid_ft], ["Base", resort.base_ft]].map(([name, m]) => h("tr", null, h("th", { scope: "row" }, name + ", " + say.feet(m)), h("td", null, say.inches(say.snowAt(table, m)))))),
             ),
             h("p", { className: "key-text soft" }, "Our estimate, from the median and the temperature at the middle height. Wind moves snow, and this view does not know it."),
           ]

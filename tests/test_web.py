@@ -7,10 +7,12 @@ import http.client
 import json
 import logging
 import math
+import re
 import tempfile
 import threading
 import unittest
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import fakes  # noqa: F401
@@ -47,7 +49,7 @@ def start_of(given):
 
 
 def data():
-    return api.with_layers(json.loads(EXAMPLE.read_text()))
+    return api.page_data(json.loads(EXAMPLE.read_text()))
 
 
 def call(day=SNOWY, starts=(OLYMPIA, YAKIMA), router=None, results=None, now=NOW):
@@ -65,7 +67,7 @@ class Call(unittest.TestCase):
         inputs = [
             rules.Resort(
                 id=r["id"],
-                votes={c: api._cm(v and v["cm"]) for c, v in r["votes"].items()},
+                votes={c: v and Decimal(str(v["snow_in"])) for c, v in r["votes"].items()},
                 drives={
                     str(i): router.drive((s["lat"], s["lon"]), place[r["id"]], None, ())[0]
                     for i, s in enumerate((OLYMPIA, YAKIMA))
@@ -123,10 +125,10 @@ class Call(unittest.TestCase):
         results = data()
         for row in results["days"][0]["resorts"]:
             row["votes"] = dict.fromkeys(row["votes"])
-            row["median_cm"] = None
+            row["median_in"] = None
         answer = call(results["days"][0]["date"], results=results)
         self.assertEqual((answer["reason"], answer["pick"]), ("no_forecast", None))
-        self.assertEqual({r["median_cm"] for r in answer["ranking"]}, {None})
+        self.assertEqual({r["median_in"] for r in answer["ranking"]}, {None})
 
     def test_minutes_for_the_first_start_only(self):
         first, second = call()["drives"]
@@ -154,7 +156,7 @@ class Call(unittest.TestCase):
         snow, limit = answer["flips"]["snow"], answer["flips"]["limit"]
         self.assertEqual(snow[0]["pick"], answer["pick"])
         self.assertNotEqual(snow[-1]["pick"], answer["pick"])
-        self.assertEqual([s["less_cm"] for s in snow], list(range(len(snow))))
+        self.assertEqual([s["less_in"] for s in snow], [n / 2 for n in range(len(snow))])
         now = [x for x in limit if x["limit_min"] == 240]
         self.assertEqual([x["pick"] for x in now], [answer["pick"]])
         for x in limit[:: len(limit) - 1]:
@@ -174,27 +176,140 @@ class Call(unittest.TestCase):
         row["report"] = {"state": "read", "url": "https://x", "fields": fields}
         made = api.rule_input(row, [], NOW)
         self.assertEqual((made.open_status, made.report_doubtful), ("closed", False))
-        fields["new_24h_cm"], fields["new_48h_cm"] = 9, 4
+        fields["new_24h_in"], fields["new_48h_in"] = 9, 4
         self.assertTrue(api.rule_input(row, [], NOW).report_doubtful)
-        del fields["time"], fields["new_24h_cm"]
+        del fields["time"], fields["new_24h_in"]
         self.assertTrue(api.rule_input(row, [], NOW).report_doubtful)
+
+    def test_an_old_report_gives_no_status(self):
+        row = data()["days"][0]["resorts"][0]
+        for status in ("open", "closed"):
+            fields = {"open_status": status, "time": "2026-12-30T14:00:00Z"}
+            row["report"] = {"state": "read", "url": "https://x", "fields": fields}
+            at = datetime(2026, 12, 31, 14, tzinfo=UTC)
+            self.assertEqual(api.rule_input(row, [], at).open_status, status)
+            made = api.rule_input(row, [], at + timedelta(seconds=1))
+            self.assertEqual((made.open_status, made.report_doubtful), ("not_known", True))
+
+    def test_the_open_status_takes_one_step_away(self):
+        file = data()
+        rows = {r["id"]: r for r in file["days"][0]["resorts"]}
+        day = file["days"][0]["date"]
+        pick = call(day=day, results=file)["pick"]
+        self.assertIn(rules.STEP_OPEN, call(day=day, results=file)["confidence_steps"])
+        fields = {"open_status": "open", "time": "2026-12-30T15:30:00Z"}
+        rows[pick]["report"] = {"state": "read", "url": "https://x", "fields": fields}
+        answer = call(day=day, results=file)
+        self.assertEqual((answer["pick"], answer["confidence_steps"]), (pick, [rules.STEP_PASS]))
+        fields["open_status"] = "closed"
+        self.assertNotEqual(call(day=day, results=file)["pick"], pick)
+
+    def test_only_the_expected_fields_of_a_report_get_to_the_page(self):
+        bad = "<img src=x onerror=alert(1)>"
+        given = {"open_status": bad, "time": bad, "new_24h_cm": bad, "text": bad, "base_cm": 84}
+        given |= {"new_48h_cm": -1, "new_72h_cm": 1e9, "top_cm": True, "lifts_open": float("nan")}
+        report = {"state": "read", "url": "https://x", "fields": given, "more": bad}
+        clean = api.clean_report(report)
+        self.assertNotIn(bad, json.dumps(clean))
+        self.assertEqual(set(clean), {"state", "url", "fields"})
+        self.assertEqual(clean["fields"]["open_status"], "not_known")
+        known = {k: v for k, v in clean["fields"].items() if v is not None}
+        self.assertEqual(known, {"open_status": "not_known", "base_in": 33.1})
+        for state in ("link_only", bad):
+            report["state"] = state
+            self.assertEqual(api.clean_report(report)["fields"], {})
+        with self.assertRaises(ValueError):
+            api.clean_report(report | {"url": "javascript:alert(1)"})
+
+
+def metric_names(value) -> set[str]:
+    """Each field name that ends with a metric unit, at any depth."""
+    if isinstance(value, list):
+        return set().union(*(metric_names(v) for v in value))
+    if not isinstance(value, dict):
+        return set()
+    own = {k for k in value if k.rsplit("_", 1)[-1] in {"cm", "mm", "m", "km", "kmh", "c"}}
+    return own.union(*(metric_names(v) for v in value.values()))
+
+
+class UsUnits(unittest.TestCase):
+    """Owner decision of 2026-12-31: a person never sees a metric value."""
+
+    def test_no_answer_has_a_metric_field(self):
+        self.assertEqual(metric_names(data()), set())
+        for day in (SNOWY, DRY):
+            self.assertEqual(metric_names(call(day)), set())
+
+    def test_the_page_reads_no_metric_field(self):
+        """Such a field is not in an answer, so the page would say "no data"."""
+        for file in sorted((Path(api.__file__).parent / "static").glob("*.js")):
+            found = re.findall(r"\.(?:cm|\w+_(?:cm|m|km|kmh|c))\b", file.read_text())
+            self.assertEqual(found, [], file.name)
+
+    def test_the_values_of_the_file_in_us_units(self):
+        file = json.loads(EXAMPLE.read_text())
+        page = data()
+        for old, new in zip(file["resorts"], page["resorts"], strict=True):
+            self.assertEqual(new["top_ft"], round(old["top_m"] / 0.3048))
+        for old, new in zip(file["days"][0]["resorts"], page["days"][0]["resorts"], strict=True):
+            self.assertEqual(new["temp_f"], round(old["temp_c"] * 1.8 + 32))
+            self.assertEqual(new["wind_mph"], round(old["wind_kmh"] / 1.609344))
+            for center, vote in old["votes"].items():
+                shown = new["votes"][center]["snow_in"]
+                self.assertAlmostEqual(shown, vote["cm"] / 2.54, delta=0.05001)
+                self.assertEqual(new["votes"][center]["model"], vote["model"])
+        said = {r["id"]: r["report"]["fields"] for r in page["days"][0]["resorts"]}
+        self.assertEqual(said["mt-bachelor"]["new_24h_in"], 3.0)
+        self.assertEqual(said["mt-spokane"]["base_in"], 33.0)
+
+    def test_a_vote_is_rounded_once_on_its_way_to_the_page(self):
+        file = json.loads(EXAMPLE.read_text())
+        file["days"][0]["resorts"][0]["votes"]["ecmwf"]["cm"] = 4.951
+        vote = api.page_data(file)["days"][0]["resorts"][0]["votes"]["ecmwf"]
+        self.assertEqual(vote["snow_in"], 1.9)
+
+    def test_the_median_of_the_page_is_the_median_of_the_call(self):
+        rows = {d["date"]: d["resorts"] for d in data()["days"]}
+        for day in rows:
+            page = {r["id"]: (r["median_in"], r["votes_arrived"]) for r in rows[day]}
+            said = {r["id"]: (r["median_in"], r["votes_arrived"]) for r in call(day)["ranking"]}
+            self.assertEqual(said, page)
+
+    def test_the_best_value_of_each_center(self):
+        answer = call()
+        self.assertEqual(set(answer["centers"]), set(rules.CENTERS))
+        for center, best in answer["centers"].items():
+            self.assertEqual(best["below_floor"], best["best_in"] < 2)
+            if best["below_floor"]:
+                self.assertFalse(any(center in r["backers"] for r in answer["ranking"]))
+        self.assertEqual((answer["floor_in"], answer["votes_arrived"]), (2.0, 5))
+
+    def test_five_votes_and_three_backers(self):
+        file = json.loads(EXAMPLE.read_text())
+        day = file["days"][0]
+        for row in day["resorts"]:
+            for center, cm in zip(rules.CENTERS, (9, 9, 9, 0, 0), strict=True):
+                row["votes"][center]["cm"] = cm
+        answer = call(day["date"], results=api.page_data(file))
+        self.assertEqual((len(answer["backers"]), answer["votes_arrived"]), (3, 5))
+        below = [c for c, best in answer["centers"].items() if best["below_floor"]]
+        self.assertEqual(below, ["dwd", "ukmo"])
 
 
 class Layer(unittest.TestCase):
     RESORT = {"base_m": 1000, "mid_m": 1500, "top_m": 2000}
 
-    def layer(self, cm, temperature):
-        row = {"median_cm": cm, "temp_c": temperature}
-        return api.snow_by_elevation(self.RESORT, row)
+    def layer(self, inches, temperature):
+        return api.snow_by_elevation(self.RESORT, inches, temperature)
 
     def test_cold_air_gives_the_same_snow_at_each_height(self):
         self.assertEqual({v for _, v in self.layer(12.0, -9.0)}, {12.0})
 
     def test_warm_air_gives_less_below(self):
         table = dict(self.layer(10.0, 0.0))
-        self.assertEqual((table[1500], table[2000]), (10.0, 10.0))
-        self.assertLess(table[1300], 5)
-        self.assertEqual(table[1000], 0.0)
+        self.assertEqual((table[4921], table[6562]), (10.0, 10.0))
+        self.assertLess(table[4265], 5)
+        self.assertEqual(table[3281], 0.0)
         heights = list(table)
         self.assertEqual(heights, sorted(heights))
 

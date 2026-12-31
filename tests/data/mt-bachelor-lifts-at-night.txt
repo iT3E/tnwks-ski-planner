@@ -1,0 +1,21 @@
+Current status for Mt. Bachelor's lifts is updated manually by on-site reporters.
+The following Markdown table gives up-to-date data for all lifts.
+
+| Name | Sector | Status | Type | Vertical Rise (ft) | Hours | Additional Notes |
+|---|---|---|---|---|---|---|
+| Lift 1 | FRONTSIDE | closed | carpet | 0 | Ski & Ride School ONLY | N/A |
+| Lift 2 | FRONTSIDE | closed | quad | 257' | 9:00 a.m. - 4:00 p.m. | N/A |
+| Lift 3 | FRONTSIDE | closed | quad | 1360' | 9:00 a.m. - 4:00 p.m. | N/A |
+| Lift 4 | FRONTSIDE | closed | triple | 1158' | Select Days Only | N/A |
+| Lift 5 | FRONTSIDE | closed | six_person | 1293' | 9:00 a.m. - 4:00 p.m. | N/A |
+| Lift 6 | EASTSIDE | closed | triple | 171' | 9:00 a.m. - 3:30 p.m. | N/A |
+| Lift 7 | EASTSIDE | closed | quad | 1448' | 9:00 a.m. - 3:30 p.m. | N/A |
+| Lift 8 | EASTSIDE | closed | quad | 70' | 9:00 a.m. - 3:30 p.m. | N/A |
+| Lift 9 | EASTSIDE | closed | carpet | 0 | 9:00 a.m. - 3:30 p.m. | N/A |
+| Lift 10 | EASTSIDE | closed | triple | 597' | 9:00 a.m. - 3:30 p.m. | N/A |
+| Lift 11 | SUMMIT | closed | quad | 1725' | 9:00 a.m. - 3:00 p.m. | N/A |
+| Lift 12 | EASTSIDE | closed | quad | 808' | 9:00 a.m. - 4:00 p.m. | N/A |
+| Lift 13 | WESTSIDE | closed | quad | 2365' | 9:00 a.m. - 3:30 p.m. | N/A |
+| Lift 14 | WESTSIDE | closed | quad | 1780' | 9:00 a.m. - 3:30 p.m. | N/A |
+| Lift 15 | DOWNHILL BIKE PARK | closed | quad | 257' | CLOSED | N/A |
+| Lift 16 | DOWNHILL BIKE PARK | closed | quad | 1360' | 12:00 p.m. - 6:00 p.m. | N/A |

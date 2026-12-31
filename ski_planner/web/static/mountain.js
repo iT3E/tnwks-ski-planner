@@ -1,7 +1,7 @@
 // The 3D view, and the flat map of the starts. MapLibre, the tiles and the
 // fonts come from our own server.
 import { protocol } from "./dem.js";
-import { side, whiteness } from "./model.js";
+import { side, tileHeight, whiteness } from "./model.js";
 
 export const EXAGGERATION = 1.2;
 
@@ -35,7 +35,7 @@ export function groundColors(look, table, low, high) {
     const t = Math.min(1, Math.max(0, (height - low) / (high - low)));
     stops.push(height, rgb(mix(mix(look.low, look.high, t), look.snow, whiteness(amount))));
   };
-  if (table) for (const [height, amount] of table) add(height, amount);
+  if (table) for (const [height, amount] of table) add(tileHeight(height), amount);
   else for (let h = low; h <= high; h += 200) add(h, 0);
   return ["interpolate", ["linear"], ["elevation"], ...stops];
 }
@@ -67,7 +67,7 @@ const WORDS = { "Map.Title": "Map of the land" };
 export async function openMountain(box, { resort, table, dark, onTurn, onReady }) {
   const m = await maplibre();
   const look = LOOK[dark ? "dark" : "light"];
-  const colors = (t) => groundColors(look, t, resort.base_m - 600, resort.top_m + 600);
+  const colors = (t) => groundColors(look, t, tileHeight(resort.base_ft) - 600, tileHeight(resort.top_ft) + 600);
   const start = { bearing: 20, pitch: 64 };
   const map = new m.Map({
     container: box,

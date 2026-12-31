@@ -24,6 +24,10 @@ rc=0; run -e RESULTS_DIR=/none "${image}" poc 2>/dev/null || rc=$?
 if [ "${rc}" -ne 2 ]; then
   echo "::error::poc with no folder exited ${rc}, expected 2"; exit 1
 fi
+rc=0; run "${image}" migrate 2>/dev/null || rc=$?
+if [ "${rc}" -ne 2 ]; then
+  echo "::error::migrate with no database exited ${rc}, expected 2"; exit 1
+fi
 echo "::endgroup::"
 
 echo "::group::The server, with no network and a read-only file system"
@@ -49,6 +53,19 @@ echo "::endgroup::"
 
 echo "::group::Unit tests, inside the image"
 run --network none --tmpfs /tmp:rw,size=64m \
-  -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -w /tests \
+  -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -v "${PWD}/docs:/docs:ro" -w /tests \
   --entrypoint python3 "${image}" -m unittest discover -s /tests -t /tests
+echo "::endgroup::"
+
+echo "::group::The storage, on a real PostgreSQL"
+if [ -n "${TEST_POSTGRES_URL:-}" ]; then
+  run --network host --tmpfs /tmp:rw,size=64m -e TEST_POSTGRES_URL \
+    -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -w /tests \
+    --entrypoint python3 "${image}" -m unittest -v test_store test_commands
+  for _ in 1 2; do run --network host -e DATABASE_URI="${TEST_POSTGRES_URL}" "${image}" migrate; done
+elif [ -n "${CI:-}" ]; then
+  echo "::error::CI has no TEST_POSTGRES_URL"; exit 1
+else
+  echo "no TEST_POSTGRES_URL, so these tests do not run"
+fi
 echo "::endgroup::"

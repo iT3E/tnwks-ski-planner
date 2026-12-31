@@ -204,7 +204,7 @@ def read(
                     kind=facts.FORECAST_SNOW,
                     source_key=model.source_key,
                     # 6 decimals remove the noise of the sum and no more: the
-                    # one real rounding is snow.shown.
+                    # one real rounding is units.snow_in.
                     value=round(total[1], 6),
                     unit="cm",
                     source=SOURCE,

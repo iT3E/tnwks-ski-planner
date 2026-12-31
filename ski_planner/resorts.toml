@@ -1,8 +1,8 @@
 # The register of resorts (Design Doc, sections 4.1.2 and 4.4, Appendix A).
 #
 # report: "link_only" is the default. "read" needs a note in
-# docs/resort-terms/<id>.md that says "Reading: allowed", and a reader. No
-# resort has them yet.
+# docs/resort-terms/<id>.md that says "Reading: allowed", and a reader in
+# ski_planner/reports.py.
 #
 # Point and heights: the Wikipedia page of each resort (49 Degrees North:
 # Wikidata), read on 2026-12-30. The forecast uses the middle of base and top.
@@ -17,6 +17,7 @@ lon = -121.677
 base_ft = 5700
 top_ft = 9065
 link = "https://www.mtbachelor.com/the-mountain/mountain-report/"
+report = "read"
 
 [[resort]]
 id = "49-degrees-north"
@@ -37,6 +38,7 @@ lon = -117.097
 base_ft = 3818
 top_ft = 5889
 link = "https://www.mtspokane.com/conditions"
+report = "read"
 station = "707:WA:SNTL"
 
 [[resort]]

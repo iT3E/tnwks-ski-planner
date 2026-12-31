@@ -11,12 +11,16 @@ export const CENTERS = {
 export const KEYS = Object.keys(CENTERS);
 
 const none = (v) => v === null || v === undefined;
-export const cm = (v) =>
-  none(v) ? "no data" : (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10) + " cm";
-export const meters = (v) => (none(v) ? "no data" : Math.round(v).toLocaleString("en-US") + " m");
+// The server gives US units, and the page converts nothing that a person reads.
+// Snow always has one decimal, because the rule compares that number.
+export const inches = (v) => (none(v) ? "no data" : v.toFixed(1) + " in");
+export const feet = (v) => (none(v) ? "no data" : Math.round(v).toLocaleString("en-US") + " ft");
+// The elevation tiles hold meters, so the 3D views need heights in meters. This
+// number is for drawing only.
+export const tileHeight = (ft) => (none(ft) ? null : ft * 0.3048);
 export const degrees = (v) =>
-  none(v) ? "no data" : (Math.round(v * 10) / 10 + " °C").replace("-", "\u2212");
-export const wind = (v) => (none(v) ? "no data" : Math.round(v) + " km/h");
+  none(v) ? "no data" : (Math.round(v) + " °F").replace("-", "\u2212");
+export const wind = (v) => (none(v) ? "no data" : Math.round(v) + " mph");
 export const duration = (min) => {
   if (none(min)) return "not known";
   const h = Math.floor(min / 60);
@@ -100,6 +104,38 @@ export const REMOVED = {
 };
 
 // How old the file is: "new", "old" or "too_old". The limits are the server's.
+// What the page can say about the report of a resort. A report with no time is
+// old, because nobody can tell that it is new.
+export function reportOf(report, oldAfterHours, now = Date.now()) {
+  if (report.state !== "read") return { kind: "link_only" };
+  const f = report.fields ?? {};
+  if (!Object.keys(f).length) return { kind: "missing" };
+  if (none(f.time) || now - Date.parse(f.time) > oldAfterHours * 3600000) return { kind: "old", time: f.time };
+  return { ...f, kind: "read" };
+}
+
+// The time of a report as "Thu 6:00 AM".
+const shortTime = (iso) =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso)).replace(/[\s,]+/g, " ");
+
+// A report that counts zero open lifts or trails. It does not take the resort
+// out of the call, so a person must see it. Null when there is nothing to say.
+// Its own time tells if it is too old. With no time, our read tells it.
+export function noneOpen(report, oldAfterHours, now = Date.now()) {
+  const f = report.fields ?? {};
+  if (report.state !== "read" || !f.none_open) return null;
+  const at = f.none_open_time ?? f.read_at;
+  if (none(at) || now - Date.parse(at) > oldAfterHours * 3600000) return null;
+  const count = f.none_open === "lifts" ? "Report: 0 lifts running" : "Report: 0 trails open";
+  const when = f.none_open_time ? ", as of " + shortTime(f.none_open_time) + "." : ". The resort gives no time for it.";
+  return count + when + " Check before you go.";
+}
+
 export function freshness(data, now = Date.now()) {
   const hours = (now - Date.parse(data.run_at)) / 3600000;
   if (hours > data.too_old_after_hours) return "too_old";
@@ -120,15 +156,15 @@ export const arrived = (row) => KEYS.filter((k) => row.votes[k]).length;
 export function why(resort, row, call, names) {
   const rank = call?.ranking.find((r) => r.id === resort.id);
   const backers = rank?.backers ?? [];
-  const fits = (call?.ranking ?? []).filter((r) => !r.removed && r.median_cm !== null);
+  const fits = (call?.ranking ?? []).filter((r) => !r.removed && r.median_in !== null);
   const more = fits
-    .filter((r) => r.id !== resort.id && r.median_cm > (row.median_cm ?? 0))
-    .sort((a, b) => b.median_cm - a.median_cm);
+    .filter((r) => r.id !== resort.id && r.median_in > (row.median_in ?? 0))
+    .sort((a, b) => b.median_in - a.median_in);
   const own = call?.drives[0];
   const kept = (call?.ranking ?? []).filter((r) => r.kept).length;
 
   const snowText = () => {
-    if (!rank || rank.removed || row.median_cm === null)
+    if (!rank || rank.removed || row.median_in === null)
       return "The median of the centers, at the middle height";
     if (!more.length) return "The most of all resorts in the limits";
     return more.length === 1
@@ -153,7 +189,7 @@ export function why(resort, row, call, names) {
           ? backers.map((k) => CENTERS[k]).join(", ")
           : "No center backs it for this day",
       },
-      { key: "weather", head: cm(row.median_cm) + " of new snow by 07:00", text: snowText() },
+      { key: "weather", head: inches(row.median_in) + " of new snow by 07:00", text: snowText() },
       {
         key: "drive",
         head: own ? "Your drive: " + duration(own.minutes?.[resort.id]) : "Drive not known",
@@ -164,25 +200,26 @@ export function why(resort, row, call, names) {
   };
 }
 
-const STRONG_WIND = 50;
+const STRONG_WIND = 30; // mph
+const MUCH_MORE = 0.8; // inches
 
 function against(resort, row, more, names) {
-  if (row.snow_line_m !== null && row.snow_line_m > resort.base_m)
+  if (row.snow_line_ft !== null && row.snow_line_ft > resort.base_ft)
     return {
       key: "weather",
       head: "Rain is likely at the base",
-      text: "Snow line near " + meters(row.snow_line_m) + ", base at " + meters(resort.base_m),
+      text: "Snow line near " + feet(row.snow_line_ft) + ", base at " + feet(resort.base_ft),
     };
-  if (row.wind_kmh !== null && row.wind_kmh >= STRONG_WIND)
+  if (row.wind_mph !== null && row.wind_mph >= STRONG_WIND)
     return {
       key: "weather",
-      head: "Strong wind, up to " + wind(row.wind_kmh),
+      head: "Strong wind, up to " + wind(row.wind_mph),
       text: "Wind can stop lifts and move the new snow",
     };
-  if (more[0] && more[0].median_cm - (row.median_cm ?? 0) >= 2)
+  if (more[0] && more[0].median_in - (row.median_in ?? 0) >= MUCH_MORE)
     return {
       key: "votes",
-      head: names[more[0].id] + " gets more: " + cm(more[0].median_cm),
+      head: names[more[0].id] + " gets more: " + inches(more[0].median_in),
       text: "The pick is close to the best for most centers. It is not always the most snow",
     };
   return {
@@ -207,8 +244,8 @@ const SIDES = ["north", "northeast", "east", "southeast", "south", "southwest", 
 // The camera looks along the bearing, so it sees the other side.
 export const side = (bearing) => SIDES[Math.round(((((bearing + 180) % 360) + 360) % 360) / 45) % 8];
 
-// How white the ground is for an amount of new snow. The legend uses it too.
-export const whiteness = (v) => (v <= 0 ? 0 : Math.min(1, 0.15 + 0.85 * Math.sqrt(v / 30)));
+// How white the ground is for an amount of new snow, in inches. The legend uses it too.
+export const whiteness = (v) => (v <= 0 ? 0 : Math.min(1, 0.15 + 0.85 * Math.sqrt(v / 12)));
 
 export const snowAt = (table, height) => {
   if (!table) return null;

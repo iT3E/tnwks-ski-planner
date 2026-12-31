@@ -2,7 +2,6 @@
 
 import unittest
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
 
 import fakes  # noqa: F401
 
@@ -37,10 +36,6 @@ class Snow(unittest.TestCase):
             self.assertIsNone(snow.window_snow(hourly | {end: gap}, start, end))
         del hourly[end]
         self.assertIsNone(snow.window_snow(hourly, start, end))
-
-    def test_shown_rounds_a_half_up(self):
-        self.assertEqual(snow.shown(4.95), Decimal("5.0"))
-        self.assertEqual(snow.shown(0.25), Decimal("0.3"))
 
     def test_correction_starts_after_30_days_and_has_limits(self):
         self.assertEqual(snow.correction([(10, 15)] * 29), 1)

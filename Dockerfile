@@ -22,6 +22,11 @@ RUN groupadd --gid 10001 app \
  && install -d -o 10001 -g 10001 /results
 
 # Code only, owned by root and read-only for the app user.
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
+      -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
+
 COPY ski_planner/ /app/ski_planner/
 COPY --from=assets /assets/ /app/assets/
 

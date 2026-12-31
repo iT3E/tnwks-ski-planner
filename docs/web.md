@@ -7,24 +7,87 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 | --- | --- |
 | `GET /healthz` | 200 when the server runs, also with no results |
 | `GET /` | The page, one app with an address for each level |
-| `GET /api/results` | [results.json](results-json.md), plus `snow_by_elevation` for each resort and day |
+| `GET /api/results` | The values of [results.json](results-json.md) in US units, for each resort and day |
 | `POST /api/call` | The call for `{"date": "2027-01-05", "starts": [{"lat": 47.04, "lon": -122.9, "limit_min": 240}]}` |
 | `GET /vendor/...`, `GET /tiles/z/x/y.png` | The map library, the fonts and the elevation tiles |
 
-## The call
+## The units
+
+A person sees US units only: snow in inches, height in feet, temperature in F and
+wind in mph. `ski_planner/units.py` is the only place that converts, and both
+answers below are already in US units. The page only adds the name of the unit.
+The end of a field name is its unit: `_in`, `_ft`, `_f`, `_mph`, `_min`.
+
+Snow has one decimal. The rule compares that same number, so show it with one
+decimal and do not round it again. `results.json` keeps the metric values of the
+sources, and no answer passes them on.
+
+The elevation tiles hold meters. A 3D view changes the heights of an answer
+back with `tileHeight` of `model.js`, for the drawing only.
+
+A missing value is `null`. It is never 0, and the page says that it is not known.
+
+## GET /api/results
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | 1 |
+| `run_at` | Start of our last read of the sources, in UTC |
+| `old_after_hours`, `too_old_after_hours` | Limits for the age of `run_at`: 12 and 24. See "Old forecasts" |
+| `report_old_after_hours` | Limit for the age of the report of a resort: 24 |
+| `floor_in` | 2.0. Below this median a resort cannot be the pick |
+| `resorts[]` | `id`, `name`, `state`, `lat`, `lon`, `url` of the resort, and `base_ft`, `mid_ft`, `top_ft` |
+| `days[].date` | The ski day. Its snow falls in the 24 hours that end at 07:00 on this date |
+| `days[].resorts[]` | One row for each resort, with the fields below |
+
+Each row of a resort on a day:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The resort |
+| `votes` | One entry for each of `ecmwf`, `noaa`, `canada`, `dwd` and `ukmo`, or `null` |
+| `votes.*.snow_in` | New snow at the middle height, by this center |
+| `votes.*.model`, `source_time`, `source_time_basis`, `read_at`, `url` | Where the vote comes from, as in [results.json](results-json.md) |
+| `votes_arrived` | How many of the five centers have a value |
+| `median_in` | The median of these votes. The call has the same number |
+| `temp_f` | Mean air temperature of the 24 hours at the middle height |
+| `wind_mph` | Strongest wind of one hour |
+| `snow_line_ft` | Our estimate of the snow line, to 100 ft |
+| `snow_by_elevation` | A list of `[height in ft, new snow in inches]`, from low to high, or `null`. See "Snow by height" |
+| `station` | `snow_in`: new snow at the station in the last 24 complete hours, from the measured water. `time` and `url` say when and where. It is of the past, and the same for each day |
+| `report.state` | `read`, or `link_only` when we do not read the report of this resort |
+| `report.url` | The page of the resort. Always there |
+| `report.fields` | Empty for `link_only`, and when we could not read the report |
+| `report.fields.open_status` | `open`, `closed` or `not_known`, for this ski day. No reader gives `closed` today, and a count of zero is `not_known` |
+| `report.fields.time`, `read_at` | Time of the report, and of our read. A report with no time, or older than the limit, is old: do not show its numbers |
+| `report.fields.new_24h_in`, `new_48h_in`, `new_72h_in` | New snow, as the resort says |
+| `report.fields.base_in`, `top_in` | Depth of the snow at the base and at the top |
+| `report.fields.lifts_open`, `trails_open` | Open lifts and trails |
+| `report.fields.none_open`, `none_open_time` | `lifts` or `trails` when the report counts zero of them, else `null`, and the time of that count or `null`. The resort stays in the call, so show it: "Report: 0 lifts running, as of Thu 6:00 AM. Check before you go." With no time, say that the resort gives none, and never show `read_at` in its place. It is there for the next ski day only. Do not show it when `none_open_time` is older than `report_old_after_hours`, or `read_at` when there is no `none_open_time`. The age of `report.fields.time` does not count: the lifts of Mt. Bachelor can be new beside an old snow report |
+
+## POST /api/call
 
 One to six starts, each in Washington or Oregon, with a limit of 15 to 600
 minutes. The answer has:
 
 | Field | Meaning |
 | --- | --- |
-| `pick`, `reason` | The resort, or `null` with the reason: `no_new_snow`, `no_resort_in_limits` (then `nearest`), `no_open_resort`, `drives_not_known`, `no_forecast`, `forecasts_too_old` |
-| `confidence`, `confidence_before_steps`, `confidence_steps` | The level, the level from the votes alone, and each step down |
-| `backers` | The centers that back the pick |
+| `date` | The ski day of the question |
+| `pick` | The ID of the resort, or `null` |
+| `reason` | `pick`, or why there is none: `no_new_snow`, `no_resort_in_limits`, `no_open_resort`, `drives_not_known`, `no_forecast`, `forecasts_too_old` |
+| `nearest` | With `no_resort_in_limits`: the resort with the shortest longest drive |
+| `confidence`, `confidence_before_steps` | `high`, `medium` or `low`: the level, and the level from the votes alone |
+| `confidence_steps[]` | Each step down: `open_status_not_known`, `pass_status_not_known`, `report_old_or_contradicts_itself`, `missed_yesterday` |
+| `backers[]`, `votes_arrived` | The centers that back the pick, and how many centers have a value for it. Together they are "3 of 5" |
+| `centers.*.best_in` | The best value of this center at a resort that is open and in the limits. A vote is compared with this number |
+| `centers.*.below_floor` | `true` when the best value is below `floor_in`. Then this center backs nobody, and its votes still count in the median and in `votes_arrived` |
 | `runner_up` | The answer of the same rule when the pick is closed |
-| `drives[]` | For each start the state of each resort. Only the first start gets minutes (design, section 4.1.4) |
-| `ranking[]` | Each resort in the order of the rule |
-| `flips` | The same rule again, with less snow at the pick, or with another limit for the first start |
+| `drives[]` | One entry for each start: `state` of each resort (`in_the_limit`, `close_to_the_limit`, `over_the_limit`, `not_known`), and `minutes` for the first start only (design, section 4.1.4) |
+| `ranking[]` | Each resort in the order of the rule: `id`, `rank`, `removed` (`closed`, `over_limit`, `drive_not_known` or `null`), `kept` when it has enough backers, `backers`, `votes_arrived`, `median_in` |
+| `flips.snow[]` | The same rule with less snow at the pick, in steps of half an inch: `less_in`, `pick`, `reason`, `nearest` |
+| `flips.limit[]` | The same rule with another limit for the first start: `limit_min`, `pick`, `reason`, `nearest` |
+| `floor_in` | 2.0, as above |
+| `rules_version` | The version of the rule that made this answer |
 
 ## Old forecasts
 
@@ -38,7 +101,7 @@ The starts are in the storage of the browser. The page sends them for one
 answer, and the server keeps them in memory for that request only. The access
 log has the method, the route, the status and the time. A test looks for the
 starts in the logs, in each answer and in each file. A point on the map is
-rounded to about 1 km before it leaves the phone.
+rounded to about half a mile before it leaves the phone.
 
 ## The map data
 
@@ -51,8 +114,8 @@ browser calls no third party, and the content policy of the page forbids it.
 | Barlow Condensed, Atkinson Hyperlegible Next | npm (Fontsource), with checksums | SIL Open Font License 1.1 |
 | Elevation tiles | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data | Open data, with the [credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) that the page shows |
 
-There are 615 tiles, 70.4 MB in total: Washington and Oregon to zoom 8, and 4 to
-5 km to each side of a resort at zoom 13. One checksum covers
+There are 615 tiles, 70.4 MB in total: Washington and Oregon to zoom 8, and about
+3 miles to each side of a resort at zoom 13. One checksum covers
 all tiles. After a change of the register or of the zooms, the command prints
 the new one.
 
