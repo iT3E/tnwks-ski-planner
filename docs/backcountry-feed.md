@@ -4,9 +4,9 @@
 from the feed of avalanche.org, and `ski_planner/backcountry/feed.py` turns an
 answer into levels for the rules ([backcountry.md](backcountry.md)).
 
-**It is off, and nothing calls it yet.** It needs `AVALANCHE_DATA=on`. With
-the setting off it makes no request and gives back no copy, so the caller deletes
-the old one. No test makes a request.
+**It is off, and nothing calls it yet.** It needs `AVALANCHE_DATA=on` and
+`TERRAIN_CLASS=on`. With one of them off it makes no request and gives back no
+copy, so the caller deletes the old one. No test makes a request.
 
 ## The feed
 
@@ -39,15 +39,33 @@ The page and its visitors never cause a request. The reader names itself
 
 | Case | Result |
 | --- | --- |
-| No answer | The old reading stays with its old read time. After 6 hours the rules drop it |
-| An answer that gives no level, or one we cannot read | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call today", and the page says that the newest forecast could not be read. It ends at its end time, or 72 hours after its issue time when that is earlier, because an end time can be wrong |
+| No answer | The old reading stays with its old read time. After 6 hours the rules drop it. When the map is higher than this old reading, its place has no level |
+| An answer that gives no level, or one we cannot read. Cut JSON is one of these | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call today", and the page says that the newest forecast could not be read. It ends at its end time, or 72 hours after its issue time when that is earlier, because an end time can be wrong |
+| A level of the map that is not a whole number | No level |
+| A forecast issued between 07:00 and 17:00 | No level: it does not cover all of the day itself, and it says nothing on the day after. A High in it still gives "No call today" |
 | A band with no rating | No level for a place that touches it |
 | The map of the center is higher than each band | No level, because one of the two is not up to date. A High on the map still gives "No call today" |
 | A High that is not over, for an earlier ski day | No level. It still gives "No call today" |
 
 A rating has no date in the feed, only "current" or "tomorrow". Only "current" is
-read. It counts for one ski day: the first that starts at 07:00 or later after
-the issue time. So a forecast with a late end time never covers a second day.
+read. A forecast from 17:00 or later is for the next ski day, and one from before
+07:00 for the same day. So a forecast with a late end time never covers a second
+day.
+
+## No answer loses a High
+
+- **An old High** goes away only at its end time, 72 hours after its issue time, or
+  with an answer for its zone that is as new or newer, is not over, has each band
+  and agrees with the map. It is in `held`, also when no place needs its zone.
+- **A High that has no reading** is in `possible_high`: each zone of the map that may
+  be High and has no reading with that High, and each answer that nobody can read
+  and that may hold a 4, a 5, "high" or "extreme". It has no number, no times and
+  no band. A place in that zone has no level. For another place it counts by the
+  rules of [backcountry.md](backcountry.md), so mostly when one of the zones of
+  that place was not read.
+- It goes away with a readable map that is lower, and for a zone that we want also
+  with an answer. After 72 hours it goes away in each case.
+- An answer that nobody can read can be read as too high. That is on purpose.
 
 ## The copy
 
@@ -61,5 +79,6 @@ with invented values, written by `python3 tests/test_center_feed.py --write`.
 | `readings[]` | One for each zone: `center`, `center_name`, `zone`, `link`, `issued`, `expires`, `read_at` |
 | `readings[].ratings` | `lower`, `middle` and `upper`: `danger` from 1 to 5 and its word. 0 is "No rating", and null is unreadable. For the rules, `lower` is `below_treeline`, `middle` is `near_treeline` and `upper` is `above_treeline`. To check with the first real answer |
 | `readings[].map_danger` | Null, or the level on the map of the center when it is higher than each band |
-| `held[]` | Old readings with a High that is not over, while the newest forecast cannot be read. A readable answer, the end time, or 72 hours after the issue time removes them, and not `AVALANCHE_KEEP_HOURS` |
+| `held[]` | Old readings with a High that is not over, while the newest forecast cannot be read. A newer answer, the end time, or 72 hours after the issue time removes them, and not `AVALANCHE_KEEP_HOURS` |
+| `possible_high[]` | `center`, `center_name`, `zone` (empty when it has no name), `word` and `read_at`. Also a level of the map that is higher than an old reading. The word never shows on a page |
 | `faults` | A short code for each zone with no new reading |

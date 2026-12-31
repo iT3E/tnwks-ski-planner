@@ -12,6 +12,10 @@ from ski_planner.units import tenth
 # into these. Any other name is not known, and is never "not this place".
 BANDS = ("below_treeline", "near_treeline", "above_treeline")
 
+# The Northwest Avalanche Center in our data: in a place, in a reading and in the
+# list of the centers (places.py). The feed has its own name for it.
+NWAC = "nwac"
+
 # False takes the caution "harder_terrain_near" out of the rules and the check.
 HARDER_NEAR_ADDS_A_CAUTION = True
 

@@ -25,6 +25,7 @@ only the link to the official forecast and the fixed texts.
 | Off by default | `view.settings`, `view.view` | `Off` |
 | A High with no place stops the call | `danger.may_be_high`, `place.highs`, `place.rank` | `HighWithNoPlace` |
 | No name, list or kind of number hides a High | `danger.concerns`, `danger.may_be_high`, `shared.BANDS` | `EachHighIsFound` |
+| Places that no center covers | `place.has_no_center` | `PlacesWithoutACenter` |
 | Yesterday and tomorrow say nothing | `danger.is_apart` | `OtherDays` |
 | Ages are true hours | `shared.age` | `AgesAreTrueHours` |
 | The zones and bands are proven | `Place.bands_proven`, `danger.published` | `ZonesAreProven` |
@@ -34,7 +35,7 @@ only the link to the official forecast and the fixed texts.
 | The rules and the check round and count alike | `shared.steepness`, `shared.all_centers_voted`, `place.hold_back` | `OneRoundingAndOneVoteRule` |
 | The call ends with its ranks | `view._rank_until` | `TheCallEndsWithItsRanks` |
 | Past days and equal ids | `place.look_at`, `view.view` | `DaysAndIds` |
-| One list of refused words | `ski_planner/forbidden_words.py` | `SayWhatWeCannotKnow` |
+| Two lists of refused words | `ski_planner/forbidden_words.py` | `SayWhatWeCannotKnow` |
 
 ## The numbers of the cautions
 
@@ -136,6 +137,16 @@ Each one takes the careful side.
   proven, each High of the centers of the place counts. When no center of the
   place is known, each High of all centers counts. Only a High past its end
   time, or for after the ski day, does not count.
+- When a touched zone has no reading for the ski day, the zone can have a new name.
+  So each High of the centers of the place counts then, also one that belongs to
+  another place. When a center leaves out one zone and has a High in another one,
+  no place has a rank.
+- `Place.forecast` says if a center publishes a forecast there. Only `none` changes a
+  rule: a High far away is not about this place. The place has no level, no class
+  and no rank, and the page says that this does not mean less danger. `none` needs
+  a source, a date, and the word that all of the place is outside each published
+  zone. With no proof, with a listed zone or with any other value, the place is
+  `not_known`, and each High stops the call.
 - A danger that is not a whole number, for example `"4"` or `4.0`, never counts as
   a level, and it does count as High.
 - A High with a line stands after the ranked places, and the others keep their

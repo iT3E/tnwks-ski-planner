@@ -29,6 +29,7 @@ HIGH = 4
 
 # Why a level does not count.
 NO_BAND = "no_band"  # the place names no zone and band
+NO_CENTER = "no_center"  # it is proven that no center publishes a forecast there
 NOT_READ = "level_not_read"  # no reading at all
 UNREADABLE = "level_unreadable"
 NOT_RATED = "level_no_rating"
@@ -108,7 +109,13 @@ def ski_hours(ski_day: date) -> tuple[datetime, datetime]:
 
 
 def _is_time(value: object) -> bool:
-    return isinstance(value, datetime) and value.utcoffset() is not None
+    if not isinstance(value, datetime) or value.utcoffset() is None:
+        return False
+    try:
+        utc(value)
+    except OverflowError:  # a year that UTC cannot hold
+        return False
+    return True
 
 
 def credit_is_complete(level: Level) -> bool:
@@ -166,11 +173,17 @@ def _is_4_or_5(value: object) -> bool:
     """Also as text or with a decimal point. Only for "it may be High": a level
     that counts must be a whole number."""
     if isinstance(value, str):
-        return re.search(r"(?<![\d.])[45](?:\.0+)?(?![\d.])", value) is not None
+        return re.search(r"(?<![\d.])[45](?:\.\d+)?(?!\d)", value) is not None
     try:
         return type(value) is not bool and HIGH <= value <= max(WORDS)
     except TypeError:
         return False
+
+
+def sounds_high(value: object) -> bool:
+    """High or Extreme as a number, as text or as a word."""
+    words = re.findall("[a-z]+", value.lower()) if isinstance(value, str) else ()
+    return _is_4_or_5(value) or bool({"high", "extreme"} & set(words))
 
 
 def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
@@ -180,15 +193,15 @@ def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
     missing. An old level that only stays because the newest forecast could not
     be read counts for 72 hours after its issue time, also when its end time is
     later: that time can be wrong."""
-    if (
-        level.newest_not_read is True
-        and _is_time(level.issued)
-        and age(level.issued, now) > ISSUE_MAX_AGE
-    ):
-        return False
+    if level.newest_not_read is True:
+        # A High that only the map showed has no issue time, only a read time.
+        since = level.issued if _is_time(level.issued) else level.read_at
+        if _is_time(since) and age(since, now) > ISSUE_MAX_AGE:
+            return False
     text = " ".join(x for x in (level.rating, level.danger) if isinstance(x, str))
     by_word = bool({"high", "extreme"} & set(re.findall("[a-z]+", text.lower())))
-    return (_is_4_or_5(level.danger) or by_word) and not is_apart(level, ski_day, now)
+    by_number = _is_4_or_5(level.danger) or _is_4_or_5(text)
+    return (by_number or by_word) and not is_apart(level, ski_day, now)
 
 
 def fault(level: Level, ski_day: date, now: datetime) -> str | None:
@@ -243,6 +256,21 @@ def _centers(touches: Sequence[Touch]) -> set[str]:
     return set() if "" in names else names
 
 
+def zones_are_read(
+    touches: Sequence[Touch], levels: Iterable[Level], ski_day: date, now: datetime
+) -> bool:
+    """Each touched zone has a reading that is not apart from the ski day. If
+    not, the zone can have a new name, and its High stands under that name."""
+    live = set()
+    for level in levels:
+        try:
+            if not is_apart(level, ski_day, now):
+                live.add(level.zone)
+        except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
+            continue
+    return all(touch.zone in live for touch in touches)
+
+
 def concerns(touches: Sequence[Touch], level: Level, *, proven: bool) -> bool:
     """Can this reading be about the place?
 
@@ -283,8 +311,9 @@ def published(
     proven = proven is True and all(touch.band in BANDS for touch in touches)
     faults: list[str] = [] if proven else [NOT_PROVEN]
     live = [x for x in levels if not is_apart(x, ski_day, now)]
-    if any(_is_unclear(x, [touch.zone for touch in touches]) for x in live):
-        faults.append(NAME_NOT_KNOWN)
+    for level in live:
+        if _is_unclear(level, [touch.zone for touch in touches]):
+            faults.append(NEWEST_NOT_READ if level.newest_not_read else NAME_NOT_KNOWN)
     used: list[Level] = []
     conflicts = []
     for touch in touches:

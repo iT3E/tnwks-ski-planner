@@ -37,11 +37,14 @@ def _danger_is_the_published_one(row: Row, inputs: Inputs, ski_day: date, now: d
     seen = []
     # Without the readings that are over, or that start when the day is over.
     zones = {touch.zone for touch in row.place.touches}
-    live = [
+    bands = {(touch.zone, touch.band) for touch in row.place.touches}
+    # A reading of a band that is known and not touched says nothing here.
+    mine = [
         x
         for x in inputs.levels
-        if x.zone in zones and utc(x.valid_to) > now and utc(x.valid_from) < _at(ski_day, 17)
+        if x.zone in zones and (x.band not in shared.BANDS or (x.zone, x.band) in bands)
     ]
+    live = [x for x in mine if utc(x.valid_to) > now and utc(x.valid_from) < _at(ski_day, 17)]
     if any(x.band not in shared.BANDS for x in live):
         return False
     for touch in row.place.touches:

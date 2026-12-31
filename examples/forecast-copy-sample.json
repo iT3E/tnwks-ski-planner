@@ -4,7 +4,7 @@
   "tried_at": "2027-01-16T04:00:00+00:00",
   "readings": [
     {
-      "center": "SAMPLE",
+      "center": "sample",
       "center_name": "Sample Avalanche Center",
       "zone": "zone-p",
       "link": "https://example.org/sample",
@@ -29,6 +29,7 @@
     }
   ],
   "held": [],
+  "possible_high": [],
   "faults": {
     "zone-q": "timeout"
   }
