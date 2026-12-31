@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.12.0 - 2026-12-31
+
+### Added
+
+* A check of the terrain model on one square near Mt. Hood against a public map, with frozen versions and settings. The app does not use it
+
 ## v0.11.0 - 2026-12-31
 
 ### Added
