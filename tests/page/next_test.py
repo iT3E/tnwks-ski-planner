@@ -481,21 +481,37 @@ class NextPage(unittest.TestCase):
         print(json.dumps(numbers["maps"], indent=1))
 
     def turn(self, page):
-        box = page.locator("[data-map]").bounding_box()
-        x, y = box["x"] + 150, box["y"] + 200
-        page.mouse.move(x, y)
-        page.mouse.down()
-        data = "({...document.querySelector('[data-map] canvas').dataset})"
-        # The software renderer is slow, so turn until there is a time for a frame.
-        end = time.monotonic() + 15
-        for k in range(600):
-            page.mouse.move(x + 3 * (k % 50), y)
-            time.sleep(0.02)
-            if k >= 25 and ("frameMs" in page.evaluate(data) or time.monotonic() > end):
-                break
-        page.mouse.up()
-        page.wait_for_timeout(500)
-        return page.evaluate(data)
+        """Turn the map a step in each frame and take the middle time between frames.
+
+        The test takes the time itself. The page drops a gap of more than a second
+        after a rest, as if the tab was hidden, and a large map in software is that slow.
+        """
+        times = page.evaluate(
+            """async () => {
+              const map = [...document.querySelectorAll("[data-map] canvas")].at(-1);
+              const next = () => new Promise(requestAnimationFrame);
+              const times = [];
+              let last = await next();
+              for (let k = 0; k < 12; k++) {
+                map.dispatchEvent(
+                  new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+                );
+                const now = await next();
+                times.push(now - last);
+                last = now;
+              }
+              return times;
+            }"""
+        )
+        expect(page.get_by_role("button", name="Back to the first view")).to_be_visible()
+        # The first frames still hold work from before the turn.
+        times = sorted(times[3:])
+        data = page.evaluate("({...document.querySelector('[data-map] canvas').dataset})")
+        data.pop("frameMs", None)
+        return data | {
+            "frame_ms": round(times[len(times) // 2], 1),
+            "slowest_ms": round(times[-1], 1),
+        }
 
 
 if __name__ == "__main__":

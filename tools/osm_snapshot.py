@@ -75,14 +75,14 @@ LIFTS = {
     "rope_tow",
     "drag_lift",
 }
-# Runs that the map marks only with the grooming "backcountry", and that public run
-# lists of the resort name. An entry takes away that one hint and nothing else: a
+# Runs that the map marks only with the grooming "backcountry", and that the resort's
+# own trail map names as a run. An entry takes away that one hint and nothing else: a
 # line with any other mark against it, such as access=no, stays out.
 IN_BOUNDS = {
-    # Crystal Mountain
-    "way/147068147": "Bear Pits: steepseeker.com, and double black on zrankings.com",
-    "way/388926561": "Niagaras: steepseeker.com",
-    "way/391399428": "Snorting Elk Bowl: expert on mountainmap.com",
+    # Crystal Mountain: a difficulty mark with this name on the resort's own trail map
+    "way/147068147": "Bear Pits: trail map of the resort",
+    "way/388926561": "Niagaras: trail map of the resort",
+    "way/391399428": "Snorting Elk Bowl: trail map of the resort",
     # Stevens Pass: a run line with this name on the resort's own winter trail map
     "way/386643147": "Wild Katz: trail map of the resort",
     "way/1350600826": "Roller Coaster: trail map of the resort",

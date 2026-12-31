@@ -24,10 +24,10 @@ difficulty, and each line that the map or its name calls backcountry.
 
 `IN_BOUNDS` in `tools/osm_snapshot.py` is a short list of exceptions by OSM ID,
 with the reason: runs that the map marks only with the grooming "backcountry",
-and that a run list or the resort's own trail map names as a run. A name that
-stands on the trail map only as an area, or as a run that is "non-designated",
-is no reason. The lines are those of OpenStreetMap, and nothing is copied from
-the run lists or the trail maps.
+and that the resort's own trail map names as a run, with a run line or a
+difficulty mark. A name that stands on the trail map only as an area, or as a run
+that is "non-designated", is no reason, and a list of another site is none. The
+lines are those of OpenStreetMap, and nothing is copied from the trail maps.
 
 ## The maps
 
