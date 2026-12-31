@@ -1,5 +1,5 @@
 """The fixed texts (rules 2, 4 and 6). The words that no text may have are in
-ski_planner/forbidden_words.py."""
+ski_planner/forbidden_words.py: both of its lists count here."""
 
 OFF_CALL = "No call. Read the official forecast"
 NO_CALL_TODAY = "No call today"
@@ -20,10 +20,15 @@ HIGH_NOT_PLACED = (
     "The center has a newer or higher rating that this app can not place. "
     "Read the official forecast"
 )
+NO_CENTER = (
+    "No level and no rank: no center publishes a forecast for this place. "
+    "This does not mean that the danger is less"
+)
 LATE = "A center can change a level during the day. This page can be up to 3 hours late"
 
 REASONS = {
     "no_band": "The official danger level is missing: the place names no zone and elevation band",
+    "no_center": NO_CENTER,
     "level_not_read": "The official danger level is missing: no data",
     "level_unreadable": "The official danger level is missing: the data could not be read",
     "level_no_rating": "The official danger level is missing: the center gave no rating",

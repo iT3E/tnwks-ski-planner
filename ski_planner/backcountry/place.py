@@ -23,6 +23,18 @@ AT_THE_END = "high_or_extreme"  # after the ranked places, with no rank number
 NOT_RANKED = "not_ranked"  # a separate list with no order, and the reason
 
 
+PUBLISHED, NONE, NOT_KNOWN = "published", "none", "not_known"
+
+
+@dataclass(frozen=True)
+class NoCenterProof:
+    """The source and the date for "no center publishes a forecast here"."""
+
+    source: str  # the published zones of the centers
+    read_on: date
+    outside_all_zones: bool = False  # all of the area, not only one point
+
+
 @dataclass(frozen=True)
 class Place:
     id: str
@@ -31,6 +43,10 @@ class Place:
     # True only when `touches` comes from the area of the place and the published
     # zone map, and covers all of the area. A list by hand is never proven.
     bands_proven: bool = False
+    # Does a center publish a forecast here? Only NONE has a meaning for the
+    # rules, and only with its proof. All else is "not known".
+    forecast: str = NOT_KNOWN
+    no_center_proof: NoCenterProof | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +90,21 @@ class Row:
     weather_until: datetime | None = None  # when the first vote is too old
 
 
+def has_no_center(place: Place) -> bool:
+    """It is written out, it is proven, and no zone is listed. Then a High of a
+    center is not about this place. In doubt it is, and it stops the call."""
+    proof = place.no_center_proof
+    return (
+        place.forecast == NONE
+        and place.touches == ()
+        and isinstance(proof, NoCenterProof)
+        and proof.outside_all_zones is True
+        and isinstance(proof.source, str)
+        and proof.source.startswith("https://")
+        and type(proof.read_on) is date
+    )
+
+
 def line_of(published: Published, found: Found) -> Line | None:
     """The one function that joins the two parts: both of them, or neither."""
     if published.danger is None or found.value is None:
@@ -86,6 +117,8 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     published = danger.published(
         place.touches, levels_of(inputs), ski_day, now, proven=place.bands_proven
     )
+    if has_no_center(place):
+        published = Published(None, (danger.NO_CENTER,))
     ground = inputs.terrain.get(place.id)
     found = terrain.place_class(ground)
     runout = terrain.runout(ground) if ground else None
@@ -124,11 +157,20 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
 def highs(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> tuple[Level, ...]:
     """Each High or Extreme that can be about the place. One reading that cannot
     be read does not hide the others."""
+    if has_no_center(place):
+        return ()
     found = []
-    for level in levels_of(inputs):
+    levels = levels_of(inputs)
+    try:
+        sure = place.bands_proven is True and danger.zones_are_read(
+            place.touches, levels, ski_day, now
+        )
+    except Exception:  # noqa: BLE001  a list that nobody can read is not proven
+        sure = False
+    for level in levels:
         try:
             if danger.may_be_high(level, ski_day, now) and danger.concerns(
-                place.touches, level, proven=place.bands_proven
+                place.touches, level, proven=sure
             ):
                 found.append(level)
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value

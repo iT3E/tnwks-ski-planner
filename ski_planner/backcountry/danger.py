@@ -29,6 +29,7 @@ HIGH = 4
 
 # Why a level does not count.
 NO_BAND = "no_band"  # the place names no zone and band
+NO_CENTER = "no_center"  # it is proven that no center publishes a forecast there
 NOT_READ = "level_not_read"  # no reading at all
 UNREADABLE = "level_unreadable"
 NOT_RATED = "level_no_rating"
@@ -162,7 +163,7 @@ def _is_4_or_5(value: object) -> bool:
     """Also as text or with a decimal point. Only for "it may be High": a level
     that counts must be a whole number."""
     if isinstance(value, str):
-        return re.search(r"(?<![\d.])[45](?:\.0+)?(?![\d.])", value) is not None
+        return re.search(r"(?<![\d.])[45](?:\.\d+)?(?!\d)", value) is not None
     try:
         return type(value) is not bool and HIGH <= value <= max(WORDS)
     except TypeError:
@@ -176,7 +177,8 @@ def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
     missing."""
     text = " ".join(x for x in (level.rating, level.danger) if isinstance(x, str))
     by_word = bool({"high", "extreme"} & set(re.findall("[a-z]+", text.lower())))
-    return (_is_4_or_5(level.danger) or by_word) and not is_apart(level, ski_day, now)
+    by_number = _is_4_or_5(level.danger) or _is_4_or_5(text)
+    return (by_number or by_word) and not is_apart(level, ski_day, now)
 
 
 def fault(level: Level, ski_day: date, now: datetime) -> str | None:
@@ -227,6 +229,21 @@ def _centers(touches: Sequence[Touch]) -> set[str]:
         return set()
     names = {_name(center) for centers in lists for center in centers}
     return set() if "" in names else names
+
+
+def zones_are_read(
+    touches: Sequence[Touch], levels: Iterable[Level], ski_day: date, now: datetime
+) -> bool:
+    """Each touched zone has a reading that is not apart from the ski day. If
+    not, the zone can have a new name, and its High stands under that name."""
+    live = set()
+    for level in levels:
+        try:
+            if not is_apart(level, ski_day, now):
+                live.add(level.zone)
+        except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
+            continue
+    return all(touch.zone in live for touch in touches)
 
 
 def concerns(touches: Sequence[Touch], level: Level, *, proven: bool) -> bool:
