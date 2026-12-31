@@ -218,12 +218,21 @@ def report_time(found: Mapping[str, facts.Fact]) -> datetime | None:
     return max((f.source_time for f in found.values() if f.source_time), default=None)
 
 
-def none_open(found: Mapping[str, facts.Fact]) -> tuple[str, datetime | None] | None:
+def none_open(
+    day: date, found: Mapping[str, facts.Fact], now: datetime
+) -> tuple[str, datetime | None] | None:
     """What the resort counts as zero, "lifts" or "trails", and the time of
-    that count. The page shows it, and the rule does not use it."""
+    that count. The page shows it, and the rule does not use it.
+
+    It is for the next ski day only, as the open status is. Its own time tells
+    if it is too old, and not the time of another part of the report. A count
+    with no time of its own is as old as our read."""
+    if day != days_to_call(now)[0]:
+        return None
     for kind, name in COUNTS.items():
-        if kind in found and found[kind].value == 0:
-            return name, found[kind].source_time
+        zero = found.get(kind)
+        if zero and zero.value == 0 and not report_is_old(zero.source_time or zero.read_at, now):
+            return name, zero.source_time
     return None
 
 

@@ -125,10 +125,12 @@ const shortTime = (iso) =>
 
 // A report that counts zero open lifts or trails. It does not take the resort
 // out of the call, so a person must see it. Null when there is nothing to say.
+// Its own time tells if it is too old. With no time, our read tells it.
 export function noneOpen(report, oldAfterHours, now = Date.now()) {
   const f = report.fields ?? {};
-  const said = reportOf(report, oldAfterHours, now);
-  if (!f.none_open || (said.kind === "old" && f.time)) return null;
+  if (report.state !== "read" || !f.none_open) return null;
+  const at = f.none_open_time ?? f.read_at;
+  if (none(at) || now - Date.parse(at) > oldAfterHours * 3600000) return null;
   const count = f.none_open === "lifts" ? "Report: 0 lifts running" : "Report: 0 trails open";
   const when = f.none_open_time ? ", as of " + shortTime(f.none_open_time) + "." : ". The resort gives no time for it.";
   return count + when + " Check before you go.";

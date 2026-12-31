@@ -246,17 +246,16 @@ class Pages(unittest.TestCase):
         said = rows["mt-spokane"]["report"]["fields"]
         said |= {"open_status": "not_known", "trails_open": 0, "none_open": "trails"}
         said["none_open_time"] = said["time"]
-        for day in file["days"]:
-            for row in day["resorts"]:
-                if row["id"] == "crystal-mountain":
-                    row["report"] |= {"state": "read", "fields": said}
+        for row in file["days"][0]["resorts"]:
+            if row["id"] != "mt-bachelor":  # so each pick of this day has a zero
+                row["report"] |= {"state": "read", "fields": said}
         self.addCleanup(self.file.write_text, example())
         self.file.write_text(json.dumps(file))
         with_time = re.compile(
             r"Report: 0 trails open, as of [A-Z][a-z]{2} \d{1,2}:\d\d [AP]M\. Check before you go\."
         )
-        page = self.open()
-        expect(page.locator(".call h1")).to_have_text(re.compile("crystal mountain", re.I))
+        page = self.open(day=first)
+        expect(page.get_by_role("link", name="Why this one")).to_be_visible()
         expect(page.locator(".call .none-open")).to_have_text(with_time)
         self.check(page)
         self.shot(page, "report-zero-call")
@@ -269,10 +268,11 @@ class Pages(unittest.TestCase):
         expect(page.locator(".deep .none-open")).to_have_text(
             "Report: 0 lifts running. The resort gives no time for it. Check before you go."
         )
-        page.evaluate("location.hash = '#/factor/white-pass/station'")
-        expect(page.locator(".deep")).to_contain_text("Report: link only")
-        expect(page.locator(".deep .none-open")).to_have_count(0)
         self.check(page)
+        # The zero of today says nothing about a later day.
+        page = self.open("#/factor/mt-bachelor/station")
+        expect(page.locator(".deep")).to_contain_text("Open status not known.")
+        expect(page.locator(".deep .none-open")).to_have_count(0)
 
     def test_a_report_with_hostile_text_and_an_old_one(self):
         file = json.loads(example())
@@ -284,6 +284,12 @@ class Pages(unittest.TestCase):
             "text": bad,
         }
         rows["mt-bachelor"]["report"]["fields"]["time"] = "2026-01-01T00:00:00Z"
+        old = {"time": "2026-01-01T00:00:00Z", "read_at": "2026-01-01T00:00:00Z"}
+        both = {"state": "read", "url": "https://example.org/"}
+        now = rows["mt-bachelor"]["report"]["fields"]["read_at"]
+        timed = {"none_open": "trails", "none_open_time": old["time"], "read_at": now}
+        rows["white-pass"]["report"] = both | {"fields": old | {"none_open": "lifts"}}
+        rows["crystal-mountain"]["report"] = both | {"fields": old | timed}
         self.addCleanup(self.file.write_text, example())
         self.file.write_text(json.dumps(file))
         page = self.open("#/factor/mt-spokane/station", day=file["days"][0]["date"])
@@ -295,7 +301,13 @@ class Pages(unittest.TestCase):
         expect(deep).to_contain_text("so we do not use it")
         page.evaluate("location.hash = '#/factor/mt-bachelor/station'")
         expect(deep).to_contain_text("The report is old")
-        expect(deep.locator(".none-open")).to_have_count(0)
+        # Its lifts are from our read of just now, so their zero stays.
+        expect(deep.locator(".none-open")).to_contain_text("The resort gives no time for it.")
+        for resort in ("white-pass", "crystal-mountain"):  # an old read, and an old zero
+            page.evaluate("w => { location.hash = w }", f"#/factor/{resort}/station")
+            expect(deep.locator("a[href='https://example.org/']")).to_have_count(1)
+            expect(deep.locator(f"a[href='#/source/{resort}/station']").first).to_be_visible()
+            expect(deep.locator(".none-open")).to_have_count(0)
         self.check(page)
 
     def test_what_flips_it(self):

@@ -33,7 +33,7 @@ time, to 0.1 in. See [web.md](web.md).
 | `report.fields.new_24h_cm`, `new_48h_cm`, `new_72h_cm` | New snow that the resort reports. It states inches, and the file has them in cm |
 | `report.fields.base_cm`, `top_cm` | Depth of the snow at the base and at the top |
 | `report.fields.lifts_open`, `trails_open` | Open lifts or trails |
-| `report.fields.none_open`, `none_open_time` | `lifts` or `trails` when the report counts zero of them, else `null`, and the time of that count. The time is `null` when the resort gives none. It stays when the whole report has no time, and not when the report is too old |
+| `report.fields.none_open`, `none_open_time` | `lifts` or `trails` when the report counts zero of them, else `null`, and the time of that count. The time is `null` when the resort gives none. Both are for the next ski day only, as `open_status` is. A zero goes away when its own time is over 24 hours old, or our read when it has no time. The age of the other parts of the report does not count |
 
 The file has no pick, no backers and no confidence. They depend on the drives,
 so the server computes them with `ski_planner/rules.py` for each request:
