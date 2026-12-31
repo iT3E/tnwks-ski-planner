@@ -15,6 +15,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import chain
+from pathlib import Path
 
 import backcountry_sample as make
 from backcountry_sample import DAY, NOW, ON, ROOT
@@ -25,7 +26,9 @@ from ski_planner.backcountry.view import Settings
 from ski_planner.rules import CENTERS
 
 ROUNDS = 150
-PACKAGE = ROOT / "ski_planner" / "backcountry"
+# In the image, the package is not beside the tests.
+PACKAGE = Path(view.__file__).resolve().parent
+SOURCES = sorted(PACKAGE.glob("*.py"))
 NAMES = ("p", "q", "r")
 
 
@@ -135,7 +138,7 @@ class BothPartsOrNeither(unittest.TestCase):
     def test_line_of_is_the_only_maker_of_a_line(self):
         calls = [
             (path.name, node.lineno)
-            for path in PACKAGE.glob("*.py")
+            for path in SOURCES
             for node in ast.walk(ast.parse(path.read_text()))
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Line"
         ]
@@ -469,7 +472,7 @@ class SayWhatWeCannotKnow(unittest.TestCase):
     def all_texts(self):
         return [
             node.value
-            for path in PACKAGE.glob("*.py")
+            for path in SOURCES
             for node in ast.walk(ast.parse(path.read_text()))
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
         ]
@@ -818,7 +821,7 @@ class Off(unittest.TestCase):
         module reaches past the door."""
         allowed = {"ski_planner", "collections", "dataclasses", "datetime", "decimal"}
         allowed |= {"functools", "math", "os", "re", "unicodedata"}
-        for path in PACKAGE.glob("*.py"):
+        for path in SOURCES:
             for node in ast.walk(ast.parse(path.read_text())):
                 if isinstance(node, ast.Import):
                     self.assertLessEqual({a.name.split(".")[0] for a in node.names}, allowed)
@@ -829,7 +832,11 @@ class Off(unittest.TestCase):
                 elif isinstance(node, ast.Attribute):
                     self.assertNotIn(node.attr, {"now", "today", "utcnow"}, path.name)
         door = {"ski_planner.backcountry.view"}
-        for path in (ROOT / "ski_planner").rglob("*.py"):
+        others = sorted(PACKAGE.parent.rglob("*.py"))
+        # Not an empty list, or this test would check nothing.
+        self.assertGreater(len(others), len(SOURCES) + 10)
+        self.assertEqual(len(SOURCES), 8)
+        for path in others:
             if PACKAGE in path.parents:
                 continue
             for node in ast.walk(ast.parse(path.read_text())):

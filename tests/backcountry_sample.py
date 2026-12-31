@@ -11,7 +11,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+if (ROOT / "ski_planner").is_dir():  # in the image the package is on the path
+    sys.path.insert(0, str(ROOT))
 
 from ski_planner.backcountry.cautions import Vote
 from ski_planner.backcountry.danger import WORDS, Level, Touch
