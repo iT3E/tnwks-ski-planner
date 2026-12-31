@@ -3,6 +3,17 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.15.0 - 2026-12-31
+
+### Added
+
+* The rules for backcountry places: published danger, terrain class, cautions and rank, with their tests. They are off, and no page uses them yet
+* The new page shows the weather of the backcountry places, when a list is set.
+
+### Changed
+
+* The land of a 3D map ends in mist, with no cut side.
+
 ## v0.14.0 - 2026-12-31
 
 ### Added
