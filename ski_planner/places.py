@@ -19,10 +19,11 @@ from .register import FT, Closure, Station
 
 LIST_SCHEMA = 1
 MAX_BYTES = 500_000
-# Seven models for 20 places, eight times a day, are about 1,300 of the 10,000
-# calls a day that Open-Meteo permits. docs/places.md has the sum. A route adds
-# no call, because the weather is for the place.
-MAX_PLACES = 20
+# Open-Meteo permits 600 calls a minute and 10,000 a day, and counts each place.
+# A read of 60 places is about 460 calls. The 170 of the resorts are in another
+# minute: place_weather.PAUSE. docs/places.md has the sum. A route adds no call, because the weather
+# is for the place.
+MAX_PLACES = 60
 MAX_ROUTES = 8  # of one place
 MAX_ITEMS = 12  # of one list in a route
 MAX_NAME = 80
@@ -33,6 +34,7 @@ HEIGHT_FT = (0, 14_500)
 ASPECTS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 BANDS = ("below_treeline", "near_treeline", "above_treeline")
 CONFIDENCE = ("low", "medium", "high")
+DETAILS = ("distance", "gain", "high_point", "season", "steepest", "turn_around")
 
 # Section 4.2: a request for the weather carries a point rounded to about 1 km.
 POINT_DECIMALS = 2
@@ -42,6 +44,7 @@ HEIGHT_STEP_M = 50
 _ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _STATION = re.compile(r"\d{3,4}:(WA|OR):SNTL")
 _MONTH_DAY = re.compile(r"\d\d-\d\d")
+_PUBLISHED = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?")
 # Section 4.1.3, rule 6: no text of ours calls a place safe, or sounds like it.
 _SOUNDS_SAFE = re.compile(
     r"\bsafe(r|st|ly|ty)?\b|\bstable\b|\b(low|no) (risk|danger|hazards?)\b|\bgo ahead\b",
@@ -72,6 +75,10 @@ AVALANCHE_CENTERS = {
 }
 
 
+# What we know about the official forecast for a place.
+PUBLISHED, NONE, NOT_KNOWN = "published", "none", "not_known"
+
+
 @dataclass(frozen=True)
 class Stop:
     """Where a car stops: a trailhead, or the parking in winter."""
@@ -79,6 +86,8 @@ class Stop:
     name: str
     lat: float
     lon: float
+    # What the point is, when it is near the parking and not the parking itself.
+    stand_in: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,8 +102,8 @@ class WinterAccess:
 @dataclass(frozen=True)
 class Band:
     band: str
-    low_ft: int
-    high_ft: int
+    low_ft: int | None = None
+    high_ft: int | None = None
 
 
 @dataclass(frozen=True)
@@ -102,19 +111,29 @@ class Source:
     title: str
     url: str
     read_on: date
+    published: str | None = None
+    opened: bool = True  # False: only the text of a search result was read
 
 
 @dataclass(frozen=True)
 class Route:
     id: str
     name: str
-    trailhead: Stop
+    trailhead: Stop | None  # None: nobody knows the point, and there is no drive
     source_confidence: str
     sources: tuple[Source, ...]
     winter_access: WinterAccess = WinterAccess()
     elevation_bands: tuple[Band, ...] = ()
     aspects: tuple[str, ...] = ()
     hazards: tuple[str, ...] = ()
+    # Texts for the page, as the sources give them. None is "not known".
+    distance: str | None = None
+    gain: str | None = None
+    high_point: str | None = None
+    season: str | None = None
+    steepest: str | None = None
+    turn_around: str | None = None
+    sources_disagree: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -133,9 +152,10 @@ class Place:
     lat: float
     lon: float
     height_ft: int
-    center: Center
+    center: Center | None  # None: forecast says if nobody publishes one or knows
     routes: tuple[Route, ...]
     station: Station | None = None
+    forecast: str = PUBLISHED
 
     @property
     def height_m(self) -> float:
@@ -238,13 +258,21 @@ def _date(value, code: str) -> date:
 
 
 def _stop(data, code: str) -> Stop:
-    _keys(data, {"name", "lat", "lon"}, set(), code)
+    _keys(data, {"name", "lat", "lon"}, {"stand_in"}, code)
     lat, lon = _number(data["lat"], LAT, code), _number(data["lon"], LON, code)
-    return Stop(_text(data["name"], code), float(lat), float(lon))
+    stand_in = data.get("stand_in")
+    return Stop(
+        _text(data["name"], code),
+        float(lat),
+        float(lon),
+        None if stand_in is None else _note(stand_in, code),
+    )
 
 
-def _closure(data, route_id: str, trailhead: Stop) -> Closure:
+def _closure(data, route_id: str, trailhead: Stop | None) -> Closure:
     code = "wrong_closure"
+    if trailhead is None:
+        raise PlaceError(code)
     _keys(data, {"name", "from", "until", "url"}, set(), code)
     return Closure(
         id=route_id,
@@ -257,7 +285,7 @@ def _closure(data, route_id: str, trailhead: Stop) -> Closure:
     )
 
 
-def _winter_access(data, route_id: str, trailhead: Stop) -> WinterAccess:
+def _winter_access(data, route_id: str, trailhead: Stop | None) -> WinterAccess:
     _keys(data, set(), {"plowed", "text", "closures", "parking"}, "wrong_winter_access_fields")
     plowed, text, parking = data.get("plowed"), data.get("text"), data.get("parking")
     if plowed is not None and not isinstance(plowed, bool):
@@ -273,26 +301,37 @@ def _winter_access(data, route_id: str, trailhead: Stop) -> WinterAccess:
 
 def _band(data) -> Band:
     code = "wrong_elevation_band"
-    _keys(data, {"band", "low_ft", "high_ft"}, set(), code)
-    low, high = _height(data["low_ft"], code), _height(data["high_ft"], code)
-    if low >= high:
+    _keys(data, {"band"}, {"low_ft", "high_ft"}, code)
+    low, high = (
+        None if data.get(k) is None else _height(data[k], code) for k in ("low_ft", "high_ft")
+    )
+    if low is not None and high is not None and low >= high:
         raise PlaceError(code)
     return Band(_one_of(data["band"], BANDS, code), low, high)
 
 
 def _source(data) -> Source:
     code = "wrong_source"
-    _keys(data, {"title", "url", "read_on"}, set(), code)
-    return Source(
-        _text(data["title"], code, MAX_TEXT), _url(data["url"], code), _date(data["read_on"], code)
-    )
+    _keys(data, {"title", "url", "read_on"}, {"published", "opened"}, code)
+    published, opened = data.get("published"), data.get("opened", True)
+    if published is not None and not (
+        isinstance(published, str) and _PUBLISHED.fullmatch(published)
+    ):
+        raise PlaceError(code)
+    if not isinstance(opened, bool):
+        raise PlaceError(code)
+    title, url = _text(data["title"], code, MAX_TEXT), _url(data["url"], code)
+    return Source(title, url, _date(data["read_on"], code), published, opened)
 
 
 def _route(data) -> Route:
     needed = {"id", "name", "trailhead", "source_confidence", "sources"}
-    optional = {"winter_access", "elevation_bands", "aspects", "hazards"}
+    optional = {"winter_access", "elevation_bands", "aspects", "hazards", "sources_disagree"}
+    optional |= set(DETAILS)
     _keys(data, needed, optional, "wrong_route_fields")
-    route_id, trailhead = _id(data["id"]), _stop(data["trailhead"], "wrong_trailhead")
+    route_id, head = _id(data["id"]), data["trailhead"]
+    trailhead = None if head is None else _stop(head, "wrong_trailhead")
+    disagree = _list(data.get("sources_disagree", []), "wrong_sources_disagree")
     bands = _list(data.get("elevation_bands", []), "wrong_elevation_band")
     aspects = _list(data.get("aspects", []), "wrong_aspect")
     found = Route(
@@ -307,6 +346,8 @@ def _route(data) -> Route:
         hazards=tuple(
             _note(h, "wrong_hazard") for h in _list(data.get("hazards", []), "wrong_hazard")
         ),
+        **{k: None if data.get(k) is None else _note(data[k], "wrong_" + k) for k in DETAILS},
+        sources_disagree=tuple(_note(v, "wrong_sources_disagree") for v in disagree),
     )
     if len({b.band for b in found.elevation_bands}) != len(found.elevation_bands):
         raise PlaceError("wrong_elevation_band")
@@ -321,6 +362,7 @@ def _place(data) -> Place:
     station, rows = data.get("station"), data["routes"]
     if station is not None and not (isinstance(station, str) and _STATION.fullmatch(station)):
         raise PlaceError("wrong_station")
+    center = _one_of(data["center"], (*AVALANCHE_CENTERS, NONE, NOT_KNOWN), "unknown_center")
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROUTES:
         raise PlaceError("wrong_number_of_routes")
     return Place(
@@ -329,9 +371,10 @@ def _place(data) -> Place:
         lat=float(_number(data["lat"], LAT, "wrong_point")),
         lon=float(_number(data["lon"], LON, "wrong_point")),
         height_ft=_height(data["height_ft"], "wrong_height"),
-        center=AVALANCHE_CENTERS[_one_of(data["center"], AVALANCHE_CENTERS, "unknown_center")],
+        center=AVALANCHE_CENTERS.get(center),
         routes=_each(rows, _route, "route"),
         station=None if station is None else Station(station, "SNOTEL " + station.split(":")[0]),
+        forecast=PUBLISHED if center in AVALANCHE_CENTERS else center,
     )
 
 

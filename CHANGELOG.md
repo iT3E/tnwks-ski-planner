@@ -3,6 +3,18 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.11.0 - 2026-12-31
+
+### Added
+
+* The list of backcountry places holds 60 places, places with no avalanche center, routes with no known start, and more facts of a route
+
+## v0.10.0 - 2026-12-31
+
+### Added
+
+* An automatic summary of the day on the new page, each sentence with its sources.
+
 ## v0.9.0 - 2026-12-31
 
 ### Added

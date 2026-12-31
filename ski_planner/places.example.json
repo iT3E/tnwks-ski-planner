@@ -80,6 +80,14 @@
               "url": "https://www.fs.usda.gov/r06/giffordpinchot/recreation/trailhead-worm-flows-winter-climbing-route",
               "read_on": "2026-12-31"
             }
+          ],
+          "distance": "Example: 12 miles round trip",
+          "gain": "Example: 5,700 feet",
+          "high_point": "Example: 8,363 feet",
+          "season": "Example: December to May",
+          "turn_around": "Example: turn around at the last trees",
+          "sources_disagree": [
+            "Example: one page gives 10 miles, another 12"
           ]
         },
         {
@@ -154,6 +162,38 @@
               "title": "US Forest Service, Dutchman Sno-Park",
               "url": "https://www.fs.usda.gov/r06/deschutes/recreation/dutchman-sno-park-trailhead",
               "read_on": "2026-12-31"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "union-peak",
+      "name": "Union Peak",
+      "lat": 42.8311,
+      "lon": -122.2233,
+      "height_ft": 7709,
+      "center": "none",
+      "routes": [
+        {
+          "id": "winter-route",
+          "name": "Winter route",
+          "trailhead": null,
+          "winter_access": {
+            "text": "Example: no source gives the parking, so there is no drive"
+          },
+          "elevation_bands": [
+            {
+              "band": "near_treeline"
+            }
+          ],
+          "source_confidence": "low",
+          "sources": [
+            {
+              "title": "National Park Service, Crater Lake, winter activities",
+              "url": "https://www.nps.gov/crla/planyourvisit/winter-activities.htm",
+              "read_on": "2026-12-31",
+              "opened": false
             }
           ]
         }
