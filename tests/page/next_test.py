@@ -60,7 +60,10 @@ SHEETS = {
         "next-held",
         "next-after",
         "next-too-old",
+        "next-places-high",
+        "next-places-after",
         "desk-high",
+        "desk-places-high",
     ],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": [
@@ -561,7 +564,7 @@ class NextPage(unittest.TestCase):
         expect(part.get_by_text("2 published ratings are not shown")).to_be_visible()
         self.clean()
 
-    def with_ratings(self, change=lambda made: None, too_old=False, until=None, **options):
+    def with_ratings(self, change=lambda made: None, too_old=False, until=None, on=True, **options):
         """The page with the ratings of held_ratings() on one day."""
         made = held_ratings()
         self.assertEqual(
@@ -572,8 +575,12 @@ class NextPage(unittest.TestCase):
         change(made)
         until = until or datetime.now(UTC) + timedelta(hours=9)
 
+        self.on = on
+
         def results(route):
             data = route.fetch().json()
+            if not self.on:
+                return route.fulfill(json=data)
             if too_old:
                 data["run_at"] = zulu(datetime.now(UTC) - timedelta(hours=30))
             for day in data["days"]:
@@ -591,26 +598,78 @@ class NextPage(unittest.TestCase):
             data = json.loads(PLACES.read_text())
             two = data["places"][:2]
             for place, key, name in zip(two, "pq", ("Example Place 1", "Example Place 2")):
-                place |= {"id": key, "name": name, "routes": []}
-            route.fulfill(json=data | {"places": two})
+                center = {"name": "Example Avalanche Center", "url": LINK}
+                text = "Read the official forecast of the Example Avalanche Center."
+                place |= {"id": key, "name": name, "routes": [], "station": None}
+                place |= {"avalanche_center": center, "avalanche_text": text}
+            hours = 30 if too_old else 0
+            run_at = zulu(datetime.now(UTC) - timedelta(hours=hours))
+            route.fulfill(json=data | {"places": two, "run_at": run_at})
+
+        def drives(route):
+            asked = route.request.post_data_json
+            empty = {"ends": {}, "drives": [], "closed_passes": [], "notice": []}
+            route.fulfill(json=empty | {"date": asked["date"]})
 
         def before(page):
             page.clock.install()
             page.route("**/api/results", results)
             page.route("**/api/places", places)
+            page.route("**/api/place-drives", drives)
 
         page = self.open(query="?detail=flat", before=before, **options)
         if not too_old:
             self.day(page, SNOWY)
         return page, page.get_by_role("region", name="Automatic summary")
 
-    def up_to(self, part):
-        part.evaluate(
-            "(e) => (e.closest('main').scrollBy(0, e.getBoundingClientRect().top - 60),"
-            " scrollBy(0, e.getBoundingClientRect().top - 60))"
+    def high(self, page):
+        return page.get_by_role("region", name="Avalanche danger")
+
+    def over(self, page):
+        """The text for after good_until stands once, in the place of the possible High."""
+        part = self.high(page)
+        expect(part.get_by_text("The ratings here are out of date.")).to_be_visible()
+        expect(page.get_by_text("The ratings here are out of date.")).to_have_count(1)
+        links = part.get_by_role("link")
+        expect(links.first).to_have_text("Official forecast: example.org/sample-forecast")
+        self.assertEqual(links.count(), page.get_by_role("link", name="Official forecast:").count())
+        for gone in ("No call today", "newer or higher", "Example Zone", "Sample Avalanche Center"):
+            expect(page.get_by_text(gone)).to_have_count(0)
+        self.assertNotRegex(part.inner_text(), RATING_WORDS)
+
+    def check_high(self, page):
+        """All of the two warnings is there and nothing of it twice, in sight at once."""
+        part = self.high(page)
+        expect(part).to_have_count(1)
+        expect(part).to_have_accessible_name("Avalanche danger: read this first Tuesday, January 5")
+        expect(part.get_by_text("The center has a newer or higher rating")).to_have_count(2)
+        expect(page.get_by_text("newer or higher")).to_have_count(2)
+        for text in (
+            "Example Place 1, Example Zone 1, below treeline",
+            "Example Place 1, Example Zone 1, near treeline",
+            "Place not known, Example Zone 2, below treeline",
+            "No data for the terrain of this place",
+        ):
+            expect(part.get_by_text(text, exact=True)).to_be_visible()
+        expect(part.get_by_text("No call today", exact=True)).to_have_count(2)
+        expect(part.get_by_text("Source: Sample Avalanche Center. Issued")).to_have_count(2)
+        self.assertNotRegex(part.inner_text(), RATING_WORDS)
+        self.assertEqual(page.evaluate("scrollY"), 0)
+        warning = part.get_by_text("The center has a newer or higher rating").first.bounding_box()
+        self.assertGreater(warning["y"], 0)
+        self.assertLess(warning["y"] + warning["height"], page.viewport_size["height"])
+        links = part.get_by_role("link", name="Read the official forecast")
+        expect(links).to_have_count(2)
+        for link in links.all():
+            self.assertEqual(link.get_attribute("href"), LINK)
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+
+    def headings(self, page):
+        return page.get_by_role("heading").evaluate_all(
+            "(all) => all.map((e) => e.tagName + ' ' + e.textContent)"
         )
 
-    def test_3e_a_possible_high_comes_first(self):
+    def test_3e_a_possible_high_is_above_the_pick(self):
         """It is all there is, and still the page shows it, with no word of a rating."""
 
         def only_high(made):
@@ -619,30 +678,35 @@ class NextPage(unittest.TestCase):
         for size, name in ((PHONE, "next-high"), (DESK, "desk-high")):
             with self.subTest(name):
                 page, part = self.with_ratings(only_high, size=size)
-                expect(part.get_by_role("heading", name="read this first")).to_be_visible()
-                warnings = part.get_by_text("The center has a newer or higher rating")
-                expect(warnings).to_have_count(2)
-                for text in (
-                    "Example Place 1, Example Zone 1, below treeline",
-                    "Example Place 1, Example Zone 1, near treeline",
-                    "Place not known, Example Zone 2, below treeline",
-                    "No data for the terrain of this place",
-                ):
-                    expect(part.get_by_text(text, exact=True)).to_be_visible()
-                expect(part.get_by_text("No call today", exact=True)).to_have_count(2)
-                expect(
-                    part.get_by_text("Source: Sample Avalanche Center. Issued").first
-                ).to_be_visible()
-                links = part.get_by_role("link", name="Read the official forecast")
-                expect(links).to_have_count(2)
-                expect(links.first).to_have_attribute("href", LINK)
-                links.first.focus()
-                expect(links.first).to_be_focused()
-                links.first.blur()
-                self.assertNotRegex(part.inner_text(), RATING_WORDS)
-                self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
-                self.up_to(part)
+                self.check_high(page)
+                expect(part).to_have_count(0)
+                pick = page.get_by_role("heading", level=1)
+                high = self.high(page)
+                box = high.bounding_box()
+                self.assertLess(box["y"] + box["height"], pick.bounding_box()["y"])
+                self.assertEqual(
+                    self.headings(page)[:2],
+                    ["H2 Avalanche danger: read this first", "H1 Crystal Mountain"],
+                )
                 self.shot(page, name)
+                # With the keys: from the days to the first link, the second, and the pick.
+                links = high.get_by_role("link")
+                links.first.focus()
+                page.keyboard.press("Tab")
+                expect(links.nth(1)).to_be_focused()
+                page.keyboard.press("Tab")
+                self.assertFalse(high.evaluate("(e) => e.contains(document.activeElement)"))
+                self.assertTrue(
+                    page.evaluate("document.querySelector('main').contains(document.activeElement)")
+                )
+                # A day with no such rating has nothing of it.
+                self.day(page, DRY)
+                expect(high).to_have_count(0)
+                if size is DESK:
+                    # The column of the desk scrolls by itself. The warning is still in sight.
+                    page.get_by_role("main").evaluate("(e) => e.scrollTo(0, 900)")
+                    self.day(page, SNOWY)
+                    self.check_high(page)
                 self.clean()
 
     def test_3f_the_other_ratings_and_their_end(self):
@@ -666,7 +730,7 @@ class NextPage(unittest.TestCase):
         until = datetime.now(UTC) + timedelta(hours=2)
         page, part = self.with_ratings(all_of_them, until=until)
         tops = [
-            part.get_by_text(text).first.bounding_box()["y"]
+            page.get_by_text(text).first.bounding_box()["y"]
             for text in (
                 "The center has a newer or higher rating",
                 "Example Place 2, Example Zone 3, below treeline",
@@ -676,6 +740,10 @@ class NextPage(unittest.TestCase):
         sentence = part.get_by_text(self.sentence, exact=True)
         self.assertEqual(tops, sorted(tops))
         self.assertLess(tops[0], sentence.bounding_box()["y"])
+        # Those that may be High are at the top, and not here again.
+        expect(self.high(page).get_by_text("newer or higher")).to_have_count(2)
+        expect(page.get_by_text("newer or higher")).to_have_count(2)
+        expect(part.get_by_text("newer or higher")).to_have_count(0)
         expect(part.get_by_text("Avalanche ratings that we cannot show")).to_be_visible()
         expect(part.get_by_text("Example Place 2", exact=True)).to_be_visible()
         expect(part.get_by_text("Example reason", exact=True)).to_be_visible()
@@ -692,45 +760,121 @@ class NextPage(unittest.TestCase):
         self.shot(page, "next-held")
         # The device sleeps for longer than the summary may show.
         page.clock.fast_forward("03:00:00")
-        expect(part.get_by_text("The ratings here are out of date.")).to_be_visible()
-        links = part.get_by_role("link")
-        expect(links).to_have_count(2)
-        expect(links.first).to_have_text("Official forecast: example.org/sample-forecast")
-        for gone in (
-            "Example Place",
-            self.sentence,
-            "No call today",
-            "newer or higher",
-            "Published",
-        ):
-            expect(part.get_by_text(gone)).to_have_count(0)
-        expect(part.get_by_role("listitem")).to_have_count(0)
-        self.up_to(part)
+        self.over(page)
+        expect(part).to_have_count(0)
+        for gone in (self.sentence, "Example rating"):
+            expect(page.get_by_text(gone)).to_have_count(0)
+        page.evaluate("scrollTo(0, 0)")
         self.shot(page, "next-after")
         self.clean()
 
-    def test_3g_no_text_for_after_the_end(self):
+    def test_3g_the_end_with_other_data(self):
         def none(made):
             made["after_good_until"] = None
 
         until = datetime.now(UTC) + timedelta(hours=2)
         page, part = self.with_ratings(none, until=until)
-        expect(part).to_be_visible()
+        expect(self.high(page)).to_be_visible()
         left = (until - datetime.now(UTC)).total_seconds()
         page.clock.fast_forward(int(left - 10) * 1000)
-        expect(part).to_be_visible()
+        expect(self.high(page)).to_be_visible()
         # The end comes while somebody looks at the page.
-        expect(part).to_have_count(0, timeout=30_000)
+        expect(self.high(page)).to_have_count(0, timeout=30_000)
+        expect(part).to_have_count(0)
+        self.clean()
+
+        def no_high(made):
+            made["ratings_not_usable"] = made["ratings_not_usable"][3:]
+
+        page, part = self.with_ratings(no_high, until=until)
+        expect(part.get_by_text("No call today")).to_be_visible()
+        expect(self.high(page)).to_have_count(0)
+        page.clock.fast_forward("03:00:00")
+        # No possible High, so the text stands in the summary.
+        expect(part.get_by_text("The ratings here are out of date.")).to_be_visible()
+        expect(self.high(page)).to_have_count(0)
         self.clean()
 
     def test_3h_old_weather_does_not_hide_a_rating(self):
         page, _ = self.with_ratings(too_old=True)
-        expect(page.get_by_role("heading", level=1)).to_have_text("The forecasts are too old")
+        title = page.get_by_role("heading", level=1)
+        expect(title).to_have_text("The forecasts are too old")
+        self.check_high(page)
+        self.assertLess(self.high(page).bounding_box()["y"], title.bounding_box()["y"])
         part = page.get_by_role("region", name="Automatic summary, Tuesday, January 5")
-        expect(part.get_by_text("The center has a newer or higher rating").first).to_be_visible()
+        expect(part.get_by_text("Example Place 2, Example Zone 3, below treeline")).to_be_visible()
         expect(page.get_by_role("region", name="Automatic summary")).to_have_count(1)
         self.shot(page, "next-too-old")
+        # The backcountry screen has no day to choose then, so it has each day.
+        page.get_by_role("button", name="Backcountry weather").wait_for(state="detached")
+        page.goto(self.at + "/next/?detail=flat#places")
+        expect(title).to_have_text("Backcountry weather")
+        expect(page.get_by_text("The forecasts are too old")).to_be_visible()
+        self.check_high(page)
         self.clean()
+
+    def test_3i_a_possible_high_on_the_backcountry_screen(self):
+        until = datetime.now(UTC) + timedelta(hours=2)
+        for size, name in ((PHONE, "next-places-high"), (DESK, "desk-places-high")):
+            with self.subTest(name):
+                page, _ = self.with_ratings(size=size, until=until)
+                self.day(page, DRY)
+                page.get_by_role("button", name="Backcountry weather").click()
+                title = page.get_by_role("heading", level=1)
+                expect(title).to_have_text("Backcountry weather")
+                expect(title).to_be_focused()
+                expect(page.get_by_role("article")).to_have_count(2)
+                expect(self.high(page)).to_have_count(0)
+                day = page.get_by_role("radio", name="Tuesday, January 5")
+                day.scroll_into_view_if_needed()
+                day.click()
+                # The warning comes in above the days, in sight, and the focus stays.
+                self.check_high(page)
+                expect(day).to_be_focused()
+                order = self.headings(page)
+                self.assertEqual(
+                    order[:3],
+                    [
+                        "H1 Backcountry weather",
+                        "H2 Avalanche danger: read this first",
+                        next(h for h in order if "Example Place 1" in h),
+                    ],
+                )
+                box = self.high(page).bounding_box()
+                card = page.get_by_role("article").first.bounding_box()
+                self.assertLess(box["y"] + box["height"], card["y"])
+                self.shot(page, name)
+                page.clock.fast_forward("03:00:00")
+                self.over(page)
+                if size is PHONE:
+                    self.shot(page, "next-places-after")
+                self.clean()
+
+    def test_3j_a_new_warning_does_not_move_the_focus(self):
+        """The part is off at first, and nothing of it is on the two screens."""
+        for places in (False, True):
+            with self.subTest(places=places):
+                page, _ = self.with_ratings(on=False)
+                if places:
+                    page.get_by_role("button", name="Backcountry weather").click()
+                    page.get_by_role("radio", name="Tuesday, January 5").click()
+                    held = page.get_by_role("button", name="Back to the resorts")
+                else:
+                    held = page.get_by_role("slider", name="My drive limit")
+                expect(held).to_be_visible()
+                expect(self.high(page)).to_have_count(0)
+                words = re.compile("No call today|out of date|Avalanche ratings", re.I)
+                expect(page.get_by_text(words)).to_have_count(0)
+                held.focus()
+                expect(held).to_be_focused()
+                held.evaluate("(e) => { window.held = e; }")
+                self.on = True
+                page.clock.fast_forward("00:11:00")
+                page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                expect(self.high(page)).to_be_visible()
+                expect(held).to_be_focused()
+                self.assertTrue(page.evaluate("document.activeElement === window.held"))
+                self.clean()
 
     def test_4_loading_and_errors(self):
         held = []

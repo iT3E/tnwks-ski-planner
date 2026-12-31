@@ -243,6 +243,10 @@ export function sourceText(source: NotUsable["source"]): string | null {
   return "Source: " + source.center + ". Issued " + issued + valid + ". Read " + read + ".";
 }
 
+/** These stand at the top of the page, and with them the text for after their end. */
+export function mayBeHigh(summary: Summary | null | undefined): boolean {
+  return (summary?.ratings_not_usable ?? []).some((row) => row.may_be_high);
+}
 /** Ratings that say the same of more than one spot. */
 export type Held = Omit<NotUsable, "places" | "zone" | "band"> & { key: string; where: string[] };
 /** The ratings that may not show: first those that may be High, then the others. */

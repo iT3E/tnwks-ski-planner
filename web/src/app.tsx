@@ -2,7 +2,7 @@ import { ChevronRight, Clock, CloudOff, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Credits } from "@/components/credits";
 import { DayPicker } from "@/components/day-picker";
-import { DaySummary } from "@/components/day-summary";
+import { DaySummary, PossibleHighs } from "@/components/day-summary";
 import { MountainView } from "@/components/mountain-view";
 import { PickPanel } from "@/components/pick-panel";
 import { Places } from "@/components/places";
@@ -17,7 +17,7 @@ import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
 import type { Call, Row } from "@/lib/api";
 import { usePlanner } from "@/lib/planner";
-import { ageOf, ago, known, longDay, NO_PICK, WORTH_IN } from "@/lib/words";
+import { ageOf, ago, known, longDay, mayBeHigh, NO_PICK, WORTH_IN } from "@/lib/words";
 import type { Choice } from "@/scene/scene";
 
 // With no start there is no pick, and the page shows a mountain that has a map.
@@ -46,6 +46,7 @@ export function App() {
   const { data, day, call, now } = plan;
   const [choice, setChoice] = useState<Choice | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLElement>(null);
   const [asked, setOpened] = useOpened();
   const places = usePlaces();
   const [placesOpen, openPlaces] = usePlacesOpen();
@@ -90,8 +91,22 @@ export function App() {
 
   if (placesOpen && places)
     return (
-      <Places data={places} starts={plan.starts} now={now} onBack={() => openPlaces(false)} />
+      <Places
+        data={places}
+        starts={plan.starts}
+        now={now}
+        ratings={data?.days ?? []}
+        names={spots}
+        onBack={() => openPlaces(false)}
+      />
     );
+  // With old weather there is no day to choose, so each day has its ratings.
+  const rated = data?.days.filter((d) => age === "too_old" || (!opened && d.date === day)) ?? [];
+  const choose = (next: string) => {
+    // The column scrolls by itself on a desk, and a warning at its top has to be in sight.
+    if (mayBeHigh(data?.days.find((d) => d.date === next)?.summary)) column.current?.scrollTo(0, 0);
+    plan.setDay(next);
+  };
   return (
     <div className="lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27.5rem]">
       <div ref={top} className="relative lg:h-dvh">
@@ -104,10 +119,14 @@ export function App() {
           onChoose={setChoice}
         />
         {data && day && age !== "too_old" && (
-          <DayPicker days={data.days} day={day} onDay={plan.setDay} />
+          <DayPicker days={data.days} day={day} onDay={choose} />
         )}
       </div>
-      <main className="relative z-10 -mt-6 grid content-start gap-5 rounded-t-[1.75rem] bg-background px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] lg:mt-0 lg:h-dvh lg:overflow-y-auto lg:rounded-none lg:border-l lg:px-7 lg:pt-7">
+      <main
+        ref={column}
+        className="relative z-10 -mt-6 grid content-start gap-5 rounded-t-[1.75rem] bg-background px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] lg:mt-0 lg:h-dvh lg:overflow-y-auto lg:rounded-none lg:border-l lg:px-7 lg:pt-7"
+      >
+        <PossibleHighs days={rated} names={spots} now={now} />
         {data && age === "old" && (
           <Alert className="border-amber-600/30 bg-amber-50 text-amber-950">
             <Clock />

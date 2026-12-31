@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Call, Report, Results, Summary } from "./api.ts";
-import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, ratingWhere, removedText, sourceText, standing, summaryAfter, summaryHeld, summaryItems, summaryRatings, unnamedRuns } from "./words.ts";
+import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, mayBeHigh, most, noneOpen, ratingWhere, removedText, sourceText, standing, summaryAfter, summaryHeld, summaryItems, summaryRatings, unnamedRuns } from "./words.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const report = (fields: Report["fields"]): Report => ({ state: "read", url: "https://example.org/", fields });
@@ -199,6 +199,8 @@ test("the ratings that may not show come with their reasons, the possible High f
   assert.deepEqual(summaryHeld(off, NOW, names), { high: [], other: [] });
   assert.equal(summaryAfter(off, NOW + 1000), null);
   assert.equal(summaryAfter(null, NOW), null);
+  assert.deepEqual([made({}), off, null].map(mayBeHigh), [true, false, false]);
+  assert.equal(mayBeHigh(made({ ratings_not_usable: [{ ...row, may_be_high: false }] })), false);
 });
 
 test("the source of a possible High has all of its times, or it is not shown", () => {

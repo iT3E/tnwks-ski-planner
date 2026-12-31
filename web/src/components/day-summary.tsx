@@ -1,8 +1,10 @@
 import { ChevronDown, Split, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import type { Summary } from "@/lib/api";
+import type { Results, Summary } from "@/lib/api";
 import {
   type Held,
+  longDay,
+  mayBeHigh,
   NO_PLACE,
   type Rating,
   ratingWhere,
@@ -55,7 +57,64 @@ function useEnd(until: string | null | undefined, now: number): number {
   return Math.max(now, passed);
 }
 
-/** The sentences of the server about this day, each with its sources, and the ratings. */
+/** The text of the server for the time after good_until, with its links. */
+function After({ after }: { after: { text: string; links: string[] } }) {
+  return (
+    <div>
+      <p className="text-[15px] leading-snug font-semibold">{after.text}</p>
+      {after.links.map((url) => (
+        <Forecast key={url} url={url}>
+          Official forecast: {url.replace(/^https:\/\/(www\.)?/, "")}
+        </Forecast>
+      ))}
+    </div>
+  );
+}
+
+type Day = Pick<Results["days"][number], "date" | "summary">;
+function PossibleHigh(props: { day: Day; names: Record<string, string>; now: number }) {
+  const { date, summary } = props.day;
+  const now = useEnd(summary?.good_until, props.now);
+  const head = useId();
+  if (!mayBeHigh(summary)) return null;
+  const { high } = summaryHeld(summary, now, props.names);
+  const after = summaryAfter(summary, now);
+  if (!high.length && !after) return null;
+  return (
+    <section aria-labelledby={head + " " + head + "day"} className="grid gap-2">
+      <div>
+        <h2 id={head} className="text-base font-bold">
+          {high.length ? "Avalanche danger: read this first" : "Avalanche danger"}
+        </h2>
+        <p id={head + "day"} className="text-[13px] text-muted-foreground">
+          {longDay(date)}
+        </p>
+      </div>
+      {high.length > 0 && (
+        <ul className="grid gap-2">
+          {high.map((h) => (
+            <NotShown key={h.key} held={h} />
+          ))}
+        </ul>
+      )}
+      {after && <After after={after} />}
+    </section>
+  );
+}
+/**
+ * The ratings that may be High, for the top of a screen. After good_until the text of the
+ * server stands there in their place. It never takes the focus.
+ */
+export function PossibleHighs(props: { days: Day[]; names: Record<string, string>; now: number }) {
+  return props.days.map((day) => (
+    <PossibleHigh key={day.date} day={day} names={props.names} now={props.now} />
+  ));
+}
+
+/**
+ * The sentences of the server about this day, each with its sources, and the ratings. Those
+ * that may be High are in PossibleHighs, and nothing of them is here a second time.
+ */
 export function DaySummary(props: {
   summary: Summary | null | undefined;
   names: Record<string, string>;
@@ -68,11 +127,10 @@ export function DaySummary(props: {
   const head = useId();
   const items = summaryItems(summary, now);
   const { list: ratings, missing } = summaryRatings(summary, now);
-  const { high, other } = summaryHeld(summary, now, names);
-  const after = summaryAfter(summary, now);
+  const { other } = summaryHeld(summary, now, names);
+  const after = mayBeHigh(summary) ? null : summaryAfter(summary, now);
   if (!summary) return null;
-  if (!(items.length || ratings.length || missing || high.length || other.length || after))
-    return null;
+  if (!(items.length || ratings.length || missing || other.length || after)) return null;
   const more = summary.more_conflicts;
   return (
     <section aria-labelledby={head} className="border-t pt-4">
@@ -82,22 +140,7 @@ export function DaySummary(props: {
       </h2>
       {after && (
         <div className="mt-2">
-          <p className="text-[15px] leading-snug font-semibold">{after.text}</p>
-          {after.links.map((url) => (
-            <Forecast key={url} url={url}>
-              Official forecast: {url.replace(/^https:\/\/(www\.)?/, "")}
-            </Forecast>
-          ))}
-        </div>
-      )}
-      {high.length > 0 && (
-        <div className="mt-2 grid gap-2">
-          <h3 className="text-[13px] font-bold">Avalanche danger: read this first</h3>
-          <ul className="grid gap-2">
-            {high.map((h) => (
-              <NotShown key={h.key} held={h} />
-            ))}
-          </ul>
+          <After after={after} />
         </div>
       )}
       {items.length > 0 && (
@@ -107,7 +150,7 @@ export function DaySummary(props: {
           ))}
         </ul>
       )}
-      {more > 0 && !after && (
+      {more > 0 && items.length > 0 && (
         <p className="mt-1 text-[13px] text-muted-foreground">
           The forecasts or reports differ in {more} more {more === 1 ? "case" : "cases"}. Open a
           resort to compare its numbers.
