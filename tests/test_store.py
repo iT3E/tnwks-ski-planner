@@ -249,7 +249,8 @@ class InPostgres(Contract, unittest.TestCase):
         self.assertEqual(found, {"schema": 1, "run_at": runs[-1], "days": [0.1, None]})
         self.assertEqual(postgres.newest_page(URL, 1, runs[-2]), found)
         self.assertIsNone(postgres.newest_page(URL, 1, runs[-1]))
-        self.assertEqual(self.rows("page_results"), postgres.PAGES_KEPT)
+        # Every run stays, and one that is stored two times is one row.
+        self.assertEqual(self.rows("page_results"), len(runs) + 1)
 
     def test_the_view_shows_the_newest_call(self):
         self.store.publish(self.call("a", NOW))

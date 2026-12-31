@@ -20,8 +20,6 @@ log = logging.getLogger(__name__)
 STATEMENT_TIMEOUT = "SET statement_timeout = '120s'"
 LOCK = "SELECT pg_advisory_lock(hashtext('tnwks-ski-planner'))"
 
-PAGES_KEPT = 28  # a week of runs: enough to go back one release
-
 
 def migrations() -> list[tuple[int, str]]:
     found = []
@@ -99,18 +97,13 @@ class PostgresStore:
     # --- the page ---
 
     def save_page(self, data: Mapping) -> None:
-        """results.json as one row, so a reader sees all of a run or nothing."""
-        with self.db.transaction():
-            self.db.execute(
-                "INSERT INTO page_results (run_at, schema_version, data) VALUES (%s, %s, %s) "
-                "ON CONFLICT (run_at) DO NOTHING",
-                (data["run_at"], data["schema"], Jsonb(data)),
-            )
-            self.db.execute(
-                "DELETE FROM page_results WHERE run_at NOT IN "
-                "(SELECT run_at FROM page_results ORDER BY run_at DESC LIMIT %s)",
-                (PAGES_KEPT,),
-            )
+        """results.json as one row, so a reader sees all of a run or nothing.
+        No row is deleted: it is the record of what the page showed."""
+        self.db.execute(
+            "INSERT INTO page_results (run_at, schema_version, data) VALUES (%s, %s, %s) "
+            "ON CONFLICT (run_at) DO NOTHING",
+            (data["run_at"], data["schema"], Jsonb(data)),
+        )
 
     # --- collect ---
 
