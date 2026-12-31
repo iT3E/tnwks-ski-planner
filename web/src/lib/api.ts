@@ -36,6 +36,20 @@ export interface Row {
   snow_line_ft: number | null;
   report: Report;
 }
+/** Sentences of the server, from docs/summary.md. The page never writes one. */
+export interface Summary {
+  label: string;
+  /** Not to be shown after this time. */
+  good_until: string | null;
+  more_conflicts: number;
+  items: {
+    kind: string;
+    text: string;
+    conflict: boolean;
+    sources: { name: string; place: string; url: string }[];
+    credit: unknown;
+  }[];
+}
 export interface Results {
   run_at: string;
   old_after_hours: number;
@@ -43,7 +57,7 @@ export interface Results {
   report_old_after_hours: number;
   floor_in: number;
   resorts: Resort[];
-  days: { date: string; resorts: Row[] }[];
+  days: { date: string; resorts: Row[]; summary?: Summary | null }[];
 }
 
 export type Reason =
