@@ -19,9 +19,9 @@ NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)  # 13:37 in the mountains
 DAY = date(2027, 1, 1)
 RUN = datetime(2026, 12, 30, 12, tzinfo=UTC)
 FIRST = datetime(2026, 12, 26, tzinfo=UTC)
-EXAMPLE = ROOT / "ski_planner" / "places.example.toml"
+EXAMPLE = ROOT / "ski_planner" / "places.example.json"
 if not EXAMPLE.is_file():  # in the image
-    EXAMPLE = places.Path(places.__file__).with_name("places.example.toml")
+    EXAMPLE = places.Path(places.__file__).with_name("places.example.json")
 MODELS = {m.name: m for m in open_meteo.MODELS}
 NO_FREEZING_LEVEL = (
     "ecmwf_ifs",
@@ -138,8 +138,16 @@ def data(answer=answers) -> dict:
     )
 
 
+def ends() -> list[tuple[float, float]]:
+    """The three points where a car stops on DAY. Both routes on Mount St.
+    Helens start at one parking lot in winter."""
+    routes = [r for p in places.load(EXAMPLE) for r in p.routes]
+    stops = [r.winter_access.parking or r.trailhead for r in routes]
+    return list(dict.fromkeys((s.lat, s.lon) for s in stops))
+
+
 def drives() -> dict:
-    heads = [(p.trailhead.lat, p.trailhead.lon) for p in places.load(EXAMPLE)]
+    heads = ends()
     router = FakeRouter(zip(heads, (160, 115, rules.NO_ROUTE), strict=True))
     starts = [Start(47.0, -122.0, 180), Start(46.0, -122.0, 120)]
     return place_page.drives(data(), DAY, starts, router, register.load().closures)

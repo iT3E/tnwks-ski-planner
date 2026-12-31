@@ -4,9 +4,10 @@
  "kind": "weather_only",
  "call": "No call. Read the official forecast.",
  "notice": [
-  "This is weather only. It says nothing about avalanche danger.",
+  "The numbers are weather only. They say nothing about avalanche danger.",
   "Read the official forecast of the avalanche center before each trip.",
-  "The places are in the order of their names. The order says nothing about where to go."
+  "The places are in the order of their names. The order says nothing about where to go.",
+  "The notes on a route are from its linked sources. No list of hazards is complete."
  ],
  "run_at": "2026-12-30T21:37:00Z",
  "source": "Open-Meteo",
@@ -18,12 +19,36 @@
    "lon": -121.6919,
    "height_ft": 5100,
    "forecast_height_ft": 5085,
-   "aspect": null,
-   "trailhead": {
-    "name": "Mt. Baker Ski Area",
-    "lat": 48.862,
-    "lon": -121.6539
-   },
+   "routes": [
+    {
+     "id": "from-heather-meadows",
+     "name": "From Heather Meadows",
+     "trailhead": {
+      "name": "Mt. Baker Ski Area",
+      "lat": 48.862,
+      "lon": -121.6539
+     },
+     "winter_access": {
+      "plowed": null,
+      "text": null,
+      "closures": [],
+      "parking": null
+     },
+     "elevation_bands": [],
+     "aspects": [],
+     "hazards": [
+      "Example: steep slopes above the route"
+     ],
+     "source_confidence": "low",
+     "sources": [
+      {
+       "title": "Mt. Baker Ski Area, directions",
+       "url": "https://www.mtbaker.us/getting-here/directions/",
+       "read_on": "2026-12-31"
+      }
+     ]
+    }
+   ],
    "avalanche_center": {
     "name": "Northwest Avalanche Center",
     "url": "https://nwac.us/avalanche-forecast/"
@@ -1505,12 +1530,97 @@
    "lon": -122.1956,
    "height_ft": 8363,
    "forecast_height_ft": 8366,
-   "aspect": "S",
-   "trailhead": {
-    "name": "Marble Mountain Sno-Park",
-    "lat": 46.1307,
-    "lon": -122.1698
-   },
+   "routes": [
+    {
+     "id": "monitor-ridge",
+     "name": "Monitor Ridge",
+     "trailhead": {
+      "name": "Climbers Bivouac",
+      "lat": 46.1464,
+      "lon": -122.1832
+     },
+     "winter_access": {
+      "plowed": false,
+      "text": "In the snow season, park at the Sno-Park and go on from there",
+      "closures": [
+       {
+        "name": "Example: road to Climbers Bivouac",
+        "from": "11-01",
+        "until": "06-15",
+        "url": "https://www.fs.usda.gov/r06/giffordpinchot/recreation/trailhead-climbers-bivouac-summer-climbing-route"
+       }
+      ],
+      "parking": {
+       "name": "Marble Mountain Sno-Park",
+       "lat": 46.1307,
+       "lon": -122.1698
+      }
+     },
+     "elevation_bands": [],
+     "aspects": [
+      "S"
+     ],
+     "hazards": [
+      "Example: cornices at the crater rim"
+     ],
+     "source_confidence": "low",
+     "sources": [
+      {
+       "title": "US Forest Service, Climbers Bivouac",
+       "url": "https://www.fs.usda.gov/r06/giffordpinchot/recreation/trailhead-climbers-bivouac-summer-climbing-route",
+       "read_on": "2026-12-31"
+      },
+      {
+       "title": "Oregon Hikers Field Guide, Climber's Bivouac Trailhead",
+       "url": "https://www.oregonhikers.org/field_guide/Climber's_Bivouac_Trailhead",
+       "read_on": "2026-12-31"
+      }
+     ]
+    },
+    {
+     "id": "worm-flows",
+     "name": "Worm Flows",
+     "trailhead": {
+      "name": "Marble Mountain Sno-Park",
+      "lat": 46.1307,
+      "lon": -122.1698
+     },
+     "winter_access": {
+      "plowed": null,
+      "text": "The usual winter route starts at this Sno-Park",
+      "closures": [],
+      "parking": null
+     },
+     "elevation_bands": [
+      {
+       "band": "below_treeline",
+       "low_ft": 2700,
+       "high_ft": 4500
+      },
+      {
+       "band": "above_treeline",
+       "low_ft": 4500,
+       "high_ft": 8363
+      }
+     ],
+     "aspects": [
+      "S",
+      "SE"
+     ],
+     "hazards": [
+      "Example: cornices at the crater rim",
+      "Example: a long way back in bad visibility"
+     ],
+     "source_confidence": "medium",
+     "sources": [
+      {
+       "title": "US Forest Service, Worm Flows, Winter Climbing Route",
+       "url": "https://www.fs.usda.gov/r06/giffordpinchot/recreation/trailhead-worm-flows-winter-climbing-route",
+       "read_on": "2026-12-31"
+      }
+     ]
+    }
+   ],
    "avalanche_center": {
     "name": "Northwest Avalanche Center",
     "url": "https://nwac.us/avalanche-forecast/"
@@ -2992,12 +3102,36 @@
    "lon": -121.6426,
    "height_ft": 7779,
    "forecast_height_ft": 7710,
-   "aspect": null,
-   "trailhead": {
-    "name": "Dutchman Flat Sno-Park",
-    "lat": 44.0018,
-    "lon": -121.6656
-   },
+   "routes": [
+    {
+     "id": "from-dutchman-flat",
+     "name": "From Dutchman Flat",
+     "trailhead": {
+      "name": "Dutchman Flat Sno-Park",
+      "lat": 44.0018,
+      "lon": -121.6656
+     },
+     "winter_access": {
+      "plowed": null,
+      "text": null,
+      "closures": [],
+      "parking": null
+     },
+     "elevation_bands": [],
+     "aspects": [],
+     "hazards": [
+      "Example: wind drifts below the summit"
+     ],
+     "source_confidence": "low",
+     "sources": [
+      {
+       "title": "US Forest Service, Dutchman Sno-Park",
+       "url": "https://www.fs.usda.gov/r06/deschutes/recreation/dutchman-sno-park-trailhead",
+       "read_on": "2026-12-31"
+      }
+     ]
+    }
+   ],
    "avalanche_center": {
     "name": "Central Oregon Avalanche Center",
     "url": "https://coavalanche.org/"

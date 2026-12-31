@@ -11,7 +11,7 @@ the resorts: open_meteo.py, snow.py, rules.py, snotel.py and units.py.
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -21,7 +21,7 @@ from urllib.parse import urlencode
 from . import open_meteo, places, poc, rules, skiday, snotel, snow, units
 from .fetch import SourceError
 from .open_meteo import Model, Run
-from .places import Place, PlaceError
+from .places import Place, PlaceError, Route
 
 log = logging.getLogger(__name__)
 
@@ -60,9 +60,10 @@ HEIGHT_STEP_FT = 100  # no exact number for a height from a model
 
 NO_CALL = "No call. Read the official forecast."
 NOTICE = (
-    "This is weather only. It says nothing about avalanche danger.",
+    "The numbers are weather only. They say nothing about avalanche danger.",
     "Read the official forecast of the avalanche center before each trip.",
     "The places are in the order of their names. The order says nothing about where to go.",
+    "The notes on a route are from its linked sources. No list of hazards is complete.",
 )
 
 # For each hour: water in mm, temperature in C, wind at 10 m in km/h, and then
@@ -381,8 +382,35 @@ def _day(found: Sequence[Series], day: date, now: datetime) -> dict:
     }
 
 
+def _route(route: Route) -> dict:
+    """The route as the list gives it. Nothing here is computed."""
+    access = route.winter_access
+    return {
+        "id": route.id,
+        "name": route.name,
+        "trailhead": asdict(route.trailhead),
+        "winter_access": {
+            "plowed": access.plowed,
+            "text": access.text,
+            "closures": [
+                {"name": c.name, "from": c.from_, "until": c.until, "url": c.source}
+                for c in access.closures
+            ],
+            "parking": None if access.parking is None else asdict(access.parking),
+        },
+        "elevation_bands": [asdict(b) for b in route.elevation_bands],
+        "aspects": list(route.aspects),
+        "hazards": list(route.hazards),
+        "source_confidence": route.source_confidence,
+        "sources": [
+            {"title": s.title, "url": s.url, "read_on": s.read_on.isoformat()}
+            for s in route.sources
+        ],
+    }
+
+
 def _place(place: Place, found: Sequence[Series], stations: Mapping, now: datetime) -> dict:
-    station, head, asked = place.station, place.trailhead, place.asked
+    station, asked = place.station, place.asked
     return {
         "id": place.id,
         "name": place.name,
@@ -390,8 +418,7 @@ def _place(place: Place, found: Sequence[Series], stations: Mapping, now: dateti
         "lon": place.lon,
         "height_ft": place.height_ft,
         "forecast_height_ft": units.feet(asked.middle_m),
-        "aspect": place.aspect,
-        "trailhead": {"name": head.name, "lat": head.lat, "lon": head.lon},
+        "routes": [_route(r) for r in place.routes],
         "avalanche_center": {"name": place.center.name, "url": place.center.url},
         "station": None if station is None else {"name": station.name, "url": station.link},
         "model_urls": {s.model.name: open_meteo.link(s.model, asked) for s in found},

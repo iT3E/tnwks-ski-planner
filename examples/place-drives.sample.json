@@ -2,25 +2,70 @@
  "sample": "Sample data. No value here is a real forecast or a real drive.",
  "date": "2027-01-01",
  "depart_at": "06:00",
+ "ends": {
+  "artist-point": {
+   "from-heather-meadows": {
+    "name": "Mt. Baker Ski Area",
+    "road_to_trailhead_closed": false
+   }
+  },
+  "mount-st-helens": {
+   "monitor-ridge": {
+    "name": "Marble Mountain Sno-Park",
+    "road_to_trailhead_closed": true
+   },
+   "worm-flows": {
+    "name": "Marble Mountain Sno-Park",
+    "road_to_trailhead_closed": false
+   }
+  },
+  "tumalo-mountain": {
+   "from-dutchman-flat": {
+    "name": "Dutchman Flat Sno-Park",
+    "road_to_trailhead_closed": false
+   }
+  }
+ },
  "drives": [
   {
    "minutes": {
-    "artist-point": 160,
-    "mount-st-helens": 115,
-    "tumalo-mountain": null
+    "artist-point": {
+     "from-heather-meadows": 160
+    },
+    "mount-st-helens": {
+     "monitor-ridge": 115,
+     "worm-flows": 115
+    },
+    "tumalo-mountain": {
+     "from-dutchman-flat": null
+    }
    },
    "state": {
-    "artist-point": "close_to_the_limit",
-    "mount-st-helens": "in_the_limit",
-    "tumalo-mountain": "no_route"
+    "artist-point": {
+     "from-heather-meadows": "close_to_the_limit"
+    },
+    "mount-st-helens": {
+     "monitor-ridge": "in_the_limit",
+     "worm-flows": "in_the_limit"
+    },
+    "tumalo-mountain": {
+     "from-dutchman-flat": "no_route"
+    }
    }
   },
   {
    "minutes": null,
    "state": {
-    "artist-point": "over_the_limit",
-    "mount-st-helens": "close_to_the_limit",
-    "tumalo-mountain": "no_route"
+    "artist-point": {
+     "from-heather-meadows": "over_the_limit"
+    },
+    "mount-st-helens": {
+     "monitor-ridge": "close_to_the_limit",
+     "worm-flows": "close_to_the_limit"
+    },
+    "tumalo-mountain": {
+     "from-dutchman-flat": "no_route"
+    }
    }
   }
  ],
@@ -46,6 +91,6 @@
  "notice": [
   "Drives are without traffic. A drive in a storm takes longer.",
   "The route avoids the passes that close each winter.",
-  "Nobody checked if the road to the trailhead is plowed or open."
+  "The winter dates of a road are from the list of places. Nobody checked the road today."
  ]
 }

@@ -9,21 +9,56 @@ It is off until `PLACES_FILE` is set. No route and no page uses it yet.
 
 ## The list
 
-`PLACES_FILE` is the path of a TOML file outside the image. The app checks it
-before each read and refuses the whole file when one field is wrong. The log
-gets the number of the place and a code, and never a value.
-[places.example.toml](../ski_planner/places.example.toml) shows the form with
+`PLACES_FILE` is the path of a JSON file outside the image. The app checks it
+before each read and refuses the whole file when one field is wrong or not
+known. The log gets the position and a code, as `place 2: route 1: wrong_source`,
+and never a value.
+[places.example.json](../ski_planner/places.example.json) shows the form with
 well-known public places.
+
+The file is `{"schema": 1, "places": [...]}`, and can have a text `about` that
+nobody reads. It holds 20 places at most, with 8 routes each, in 500 kB.
+
+A **place** is a mountain, with one point for the weather:
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `id` | yes | Small letters, digits and hyphens. Each one is there one time |
+| `name` | yes | 80 characters at most |
+| `lat`, `lon`, `height_ft` | yes | The point whose weather we show, in Washington or Oregon |
+| `center` | yes | `nwac`, `coaa` or `wac`. The names and links are in `ski_planner/places.py` |
+| `station` | no | A SNOTEL station, as `909:WA:SNTL` |
+| `routes` | yes | 1 to 8 routes |
+
+A **route**. Each list in it holds 12 items at most:
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `id`, `name` | yes | As for a place. The `id` is there one time in its place |
+| `trailhead` | yes | `name`, `lat` and `lon` of the end of the drive |
+| `source_confidence` | yes | `low`, `medium` or `high`: how well the sources support the route. It says nothing about danger |
+| `sources` | yes | One or more: `title`, `url` (https) and `read_on`, as `2026-12-31` |
+| `winter_access` | no | See below |
+| `elevation_bands` | no | `band` (`below_treeline`, `near_treeline` or `above_treeline`, each one time), `low_ft` and `high_ft` |
+| `aspects` | no | `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW` |
+| `hazards` | no | Texts of 400 characters at most, one line each |
+
+The **winter access** of a route. Each field can be left out:
 
 | Field | Meaning |
 | --- | --- |
-| `id` | Small letters, digits and hyphens. Each one is there one time |
-| `name` | 60 characters at most |
-| `lat`, `lon`, `height_ft` | The point whose weather we show, in Washington or Oregon |
-| `center` | `nwac`, `coaa` or `wac`. The names and links are in `ski_planner/places.py` |
-| `trailhead` | `name`, `lat` and `lon` of the end of the drive |
-| `aspect` | Can be left out. `N`, `NE`, `E`, `SE`, `S`, `SW`, `W` or `NW` |
-| `station` | Can be left out. A SNOTEL station, as `909:WA:SNTL` |
+| `plowed` | `true` or `false`. Left out: nobody knows |
+| `text` | One line of 400 characters at most |
+| `closures` | When the road to the trailhead is closed: `name`, `from` and `until` as `11-01`, both closed days and over New Year, and `url` (https) |
+| `parking` | `name`, `lat` and `lon` of the place where a car stops on such a day |
+
+On a closed day the drive ends at `parking`. With no `parking` there is no
+drive on that day. Only `closures` do this: `plowed` and `text` are for the
+reader. Closed mountain passes on the way are in `closures.toml` and not here.
+
+A hazard or an access text that sounds safe is refused (`word_sounds_safe`), as
+rule 6 of the design asks: "safe", "stable", "low risk", "no danger" and the
+like. Write what the hazard is.
 
 The real list is private. Keep it out of this repository, of the image and of
 pull requests. An encrypted Secret that is mounted as a file is a good home. The
@@ -67,7 +102,9 @@ centers, the lowest and the highest center, and how many gave a value. It is
 | `source` | Credit for the forecasts. The page shows it |
 | `places[]` | In the order of their names. The page keeps this order |
 
-A place has the fields of the list, and:
+A place has the fields of the list. Its `routes[]` have all fields of a route: a
+list that the file leaves out is empty, and another value is `null`. A place also
+has:
 
 | Field | Meaning |
 | --- | --- |
@@ -101,14 +138,19 @@ A window has `from`, `to` and these spreads:
   `too_old_after_hours` and `too_old`. When `too_old` is true, show no weather.
 - `drives(data, day, starts, router, closures)` gives the drives to the
   trailheads, from our router, without the passes that close in winter.
+  `ends`, `minutes` and `state` are by place and then by route. `ends` has the
+  `name` where the car stops on that day, and `road_to_trailhead_closed`.
   [place-drives.sample.json](../examples/place-drives.sample.json) is a sample.
   The first start is the person who asks. Only that one gets `minutes`. A
   `state` is `in_the_limit`, `close_to_the_limit`, `over_the_limit`,
-  `no_route` or `not_known`. `pass_status` is `not_known` until a source gives it.
+  `no_route`, `road_closed` or `not_known`. `pass_status` is `not_known` until a source gives it.
 
 Rules for the page:
 
 - Show `call` and `notice` with the list, and the link of the center on each place.
+- Show the hazards and the winter access of a route with its sources, their dates
+  and `source_confidence`. Write "Sources: high confidence", and never only "High",
+  which is also a word of the danger scale.
 - Sort by nothing, and mark no place as a choice.
 - Use no color that can read as a judgment: no green, yellow or red for snow,
   wind, temperature or a drive.

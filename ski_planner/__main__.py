@@ -189,7 +189,7 @@ def run_poc(settings: config.Config) -> int:
                 until,
                 lambda at=started, f=fetcher: store_run(settings, places, f, newest, at),
             )
-            result["requests"] = dict(fetcher.requests)
+        result["requests"] = dict(fetcher.requests)
         now = datetime.now(UTC)
         used = resource.getrusage(resource.RUSAGE_SELF)
         numbers = {
