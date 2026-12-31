@@ -143,7 +143,7 @@ def ends() -> list[tuple[float, float]]:
     Helens start at one parking lot in winter."""
     routes = [r for p in places.load(EXAMPLE) for r in p.routes]
     stops = [r.winter_access.parking or r.trailhead for r in routes]
-    return list(dict.fromkeys((s.lat, s.lon) for s in stops))
+    return list(dict.fromkeys((s.lat, s.lon) for s in stops if s is not None))
 
 
 def drives() -> dict:
