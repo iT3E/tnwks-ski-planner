@@ -98,3 +98,53 @@ def inside(square: dict, cell_m: int, buffer_m: int) -> list[tuple[int, int, flo
     found = []
     for row in range(side):
         y = north - (row + 0.5) * cell_m
+        for col in range(side):
+            x = west + (col + 0.5) * cell_m
+            if 0 < x - square["west"] < size and 0 < y - square["south"] < size:
+                found.append((row, col, x, y))
+    return found
+
+
+def canopy_share(percent: int) -> float:
+    """Flow-Py of version 2.0 multiplies its friction by this value, so it goes
+    from 0 to 1. With 0 to 100, a forest would stop each avalanche. A value
+    above 100 is no data, and counts as no trees."""
+    return percent / 100 if 0 <= percent <= 100 else 0.0
+
+
+def pixel(lon: float, lat: float, zoom: int) -> tuple[int, int, int, int]:
+    """Tile column and row, and the pixel in the tile, on the web map grid."""
+    n = 256 * 2**zoom
+    x = (lon + 180) / 360 * n
+    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+    return int(x) // 256, int(y) // 256, int(x) % 256, int(y) % 256
+
+
+def settings_v3(text: str, work: Path, dem: Path, canopy: Path) -> str:
+    """The settings of the commit, with the paths and no other change."""
+    config = configparser.ConfigParser()
+    config.read_string(text)
+    config["General"]["working_dir"] = str(work)
+    config["General"]["aoi_path"] = str(work / "no-outline.shp")  # the whole grid
+    config["Input"]["dem_path"] = str(dem)
+    config["Input"]["forest_canopy_path"] = str(canopy)
+    with (work / "settings.ini").open("w") as file:
+        config.write(file)
+    return str(work / "settings.ini")
+
+
+def say(text: str) -> None:
+    print(time.strftime("%H:%M:%S"), text, flush=True)
+
+
+def get(address: str, size: int | None = None) -> bytes:
+    request = urllib.request.Request(address, headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(request, timeout=300) as answer:
+        body = answer.read()
+    if size is not None and len(body) != size:
+        raise SystemExit(f"{address}: {len(body)} bytes, expected {size}")
+    return body
+
+
+def child(code: str, folder: Path, *words: str) -> str:
+    """Run in its own process. On a fault, the end of its output."""
