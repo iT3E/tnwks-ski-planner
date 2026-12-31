@@ -444,18 +444,19 @@ class Pages(unittest.TestCase):
 
     def test_the_warnings_are_only_on_the_new_page(self):
         """Nothing of it while the avalanche part is off or the server does not know it."""
+
+        def answer(state):
+            def results(route):
+                data = route.fetch().json()
+                if state != "absent":
+                    data["avalanche_state"] = state
+                route.fulfill(json=data)
+
+            return lambda page: page.route("**/api/results", results)
+
         for state, count in (("absent", 0), ("off", 0), ("ok", 1), ("missing", 1), ("new", 1)):
             with self.subTest(state):
-
-                def results(route, state=state):
-                    data = route.fetch().json()
-                    if state != "absent":
-                        data["avalanche_state"] = state
-                    route.fulfill(json=data)
-
-                page = self.open(
-                    before=lambda p, results=results: p.route("**/api/results", results)
-                )
+                page = self.open(before=answer(state))
                 line = page.get_by_text("Avalanche warnings are only on the new page.")
                 for where in ("#/", "#/backcountry"):
                     page.evaluate("w => { location.hash = w }", where)
