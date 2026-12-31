@@ -89,9 +89,7 @@ class NextPage(unittest.TestCase):
             files = [SHOTS / f"{part}.jpg" for part in parts]
             tags = "".join(
                 f'<img style="width:{656 if f.stem.startswith("desk-") else 390}px" '
-                'src="data:image/jpeg;base64,'
-                + base64.b64encode(f.read_bytes()).decode()
-                + '">'
+                'src="data:image/jpeg;base64,' + base64.b64encode(f.read_bytes()).decode() + '">'
                 for f in files
                 if f.is_file()
             )
