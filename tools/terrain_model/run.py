@@ -185,3 +185,9 @@ def elevation(name: str, work: Path, cell_m: int, buffer_m: int) -> Path:
     if (out == NO_VALUE).any():
         raise SystemExit(f"{name}: a cell has no elevation")
     return write(work / f"{name}.tif", out, cell_m, buffer_m)
+
+
+def write(path: Path, values, cell_m: int, buffer_m: int) -> Path:
+    import rasterio
+    from rasterio.transform import from_origin
+
