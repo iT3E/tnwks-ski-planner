@@ -382,7 +382,9 @@ export class WebGLScene implements MapScene {
     const yaw = startYaw(this.land.about.lifts, (x, y) => heightAt(this.land, x, y));
     const base: View = { yaw, pitch: 0.7, far: 8, x: middle(xs), y: middle(ys) };
     const [w, h] = [this.canvas.clientWidth || 1, this.canvas.clientHeight || 1];
-    const room = { side: 30, top: this.overlay.top + 22, bottom: this.overlay.bottom + 12 };
+    // A low picture has no height to give away, so there the hint may cover a base.
+    const bottom = h > 440 ? this.overlay.hint : this.overlay.bottom + 12;
+    const room = { side: 30, top: this.overlay.top + 22, bottom };
     const far = fit(this.camera, base, all, w, h, room);
     this.widest = far * 1.7;
     const turned = this.touched;

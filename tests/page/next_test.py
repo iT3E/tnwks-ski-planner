@@ -441,12 +441,17 @@ class NextPage(unittest.TestCase):
         x, y = box["x"] + 150, box["y"] + 200
         page.mouse.move(x, y)
         page.mouse.down()
-        for k in range(25):
-            page.mouse.move(x + 3 * k, y)
+        data = "({...document.querySelector('[data-map] canvas').dataset})"
+        # The software renderer is slow, so turn until there is a time for a frame.
+        end = time.monotonic() + 15
+        for k in range(600):
+            page.mouse.move(x + 3 * (k % 50), y)
             time.sleep(0.02)
+            if k >= 25 and ("frameMs" in page.evaluate(data) or time.monotonic() > end):
+                break
         page.mouse.up()
         page.wait_for_timeout(500)
-        return page.evaluate("({...document.querySelector('[data-map] canvas').dataset})")
+        return page.evaluate(data)
 
 
 if __name__ == "__main__":
