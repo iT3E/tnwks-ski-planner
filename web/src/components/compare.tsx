@@ -207,7 +207,7 @@ export function Compare(props: {
             )}
           </span>
           <span className="mt-1 block text-[13px] leading-snug text-muted-foreground">
-            {inches(chosen.snow)} in of new snow, {duration(chosen.drive)}
+            {inches(chosen.snow)} in of new snow, {duration(chosen.drive)} drive
             {chosen.removed && ", " + chosen.removed}.{" "}
             {values.length > 1
               ? values.length + " forecasts from " + inches(low) + " to " + inches(high) + " in."
