@@ -1014,6 +1014,50 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         answer = {**product(1, 1, 1, 4), **more, "danger_level_text": "High"}
         self.assertEqual(self.after(self.old, answer)["faults"], {})
 
+    def test_a_warning_beside_low_levels_is_a_possible_high(self):
+        """N1. All numbers are Low, and the map or the forecast has a warning."""
+        empty = (None, "", [], {}, {"product": None}, {"a": {"b": []}, "c": ""})
+        unknown = ("High", "x", " ", 0, 1, True, False, [None], [{}], {"a": {"b": 0}})
+
+        def answers(value):
+            low = product(1, 1, 1, 1)
+            on_map = layer(p=1, q=1)
+            on_map["features"][1]["properties"]["warning"] = value
+            deep = {**low, "danger": [{**low["danger"][0], "warning": value}]}
+            yield "map", on_map, low
+            yield "forecast", layer(p=1, q=1), {**low, "warning": value}
+            yield "other name", layer(p=1, q=1), {**low, "avalancheWarnings": value}
+            yield "deep", layer(p=1, q=1), deep
+
+        for value in unknown:
+            for where, on_map, low in answers(value):
+                copy = update(Fake(on_map, low, LOW_Q), None, PQ)
+                self.assert_stops(copy, (where, value), NOW)
+                self.assertIsNone(self.item(copy, now=NOW)["line"], (where, value))
+                self.assertEqual([x["zone"] for x in copy["possible_high"]], ["zone-p"])
+        for value in empty:
+            for where, on_map, low in answers(value):
+                if where == "deep" and value not in (None, "", [], {}):
+                    continue  # the rule for a field beside the bands is stricter
+                copy = update(Fake(on_map, low, LOW_Q), None, PQ)
+                self.assertEqual(copy["faults"], {}, (where, value))
+                self.assertEqual(copy["possible_high"], [], (where, value))
+                self.assertEqual(self.item(copy, now=NOW)["rank"], 1, (where, value))
+
+    def test_a_warning_does_not_hide_a_high_that_the_center_gives(self):
+        high = {**product(1, 1, 1, 4), "warning": {"product": "x"}}
+        copy = update(Fake(layer(p=4, q=1), high, LOW_Q), None, PQ)
+        self.assertEqual(copy["faults"], {})
+        self.assertIn("High", str(self.item(copy, now=NOW)["line"]))
+        self.assertIsNone(self.item(copy, now=NOW)["rank"])
+
+    def test_a_warning_with_very_many_levels_of_brackets(self):
+        deep = None
+        for _ in range(200_000):
+            deep = {"x": deep}
+        self.assertFalse(feed.has_warning({"warning": deep}))
+        self.assertTrue(feed.has_warning({"warning": [deep]}))
+
     def test_an_answer_with_very_many_levels_of_brackets(self):
         deep = "High"
         for _ in range(200_000):

@@ -23,6 +23,7 @@ from ski_planner.backcountry.feed import (
     age_of,
     has_high,
     has_unknown_level,
+    has_warning,
     high_ends,
     highest,
     highs_on_map,
@@ -237,7 +238,8 @@ def update(
             faults[name], is_read, is_odd = str(error), False, has_unknown_level(product)
         # With a text that we do not understand, only the map can say that the zone
         # is below High. When it does not, nobody has said so.
-        if not is_read and (may_hold_high(product) or (is_odd and not zone.is_below_high)):
+        is_high = may_hold_high(product) or has_warning(product)
+        if not is_read and (is_high or (is_odd and not zone.is_below_high)):
             words[name] = WORDS[HIGH]
     newest = {x["zone"]: x for x in readings if x["zone"] not in faults}
     answers = {name: x for name, x in newest.items() if is_answer(x, now)}

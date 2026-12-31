@@ -199,6 +199,29 @@ def _holds_high(value: object) -> bool:
     return False
 
 
+def _is_empty(value: object) -> bool:
+    """Nothing at all: null, "", [], {}, or an object with only such values. Each
+    other form counts as something, also false and a list with a null in it."""
+    to_do = [value]
+    while to_do:
+        part = to_do.pop()
+        if isinstance(part, Mapping):
+            to_do.extend(part.values())
+        elif part is not None and part != "" and part != []:
+            return False
+    return True
+
+
+def _has_warning(part: Mapping) -> bool:
+    return any("warning" in str(key).lower() and not _is_empty(v) for key, v in part.items())
+
+
+def has_warning(answer: object) -> bool:
+    """A field with "warning" in its name that is not empty. We do not know the
+    words of a warning, so each one can stand for a High that no number shows."""
+    return any(map(_has_warning, _dicts(answer)))
+
+
 def may_hold_high(answer: object) -> bool:
     """For an answer that nobody can read: is there a High or an Extreme in it?
     All that stands under one of LEVEL_NAMES counts. When no name has "danger", it
@@ -254,7 +277,8 @@ def highs_on_map(layer: object, center: Center) -> set[str]:
         whose = about.get("center_id")
         if isinstance(whose, str) and whose.strip() and whose != center.feed_id:
             continue
-        if any(_is_on_danger(key) and _holds_high(value) for key, value in about.items()):
+        is_high = any(_is_on_danger(key) and _holds_high(v) for key, v in about.items())
+        if is_high or _has_warning(about):
             name = about.get("name")
             found.add(name if isinstance(name, str) and can_be_stored(name) else "")
     return found
@@ -328,7 +352,8 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
     # each band here, one of the two is not up to date, and we do not choose: no
     # band has a level then. The level of the map stays, so a High stops the call.
     highest = max((r["danger"] or 0 for r in ratings.values()), default=0)
-    if highest < HIGH and _holds_high(about):
+    # The code is the same for a warning, because it goes into the log.
+    if highest < HIGH and (_holds_high(about) or has_warning(product)):
         raise FeedError("level_not_known")
     map_danger = None
     if zone.highest > highest:
