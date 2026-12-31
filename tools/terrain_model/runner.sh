@@ -48,13 +48,19 @@ if [[ "$stage" == 1 || "$pass" == false ]]; then
   exit
 fi
 
-# A tile that needs an hour is already over the stop rule for the full square.
 case "$stage" in
   2)
     # Some minutes on a made-up hill, before the long part.
     contained 20 check
-    contained 60 tile
+    # It needs about 15 minutes. After an hour, something is wrong.
+    contained 60 sample
+    contained 10 speed /out/result.json
     ;;
-  3) contained 325 full ;;
+  3)
+    # First this machine, against the machine of stage 2. Then the map.
+    cp "$RUNNER_TEMP/stage_2.json" "$base/out/stage_2.json"
+    contained 10 speed /out/stage_2.json
+    contained 315 full
+    ;;
   *) echo "Unknown stage."; exit 1 ;;
 esac

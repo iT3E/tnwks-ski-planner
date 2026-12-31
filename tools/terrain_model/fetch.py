@@ -26,6 +26,7 @@ def main() -> None:
                 raise SystemExit(f"{name}: the archive has {len(tops)} folders, expected 1")
             archive.extractall(target, filter="data")
         (target / tops.pop()).rename(target / name)
+        (target / name / ".commit").write_text(code["commit"])
         print(name, code["commit"], flush=True)
 
 

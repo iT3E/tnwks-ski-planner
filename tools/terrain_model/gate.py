@@ -4,12 +4,15 @@ Stage 3 needs the number of a run of stage 2 that a person has read. That run
 must have passed its stop rules, with the same files as now. All else is refused.
 """
 
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import urllib.request
+import zipfile
+from pathlib import Path
 
 WORKFLOW = ".github/workflows/terrain-check.yaml"
 FILES = ("tools/terrain_model", WORKFLOW)
@@ -49,18 +52,52 @@ def same_files(commit: object) -> bool:
     return subprocess.run(words, check=False).returncode == 0
 
 
+def refusal_of_counts(counts: dict) -> str | None:
+    """Has this result of stage 2 all that the speed check of stage 3 needs?"""
+    passed = counts.get("stage") == 2 and counts.get("finished") is True
+    if not passed or counts.get("pass") is not True:
+        return "the counts of this stage 2 are no pass"
+    need = counts.get("full_square", {}).get("minutes_before_factor")
+    timed = counts.get("versions", {}).get("v2", {})
+    if not need or not timed.get("speed_seconds") or not timed.get("speed_mark"):
+        return "this stage 2 has no times for the speed check"
+    return None
+
+
+def asked(address: str) -> bytes:
+    request = urllib.request.Request(address)
+    # Not sent again after a redirect: the files are at another host.
+    request.add_unredirected_header("Authorization", f"Bearer {os.environ['GH_TOKEN']}")
+    with urllib.request.urlopen(request, timeout=60) as answer:
+        return answer.read()
+
+
+def counts_of_run(run_address: str) -> dict:
+    """The counts that this run kept, the last ones if it kept some twice."""
+    kept = json.loads(asked(f"{run_address}/artifacts?per_page=100"))["artifacts"]
+    kept = [x for x in kept if x["name"].startswith("counts") and not x["expired"]]
+    if not kept:
+        return {}
+    body = asked(max(kept, key=lambda x: x["created_at"])["archive_download_url"])
+    if body.startswith(b"PK"):
+        with zipfile.ZipFile(io.BytesIO(body)) as file:
+            body = file.read("counts.json")
+    return json.loads(body)
+
+
 def main() -> int:
     stage, number = os.environ["STAGE"], os.environ["STAGE_2_RUN"].strip()
     why = refusal(os.environ["GITHUB_REF"], stage, number)
     if why is None and stage == "3":
         api = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}"
-        request = urllib.request.Request(
-            f"{api}/actions/runs/{number}",
-            headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}"},
-        )
-        with urllib.request.urlopen(request, timeout=60) as answer:
-            run = json.load(answer)
+        address = f"{api}/actions/runs/{number}"
+        run = json.loads(asked(address))
         why = refusal_of_run(run, same_files(run.get("head_sha")))
+        if why is None:
+            counts = counts_of_run(address)
+            why = refusal_of_counts(counts)
+            # runner.sh gives it to the speed check.
+            Path(os.environ["RUNNER_TEMP"], "stage_2.json").write_text(json.dumps(counts))
     print(f"Refused: {why}." if why else f"Stage {stage} may start.")
     return 1 if why else 0
 
