@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.3.0 - 2026-12-31
+
+### Added
+
+* A new page at /next/: the pick on a real 3D map of Crystal Mountain, with its runs, lifts, terrain and trees. A device that is too slow for 3D gets a map from above. The page at / stays as it is
+
 ## v0.2.0 - 2026-12-31
 
 ### Added
