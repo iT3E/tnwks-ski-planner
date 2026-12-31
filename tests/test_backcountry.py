@@ -1003,11 +1003,11 @@ class Off(unittest.TestCase):
                     self.assertNotIn(node.id, {"print", "open"}, path.name)
                 elif isinstance(node, ast.Attribute):
                     self.assertNotIn(node.attr, {"now", "today", "utcnow"}, path.name)
-        door = {"ski_planner.backcountry.view"}
+        door = {"ski_planner.backcountry.view", "ski_planner.backcountry.feed"}
         others = sorted(PACKAGE.parent.rglob("*.py"))
         # Not an empty list, or this test would check nothing.
         self.assertGreater(len(others), len(SOURCES) + 10)
-        self.assertEqual(len(SOURCES), 9)
+        self.assertEqual(len(SOURCES), 10)
         for path in others:
             if PACKAGE in path.parents:
                 continue
@@ -1464,6 +1464,34 @@ class EachHighIsFound(unittest.TestCase):
         )
         border = replace(make.place("p"), touches=touches)
         self.assert_stops(two_places([self.LOW, renamed]), [border, make.place("q")])
+
+    def test_a_held_high_in_another_band_is_no_reading_of_the_zone(self):
+        """The old High of a band that the place does not touch only shows that
+        nobody could read the newest forecast. The zone can have a new name."""
+        held = make.level("zone-p", 4, band=make.BANDS[2], newest_not_read=True)
+        renamed = make.level("p north", 4)
+        self.assert_stops(two_places([held, renamed]))
+        for changes in ({"danger": None, "rating": "High", "band": ""}, {"rating": "Low"}):
+            self.assert_stops(two_places([replace(held, **changes), renamed]), msg=changes)
+
+    def test_a_guess_is_not_called_a_rating_of_the_center(self):
+        guess = make.level(
+            "zone-p", None, band="", rating="High", newest_not_read=True, is_guess=True
+        )
+        real = make.level("zone-p", 4, band="alpine")
+
+        def text(*levels):
+            found = page(P_AND_Q, two_places(list(levels)))
+            self.assertEqual(found["call"]["text"], "No call today")
+            return next(x for x in found["places"] if x["id"] == "p")["not_placed"]["text"]
+
+        self.assertEqual(
+            text(guess),
+            "The newest forecast could not be read. It may hold a High rating. "
+            "Read the official forecast",
+        )
+        self.assertIn("The center has a newer or higher rating", text(real))
+        self.assertIn("The center has a newer or higher rating", text(guess, real))
 
     def test_a_number_as_the_rating(self):
         for rating in ("4", "5", "4 - High", "level 4"):
