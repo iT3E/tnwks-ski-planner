@@ -208,6 +208,7 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
         report.setdefault(f.resort_id, {})[f.kind] = f
     people = store.people()
     limits = {p.id: p.limit_minutes for p in people}
+    reference = any(p.reference for p in people)
     yesterday = _yesterday(store, register, report, now)
     errors = store.vote_errors() if snow.CORRECTION_ON else {}
     down: list[str] = []
@@ -278,11 +279,13 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
             drives=drives,
             limits=limits,
             choices=choices,
+            reference=reference,
         )
         changed = store.publish(new_call)
         log.info(
-            "day %s: %s %s, confidence %s, %s",
+            "day %s%s: %s %s, confidence %s, %s",
             day,
+            " (reference starts, for the score only)" if reference else "",
             call.outcome,
             call.pick or "",
             call.confidence,

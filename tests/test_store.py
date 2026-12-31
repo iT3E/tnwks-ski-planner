@@ -9,6 +9,7 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
+from unittest import mock
 
 from fakes import MemoryStore, forecast_fact, station_fact
 
@@ -110,6 +111,14 @@ class Contract:
         self.read("s1", NOW, found, key="snotel:692:WA:SNTL")
         got = self.store.station_readings(NOW - timedelta(hours=2))
         self.assertEqual(got, found[:1])
+
+    def test_a_call_and_its_score_say_that_they_are_of_the_reference(self):
+        for id, day_of_reference in (("a", False), ("b", True)):
+            at = NOW + timedelta(hours=day_of_reference)
+            new = replace(self.call(id, at), reference=day_of_reference)
+            self.assertTrue(self.store.publish(new))
+            old = self.store.call_before(DAY, at + timedelta(minutes=1))
+            self.assertEqual((old.id, old.reference), (id, day_of_reference))
 
     def test_people_and_drives(self):
         self.assertEqual(self.store.people(), self.people_of_the_test())
@@ -218,7 +227,7 @@ class InPostgres(Contract, unittest.TestCase):
             db.execute("CREATE SCHEMA public")
         self.store = PostgresStore(URL)
         self.addCleanup(self.store.close)
-        self.assertEqual(self.store.migrate(), [1, 2, 3])
+        self.assertEqual(self.store.migrate(), [1, 2, 3, 4])
         for p in self.people_of_the_test():
             self.store.db.execute(
                 "INSERT INTO people (id, area_lat, area_lon, limit_minutes) "
@@ -279,6 +288,81 @@ class InPostgres(Contract, unittest.TestCase):
             self.store.remove_places()
             self.assertEqual(postgres.stored_places(URL, 1, at(9)["run_at"]), {})
         self.assertEqual((self.rows("page_places"), self.rows("page_results")), (0, 1))
+
+    def test_the_reference_starts_are_off_while_a_person_exists(self):
+        """In both directions. setUp has added two people after the migration."""
+        reference = [
+            Person("00000000-0000-4000-8000-000000000001", 47.04, -122.90, 240, True),
+            Person("00000000-0000-4000-8000-000000000002", 46.60, -120.51, 240, True),
+        ]
+        run = self.store.db.execute
+        self.assertEqual(self.store.people(), self.people_of_the_test())
+        run("UPDATE people SET active = false WHERE id = %s", (FIRST,))
+        self.assertEqual(self.store.people(), self.people_of_the_test()[1:])
+        run("UPDATE people SET active = false WHERE NOT reference")
+        self.assertEqual(self.store.people(), reference)
+        run("DELETE FROM people WHERE NOT reference")
+        self.assertEqual(self.store.people(), reference)
+        run("INSERT INTO people (area_lat, area_lon, limit_minutes) VALUES (47.04, -122.90, 60)")
+        self.assertEqual(
+            [(p.limit_minutes, p.reference) for p in self.store.people()], [(60, False)]
+        )
+        run("DELETE FROM people")
+        self.assertEqual(self.store.people(), [])
+
+    def test_the_view_of_the_page_never_has_a_reference_call(self):
+        self.store.publish(self.call("a", NOW))
+        self.assertEqual(self.one("SELECT id FROM current_calls")["id"], "a")
+        self.store.publish(replace(self.call("b", LATER, 8.0), reference=True))
+        # Not the reference call, and not the old one in its place.
+        self.assertEqual(self.rows("current_calls"), 0)
+        self.assertEqual(self.one("SELECT count(*) AS n FROM calls WHERE reference")["n"], 1)
+
+    def test_the_summary_keeps_the_reference_apart(self):
+        for id, day, reference, ratio in (("a", 30, False, 0.2), ("b", 31, True, 0.8)):
+            new = replace(self.call(id, NOW), ski_day=date(2026, 12, day), reference=reference)
+            self.store.publish(new)
+            old = self.store.call_before(new.ski_day, LATER)
+            score = rules.Score(
+                "rule", rules.SCORED, "white-pass", "692:WA:SNTL", 10 * ratio, 10.0, ratio, True
+            )
+            self.store.save_scores(old, [score], 13, LATER)
+        rows = self.store.db.execute(
+            "SELECT reference, days_scored, average_ratio, average_on_pick_days "
+            "FROM score_summary WHERE picker = 'rule' ORDER BY reference"
+        ).fetchall()
+        self.assertEqual(
+            [tuple(r.values()) for r in rows],
+            [(False, 1, D("0.2000"), D("0.2000")), (True, 1, D("0.8000"), D("0.8000"))],
+        )
+        # A score of the group on the same day takes the place of the reference one.
+        self.store.publish(replace(self.call("c", LATER, 8.0), ski_day=date(2026, 12, 31)))
+        old = self.store.call_before(date(2026, 12, 31), LATER + timedelta(hours=1))
+        self.store.save_scores(old, [replace(score, ratio=0.4)], 13, LATER)
+        self.assertEqual(self.one("SELECT count(*) AS n FROM scores WHERE reference")["n"], 0)
+
+    def test_a_database_with_data_of_before_gets_the_reference_starts(self):
+        from ski_planner import postgres
+
+        run = self.store.db.execute
+        run("DROP SCHEMA public CASCADE")
+        run("CREATE SCHEMA public")
+        before = [m for m in postgres.migrations() if m[0] < 4]
+        with mock.patch.object(postgres, "migrations", lambda: before):
+            self.assertEqual(self.store.migrate(), [1, 2, 3])
+        run("INSERT INTO people (area_lat, area_lon, limit_minutes) VALUES (47.04, -122.90, 60)")
+        run(
+            "INSERT INTO calls (id, ski_day, window_start, window_end, rules_version, outcome, "
+            "decided_at) VALUES ('old', '2026-12-31', now(), now(), '2', 'no_people', now())"
+        )
+        run(
+            "INSERT INTO call_publications (ski_day, call_id, published_at) "
+            "VALUES ('2026-12-31', 'old', now())"
+        )
+        self.assertEqual(self.store.migrate(), [4])
+        self.assertEqual([p.reference for p in self.store.people()], [False])
+        row = self.one("SELECT id, reference FROM current_calls")
+        self.assertEqual((row["id"], row["reference"]), ("old", False))
 
     def test_the_view_shows_the_newest_call(self):
         self.store.publish(self.call("a", NOW))

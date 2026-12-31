@@ -20,6 +20,7 @@ class Person:
     lat: float
     lon: float
     limit_minutes: int
+    reference: bool = False  # a public town for the score, and nobody
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class NewCall:
     limits: Mapping[str, int]
     choices: Mapping[str, str | None]
     rules_version: str = RULES_VERSION
+    reference: bool = False  # from the reference starts, so the pick of nobody
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,7 @@ class OldCall:
     choices: Mapping[str, str | None]
     medians: Mapping[str, float] = field(default_factory=dict)  # inches
     raw_votes: Mapping[tuple[str, str], float] = field(default_factory=dict)
+    reference: bool = False
 
 
 class Store(Protocol):
@@ -115,7 +118,9 @@ class Store(Protocol):
 
     def station_readings(self, since: datetime) -> list[Fact]: ...
 
-    def people(self) -> list[Person]: ...
+    def people(self) -> list[Person]:
+        """The active people. With none, the two reference starts of the score,
+        and never both kinds."""
 
     def drives(self, ski_day: date) -> list[Drive]: ...
 

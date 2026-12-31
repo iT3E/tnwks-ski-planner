@@ -73,7 +73,8 @@ class MemoryStore:
         return [f for f in self.facts.values() if f.station_id and f.source_time >= since]
 
     def people(self):
-        return list(self.the_people)
+        real = [p for p in self.the_people if not p.reference]
+        return real or list(self.the_people)
 
     def drives(self, ski_day):
         return [d for d in self.the_drives.values() if d.ski_day == ski_day]
@@ -101,6 +102,7 @@ class MemoryStore:
             choices=dict(new.choices),
             medians={r.id: float(r.median_in) for r in new.call.rows if r.median_in is not None},
             raw_votes={(v.center, v.resort_id): v.raw_cm for v in new.votes if v.center in CENTERS},
+            reference=new.reference,
         )
 
     def save_scores(self, call, scores, stations, at):
