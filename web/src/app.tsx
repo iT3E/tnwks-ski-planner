@@ -175,6 +175,8 @@ export function App() {
                 rows={rows}
                 call={plan.starts.length ? call : null}
                 shown={shown}
+                start={plan.starts[0] ?? null}
+                many={plan.starts.length > 1}
                 onOpen={open}
               />
             )}
