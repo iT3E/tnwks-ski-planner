@@ -549,6 +549,7 @@ class Command(unittest.TestCase):
                     mock.patch.object(main.poc, "run", return_value={"votes": ["ecmwf"]}),
                     mock.patch.object(main.signal, "signal"),
                     mock.patch("builtins.print") as out,
+                    mock.patch.object(place_weather, "PAUSE", timedelta(0)),
                 ):
                     self.assertEqual(main.run_poc(config.load({**env, "PLACES_FILE": file})), 0)
                 self.assertEqual(json.loads(out.call_args.args[0])["places"], want)
