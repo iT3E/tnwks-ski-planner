@@ -26,8 +26,10 @@ contained() {
 }
 nproc
 contained 6 /tools/terrain_model/inside.sh install 2>&1 | tail -3
-contained 6 -c 'python /timing/terrain_timing.py sums'
-contained 14 /tools/terrain_model/inside.sh check
-echo "check: exit code $?"
-contained 8 -c 'python /timing/terrain_timing.py proof'
+contained 18 /tools/terrain_model/inside.sh sample
+echo "sample: exit code $?"
+contained 6 /tools/terrain_model/inside.sh speed /out/result.json
+echo "speed: exit code $?"
+python3 tools/terrain_model/report.py "$base/out/result.json" "$RUNNER_TEMP/counts.json"
+contained 4 -c 'python /timing/terrain_timing.py proof'
 echo "exit code $?"

@@ -34,7 +34,7 @@ def proof() -> None:
         return done
 
     kept = copy.deepcopy(run.FROZEN)
-    sample.few_only(WORK / "few")
+    sample.few_only(WORK / "few", 5)
     run.every_start_cell, run.child = real, shown
     print("PROOF: both must break", run.made_up_hill(CODE, WORK / "hill"), flush=True)
     assert run.FROZEN == kept
