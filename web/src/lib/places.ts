@@ -2,7 +2,7 @@
 // ranks a place, and no value gets a word or a color that judges it.
 
 import type { Center, Start } from "./api.ts";
-import { duration, feet, inches } from "./words.ts";
+import { bandName, duration, feet, inches } from "./words.ts";
 
 /** The middle of the forecasts, with the lowest and the highest one. */
 export type Spread = { median: number; low: number; high: number; centers: number } | null;
@@ -193,13 +193,8 @@ export function sourceText(source: Source): string {
     .join(", ");
 }
 
-const BANDS: Record<string, string> = {
-  below_treeline: "Below treeline",
-  near_treeline: "Near treeline",
-  above_treeline: "Above treeline",
-};
 export function bandText(band: Route["elevation_bands"][number]): string {
-  const name = BANDS[band.band] ?? band.band;
+  const name = bandName(band.band);
   const { low_ft: low, high_ft: high } = band;
   if (low !== null && high !== null) return name + ", " + feet(low) + " to " + feet(high);
   if (low !== null) return name + ", from " + feet(low);

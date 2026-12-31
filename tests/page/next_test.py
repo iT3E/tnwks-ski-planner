@@ -446,7 +446,7 @@ class NextPage(unittest.TestCase):
 
         def made_up(route):
             data = route.fetch().json()
-            row = {"places": [], "band": "above the trees"}
+            row = {"places": [], "band": "above_treeline"}
             for day in data["days"]:
                 day["summary"]["good_until"] = "2099-01-01T00:00:00Z"
                 day["summary"]["items"] = [
@@ -459,7 +459,12 @@ class NextPage(unittest.TestCase):
                     continue
                 day["summary"]["ratings_not_shown"] = [
                     row | {"zone": "Example Zone 1", "credit": credit("Example rating A")},
-                    row | {"zone": "Example Zone 2", "credit": credit("Example rating B")},
+                    row
+                    | {
+                        "zone": "Example Zone 2",
+                        "band": "example_band",
+                        "credit": credit("Example rating B"),
+                    },
                     row | {"zone": "Example Zone 3", "credit": credit("X") | {"line": ""}},
                 ]
             route.fulfill(json=data)
@@ -475,6 +480,9 @@ class NextPage(unittest.TestCase):
         expect(part.get_by_text("Sentence one.")).to_be_visible()
         expect(part.get_by_text("It is ours.")).to_be_visible()
         expect(part.get_by_text(re.compile("Sentence (two|three)|rating D"))).to_have_count(0)
+        expect(part.get_by_text("Example Zone 1, above treeline: ")).to_be_visible()
+        # A height that the page does not know is shown as it came.
+        expect(part.get_by_text("Example Zone 2, example_band: ")).to_be_visible()
         expect(part.get_by_text("Example Zone 3")).to_have_count(0)
         expect(part.get_by_text("3 published ratings are not shown")).to_be_visible()
         part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
