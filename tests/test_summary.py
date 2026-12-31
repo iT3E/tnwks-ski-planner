@@ -135,6 +135,46 @@ class FixedRules(unittest.TestCase):
                 self.assertNotRegex(text, r"\bcm\b|None|km|°C|\bf\d|s_[0-9a-f]{6}")
                 self.assertIsNone(sr.FORBIDDEN.search(text), text)
 
+    def test_the_first_source_is_one_that_the_sentence_names(self):
+        middle, report = sr.SOURCE["median"], sr.SOURCE["resort"]
+        first = {
+            "most_snow": middle,
+            "little_snow": middle,
+            "strong_wind": middle,
+            "rain_at_base": middle,
+            "measured_snow": sr.SOURCE["station"],
+            "report_conflicts_with_station": report,
+            "report_contradicts_itself": report,
+            "nothing_open": report,
+        }
+        days = [date.fromisoformat(d["date"]) for d in EXAMPLE["days"]]
+        worlds = [sr.World(sf.from_results(EXAMPLE, d, RUN_AT), d) for d in days]
+        worlds += [summary_eval.world(c) for c in CASES.values()]
+        seen, gaps = set(), set()
+        for world in worlds:
+            offered = [i for found in sr.offers(world).values() for i in found]
+            for item in [*sr.conflicts(world), *offered]:
+                fact = world.get(item)[0]
+                rows = summary._sources(item, world)
+                names = [r["name"] for r in rows]
+                seen.add(item.kind)
+                with self.subTest(kind=item.kind, place=fact.place_id, day=world.day):
+                    if item.kind in summary.NAMES_CENTERS:
+                        ends = [fact.detail["low_center"], fact.detail["high_center"]]
+                        self.assertEqual(names[:2], [sr.SOURCE[c] for c in ends])
+                        self.assertEqual(len(set(names)), fact.detail["centers"])
+                    elif item.kind == "missing":
+                        gaps.add(fact.value)
+                        vote = fact.value == sf.NO_VOTE
+                        self.assertEqual(names[0], sr.SOURCE[fact.source if vote else "report"])
+                    else:
+                        self.assertEqual(names[0], first[item.kind])
+                    if names[0] == middle:  # one for each place, for the list of the page
+                        shown = [r["place"] for r in rows if r["name"] == middle]
+                        self.assertEqual(shown, [f.place_id for f in world.get(item)])
+        self.assertEqual(seen, set(model.MODEL_KINDS))
+        self.assertEqual(gaps, {sf.NO_VOTE, sf.NO_REPORT, sf.NO_STATION})
+
     def test_the_conflicts_of_each_case(self):
         for case in CASES.values():
             with self.subTest(case["id"]):
@@ -245,6 +285,43 @@ class Avalanche(unittest.TestCase):
             samples.weather("p-1")[0], of=(base.id,), source="ours", link="https://example.org/"
         )
         self.assertEqual(sf.usable([base, made], self.day, avalanche=True), [base])
+
+    def chain(self, first, steps):
+        """Facts that are each computed from the one before. They hide the origin."""
+        out = [first]
+        for n in range(steps):
+            fact = replace(samples.weather("p-1")[0], value=41 + n, of=(out[-1].id,))
+            self.assertFalse(sf.is_avalanche(fact))
+            out.append(fact)
+        return out
+
+    def test_it_is_followed_over_each_step(self):
+        for steps in (2, 3, 6):
+            for turn in (list, lambda x: x[::-1]):  # the order of the list is no help
+                with self.subTest(steps=steps, turn=turn):
+                    found = turn(self.chain(self.fact(), steps))
+                    self.assertEqual(sf.usable(found, self.day), [])
+                    self.assertEqual(sf.usable(found, self.day, avalanche=True), [self.fact()])
+
+    def test_one_bad_origin_of_two_is_enough(self):
+        good = samples.weather("p-1")[1]
+        middle = self.chain(self.fact(), 1)[1]
+        both = replace(samples.weather("p-1")[0], value=60, of=(good.id, middle.id))
+        self.assertEqual(sf.usable([good, self.fact(), middle, both], self.day), [good])
+
+    def test_an_origin_that_is_not_in_the_list(self):
+        chain = self.chain(self.fact(), 3)
+        self.assertEqual(sf.usable(chain[1:], self.day, avalanche=True), [])
+        self.assertEqual(sf.usable(chain[2:], self.day, avalanche=True), [])
+        # Not even a full credit helps a rating that is computed from something.
+        computed = replace(self.fact(), of=("s_unknown",))
+        self.assertEqual(sf.usable([computed], self.day, avalanche=True), [])
+
+    def test_a_chain_of_weather_stays(self):
+        chain = self.chain(samples.weather("p-1")[1], 4)
+        self.assertEqual(sf.usable(chain, self.day), chain)
+        found = sf.from_results(EXAMPLE, DAY, RUN_AT)
+        self.assertEqual(sf.usable(found, DAY), found)
 
     def test_other_kinds_take_no_avalanche_fact(self):
         fact = replace(self.fact(), kind=sf.WIND, value=60, unit="mph")
