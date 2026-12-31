@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import time, timedelta
 from pathlib import Path
 
@@ -29,6 +29,9 @@ class Config:
     log_level: str
     port: int
     assets_dir: Path
+    # Empty: no database, and nothing is stored. Not in the text of the object,
+    # because the address holds a password.
+    database_uri: str = field(default="", repr=False)
 
 
 def load(env: Mapping[str, str] = os.environ) -> Config:
@@ -63,4 +66,5 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         log_level=level,
         port=port,
         assets_dir=Path(env.get("ASSETS_DIR") or "/app/assets"),
+        database_uri=(env.get("DATABASE_URI") or "").strip(),
     )

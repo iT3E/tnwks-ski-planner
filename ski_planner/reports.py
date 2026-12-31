@@ -9,15 +9,15 @@ import logging
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from . import facts
 from .fetch import Fetcher, SourceError
 from .register import READ, ResortEntry
-from .rules import CLOSED, NOT_KNOWN, OPEN
-from .skiday import MOUNTAIN_TIME
+from .rules import CLOSED, NOT_KNOWN, OPEN, report_is_old
+from .skiday import MOUNTAIN_TIME, days_to_call
 
 log = logging.getLogger(__name__)
 
@@ -222,24 +222,35 @@ def open_status(values: dict[str, facts.Fact]) -> str:
     return CLOSED if LIFTS_RUN_FROM <= local <= LIFTS_RUN_UNTIL else NOT_KNOWN
 
 
+def status_on(day: date, found: Mapping[str, facts.Fact], now: datetime) -> str:
+    """The open status for the rule. A report tells about today, so it counts
+    for the next ski day only. An old report tells nothing."""
+    first = next(iter(found.values()), None)
+    if first is None or day != days_to_call(now)[0] or report_is_old(first.source_time, now):
+        return NOT_KNOWN
+    return open_status(found)
+
+
 class Newest:
     """The newest report of each resort, read four times a day at most. A
     resort that fails is not in the answer, and does not stop the others."""
 
-    def __init__(self):
-        self.read_at: datetime | None = None
+    def __init__(self, read_at: datetime | None = None):
+        self.read_at = read_at
         self.found: dict[str, dict[str, facts.Fact]] = {}
+        self.failed: dict[str, str] = {}
 
     def get(
         self, fetcher: Fetcher, resorts: Iterable[ResortEntry], now: datetime
     ) -> Mapping[str, Mapping[str, facts.Fact]]:
         if self.read_at is None or now - self.read_at >= MIN_INTERVAL:
-            self.read_at, self.found = now, {}
+            self.read_at, self.found, self.failed = now, {}, {}
             for resort in resorts:
                 if resort.report != READ:
                     continue
                 try:
                     self.found[resort.id] = {f.kind: f for f in read(fetcher, resort, now)}
                 except SourceError as e:
+                    self.failed[resort.id] = str(e)
                     log.warning("source %s: %s", source_key(resort.id), e)
         return self.found

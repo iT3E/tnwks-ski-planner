@@ -1,0 +1,288 @@
+"""One set of tests for the storage in memory and for PostgreSQL.
+
+PostgreSQL runs in CI only: TEST_POSTGRES_URL names a throwaway server, and
+each test drops its public schema.
+"""
+
+import os
+import unittest
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal as D
+
+from fakes import MemoryStore, forecast_fact, station_fact
+
+from ski_planner import facts, rules, skiday, snow
+from ski_planner.store import Drive, NewCall, Person, ResortFacts, Vote
+
+UTC = UTC
+NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
+LATER = NOW + timedelta(hours=6)
+OLD = NOW - timedelta(days=1)
+DAY = date(2026, 12, 31)
+KEY = "open_meteo:ecmwf_ifs"
+FIRST = "00000000-0000-4000-8000-000000000001"
+SECOND = "00000000-0000-4000-8000-000000000002"
+URL = os.environ.get("TEST_POSTGRES_URL", "")
+
+
+def fact(value, read_at=NOW, resort="white-pass", center="ecmwf"):
+    return forecast_fact(resort, center, "ecmwf_ifs", DAY, value, NOW - timedelta(hours=9), read_at)
+
+
+class Contract:
+    """The tests. A subclass gives self.store with two people."""
+
+    def people_of_the_test(self):
+        return [Person(FIRST, 47.04, -122.90, 240), Person(SECOND, 46.60, -120.51, 180)]
+
+    def read(self, slot, at, found=(), error=None, key=KEY):
+        self.store.begin_run(slot, at)
+        self.store.save_read(slot, key, at, found, error)
+        self.store.finish_run(slot, at, {"api.open-meteo.com": 16})
+
+    def test_facts_come_back_as_they_were(self):
+        self.read("s1", NOW, [fact(5.9)])
+        self.assertEqual(self.store.newest_facts("open_meteo:", OLD), [fact(5.9)])
+        self.assertEqual(self.store.newest_facts("report:", OLD), [])
+        self.assertEqual(self.store.last_read_at(KEY), NOW)
+        self.assertIsNone(self.store.last_read_at("report:x"))
+
+    def test_a_second_read_of_the_same_value_adds_no_row(self):
+        self.read("s1", NOW, [fact(5.9)])
+        self.read("s1", NOW + timedelta(minutes=5), [fact(5.9)])
+        self.read("s2", LATER, [fact(5.9)])
+        found = self.store.newest_facts("open_meteo:", OLD)
+        self.assertEqual([f.read_at for f in found], [LATER])
+        self.assertEqual(self.rows("facts"), 1)
+        self.assertEqual(self.rows("source_reads"), 2)
+
+    def test_a_new_value_takes_the_place_of_the_old_one(self):
+        self.read("s1", NOW, [fact(5.9)])
+        self.read("s2", LATER, [fact(7.0)])
+        self.assertEqual([f.value for f in self.store.newest_facts(KEY, OLD)], [7.0])
+        self.assertEqual(self.rows("facts"), 2)
+
+    def test_a_failed_read_hides_the_old_values(self):
+        self.read("s1", NOW, [fact(5.9)])
+        self.read("s2", LATER, error="http_503")
+        self.assertEqual(self.store.newest_facts(KEY, OLD), [])
+
+    def test_a_read_that_is_too_old_does_not_count(self):
+        self.read("s1", NOW, [fact(5.9)])
+        self.assertEqual(len(self.store.newest_facts(KEY, NOW)), 1)
+        self.assertEqual(self.store.newest_facts(KEY, NOW + timedelta(seconds=1)), [])
+
+    def test_a_fact_with_no_source_time(self):
+        f = facts.Fact(
+            kind=facts.REPORT_NEW_24H,
+            source_key="report:x",
+            value=7.62,
+            unit="cm",
+            source="X",
+            link="https://x.example/",
+            source_time=None,
+            source_time_basis=facts.NOT_GIVEN,
+            read_at=NOW,
+            resort_id="x",
+            detail={"stated_value": 3, "stated_unit": "in"},
+        )
+        self.read("s1", NOW, [f], key="report:x")
+        self.assertEqual(self.store.newest_facts("report:", OLD), [f])
+
+    def test_a_value_is_not_rounded_on_the_way(self):
+        """4.946 is 4.9 in the rule. As 4.95 in the storage it would be 5.0."""
+        self.read("s1", NOW, [fact(4.946)])
+        (found,) = self.store.newest_facts(KEY, OLD)
+        self.assertEqual((found.value, str(snow.shown(found.value))), (4.946, "4.9"))
+
+    def test_each_basis_of_a_time(self):
+        for n, basis in enumerate((facts.STATED, facts.ESTIMATED, facts.RUN_BEFORE)):
+            f = replace(fact(5.0 + n), source_time_basis=basis)
+            self.read(f"s{n}", NOW + timedelta(hours=n), [f])
+            (found,) = self.store.newest_facts(KEY, OLD)
+            self.assertEqual(found.source_time_basis, basis)
+
+    def test_station_readings(self):
+        found = [
+            station_fact("692:WA:SNTL", NOW - timedelta(hours=n), 500 + n, NOW) for n in (1, 9)
+        ]
+        self.read("s1", NOW, found, key="snotel:692:WA:SNTL")
+        got = self.store.station_readings(NOW - timedelta(hours=2))
+        self.assertEqual(got, found[:1])
+
+    def test_people_and_drives(self):
+        self.assertEqual(self.store.people(), self.people_of_the_test())
+        closed = ("chinook-pass",)
+
+        def drive(resort, minutes, at=NOW):
+            return Drive(
+                FIRST, resort, DAY, 47.04, -122.9, "06:00", minutes, 9.5, closed, "Valhalla", at
+            )
+
+        self.store.save_drives([drive("a", 130), drive("b", rules.NO_ROUTE)])
+        self.store.save_drives([drive("a", 135, LATER)])
+        got = {d.resort_id: d for d in self.store.drives(DAY)}
+        self.assertEqual(got["a"], drive("a", 135, LATER))
+        self.assertEqual(got["b"].minutes, rules.NO_ROUTE)
+        self.assertEqual(self.store.drives(date(2027, 1, 1)), [])
+        self.assertEqual(self.rows("drives"), 2)
+
+    def call(self, id, at, cm=9.0):
+        f = fact(cm)
+        self.read("s-" + id, at, [f])
+        limits = {FIRST: 240, SECOND: 180}
+        resorts = [
+            rules.Resort("white-pass", {"ecmwf": D(str(cm))}, {FIRST: 130, SECOND: 65}),
+            rules.Resort("island", {}, {FIRST: rules.NO_ROUTE, SECOND: None}),
+        ]
+        call = rules.decide(resorts, limits)
+        return NewCall(
+            id=id,
+            ski_day=DAY,
+            window=skiday.window(DAY),
+            decided_at=at,
+            call=call,
+            votes=(Vote("white-pass", "ecmwf", cm, 1.0, snow.shown(cm), f.id),),
+            resorts={
+                r.id: ResortFacts("not_known", "not_known", "link_only", ("x",)) for r in resorts
+            },
+            drives={(p, r.id): m for r in resorts for p, m in r.drives.items()},
+            limits=limits,
+            choices={"rule": call.pick, "nbm": None},
+        )
+
+    def test_a_call_is_stored_one_time(self):
+        new = self.call("c1", NOW)
+        self.assertEqual(new.call.pick, "white-pass")
+        self.assertTrue(self.store.publish(new))
+        self.assertFalse(self.store.publish(new))
+        self.assertEqual(self.rows("calls"), 1)
+        old = self.store.call_before(DAY, LATER)
+        self.assertEqual((old.id, old.choices), ("c1", {"rule": "white-pass", "nbm": None}))
+        self.assertEqual(old.medians, {"white-pass": 9.0})
+        self.assertEqual(old.raw_votes, {("ecmwf", "white-pass"): 9.0})
+
+    def test_the_call_before_a_time_is_the_one_that_was_on_the_page(self):
+        """First A, then B, then A again: the storage knows each change."""
+        hours = [NOW + timedelta(hours=h) for h in range(4)]
+        a, b = self.call("a", hours[0]), self.call("b", hours[1], 8.0)
+        self.assertTrue(self.store.publish(a))
+        self.assertTrue(self.store.publish(b))
+        again = self.call("a", hours[2])
+        self.assertTrue(self.store.publish(again))
+        self.assertIsNone(self.store.call_before(DAY, hours[0]))
+        self.assertEqual(self.store.call_before(DAY, hours[1]).id, "a")
+        self.assertEqual(self.store.call_before(DAY, hours[2]).id, "b")
+        self.assertEqual(self.store.call_before(DAY, hours[3]).id, "a")
+
+    def test_scores_replace_the_scores_of_the_day(self):
+        self.store.publish(self.call("c1", NOW))
+        old = self.store.call_before(DAY, LATER)
+        for water in (None, 10.0):
+            found = rules.score(old.choices, {"white-pass": "s"}, {"s": water, "t": 20.0})
+            self.store.save_scores(old, found, 2, LATER)
+        self.assertEqual(self.rows("scores"), 2)
+
+    def test_vote_errors_keep_the_last_30_days(self):
+        for n in range(33):
+            for _ in range(2):
+                self.store.save_vote_errors(
+                    DAY + timedelta(days=n), {("ecmwf", "white-pass"): (float(n), 10.0)}
+                )
+        pairs = self.store.vote_errors()["ecmwf", "white-pass"]
+        self.assertEqual(len(pairs), 30)
+        self.assertEqual((pairs[0], pairs[-1]), ((3.0, 10.0), (32.0, 10.0)))
+
+
+class InMemory(Contract, unittest.TestCase):
+    def setUp(self):
+        self.store = MemoryStore(self.people_of_the_test())
+
+    def rows(self, table):
+        names = {"source_reads": "reads", "drives": "the_drives"}
+        return len(getattr(self.store, names.get(table, table)))
+
+
+@unittest.skipUnless(URL, "no TEST_POSTGRES_URL")
+class InPostgres(Contract, unittest.TestCase):
+    def setUp(self):
+        import psycopg
+
+        from ski_planner.postgres import PostgresStore
+
+        if "127.0.0.1" not in URL:
+            self.fail("the tests drop a schema, so they run on 127.0.0.1 only")
+        with psycopg.connect(URL, autocommit=True) as db:
+            db.execute("DROP SCHEMA public CASCADE")
+            db.execute("CREATE SCHEMA public")
+        self.store = PostgresStore(URL)
+        self.addCleanup(self.store.close)
+        self.assertEqual(self.store.migrate(), [1])
+        for p in self.people_of_the_test():
+            self.store.db.execute(
+                "INSERT INTO people (id, area_lat, area_lon, limit_minutes) "
+                "VALUES (%s, %s, %s, %s)",
+                (p.id, p.lat, p.lon, p.limit_minutes),
+            )
+
+    def one(self, sql):
+        return self.store.db.execute(sql).fetchone()
+
+    def rows(self, table):
+        return self.one(f"SELECT count(*) AS n FROM {table}")["n"]  # noqa: S608
+
+    def test_migrate_two_times(self):
+        self.assertEqual(self.store.migrate(), [])
+
+    def test_the_view_shows_the_newest_call(self):
+        self.store.publish(self.call("a", NOW))
+        self.store.publish(self.call("b", LATER, 8.0))
+        row = self.one("SELECT * FROM current_calls")
+        self.assertEqual((row["id"], row["pick"], row["ski_day"]), ("b", "white-pass", DAY))
+        self.assertEqual(self.rows("current_calls"), 1)
+
+    def test_what_a_call_keeps(self):
+        self.store.publish(self.call("a", NOW))
+        vote = self.one("SELECT * FROM call_votes")
+        self.assertEqual((vote["counts"], vote["backs"], vote["cm"]), (True, True, D("9.0")))
+        states = self.store.db.execute(
+            "SELECT resort_id, state, minutes FROM call_drives ORDER BY resort_id, person_id"
+        ).fetchall()
+        self.assertEqual(
+            [tuple(r.values()) for r in states],
+            [
+                ("island", "over_the_limit", None),
+                ("island", "not_known", None),
+                ("white-pass", "in_the_limit", 130),
+                ("white-pass", "in_the_limit", 65),
+            ],
+        )
+
+    def test_an_area_has_two_decimals(self):
+        """A person has an area and never an address."""
+        self.store.db.execute(
+            "INSERT INTO people (area_lat, area_lon, limit_minutes) "
+            "VALUES (47.0412345, -122.9012345, 60)"
+        )
+        row = self.one("SELECT area_lat, area_lon FROM people WHERE limit_minutes = 60")
+        self.assertEqual((row["area_lat"], row["area_lon"]), (D("47.04"), D("-122.90")))
+
+    def test_a_person_who_leaves_takes_the_drives_along(self):
+        self.store.publish(self.call("a", NOW))
+        self.store.db.execute("DELETE FROM people WHERE id = %s", (FIRST,))
+        self.assertEqual(self.one("SELECT count(*) AS n FROM call_drives")["n"], 2)
+
+    def test_the_summary_of_the_score(self):
+        self.store.publish(self.call("a", NOW))
+        old = self.store.call_before(DAY, LATER)
+        found = rules.score(old.choices, {"white-pass": "s"}, {"s": 5.0, "t": 20.0})
+        self.store.save_scores(old, found, 2, LATER)
+        row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
+        self.assertEqual((row["days_scored"], row["average_on_pick_days"]), (1, D("0.2500")))
+        row = self.one("SELECT * FROM score_summary WHERE picker = 'nbm'")
+        self.assertEqual((row["days_no_pick"], row["days_no_pick_much_water"]), (1, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

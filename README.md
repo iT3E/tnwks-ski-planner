@@ -21,8 +21,10 @@ page says how sure the answer is. The design is effort 0024 in tnwks-coe.
 | `PORT` | `8080` | Port of the server |
 | `ASSETS_DIR` | `/app/assets` | Map library, fonts and elevation tiles, from the image build |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `DATABASE_URI` | empty | Empty stores nothing. An address of PostgreSQL, from a Secret, stores each read, call and score |
 
-The image runs as user 10001 with a read-only file system and needs no secret.
+The image runs as user 10001 with a read-only file system. It needs no secret
+when it stores nothing. [docs/stored-results.md](docs/stored-results.md) has the tables.
 [docs/sources.md](docs/sources.md) lists the outside hosts and our choices.
 
 ## The code
@@ -31,9 +33,10 @@ The image runs as user 10001 with a read-only file system and needs no secret.
 | --- | --- |
 | `rules.py`, `snow.py`, `skiday.py` | The rules: pure functions, with no network and no clock |
 | `resorts.toml`, `closures.toml` | The register of resorts and stations, and the passes that close in winter |
-| `fetch.py`, `open_meteo.py`, `snotel.py` | The readers of the sources |
+| `fetch.py`, `open_meteo.py`, `snotel.py`, `reports.py` | The readers of the sources |
 | `router.py` | The client of our router |
 | `poc.py` | The file for the page |
+| `commands.py`, `store.py`, `postgres.py`, `migrations/` | The storage and the score |
 | `web/` | The server, the pages and the fetch of the map data |
 
 Tests: `python3 -m unittest discover -s tests -t tests`, or `task test` for the

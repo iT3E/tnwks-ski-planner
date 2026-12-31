@@ -1,0 +1,2 @@
+# Only for the storage in PostgreSQL. All the rest is plain Python.
+psycopg[binary]==3.3.11

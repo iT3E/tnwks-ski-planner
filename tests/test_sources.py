@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 from fakes import ROOT, FakeFetcher, station_fact
 
 from ski_planner import facts, open_meteo, poc, register, reports, rules, skiday, snotel, snow
-from ski_planner.fetch import Fetcher, SourceError, _KnownHosts
+from ski_planner.fetch import Fetcher, Once, SourceError, _KnownHosts
 
 UTC = UTC
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)  # 13:37 in the mountains
@@ -594,6 +594,15 @@ class Fetch(unittest.TestCase):
         f = self.fetcher({self.ROBOTS: [404], self.PAGE: half})
         with self.assertRaisesRegex(SourceError, "^broken_answer$"):
             f.get(self.PAGE)
+
+    def test_a_second_ask_gets_the_first_answer(self):
+        f = Once(self.fetcher({self.ROBOTS: [404], self.PAGE: [b"[1]", b"[2]"]}))
+        self.assertEqual((f.get_json(self.PAGE), f.get(self.PAGE)), ([1], b"[1]"))
+        f = Once(self.fetcher({self.ROBOTS: [404], self.PAGE: [403, b"1"]}))
+        for _ in range(2):
+            with self.assertRaisesRegex(SourceError, "^http_403$"):
+                f.get(self.PAGE)
+        self.assertEqual(f.requests, {"a.example": 2})
 
     def test_retry_after(self):
         f = self.fetcher({self.ROBOTS: [404], self.PAGE: [(429, "30"), b"1"]})

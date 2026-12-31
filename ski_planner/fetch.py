@@ -41,6 +41,36 @@ class _KnownHosts(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+class Once:
+    """A fetcher that asks each address one time and keeps the answer. The file
+    and the storage then hold the same values, and no source is asked twice."""
+
+    def __init__(self, fetcher: "Fetcher"):
+        self._fetcher = fetcher
+        self._answers: dict[str, bytes | str] = {}  # the text is an error code
+
+    @property
+    def requests(self) -> dict[str, int]:
+        return self._fetcher.requests
+
+    def get(self, url: str) -> bytes:
+        if url not in self._answers:
+            try:
+                self._answers[url] = self._fetcher.get(url)
+            except SourceError as e:
+                self._answers[url] = str(e)
+        answer = self._answers[url]
+        if isinstance(answer, str):
+            raise SourceError(answer)
+        return answer
+
+    def get_json(self, url: str):
+        try:
+            return json.loads(self.get(url))
+        except ValueError:
+            raise SourceError("not_json") from None
+
+
 class Fetcher:
     def __init__(
         self,

@@ -89,9 +89,8 @@ def read_stations(fetcher: Fetcher, register: Register, now: datetime) -> dict[s
 
 
 def report_fields(found: Mapping[str, Fact], day: date, now: datetime) -> dict:
-    """What a resort says, for one ski day. A report tells about today, so its
-    open status counts for the next ski day only. Of an old report only the
-    time stays: its numbers and its status are not known any more."""
+    """What a resort says, for one ski day. Of an old report only the time
+    stays: its numbers and its status are not known any more."""
     if not found:
         return {}
     first = next(iter(found.values()))
@@ -107,7 +106,7 @@ def report_fields(found: Mapping[str, Fact], day: date, now: datetime) -> dict:
         for name, kind in COUNTS.items()
     }
     return {
-        "open_status": status if day == skiday.days_to_call(now)[0] else rules.NOT_KNOWN,
+        "open_status": reports.status_on(day, found, now),
         "time": None if first.source_time is None else _time(first.source_time),
         "read_at": _time(first.read_at),
         **{name: value(kind) for name, kind in AMOUNTS.items()},

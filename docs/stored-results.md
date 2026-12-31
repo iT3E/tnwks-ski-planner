@@ -1,0 +1,64 @@
+# The stored results
+
+PostgreSQL holds what the app read, each call and the score. It is optional:
+with no `DATABASE_URI` the app writes `results.json` and stores nothing. The page
+reads `results.json` today, and not the database.
+
+## How it runs
+
+With `DATABASE_URI`, the command `poc` writes its file first. Then it stores the
+same answers, so no source gets a second request for them. Only NBM is extra: two
+requests, because it is the silent rival of the score. Each time it runs the
+migrations, stores the read, decides each day and scores the last days. A
+database that fails stops nothing: the log line has `"database": "failed"` and
+the class of the error, and never its text.
+
+`migrate`, `collect`, `decide` and `score` do one part, one time. Each can run again
+with no double rows. Do not schedule them beside `poc` with a database: the
+sources would get each request twice.
+
+The user of the database must be able to create tables in its schema. A
+migration in `ski_planner/migrations/` that has run is never edited. A change is a
+new file with the next number.
+
+## The tables
+
+| Table | One row for | Main columns |
+| --- | --- | --- |
+| `collect_runs` | A read, by the hour (`slot`) | `started_at`, `finished_at`, `requests` for each host |
+| `source_reads` | A source in a read | `ok`, `error` as a short code |
+| `facts` | A value of a source | See below |
+| `people` | A person of the group | An area with two decimals and never an address, `limit_minutes` |
+| `drives` | A person, resort and day | `minutes` in steps of 5, `km`, the `closed` passes |
+| `calls` | A call that is new | `outcome`, `pick`, `confidence`, `steps`, `rules_version` |
+| `call_resorts`, `call_votes`, `call_drives` | The inputs and the ranking of a call | `fact_id` leads from a vote to its source |
+| `call_choices` | What each method would pick | `picker` is `rule` or a rival |
+| `call_publications` | A change of the current call | `published_at` |
+| `scores` | A day and a method | `ratio`: water at the station of the pick, divided by the most at any station |
+| `vote_errors` | A day, center and resort | Forecast against the station, for the correction after 30 days |
+
+The view `current_calls` has the newest call of each day. `score_summary` has the
+averages of each method. To compare two methods, use `average_on_pick_days`.
+
+## A fact
+
+| Column | Meaning |
+| --- | --- |
+| `id` | The same value of the same source and time has the same ID, so a second read adds no row |
+| `kind` | Forecast, station or report, for example `forecast_snow` or `report_new_snow_24h` |
+| `value`, `unit` | 6 decimals, in `cm`, `mm` or `count`. The rule rounds, and the storage does not |
+| `source`, `link` | Name and page of the source |
+| `source_time` | Start of the model run, or the time of the reading or of the report |
+| `source_time_basis` | `stated`, `estimated`, `run_before` or `not_given`. See [results-json.md](results-json.md) |
+| `first_read_at`, `last_read_at` | Our first and last read of this value |
+| `detail` | More numbers of the same fact, for example the inches that a resort states |
+
+A value is current when `last_read_at` is the newest good read of its source. A
+source that failed on its last read has no current value.
+
+## Personal data
+
+`people`, `drives` and `call_drives` are private. Only the person sees the own
+minutes. When a person is deleted, the drives go too. Nothing writes a person
+yet: with no person there is a call with the outcome `no_people`, and no score of
+a method. `vote_errors` grows from the first day.

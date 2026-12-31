@@ -1,0 +1,358 @@
+"""collect, decide and score: from the sources to the stored results.
+
+Nothing here runs with no database. The poc command then writes its file only.
+
+Each command takes the time from its caller, and each can run twice: the same
+input gives the same rows. A log line holds IDs and codes, and never a
+coordinate, a name or a text of a source.
+"""
+
+import hashlib
+import json
+import logging
+from collections.abc import Mapping
+from datetime import date, datetime, timedelta
+
+from . import facts, open_meteo, reports, router, rules, skiday, snotel, snow
+from .fetch import Fetcher, Once, SourceError
+from .register import READ, Register
+from .store import Drive, NewCall, Person, ResortFacts, Store, Vote
+
+log = logging.getLogger(__name__)
+
+# How old a read may be and still count. The collector reads every 6 hours, so
+# one missed run keeps the votes and two do not. Appendix B has the same 12
+# hours for a weather value.
+FORECAST_READ_MAX_AGE = timedelta(hours=12)
+# A report has its own limit of 24 hours (rules.REPORT_MAX_AGE).
+REPORT_READ_MAX_AGE = timedelta(hours=24)
+# A drive has no traffic, so it changes only with the date and the map.
+DRIVE_MAX_AGE = timedelta(hours=24)
+# Stations can fill a gap later, so the score looks at the last days again.
+SCORE_DAYS = 3
+
+CONFLICT_REPORT = "report_contradicts_itself"
+CONFLICT_STATION = "yesterday_missed_station"
+CONFLICT_FORECAST = "yesterday_missed_report"
+
+
+# --- collect ----------------------------------------------------------------
+
+
+def run_all(
+    store: Store,
+    register: Register,
+    fetcher: Fetcher | Once,
+    newest: reports.Newest,
+    drive: router.Router,
+    now: datetime,
+) -> None:
+    """After each read of the poc command: the same answers, into the storage."""
+    store.migrate()
+    collect(store, register, fetcher, now, newest)
+    decide(store, register, drive, now)
+    score(store, register, now)
+
+
+def collect(
+    store: Store,
+    register: Register,
+    fetcher: Fetcher | Once,
+    now: datetime,
+    newest: reports.Newest | None = None,
+) -> dict:
+    slot = now.strftime("%Y-%m-%dT%HZ")
+    store.begin_run(slot, now)
+    failed: dict[str, str] = {}
+    saved = 0
+
+    def save(key: str, found=(), error: str | None = None) -> None:
+        nonlocal saved
+        store.save_read(slot, key, now, found, error)
+        saved += len(found)
+        if error:
+            failed[key] = error
+            log.warning("source %s: %s", key, error)
+
+    centers = set()
+    for model in open_meteo.MODELS:
+        try:
+            found = open_meteo.read(fetcher, model, register.resorts, now)
+            save(model.source_key, found, None if found else "no_whole_day")
+            if found:
+                centers.add(model.center)
+        except SourceError as e:
+            save(model.source_key, error=str(e))
+
+    try:
+        stations = snotel.read(fetcher, register.stations.values(), now)
+        for station, found in stations.items():
+            save(snotel.source_key(station), found, None if found else "no_values")
+    except SourceError as e:
+        for station in register.stations:
+            save(snotel.source_key(station), error=str(e))
+
+    if newest is None:
+        # A command on its own knows the last read from the storage.
+        keys = [reports.source_key(r.id) for r in register.resorts if r.report == READ]
+        last = [at for key in keys if (at := store.last_read_at(key))]
+        newest = reports.Newest(max(last, default=None))
+    said = newest.get(fetcher, register.resorts, now)
+    if newest.read_at == now:  # and if not, the reports are in the storage
+        for resort_id, found in said.items():
+            save(reports.source_key(resort_id), list(found.values()))
+        for resort_id, error in newest.failed.items():
+            save(reports.source_key(resort_id), error=error)
+
+    store.finish_run(slot, now, fetcher.requests)
+    return {
+        "slot": slot,
+        "facts": saved,
+        "votes": sorted(centers - {rules.RIVAL}),
+        "failed": failed,
+        "requests": dict(fetcher.requests),
+    }
+
+
+# --- decide -----------------------------------------------------------------
+
+
+def choose_votes(found: list[facts.Fact]) -> dict[tuple[date, str, str], facts.Fact]:
+    """For each day, resort and center: the first model that reaches the day."""
+    order = {m.name: n for n, m in enumerate(open_meteo.MODELS)}
+    chosen: dict[tuple[date, str, str], facts.Fact] = {}
+    for f in sorted((f for f in found if f.model in order), key=lambda f: order[f.model]):
+        chosen.setdefault((f.ski_day, f.resort_id, f.center), f)
+    return chosen
+
+
+def _drives(
+    store: Store,
+    register: Register,
+    drive: router.Router,
+    people: list[Person],
+    day: date,
+    now: datetime,
+    down: list[str],
+) -> dict[tuple[str, str], int | None]:
+    depart = drive.depart.strftime("%H:%M")
+    closed = tuple(c.id for c in register.closures if c.closed_on(day))
+    old = {(d.person_id, d.resort_id): d for d in store.drives(day)}
+    out: dict[tuple[str, str], int | None] = {}
+    new = []
+    for p in people:
+        for r in register.resorts:
+            have = old.get((p.id, r.id))
+            same = have and (have.lat, have.lon, have.depart_at, have.closed) == (
+                p.lat,
+                p.lon,
+                depart,
+                closed,
+            )
+            if same and now - have.read_at < DRIVE_MAX_AGE:
+                out[p.id, r.id] = have.minutes
+                continue
+            out[p.id, r.id] = None
+            if len(down) >= 3:
+                continue  # the router is down, so do not wait for each drive
+            try:
+                minutes, km = drive.drive((p.lat, p.lon), (r.lat, r.lon), day, register.closures)
+            except router.RouterError as e:
+                log.warning("router, resort %s, day %s: %s", r.id, day, e)
+                down.append(str(e))
+                continue
+            down.clear()
+            out[p.id, r.id] = minutes
+            new.append(
+                Drive(
+                    p.id, r.id, day, p.lat, p.lon, depart, minutes, km, closed, router.SOURCE, now
+                )
+            )
+    store.save_drives(new)
+    return out
+
+
+def _yesterday(
+    store: Store, register: Register, report: Mapping[str, dict], now: datetime
+) -> dict[str, list[str]]:
+    """For each resort: what the median of the last complete day missed."""
+    day = skiday.last_complete_day(now)
+    call = store.call_before(day, skiday.scored_call_cutoff(day))
+    if call is None:
+        return {}
+    readings = store.station_readings(skiday.window(day)[0] - snotel.READING_MAX_GAP)
+    out: dict[str, list[str]] = {}
+    for r in register.resorts:
+        median = call.medians.get(r.id)
+        if median is None:
+            continue
+        station = register.score_station(r.id)
+        if station:
+            water = snotel.new_water([f for f in readings if f.station_id == station], day)
+            if water is not None and rules.missed(median, water * snow.SNOW_CM_PER_MM):
+                out.setdefault(r.id, []).append(CONFLICT_STATION)
+        said = report.get(r.id, {}).get(facts.REPORT_NEW_24H)
+        # The report of that morning covers the same 24 hours, more or less.
+        if said and said.source_time and skiday.local_date(said.source_time) == day:
+            if rules.missed(median, said.value):
+                out.setdefault(r.id, []).append(CONFLICT_FORECAST)
+    return out
+
+
+def decide(store: Store, register: Register, drive: router.Router, now: datetime) -> list[NewCall]:
+    votes = choose_votes(store.newest_facts("open_meteo:", now - FORECAST_READ_MAX_AGE))
+    report: dict[str, dict[str, facts.Fact]] = {}
+    for f in store.newest_facts("report:", now - REPORT_READ_MAX_AGE):
+        report.setdefault(f.resort_id, {})[f.kind] = f
+    people = store.people()
+    limits = {p.id: p.limit_minutes for p in people}
+    yesterday = _yesterday(store, register, report, now)
+    errors = store.vote_errors()
+    down: list[str] = []
+    out = []
+    for day in skiday.days_to_call(now):
+        drives = _drives(store, register, drive, people, day, now, down)
+        inputs, beside, used = [], {}, []
+        for r in register.resorts:
+            cm = {}
+            for center in (*rules.CENTERS, rules.RIVAL):
+                fact = votes.get((day, r.id, center))
+                if fact is None:
+                    continue
+                # NBM is the silent rival: it stays as it is.
+                factor = 1.0
+                if center != rules.RIVAL:
+                    factor = snow.correction(errors.get((center, r.id), ()))
+                cm[center] = snow.shown(fact.value * factor)
+                used.append(Vote(r.id, center, fact.value, round(factor, 3), cm[center], fact.id))
+            said = report.get(r.id, {})
+            new = [
+                said[k].value if k in said else None
+                for k in (facts.REPORT_NEW_24H, facts.REPORT_NEW_48H, facts.REPORT_NEW_72H)
+            ]
+            contradicts = rules.report_contradicts_itself(*new)
+            old = bool(said) and rules.report_is_old(
+                max((f.source_time for f in said.values() if f.source_time), default=None), now
+            )
+            conflicts = [CONFLICT_REPORT] if contradicts else []
+            conflicts += yesterday.get(r.id, [])
+            status = reports.status_on(day, said, now)
+            inputs.append(
+                rules.Resort(
+                    id=r.id,
+                    votes={c: cm.get(c) for c in rules.CENTERS},
+                    drives={p.id: drives[p.id, r.id] for p in people},
+                    open_status=status,
+                    # No source for the live status of a pass is connected yet
+                    # (section 4.1.4), and nobody may read that as open.
+                    pass_status_known=False,
+                    report_doubtful=old or contradicts,
+                    missed_yesterday=r.id in yesterday,
+                    rival_cm=cm.get(rules.RIVAL),
+                )
+            )
+            beside[r.id] = ResortFacts(
+                open_status=status,
+                pass_status=rules.NOT_KNOWN,
+                report_mode=r.report,
+                conflicts=tuple(conflicts),
+                report_fact_ids=tuple(sorted(f.id for f in said.values())),
+            )
+        call = rules.decide(inputs, limits)
+        check(call, inputs, limits)
+        # A day where the app lacked an input says nothing about the rule or
+        # its rivals, so it stays out of the score.
+        choices = {}
+        if call.outcome not in (rules.NO_PEOPLE, rules.DRIVES_NOT_KNOWN, rules.NO_FORECAST):
+            choices = {"rule": call.pick, **rules.rivals(inputs, call.rows)}
+        new_call = NewCall(
+            id=_call_id(day, inputs, limits, used, beside),
+            ski_day=day,
+            window=skiday.window(day),
+            decided_at=now,
+            call=call,
+            votes=tuple(used),
+            resorts=beside,
+            drives=drives,
+            limits=limits,
+            choices=choices,
+        )
+        changed = store.publish(new_call)
+        log.info(
+            "day %s: %s %s, confidence %s, %s",
+            day,
+            call.outcome,
+            call.pick or "",
+            call.confidence,
+            "new" if changed else "no change",
+        )
+        out.append(new_call)
+    return out
+
+
+def check(call: rules.Call, resorts: list[rules.Resort], limits: Mapping[str, int]) -> None:
+    """The check on each stored result (section 4.4): a pick is never past the
+    drive limit of a person, never closed, and never below the floor."""
+    if call.pick is None:
+        return
+    pick = next(r for r in resorts if r.id == call.pick)
+    row = next(r for r in call.rows if r.id == call.pick)
+    in_limits = all(
+        pick.drives.get(p) is not None and pick.drives[p] <= m for p, m in limits.items()
+    )
+    if not limits or not in_limits or pick.open_status == rules.CLOSED:
+        raise RuntimeError("the pick breaks a limit")
+    if row.median_cm is None or row.median_cm < rules.FLOOR_CM:
+        raise RuntimeError("the pick is below the floor")
+
+
+def _call_id(day, inputs, limits, used, beside) -> str:
+    """The same input gives the same ID, so a second run adds no call."""
+    body = json.dumps(
+        [
+            str(day),
+            rules.RULES_VERSION,
+            sorted(limits.items()),
+            [[v.resort_id, v.center, v.fact_id, v.factor] for v in used],
+            [[r.id, sorted(r.drives.items()), r.report_doubtful] for r in inputs],
+            [
+                [i, b.open_status, b.pass_status, b.report_mode, b.conflicts, b.report_fact_ids]
+                for i, b in sorted(beside.items())
+            ],
+        ]
+    )
+    return "c_" + hashlib.sha256(body.encode()).hexdigest()[:24]
+
+
+# --- score ------------------------------------------------------------------
+
+
+def score(store: Store, register: Register, now: datetime) -> dict[date, list[rules.Score]]:
+    """Score the last complete days against the stations (section 4.1.2)."""
+    last = skiday.last_complete_day(now)
+    station_of = {r.id: register.score_station(r.id) for r in register.resorts}
+    out = {}
+    for n in range(SCORE_DAYS):
+        day = last - timedelta(days=n)
+        call = store.call_before(day, skiday.scored_call_cutoff(day))
+        if call is None:
+            log.info("day %s: no call from the evening before, so no score", day)
+            continue
+        readings = store.station_readings(skiday.window(day)[0] - snotel.READING_MAX_GAP)
+        water = {
+            s.id: snotel.new_water([f for f in readings if f.station_id == s.id], day)
+            for s in register.stations.values()
+            if s.water
+        }
+        found = rules.score(call.choices, station_of, water)
+        stations = sum(w is not None for w in water.values())
+        store.save_scores(call, found, stations, now)
+        errors = {}
+        for (center, resort), cm in call.raw_votes.items():
+            measured = water.get(station_of.get(resort))
+            if measured is not None:
+                errors[center, resort] = (cm, measured)
+        store.save_vote_errors(day, errors)
+        out[day] = found
+        log.info("day %s: scored with %s stations", day, stations)
+    return out
