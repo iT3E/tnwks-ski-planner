@@ -32,5 +32,10 @@ def fahrenheit(celsius: float | None) -> int | None:
     return None if celsius is None else round(celsius * 9 / 5 + 32)
 
 
+def fahrenheit_change(celsius: float | None) -> int | None:
+    """A difference of two temperatures, so without the 32."""
+    return None if celsius is None else round(celsius * 9 / 5)
+
+
 def mph(kmh: float | None) -> int | None:
     return None if kmh is None else round(kmh * MILES_PER_KM)

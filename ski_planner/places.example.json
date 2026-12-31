@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "about": "An example of the form, with well-known public places. It is nobody's plan and no guide: the notes, dates, bands and hazards of the routes are made up to show the form. The real list never goes into this repository. docs/places.md has each field.",
+  "places": [
+    {
+      "id": "artist-point",
+      "name": "Artist Point",
+      "lat": 48.8464,
+      "lon": -121.6919,
+      "height_ft": 5100,
+      "center": "nwac",
+      "station": "909:WA:SNTL",
+      "routes": [
+        {
+          "id": "from-heather-meadows",
+          "name": "From Heather Meadows",
+          "trailhead": {
+            "name": "Mt. Baker Ski Area",
+            "lat": 48.862,
+            "lon": -121.6539
+          },
+          "hazards": [
+            "Example: steep slopes above the route"
+          ],
+          "source_confidence": "low",
+          "sources": [
+            {
+              "title": "Mt. Baker Ski Area, directions",
+              "url": "https://www.mtbaker.us/getting-here/directions/",
+              "read_on": "2026-12-31"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mount-st-helens",
+      "name": "Mount St. Helens",
+      "lat": 46.1914,
+      "lon": -122.1956,
+      "height_ft": 8363,
+      "center": "nwac",
+      "station": "553:WA:SNTL",
+      "routes": [
+        {
+          "id": "worm-flows",
+          "name": "Worm Flows",
+          "trailhead": {
+            "name": "Marble Mountain Sno-Park",
+            "lat": 46.1307,
+            "lon": -122.1698
+          },
+          "winter_access": {
+            "text": "The usual winter route starts at this Sno-Park"
+          },
+          "elevation_bands": [
+            {
+              "band": "below_treeline",
+              "low_ft": 2700,
+              "high_ft": 4500
+            },
+            {
+              "band": "above_treeline",
+              "low_ft": 4500,
+              "high_ft": 8363
+            }
+          ],
+          "aspects": [
+            "S",
+            "SE"
+          ],
+          "hazards": [
+            "Example: cornices at the crater rim",
+            "Example: a long way back in bad visibility"
+          ],
+          "source_confidence": "medium",
+          "sources": [
+            {
+              "title": "US Forest Service, Worm Flows, Winter Climbing Route",
+              "url": "https://www.fs.usda.gov/r06/giffordpinchot/recreation/trailhead-worm-flows-winter-climbing-route",
+              "read_on": "2026-12-31"
+            }
+          ]
+        },
+        {
+          "id": "monitor-ridge",
+          "name": "Monitor Ridge",
+          "trailhead": {
+            "name": "Climbers Bivouac",
+            "lat": 46.1464,
+            "lon": -122.1832
+          },
+          "winter_access": {
+            "plowed": false,
+            "text": "In the snow season, park at the Sno-Park and go on from there",
+            "closures": [
+              {
+                "name": "Example: road to Climbers Bivouac",
+                "from": "11-01",
+                "until": "06-15",
+                "url": "https://www.fs.usda.gov/r06/giffordpinchot/recreation/trailhead-climbers-bivouac-summer-climbing-route"
+              }
+            ],
+            "parking": {
+              "name": "Marble Mountain Sno-Park",
+              "lat": 46.1307,
+              "lon": -122.1698
+            }
+          },
+          "aspects": [
+            "S"
+          ],
+          "hazards": [
+            "Example: cornices at the crater rim"
+          ],
+          "source_confidence": "low",
+          "sources": [
+            {
+              "title": "US Forest Service, Climbers Bivouac",
+              "url": "https://www.fs.usda.gov/r06/giffordpinchot/recreation/trailhead-climbers-bivouac-summer-climbing-route",
+              "read_on": "2026-12-31"
+            },
+            {
+              "title": "Oregon Hikers Field Guide, Climber's Bivouac Trailhead",
+              "url": "https://www.oregonhikers.org/field_guide/Climber's_Bivouac_Trailhead",
+              "read_on": "2026-12-31"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tumalo-mountain",
+      "name": "Tumalo Mountain",
+      "lat": 44.0052,
+      "lon": -121.6426,
+      "height_ft": 7779,
+      "center": "coaa",
+      "routes": [
+        {
+          "id": "from-dutchman-flat",
+          "name": "From Dutchman Flat",
+          "trailhead": {
+            "name": "Dutchman Flat Sno-Park",
+            "lat": 44.0018,
+            "lon": -121.6656
+          },
+          "hazards": [
+            "Example: wind drifts below the summit"
+          ],
+          "source_confidence": "low",
+          "sources": [
+            {
+              "title": "US Forest Service, Dutchman Sno-Park",
+              "url": "https://www.fs.usda.gov/r06/deschutes/recreation/dutchman-sno-park-trailhead",
+              "read_on": "2026-12-31"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

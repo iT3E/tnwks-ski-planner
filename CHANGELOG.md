@@ -3,6 +3,30 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.8.0 - 2026-12-31
+
+### Added
+
+* Weather and drives for a private list of backcountry places, off until `PLACES_FILE` is set. It is weather only, with a link to the avalanche center
+
+## v0.7.0 - 2026-12-31
+
+### Added
+
+* An automatic summary of each day as data for the page: up to five sentences with their sources, on what the forecasts agree on, where they differ and what is missing. A local model can select the facts later, and that step is off
+
+## v0.6.0 - 2026-12-31
+
+### Added
+
+* Images named preview-<sha> of the pull requests of this repository, for the preview site
+
+## v0.5.0 - 2026-12-31
+
+### Added
+
+* With a database, the page reads its results from there and keeps the last good ones, so it can run apart from the collector
+
 ## v0.4.0 - 2026-12-31
 
 ### Added

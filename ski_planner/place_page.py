@@ -1,0 +1,120 @@
+"""What the server needs for the backcountry places: the file, and the drives to
+the trailheads (Design Doc, sections 4.1.3 and 4.1.4). docs/places.md describes
+both answers. No route uses this module yet.
+
+As in web/api.py, a start point stays in memory for one request, and no function
+here logs, stores or caches one.
+"""
+
+import json
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from . import rules
+from .place_weather import FILE, SCHEMA
+from .register import Closure
+from .router import Router
+from .web import api
+
+NO_ROUTE = "no_route"
+ROAD_CLOSED = "road_closed"
+DRIVE_NOTICE = (
+    "Drives are without traffic. A drive in a storm takes longer.",
+    "The route avoids the passes that close each winter.",
+    "The winter dates of a road are from the list of places. Nobody checked the road today.",
+)
+
+
+def load(folder: Path, now: datetime) -> dict:
+    """places.json with the limits of its age. api.NoResults when there is none."""
+    try:
+        data = json.loads((folder / FILE).read_text(encoding="utf-8"))
+        if data["schema"] != SCHEMA:
+            raise api.NoResults("other_schema")
+        old = api.age(data, now)
+    except (OSError, ValueError, KeyError, TypeError):
+        raise api.NoResults("no_places") from None
+    return {
+        **data,
+        "old_after_hours": api.OLD_AFTER / timedelta(hours=1),
+        "too_old_after_hours": api.TOO_OLD_AFTER / timedelta(hours=1),
+        "too_old": old > api.TOO_OLD_AFTER,
+    }
+
+
+def _stop(route: Mapping, day: date) -> tuple[dict | None, bool]:
+    """Where the drive of this day ends, and if the road to the trailhead is
+    closed. With a closed road and no known parking there is no drive."""
+    access, head = route["winter_access"], route["trailhead"]
+    closed = any(
+        Closure("", c["name"], head["lat"], head["lon"], c["from"], c["until"], c["url"]).closed_on(
+            day
+        )
+        for c in access["closures"]
+    )
+    return (access["parking"] if closed else head), closed
+
+
+def drives(
+    data: Mapping,
+    day: date,
+    starts: Sequence[api.Start],
+    router: Router,
+    closures: Sequence[Closure],
+) -> dict:
+    """The drive from each start for each route. The first start is the person
+    who asks: only that one gets minutes, as for the resorts."""
+    listed = data["places"]
+    if not any(d["date"] == day.isoformat() for p in listed for d in p["days"]):
+        raise api.BadRequest("no_such_day")
+    ends = {(p["id"], r["id"]): _stop(r, day) for p in listed for r in p["routes"]}
+
+    def key(stop: Mapping) -> str:
+        return f"{stop['lat']},{stop['lon']}"
+
+    # Routes often share a parking lot. The router gets each point one time.
+    points = {key(s): {"id": key(s), **s} for s, _ in ends.values() if s is not None}
+    minutes = api.drives(router, starts, list(points.values()), day, closures)
+
+    def by_route(value: Callable) -> dict:
+        out: dict[str, dict] = {p["id"]: {} for p in listed}
+        for (place_id, route_id), (stop, closed) in ends.items():
+            out[place_id][route_id] = value(stop, closed)
+        return out
+
+    def state(row: Mapping, limit: int) -> Callable:
+        def of(stop: Mapping | None, _: bool) -> str:
+            if stop is None:
+                return ROAD_CLOSED
+            value = row[key(stop)]
+            if value is None:
+                return rules.NOT_KNOWN
+            return NO_ROUTE if value >= rules.NO_ROUTE else rules.drive_state(value, limit)
+
+        return of
+
+    def shown(row: Mapping) -> Callable:
+        def of(stop: Mapping | None, _: bool) -> int | None:
+            value = None if stop is None else row[key(stop)]
+            return None if value is None or value >= rules.NO_ROUTE else value
+
+        return of
+
+    return {
+        "date": day.isoformat(),
+        "depart_at": router.depart.strftime("%H:%M"),
+        "ends": by_route(
+            lambda stop, closed: {"name": stop and stop["name"], "road_to_trailhead_closed": closed}
+        ),
+        "drives": [
+            {
+                "minutes": by_route(shown(row)) if i == 0 else None,
+                "state": by_route(state(row, starts[i].limit_min)),
+            }
+            for i, row in enumerate(minutes)
+        ],
+        "closed_passes": [{"name": c.name, "url": c.source} for c in closures if c.closed_on(day)],
+        "pass_status": rules.NOT_KNOWN,
+        "notice": list(DRIVE_NOTICE),
+    }

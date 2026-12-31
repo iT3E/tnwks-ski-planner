@@ -26,8 +26,10 @@ from pathlib import Path
 from .assets import THREADS, TILES, download
 
 DATA = Path(__file__).resolve().parent.parent.parent / "mountains"
-CELL = 10  # meters between two heights
-TREE_CELL = 5  # meters between two values of tree cover
+CELLS = (10, 12.5, 20)  # meters between two heights
+# The grid of Crystal Mountain, the one that a person tried on a phone. A resort on
+# more land takes the next cell, so that no page gets more data than that one.
+MOST_CELLS = 401 * 621
 MARGIN = 420  # meters of land around the runs and lifts
 STEP = 0.1  # meters in one unit of height
 # Zoom 14 has about 6.5 m to a pixel here, and zoom 13 about 13 m. The source of
@@ -40,6 +42,23 @@ M_LON = 111_320.0
 # One checksum over the elevation tiles of each resort. After a change of the
 # runs, the command prints the new one.
 TERRAIN_SHA256 = {
+    "49-degrees-north": "7eb02ad83cc0640f621b75bf3e079c2ab4d74ec68f81a886bb9bc4d6c172fc6a",
+    "anthony-lakes": "fc876b0512bb8b952206fa3623f4b1b7869efe89e66d673ecfb72e19a38bc477",
+    "bluewood": "a4a8a3be00f61b6a9f0f53cec33ba970424502cce29d3401c22d5534ff7e3566",
+    "hoodoo": "e77de7e6456c22837f3ba2834fea2cf14a7c6fad28e0565a6d8dbc13bc9dde7f",
+    "loup-loup": "afcff18f11e5bae49f296f52e9910b10588b616744e626bde59e60e915536d88",
+    "mission-ridge": "02937e9aebe4eadd74ade74e8e0f5c0696a6aa1bb6de744ec24dec8376712c61",
+    "mt-ashland": "5d6415bd8b1c1bc88ecb8ee58b9cd3470ee10395821863617699450806d24c58",
+    "mt-bachelor": "6e2c3cec15337d8264515e3d786176eaa3d659cd1832046be7c1cd113ac93dcc",
+    "mt-baker": "05076e296f3cf1e58e4c2ff85fa9ea11148eca8664236a03161d1728f1d302aa",
+    "mt-hood-meadows": "97b9eb055d4d7f1c54859ef09d0dac28080e9cb070e35e5c55df0a25be41b862",
+    "mt-hood-skibowl": "b721ccb0ffbd3ccc17ebb44faf47365e4430bbf851d2a2258568b527bd987e58",
+    "mt-spokane": "ae3cceb08a62fc85c6adafe5a77413b14025ffaf9b86e104aeff2769d8bf6878",
+    "stevens-pass": "5a9378c7477e19fa30d994e8b99ed6dab1f4af74b327dd9c6c5b5d4292c94221",
+    "summit-at-snoqualmie": "975bca44d1e508511d3c357ab9dff9ddecd57507e20645ad34ef0a0301744069",
+    "timberline": "74dc8ba6a787e1e314b94da6739778c38c711d62fa12a28a1d446e21807357f2",
+    "white-pass": "0730c04d57738feb6e81dcf6afe9a64434971392ae6ee80b49ea708e3a50d8a9",
+    "willamette-pass": "610f207d4d66290a7f0b71663b2fad74e0f0fb373ea546f2740f2ae75a58fe09",
     "crystal-mountain": "87d1064acaf37279fe25e880782a50e1ec405a25d60d95e1d45163d51ce02287",
 }
 
@@ -63,8 +82,17 @@ class Frame:
     def degrees(self, x: float, y: float) -> tuple[float, float]:
         return self.lon + x / self.m_lon, self.lat + y / M_LAT
 
-    def size(self, cell: int) -> tuple[int, int]:
-        return 2 * self.half_x // cell + 1, 2 * self.half_y // cell + 1
+    def size(self, cell: float) -> tuple[int, int]:
+        return int(2 * self.half_x / cell) + 1, int(2 * self.half_y / cell) + 1
+
+    @property
+    def cell(self) -> float:
+        return next(c for c in CELLS if math.prod(self.size(c)) <= MOST_CELLS)
+
+    @property
+    def tree_cell(self) -> float:
+        """Meters between two values of tree cover."""
+        return self.cell / 2
 
 
 def frame(snapshot: dict) -> Frame:
@@ -171,14 +199,14 @@ def heights(land: Frame, tiles: dict) -> list[list[float]]:
         i = px % SIDE * 3
         return row[i] * 256 + row[i + 1] + row[i + 2] / 256 - 32768
 
-    nx, ny = land.size(CELL)
+    nx, ny = land.size(land.cell)
     across = []
     for i in range(nx):
-        lon, _ = land.degrees(-land.half_x + i * CELL, 0)
+        lon, _ = land.degrees(-land.half_x + i * land.cell, 0)
         across.append(world(lon, land.lat, ZOOM)[0] - 0.5)
     out = []
     for j in range(ny):
-        _, lat = land.degrees(0, -land.half_y + j * CELL)
+        _, lat = land.degrees(0, -land.half_y + j * land.cell)
         py = world(land.lon, lat, ZOOM)[1] - 0.5
         y0 = math.floor(py)
         t, row = py - y0, []
@@ -232,26 +260,33 @@ def build(resort: str, folder: Path) -> tuple[int, int, bool]:
     land = frame(snapshot)
     tiles, fetched, found = fetch_terrain(land)
     low, packed = pack_heights(heights(land, tiles))
-    nx, ny = land.size(CELL)
+    nx, ny = land.size(land.cell)
     about = {
         "schema": 1,
         "id": resort,
         "half_x": land.half_x,
         "half_y": land.half_y,
-        "heights": {"cell": CELL, "nx": nx, "ny": ny, "low_m": round(low, 2), "step_m": STEP},
+        "heights": {"cell": land.cell, "nx": nx, "ny": ny, "low_m": round(low, 2), "step_m": STEP},
         "trees": None,
         "runs": shapes(land, snapshot["runs"], ("id", "name", "level", "area")),
         "lifts": shapes(land, snapshot["lifts"], ("id", "name", "kind", "seats")),
         "map_date": snapshot["taken_at"][:10],
+        # The page says how many lines it does not show.
+        "left_out": sum(x["reason"] == "backcountry" for x in snapshot.get("left_out", ())),
     }
     cover = DATA / f"{resort}.trees.bin"
     if cover.is_file():
         trees = json.loads((DATA / f"{resort}.trees.json").read_text())
         body = zlib.decompress(cover.read_bytes())
-        tx, ty = land.size(TREE_CELL)
+        tx, ty = land.size(land.tree_cell)
         if (trees["nx"], trees["ny"]) != (tx, ty) or len(body) != (tx * ty + 3) // 4:
             raise ValueError(f"{resort}: the tree cover is of another piece of land")
-        about["trees"] = {"cell": TREE_CELL, "nx": tx, "ny": ty, "photo_year": trees["photo_year"]}
+        about["trees"] = {
+            "cell": land.tree_cell,
+            "nx": tx,
+            "ny": ty,
+            "photo_year": trees["photo_year"],
+        }
         packed += body
     folder.mkdir(parents=True, exist_ok=True)
     text = json.dumps(about, ensure_ascii=False, separators=(",", ":"))

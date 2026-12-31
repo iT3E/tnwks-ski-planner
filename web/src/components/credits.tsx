@@ -17,7 +17,14 @@ export function Credits({ about }: { about: About }) {
     <p className="text-xs leading-relaxed text-muted-foreground">
       Runs and lifts:{" "}
       <Link to="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</Link>, ODbL,
-      as of {date}. The map can miss a run or have an old name. Terrain:{" "}
+      as of {date}. The map can miss a run or have an old name.{" "}
+      {!!about.left_out && (
+        <>
+          {about.left_out === 1 ? "1 line" : about.left_out + " lines"} that it marks as backcountry{" "}
+          {about.left_out === 1 ? "is" : "are"} not shown.{" "}
+        </>
+      )}
+      Terrain:{" "}
       <Link to="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">
         Terrain Tiles
       </Link>

@@ -164,7 +164,8 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
   }, [choice, view.home]);
 
   const zoom = useCallback((factor: number) => scene.current?.zoom(factor), []);
-  const ready = drawn === "3d" || drawn === "flat";
+  // With no map there is nothing to switch or to zoom.
+  const ready = land !== null && (drawn === "3d" || drawn === "flat");
   const [head, text] = (() => {
     if (idle) return [null, null];
     if (land && choice) return wordsOf(land, choice);

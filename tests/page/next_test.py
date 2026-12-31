@@ -43,7 +43,7 @@ SHEETS = {
     "next-states": ["next-no-pick", "next-no-map", "next-first", "next-loading"],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": ["next-near", "next-lift", "next-run", "next-turned"],
-    "next-full": ["next-below", "next-list", "next-list-more", "next-end"],
+    "next-full": ["next-below", "next-resorts", "next-opened", "next-list", "next-end"],
 }
 NO_NAME = """const real = WebGL2RenderingContext.prototype.getParameter;
 WebGL2RenderingContext.prototype.getParameter = function (name) {
@@ -160,10 +160,10 @@ class NextPage(unittest.TestCase):
         expect(page.get_by_text("5 short connectors with no name")).to_have_count(1)
         expect(page.get_by_text("1 open bowl with no name")).to_have_count(1)
         expect(page.get_by_text("Run with no name")).to_have_count(0)
-        page.evaluate("scrollTo(0, 960)")
+        page.get_by_role("button", name="141 runs and 11 lifts").evaluate(
+            "(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)"
+        )
         self.shot(page, "next-list")
-        page.evaluate("scrollTo(0, 1760)")
-        self.shot(page, "next-list-more")
         page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
         self.shot(page, "next-end")
         page.get_by_role("button", name="Green Valley").first.click()
@@ -174,15 +174,60 @@ class NextPage(unittest.TestCase):
         self.shot(page, "next-run")
         self.clean()
 
+    def test_2b_the_list_of_resorts(self):
+        page = self.open()
+        self.day(page, SNOWY)
+        section = page.get_by_role("region", name="All resorts")
+        rows = section.get_by_role("button")
+        resorts = json.loads(self.file.read_text())["resorts"]
+        expect(rows).to_have_count(len(resorts))
+        expect(rows.first).to_contain_text("Crystal Mountain")
+        expect(rows.first).to_contain_text("Pick")
+        # The badge stands in the line of the drive, and not in a line of its own.
+        badge = rows.first.locator("[data-pick]")
+        line = badge.locator("xpath=..").bounding_box()
+        self.assertLess(line["height"], 1.5 * badge.bounding_box()["height"])
+        expect(section.locator("[aria-current]")).to_have_count(1)
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        section.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)")
+        self.shot(page, "next-resorts")
+        rows.nth(1).click()
+        name = page.get_by_role("heading", level=1)
+        expect(name).not_to_have_text("Crystal Mountain")
+        expect(name).to_be_focused()
+        expect(page.get_by_text("The pick is Crystal Mountain.")).to_be_visible()
+        self.assertRegex(page.url, r"#resort=[a-z0-9-]+$")
+        page.wait_for_timeout(4000)
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "next-opened")
+        page.go_back()
+        expect(name).to_have_text("Crystal Mountain")
+        rows.nth(2).click()
+        page.get_by_role("button", name="Back to the pick").click()
+        expect(name).to_have_text("Crystal Mountain")
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        self.clean(["CONTEXT_LOST"])
+
+    def test_2c_the_list_with_no_start(self):
+        page = self.open(starts=[])
+        rows = page.get_by_role("region", name="All resorts").get_by_role("button")
+        rows.nth(3).click()
+        expect(page.get_by_text("Add your start to see the drive and the pick.")).to_be_visible()
+        self.clean(["CONTEXT_LOST"])
+
     def test_3_states(self):
         page = self.open()
         self.day(page, DRY)
         expect(page.get_by_role("heading", level=1)).to_have_text("No clear pick")
         self.shot(page, "next-no-pick")
         self.clean()
-        page = self.open()
+        page = self.open(
+            before=lambda p: p.route("**/mountains/index.json", lambda r: r.fulfill(json=[]))
+        )
         self.day(page, NO_MAP)
         expect(page.get_by_text("We have no map of this resort yet.")).to_be_visible()
+        expect(page.get_by_role("button", name="Zoom in")).to_have_count(0)
         self.shot(page, "next-no-map")
         self.clean()
         page = self.open(starts=[])

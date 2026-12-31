@@ -4,6 +4,7 @@
 | --- | --- | --- | --- |
 | Open-Meteo | `api.open-meteo.com` | Seven models, one request each for all resorts, and the time of each run | Free for non-commercial use, below 10,000 calls a day, with credit (CC BY 4.0). [Terms](https://open-meteo.com/en/terms) |
 | USDA SNOTEL | `wcc.sc.egov.usda.gov` | Water in the snow at 14 stations, one request | Public data of the United States. The host has no robots file |
+| Both, for the backcountry places | the same two hosts | Only with `PLACES_FILE`: seven requests with rounded points, the time of each run, and one request for the stations. [places.md](places.md) has the sum of the calls | As above |
 | Mt. Bachelor | `api.mtbachelor.com` | The snow report and the status of the lifts, two requests | [Allowed](resort-terms/mt-bachelor.md) |
 | Mt. Spokane | `www.mtspokane.com` | The page with the conditions, one request and the robots file | [Allowed](resort-terms/mt-spokane.md) |
 
