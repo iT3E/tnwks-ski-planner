@@ -4,6 +4,7 @@ The start of a person goes to this router and nowhere else. No message and no
 error of this module holds a coordinate.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -82,6 +83,8 @@ class Router:
             raise RouterError(f"http_{e.code}") from None
         except (urllib.error.URLError, TimeoutError, OSError):
             raise RouterError("no_connection") from None
+        except http.client.HTTPException:  # for example an answer that is cut
+            raise RouterError("broken_answer") from None
         except (KeyError, TypeError, ValueError):
             raise RouterError("unknown_format") from None
         if not 0 <= seconds <= MAX_SECONDS:
@@ -92,5 +95,5 @@ class Router:
 def _error_code(error: urllib.error.HTTPError) -> int | None:
     try:
         return json.loads(error.read()).get("error_code")
-    except (ValueError, AttributeError, OSError):
+    except (ValueError, AttributeError, OSError, http.client.HTTPException):
         return None

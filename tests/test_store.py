@@ -120,6 +120,18 @@ class Contract:
             old = self.store.call_before(DAY, at + timedelta(minutes=1))
             self.assertEqual((old.id, old.reference), (id, day_of_reference))
 
+    def test_the_newest_complete_call_of_the_reference(self):
+        """An incomplete run has no choices, and it does not hide the one before."""
+        end = LATER + timedelta(hours=2)
+        self.store.publish(replace(self.call("a", NOW), reference=True))
+        self.store.publish(replace(self.call("b", LATER, 8.0), reference=True, choices={}))
+        self.assertEqual(self.store.call_before(DAY, end).id, "b")
+        self.assertEqual(self.store.call_before(DAY, end, NOW).id, "a")
+        self.assertIsNone(self.store.call_before(DAY, end, NOW + timedelta(seconds=1)))
+        self.assertIsNone(self.store.call_before(DAY, NOW, NOW - timedelta(hours=1)))
+        self.store.publish(self.call("c", LATER + timedelta(hours=1), 7.0))  # of a person
+        self.assertEqual(self.store.call_before(DAY, end, NOW).id, "a")
+
     def test_people_and_drives(self):
         self.assertEqual(self.store.people(), self.people_of_the_test())
         closed = ("chinook-pass",)
@@ -310,6 +322,23 @@ class InPostgres(Contract, unittest.TestCase):
         run("DELETE FROM people")
         self.assertEqual(self.store.people(), [])
 
+    def test_the_release_of_before_sees_no_reference_start(self):
+        """The query of 0.21.0 as it is, for a way back with no step by hand."""
+        before = "SELECT id, area_lat, area_lon, limit_minutes FROM people WHERE active ORDER BY id"
+        ids = [str(r["id"]) for r in self.store.db.execute(before)]
+        self.assertEqual(ids, [FIRST, SECOND])
+        self.store.db.execute("DELETE FROM people WHERE NOT reference")
+        self.assertEqual(self.store.db.execute(before).fetchall(), [])
+        self.assertEqual(len(self.store.people()), 2)
+
+    def test_a_publication_has_the_time_of_the_write(self):
+        self.store.publish(self.call("a", NOW))
+        row = self.one(
+            "SELECT published_at, stored_at BETWEEN now() - interval '1 minute' AND "
+            "clock_timestamp() AS fresh FROM call_publications"
+        )
+        self.assertEqual((row["published_at"], row["fresh"]), (NOW, True))
+
     def test_the_view_of_the_page_never_has_a_reference_call(self):
         self.store.publish(self.call("a", NOW))
         self.assertEqual(self.one("SELECT id FROM current_calls")["id"], "a")
@@ -363,6 +392,7 @@ class InPostgres(Contract, unittest.TestCase):
         self.assertEqual([p.reference for p in self.store.people()], [False])
         row = self.one("SELECT id, reference FROM current_calls")
         self.assertEqual((row["id"], row["reference"]), ("old", False))
+        self.assertIsNone(self.one("SELECT stored_at FROM call_publications")["stored_at"])
 
     def test_the_view_shows_the_newest_call(self):
         self.store.publish(self.call("a", NOW))

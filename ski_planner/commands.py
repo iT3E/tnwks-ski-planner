@@ -12,6 +12,7 @@ import json
 import logging
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
+from time import monotonic
 
 from . import facts, open_meteo, reports, router, rules, skiday, snotel, snow, units
 from .fetch import Fetcher, Once, SourceError
@@ -28,6 +29,11 @@ FORECAST_READ_MAX_AGE = timedelta(hours=12)
 REPORT_READ_MAX_AGE = timedelta(hours=24)
 # A drive has no traffic, so it changes only with the date and the map.
 DRIVE_MAX_AGE = timedelta(hours=24)
+# One run asks the router no longer than this. The next run goes on from there.
+DRIVES_MAX_TIME = timedelta(minutes=10)
+# How far before the evening a complete call of the reference may be and still get
+# the score, when the last runs before the evening did not know each drive.
+REFERENCE_MAX_AGE = timedelta(hours=24)
 # Stations can fill a gap later, so the score looks at the last days again.
 SCORE_DAYS = 3
 
@@ -50,8 +56,11 @@ def run_all(
     """After each read of the poc command: the same answers, into the storage."""
     store.migrate()
     collect(store, register, fetcher, now, newest)
-    decide(store, register, drive, now)
-    score(store, register, now)
+    # The score first: it needs no router. If one of the two fails, the other runs.
+    try:
+        score(store, register, now)
+    finally:
+        decide(store, register, drive, now)
 
 
 def collect(
@@ -134,12 +143,12 @@ def _drives(
     day: date,
     now: datetime,
     down: list[str],
+    until: float,
 ) -> dict[tuple[str, str], int | None]:
     depart = drive.depart.strftime("%H:%M")
     closed = tuple(c.id for c in register.closures if c.closed_on(day))
     old = {(d.person_id, d.resort_id): d for d in store.drives(day)}
     out: dict[tuple[str, str], int | None] = {}
-    new = []
     for p in people:
         for r in register.resorts:
             have = old.get((p.id, r.id))
@@ -155,6 +164,8 @@ def _drives(
             out[p.id, r.id] = None
             if len(down) >= 3:
                 continue  # the router is down, so do not wait for each drive
+            if monotonic() >= until:
+                continue  # the time of this run is over
             try:
                 minutes, km = drive.drive((p.lat, p.lon), (r.lat, r.lon), day, register.closures)
             except router.RouterError as e:
@@ -163,12 +174,11 @@ def _drives(
                 continue
             down.clear()
             out[p.id, r.id] = minutes
-            new.append(
-                Drive(
-                    p.id, r.id, day, p.lat, p.lon, depart, minutes, km, closed, router.SOURCE, now
-                )
+            found = Drive(
+                p.id, r.id, day, p.lat, p.lon, depart, minutes, km, closed, router.SOURCE, now
             )
-    store.save_drives(new)
+            # Each one at once, so a run that stops here loses none.
+            store.save_drives([found])
     return out
 
 
@@ -212,9 +222,10 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
     yesterday = _yesterday(store, register, report, now)
     errors = store.vote_errors() if snow.CORRECTION_ON else {}
     down: list[str] = []
+    until = monotonic() + DRIVES_MAX_TIME.total_seconds()
     out = []
     for day in skiday.days_to_call(now):
-        drives = _drives(store, register, drive, people, day, now, down)
+        drives = _drives(store, register, drive, people, day, now, down, until)
         inputs, beside, used = [], {}, []
         for r in register.resorts:
             inches = {}
@@ -263,6 +274,10 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
             )
         call = rules.decide(inputs, limits)
         check(call, inputs, limits)
+        if reference and None in drives.values() and call.outcome != rules.NO_FORECAST:
+            # The rule chose from the resorts whose drives came, so its pick says
+            # nothing about the rule. A later run with each drive is another call.
+            call = rules.Call(rules.DRIVES_NOT_KNOWN, call.rows, best=call.best)
         # A day where the app lacked an input says nothing about the rule or
         # its rivals, so it stays out of the score.
         choices = {}
@@ -339,19 +354,23 @@ def score(store: Store, register: Register, now: datetime) -> dict[date, list[ru
     out = {}
     for n in range(SCORE_DAYS):
         day = last - timedelta(days=n)
-        call = store.call_before(day, skiday.scored_call_cutoff(day))
+        cutoff = skiday.scored_call_cutoff(day)
+        call = store.call_before(day, cutoff)
         if call is None:
             log.info("day %s: no call from the evening before, so no score", day)
             continue
+        judged = call
+        if call.reference and not call.choices:
+            judged = store.call_before(day, cutoff, cutoff - REFERENCE_MAX_AGE) or call
         readings = store.station_readings(skiday.window(day)[0] - snotel.READING_MAX_GAP)
         water = {
             s.id: snotel.new_water([f for f in readings if f.station_id == s.id], day)
             for s in register.stations.values()
             if s.water
         }
-        found = rules.score(call.choices, station_of, water)
+        found = rules.score(judged.choices, station_of, water)
         stations = sum(w is not None for w in water.values())
-        store.save_scores(call, found, stations, now)
+        store.save_scores(judged, found, stations, now)
         errors = {}
         for (center, resort), cm in call.raw_votes.items():
             measured = water.get(station_of.get(resort))
@@ -359,5 +378,8 @@ def score(store: Store, register: Register, now: datetime) -> dict[date, list[ru
                 errors[center, resort] = (cm, measured)
         store.save_vote_errors(day, errors)
         out[day] = found
-        log.info("day %s: scored with %s stations", day, stations)
+        if found:
+            log.info("day %s: scored with %s stations", day, stations)
+        else:
+            log.info("day %s: no complete call from the evening before, so no score", day)
     return out

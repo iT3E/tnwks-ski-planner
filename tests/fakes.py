@@ -91,8 +91,15 @@ class MemoryStore:
         self.publications.append((new.ski_day, new.id, new.decided_at))
         return True
 
-    def call_before(self, ski_day, cutoff):
+    def call_before(self, ski_day, cutoff, complete_since=None):
         found = [p for p in self.publications if p[0] == ski_day and p[2] < cutoff]
+        if complete_since:
+            calls = {id: self.calls[id] for _, id, _ in found}
+            found = [
+                p
+                for p in found
+                if p[2] >= complete_since and calls[p[1]].reference and calls[p[1]].choices
+            ]
         if not found:
             return None
         new = self.calls[max(found, key=lambda p: p[2])[1]]

@@ -233,8 +233,8 @@ class PostgresStore:
     def people(self) -> list[Person]:
         rows = self.db.execute(
             "SELECT id, area_lat, area_lon, limit_minutes, reference FROM people "
-            "WHERE active AND reference = NOT EXISTS "
-            "(SELECT FROM people WHERE active AND NOT reference) ORDER BY id"
+            "WHERE CASE WHEN reference THEN NOT EXISTS "
+            "(SELECT FROM people WHERE active AND NOT reference) ELSE active END ORDER BY id"
         )
         return [
             Person(
@@ -407,12 +407,16 @@ class PostgresStore:
                 [(new.id, picker, resort) for picker, resort in new.choices.items()],
             )
 
-    def call_before(self, ski_day: date, cutoff: datetime) -> OldCall | None:
+    def call_before(
+        self, ski_day: date, cutoff: datetime, complete_since: datetime | None = None
+    ) -> OldCall | None:
         row = self.db.execute(
             "SELECT p.call_id, c.reference FROM call_publications p "
             "JOIN calls c ON c.id = p.call_id WHERE p.ski_day = %s AND p.published_at < %s "
+            "AND (%s::timestamptz IS NULL OR p.published_at >= %s AND c.reference "
+            "AND EXISTS (SELECT FROM call_choices x WHERE x.call_id = c.id)) "
             "ORDER BY p.published_at DESC, p.n DESC LIMIT 1",
-            (ski_day, cutoff),
+            (ski_day, cutoff, complete_since, complete_since),
         ).fetchone()
         if row is None:
             return None

@@ -129,7 +129,11 @@ class Store(Protocol):
     def publish(self, new: NewCall) -> bool:
         """Store a call and put it on the page. False when it is there."""
 
-    def call_before(self, ski_day: date, cutoff: datetime) -> OldCall | None: ...
+    def call_before(
+        self, ski_day: date, cutoff: datetime, complete_since: datetime | None = None
+    ) -> OldCall | None:
+        """The newest call before cutoff. With complete_since: the newest one of the
+        reference that has choices to score, and that is not older."""
 
     def save_scores(
         self, call: OldCall, scores: Iterable[Score], stations: int, at: datetime

@@ -4,14 +4,23 @@
 --
 -- reference is true for these two rows, and for each call and score that comes from
 -- them. PostgresStore.people() leaves them out as soon as an active person exists.
+--
+-- The two rows are not active, so release 0.21.0 and older, which read each active
+-- row as a person, do not see them. A way back needs no step in the database.
 
 ALTER TABLE people ADD COLUMN reference boolean NOT NULL DEFAULT false;
 ALTER TABLE calls  ADD COLUMN reference boolean NOT NULL DEFAULT false;
 ALTER TABLE scores ADD COLUMN reference boolean NOT NULL DEFAULT false;
 
-INSERT INTO people (id, short_name, area_lat, area_lon, limit_minutes, reference) VALUES
-    ('5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0001', 'reference Olympia', 47.04, -122.90, 240, true),
-    ('5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0002', 'reference Yakima', 46.60, -120.51, 240, true);
+INSERT INTO people (id, short_name, area_lat, area_lon, limit_minutes, active, reference)
+VALUES
+    ('5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0001', 'reference Olympia', 47.04, -122.90, 240, false, true),
+    ('5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0002', 'reference Yakima', 46.60, -120.51, 240, false, true);
+
+-- The clock at the write. published_at is the start of the run, which can be minutes
+-- before. Not known for a row of before this migration.
+ALTER TABLE call_publications ADD COLUMN stored_at timestamptz;
+ALTER TABLE call_publications ALTER COLUMN stored_at SET DEFAULT clock_timestamp();
 
 -- The newest call of each day, for a page. A reference call is the pick of nobody, so
 -- a day whose newest call is one has no row here.
