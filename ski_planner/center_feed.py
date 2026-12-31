@@ -95,13 +95,22 @@ def _get(fetcher, url: str) -> object:
         raise SourceError(CUT) from None
 
 
-def _possible(center: Center, zone: str, word: str, now: datetime, *, is_guess: bool) -> dict:
+def _possible(
+    center: Center,
+    zone: str,
+    word: str,
+    now: datetime,
+    *,
+    is_guess: bool,
+    until: str | None = None,
+) -> dict:
     return {
         "center": center.id,
         "center_name": center.name,
         "zone": zone,
         "word": word,
         "is_guess": is_guess,  # the map does not say High, but it may be High
+        "until": until,  # the end of the forecast that has this High too
         "read_at": now.isoformat(),
     }
 
@@ -216,10 +225,23 @@ def update(
     # Only an answer of now can stand for the High of the map. An old forecast can
     # end before the next update, and the High of the map would end with it.
     shown = {name for name, x in answers.items() if has_high(x, now)}
-    words |= dict.fromkeys(highs_on_map(layer, center) - shown, WORDS[HIGH])
+    map_highs = highs_on_map(layer, center)
+    words |= dict.fromkeys(map_highs - shown, WORDS[HIGH])
+    # When that forecast has the High too, the High of the map can still be the
+    # one of the next forecast. So it stays, for each ski day that this forecast
+    # does not cover (feed.is_covered).
+    until = {name: answers[name]["expires"] for name in map_highs & shown}
+    words |= dict.fromkeys(until, WORDS[HIGH])
     on_map = {name: zone.highest for name, zone in (known or {}).items() if zone.has_level}
     possible = [
-        _possible(center, name, words[name], now, is_guess=on_map.get(name, 0) < HIGH)
+        _possible(
+            center,
+            name,
+            words[name],
+            now,
+            is_guess=on_map.get(name, 0) < HIGH,
+            until=until.get(name),
+        )
         for name in sorted(words)
     ]
     unanswered = set(wanted) - set(answers)

@@ -707,6 +707,40 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             for now in (at, NOW - HOUR, NOW):
                 self.assert_stops(copy, (level, now), now)
 
+    def test_a_high_on_the_map_outlives_the_old_high(self):
+        """17:30: the map has the new High. The zone still gives the old High, which
+        ends at 18:00, and no request fails."""
+        at = NOW - 2.5 * HOUR
+        old = {
+            "published_time": (at - 23 * HOUR).isoformat(),
+            "expires_time": (at + HOUR / 2).isoformat(),
+        }
+        low_q = product(2, 1, 1, 1, published_time=(at - HOUR / 6).isoformat())
+        copy = update(Fake(layer(p=4, q=1), product(1, 4, 4, 4, **old), low_q), None, PQ, at)
+        for now in (at, NOW - HOUR, NOW):
+            copy = update(Fake(None), copy, PQ, now)
+            self.assert_stops(copy, now, now)
+
+    def test_a_high_on_the_map_outlives_a_high_that_ends_during_the_ski_day(self):
+        noon = NOW + 16 * HOUR
+        for hours in (15, 9, 1):  # the last read before noon
+            at = noon - hours * HOUR
+            low_q = product(2, 1, 1, 1, expires_time=(NOW + 30 * HOUR).isoformat())
+            high = product(1, 4, 4, 4, expires_time=noon.isoformat())
+            copy = update(Fake(layer(p=4, q=1), high, low_q), None, PQ, at)
+            for now in (at, noon - HOUR / 2, noon, noon + HOUR):
+                self.assert_stops(copy, (hours, now), now)
+
+    def test_a_high_that_covers_the_ski_day_keeps_its_line(self):
+        copy = update(Fake(layer(p=4, q=1), product(1, 4, 4, 4), LOW_Q), None, PQ, NOW)
+        (item,) = copy["possible_high"]
+        self.assertEqual(item["until"], copy["readings"][0]["expires"])
+        self.assertEqual(self.item(copy, now=NOW)["line"]["published"]["word"], "High")
+        self.assertEqual(len(feed.levels(copy, DAY)), 6)
+        for wrong in ("no time", 5, "0001-01-01T00:00:00+14:00"):
+            item["until"] = wrong  # nobody can read it, so the High counts
+            self.assertEqual(len(feed.levels(copy, DAY)), 7, wrong)
+
     def test_a_lower_level_on_the_map_does_not_replace_a_possible_high(self):
         """The random test found this. The zone has given no answer since the High,
         and now the map is lower, but still higher than the old reading."""

@@ -26,6 +26,7 @@ from ski_planner.backcountry.danger import (
     WORDS,
     Level,
     MapZone,
+    ski_hours,
     sounds_high,
 )
 from ski_planner.skiday import MOUNTAIN_TIME
@@ -326,6 +327,17 @@ def _of_item(item: Mapping, ski_day: date) -> list[Level]:
     return found
 
 
+def is_covered(item: Mapping, ski_day: date) -> bool:
+    """A forecast that has the same High covers this ski day to its end, so its
+    own levels are there. A time that nobody can read covers nothing."""
+    if item.get("until") is None:
+        return False
+    try:
+        return time_of(item["until"]) >= ski_hours(ski_day)[1]
+    except BAD_ITEM:
+        return False
+
+
 def _of_possible(item: Mapping) -> Level:
     """No number, no times and no band: it gives no line, and its place has no
     level. The word stops the call when it is High."""
@@ -365,7 +377,8 @@ def levels(copy: Mapping | None, ski_day: date) -> list[Level]:
     copy = copy or {}
     for item in copy.get("possible_high") or ():
         try:
-            found.append(_of_possible(item))
+            if not is_covered(item, ski_day):
+                found.append(_of_possible(item))
         except BAD_ITEM:
             continue
     # A held reading is old: the newest forecast could not be read.
