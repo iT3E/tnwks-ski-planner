@@ -43,7 +43,7 @@ The wrapper with `sample` and `note` is in the samples only.
 | `items[].conflict` | `true` when two sources differ. The page marks it |
 | `items[].places` | The IDs of the places in the sentence, for a link to them |
 | `items[].fact_ids` | The facts behind it |
-| `items[].sources` | One or more links, each with `name`, `place`, `url`, `time` and `time_basis`. The words of `time_basis` are in results-json.md |
+| `items[].sources` | One or more links, each with `name`, `place`, `url`, `time` and `time_basis`. The words of `time_basis` are in results-json.md. The first one is always one that the sentence names: for two centers the lowest and then the highest, and for our middle of the forecasts that middle, with the forecasts behind it |
 | `items[].credit` | `null`, or the credit of an avalanche center. See below |
 | `more_conflicts` | How many conflicts are not in the list. The page can say "and 3 more" |
 | `places_not_shown` | Places with a published rating that found no room. The page must name them, with a link to their forecast |
@@ -92,7 +92,8 @@ with the fixed rules only.
 **Weather of a backcountry place.** Use the kinds `forecast`, `wind` and `snow_line`
 with `place_kind="backcountry"`, snow in inches as a `Decimal`, wind in mph and height
 in feet. A `forecast` needs the details `low`, `high`, `low_center`, `high_center` and
-`centers`, and a `snow_line` needs `base_ft`. Backcountry places never get an order, so
+`centers`, and a `snow_line` needs `base_ft`. Put the votes in the list too, with their IDs in `of`, or a conflict
+can show only the middle as its source. Backcountry places never get an order, so
 `most_snow`, `little_snow` and `measured_snow` ignore them.
 
 **Data of an avalanche center.** Use the kind `published_danger`, a source that starts
@@ -102,8 +103,11 @@ valid to, and link. The details `zone` and `band` are optional.
 - A fact with no credit, with a part missing, or with a rating that is not the published
   one is dropped. So is one whose valid time does not cover the day from 7 AM to 5 PM.
 - Such data is off by default: `avalanche=True` turns it on.
-- A fact that is computed from it is dropped. Say it in our words only when the rules for
-  that exist.
+- A fact that is computed from it is dropped, over any number of steps. Say it in our words
+  only when the rules for that exist.
+- `of` of a fact names the facts that it is computed from. All of them must be in the list,
+  or the fact is dropped, because nobody can tell where it comes from. This holds for weather
+  too.
 - The item has a `credit` with `center`, `rating`, `issued_at`, `valid_from`, `valid_to`,
   `url`, `line` and `ours`. The page must show `line` with the link, and `ours`, which
   says that the sentence is ours.
