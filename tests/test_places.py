@@ -597,6 +597,7 @@ class Samples(unittest.TestCase):
             with self.subTest(file):
                 found = (folder / file).read_text("utf-8")
                 self.assertEqual(found, sample.text(make()), "run tests/places_sample.py")
+                self.assertEqual(json.loads(found), sample.marked(make()))
                 self.assertTrue(json.loads(found)["sample"].startswith("Sample data."))
 
 

@@ -157,8 +157,22 @@ def marked(value: dict) -> dict:
     return {"sample": "Sample data. No value here is a real forecast or a real drive.", **value}
 
 
+def lines(value, indent: str = "") -> str:
+    """JSON with each short part on one line. With one line for each number the
+    file is so long that GitHub shows no diff of it."""
+    flat = json.dumps(value, ensure_ascii=False)
+    numbers = isinstance(value, list) and not any(isinstance(v, dict | list | str) for v in value)
+    if not isinstance(value, dict | list) or numbers or len(flat) <= 110:
+        return flat
+    inside = indent + " "
+    if isinstance(value, dict):
+        rows = [f"{json.dumps(k)}: {lines(v, inside)}" for k, v in value.items()]
+        return "{\n" + ",\n".join(inside + r for r in rows) + "\n" + indent + "}"
+    return "[\n" + ",\n".join(inside + lines(v, inside) for v in value) + "\n" + indent + "]"
+
+
 def text(value: dict) -> str:
-    return json.dumps(marked(value), ensure_ascii=False, indent=1) + "\n"
+    return lines(marked(value)) + "\n"
 
 
 FILES = {"places.sample.json": data, "place-drives.sample.json": drives}
