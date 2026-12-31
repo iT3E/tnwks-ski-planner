@@ -2,6 +2,7 @@ import { Clock, CloudOff, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Credits } from "@/components/credits";
 import { DayPicker } from "@/components/day-picker";
+import { DaySummary } from "@/components/day-summary";
 import { MountainView } from "@/components/mountain-view";
 import { PickPanel } from "@/components/pick-panel";
 import { RunList } from "@/components/run-list";
@@ -165,6 +166,14 @@ export function App() {
               />
             ) : (
               <Loading />
+            )}
+            {!opened && (
+              <DaySummary
+                key={day}
+                summary={data.days.find((d) => d.date === day)?.summary}
+                names={names}
+                now={now}
+              />
             )}
             <section aria-label="Your drive" className={plan.starts.length ? "border-t pt-4" : ""}>
               <Starts starts={plan.starts} onStarts={plan.setStarts} />
