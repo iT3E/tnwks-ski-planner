@@ -157,9 +157,11 @@ reads it, nothing is compared, and it is deleted.
 **The memory.** The parent process of version 3.0 keeps the arrays of all chunks of a flow
 tile until the tile is done. So the sample has all chunks of all tiles, and few start
 cells in each. The highest memory of all processes together, times 1.1, must be below the
-8 GiB that stage 3 may use for a pass. It cannot show two things: a start cell with a
-longer path than all in the sample, and the pages of the arrays that only more start cells
-fill (for version 2.0 at most about 0.5 GiB in 4 processes).
+8 GiB that stage 3 may use for a pass. It cannot show three things: a start cell with a
+longer path than all in the sample, the pages of the arrays that only more start cells
+fill (for version 2.0 at most about 0.5 GiB in 4 processes), and one array for each start
+cell that version 3.0 keeps until its chunk ends (AvaFrame `flowCore.py` 509, 677). The
+last one is about 1 MiB for each of up to 71 start cells in 4 processes: 0.3 GiB.
 
 #### This rule came after the first measurements
 
@@ -183,6 +185,46 @@ An earlier rule ran both versions on a tile of 2 km and multiplied the result. O
 - It is better for one reason: it measures the ground that the old rule guessed. The old
   one knew nothing outside its tile, and counted all of it twice.
 - The limits did not change: 5 hours, 8 GiB for a pass, 95% of the cells.
+
+#### The first run of this rule: no pass
+
+On 2026-12-31 the new stage 2 ran in a test job on the same kind of machine. No constant
+changed because of it.
+
+| | Version 3.0 | Version 2.0 |
+| --- | --- | --- |
+| Start cells that were timed, of all | 16,216 of 222,227, in all 18 runs | 8,000 of 309,869, in all 16 parts |
+| Minutes of all start cells, the high end | 50.8 | 151.8 |
+| All else, counted twice | 5.1 | 5.3 |
+| Classes, for 100,000 patches (the sample had 9,929) | | 10.6 |
+
+- **Time: 280 minutes** with the factor of 1.25, below the limit of 300. The speed check on
+  the same machine gave 1.001 times the seconds.
+- **Memory: far above the limit.** The check counted 31,753 MiB for version 3.0. It adds
+  up the processes, and a page that 5 of them share counts 5 times. The real use was
+  about 13,000 MiB. That is above 8 GiB too, and near the hard limit of the container.
+- The 50.8 minutes are too high. At the end of each chunk, version 3.0 cleans up its
+  memory once, and the sample counts that with its last start cell. Without it, the start
+  cells need about 14 minutes. This fault is on the careful side.
+
+Then the same sample of version 3.0 ran in other ways. "Returned" means that freed memory
+goes back at once (`MALLOC_MMAP_THRESHOLD_`):
+
+| Processes | Chunks for a tile, at most | Freed memory | As the check counts, MiB | Real, MiB | Minutes of the start cells |
+| --- | --- | --- | --- | --- | --- |
+| 4 | 500 | kept | 31,536 | 13,087 | 14 |
+| 2 | 500 | kept | 17,525 | 11,398 | 17 |
+| 4 | 500 | returned | 13,439 | 8,991 | 13 |
+| 2 | 500 | returned | 11,013 | 8,758 | 17 |
+| 1 | 500 | returned | 11,303 | 10,146 | 31 |
+| 4 | 200 | returned | 6,181 | 4,018 | 18 |
+
+Fewer processes do not help enough: the parent process alone keeps the results of 500
+chunks, about 7,000 MiB. Fewer chunks help. 500 is a number of the flow program for the
+memory of a computer (`maxChunks` in `com4FlowPyCfg.ini`), not one of the terrain model. On the
+made-up hill, 4 chunks in place of 11 gave the same class in each cell, and other
+rounding in the sums (at most 0.000001 in `routFluxSum`). Nobody has tried that on real
+ground. **None of this is in the check yet, so stage 2 stops at the memory.**
 
 ## What can lower the match
 
