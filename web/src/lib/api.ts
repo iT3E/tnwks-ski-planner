@@ -53,6 +53,18 @@ export interface Row {
   station?: { snow_in: number; time: string; url: string } | null;
   report: Report;
 }
+/** What an avalanche center published, and when. Always shown next to its data. */
+export interface Credit {
+  center: string;
+  rating: string;
+  issued_at: string;
+  valid_from: string;
+  valid_to: string;
+  url: string;
+  line: string;
+  /** With a sentence of ours: that the center did not write it. */
+  ours?: string;
+}
 /** Sentences of the server, from docs/summary.md. The page never writes one. */
 export interface Summary {
   label: string;
@@ -64,7 +76,14 @@ export interface Summary {
     text: string;
     conflict: boolean;
     sources: { name: string; place: string; url: string }[];
-    credit: unknown;
+    credit: Credit | null;
+  }[];
+  /** Published ratings that no sentence shows, the highest danger first. */
+  ratings_not_shown?: {
+    places: string[];
+    zone: string | null;
+    band: string | null;
+    credit: Credit | null;
   }[];
 }
 export interface Results {

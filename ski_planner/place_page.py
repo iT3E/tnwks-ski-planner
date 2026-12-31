@@ -1,6 +1,6 @@
 """What the server needs for the backcountry places: the file, and the drives to
 the trailheads (Design Doc, sections 4.1.3 and 4.1.4). docs/places.md describes
-both answers. No route uses this module yet.
+both answers. web/server.py gives them to the page.
 
 As in web/api.py, a start point stays in memory for one request, and no function
 here logs, stores or caches one.
@@ -26,13 +26,22 @@ DRIVE_NOTICE = (
 )
 
 
+class PlacesFile:
+    """places.json of the collector, when it runs in the same pod as the page."""
+
+    def __init__(self, folder: Path):
+        self.path = folder / FILE
+
+    def get(self) -> dict:
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise api.NoResults("no_places") from None
+
+
 def load(folder: Path, now: datetime) -> dict:
     """places.json with the limits of its age. api.NoResults when there is none."""
-    try:
-        data = json.loads((folder / FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise api.NoResults("no_places") from None
-    return with_age(data, now)
+    return with_age(PlacesFile(folder).get(), now)
 
 
 def with_age(data: Mapping, now: datetime) -> dict:

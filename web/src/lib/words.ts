@@ -1,6 +1,6 @@
 // The words of the page, from the numbers of the server. Nothing here decides a
 // pick: rules.py on the server does.
-import type { Call, Center, Report, Results, Row, Summary } from "./api.ts";
+import type { Call, Center, Credit, Report, Results, Row, Summary } from "./api.ts";
 
 export const CENTER_NAMES: Record<Center, { short: string; long: string }> = {
   ecmwf: { short: "Europe", long: "European center (ECMWF)" },
@@ -162,15 +162,44 @@ export function most(rows: Row[]): number | null {
   return all.length ? Math.max(...all) : null;
 }
 
+const fresh = (summary: Summary | null | undefined, now: number): summary is Summary =>
+  !!summary?.good_until && now < Date.parse(summary.good_until);
+
+/** A rating is shown only with all of its credit. */
+export function whole(credit: Partial<Credit> | null | undefined): credit is Credit {
+  if (!credit?.url?.startsWith("https://")) return false;
+  const { center, rating, issued_at, valid_from, valid_to, line } = credit;
+  return [center, rating, issued_at, valid_from, valid_to, line].every(Boolean);
+}
+type Item = Summary["items"][number];
+const danger = (item: Item) => item.credit !== null || item.kind === "published_danger";
+// Our own sentence about a rating also has to say that it is ours.
+const credited = (item: Item) => !danger(item) || (whole(item.credit) && !!item.credit.ours);
+
 /**
- * The sentences that the page may show now. After good_until a fact is too old. A
- * sentence with the data of an avalanche center needs a credit line, and this page
- * has none, so it stays out. So does one without a link to its source.
+ * The sentences that the page may show now. After good_until a fact is too old. One
+ * without a link to its source stays out.
  */
-export function summaryItems(summary: Summary | null | undefined, now: number): Summary["items"] {
-  if (!summary?.good_until || !(now < Date.parse(summary.good_until))) return [];
+export function summaryItems(summary: Summary | null | undefined, now: number): Item[] {
+  if (!fresh(summary, now)) return [];
   return summary.items
-    .filter((item) => item.credit === null && item.kind !== "published_danger")
+    .filter(credited)
     .map((item) => ({ ...item, sources: item.sources.filter((s) => s.url.startsWith("https://")) }))
     .filter((item) => item.sources.length > 0);
+}
+
+export type Rating = { places: string[]; zone: string | null; band: string | null; credit: Credit };
+/**
+ * The published ratings that no sentence shows, and how many the page has to leave out
+ * because their credit is not complete. The page says that number.
+ */
+export function summaryRatings(
+  summary: Summary | null | undefined,
+  now: number,
+): { list: Rating[]; missing: number } {
+  if (!fresh(summary, now)) return { list: [], missing: 0 };
+  const all = summary.ratings_not_shown ?? [];
+  const list = all.flatMap((r) => (whole(r.credit) ? [{ ...r, credit: r.credit }] : []));
+  const shown = summaryItems(summary, now).filter(danger).length;
+  return { list, missing: all.length - list.length + summary.items.filter(danger).length - shown };
 }

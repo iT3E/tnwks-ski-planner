@@ -19,8 +19,9 @@ from pathlib import Path
 
 from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, example
 from playwright.sync_api import expect, sync_playwright
-from test_web import CLOSURES, DRY, SNOWY
+from test_web import CLOSURES, DRY, PLACES, SNOWY
 
+from ski_planner import place_page
 from ski_planner.web import api, server
 
 PHONE = {
@@ -49,6 +50,10 @@ SHEETS = {
         "next-why",
         "next-source",
         "next-change",
+        "next-places",
+        "next-route",
+        "next-ratings",
+        "next-both",
     ],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": [
@@ -78,7 +83,12 @@ class NextPage(unittest.TestCase):
         cls.file = Path(folder.name) / "results.json"
         cls.file.write_text(example())
         cls.server = server.Server(
-            ("127.0.0.1", 0), api.Results(Path(folder.name)), StubRouter(), CLOSURES, ASSETS
+            ("127.0.0.1", 0),
+            api.Results(Path(folder.name)),
+            StubRouter(),
+            CLOSURES,
+            ASSETS,
+            places=place_page.PlacesFile(Path(folder.name)),
         )
         cls.at = f"http://127.0.0.1:{cls.server.server_address[1]}"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -256,6 +266,16 @@ class NextPage(unittest.TestCase):
         self.assertLessEqual(wide, 390, "the page scrolls to the side")
         part.get_by_role("button", name=re.compile("White Pass.*Open")).click()
         expect(page.get_by_role("heading", level=1)).to_have_text("White Pass")
+        # From the chart to what stands behind the resort, and back to the pick.
+        why = page.get_by_role("region", name="Why White Pass")
+        why.get_by_role("button", name="of new snow by 7 AM").click()
+        expect(why.get_by_text("Middle", exact=False).first).to_be_visible()
+        why.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
+        self.shot(page, "next-both")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        page.go_back()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
+        expect(page.get_by_role("region", name="Why Crystal Mountain")).to_be_visible()
         self.clean(["CONTEXT_LOST"])
 
     def test_2d_the_summary(self):
@@ -355,6 +375,118 @@ class NextPage(unittest.TestCase):
         self.shot(page, "next-change")
         for button in why.get_by_role("button").all():
             self.assertGreaterEqual(button.bounding_box()["height"], 44)
+        self.clean()
+
+    def test_3c_the_backcountry_places(self):
+        """Weather only, in the order of the list. With no list there is no entry."""
+        page = self.open(query="?detail=flat")
+        self.day(page, SNOWY)
+        entry = page.get_by_role("button", name="Backcountry weather")
+        expect(page.get_by_role("region", name="All resorts")).to_be_visible()
+        expect(entry).to_have_count(0)
+        self.clean()
+        sample = json.loads(PLACES.read_text())
+        sample["run_at"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        file = self.file.with_name("places.json")
+        self.addCleanup(file.unlink)
+        file.write_text(json.dumps(sample))
+        page = self.open(query="?detail=flat")
+        entry = page.get_by_role("button", name="Backcountry weather")
+        entry.click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Backcountry weather")
+        expect(page.get_by_text(sample["call"])).to_be_visible()
+        cards = page.get_by_role("article")
+        names = [p["name"] for p in sample["places"]]
+        self.assertEqual(cards.evaluate_all("a => a.map(e => e.ariaLabel)"), names)
+        for place in sample["places"]:
+            card = page.get_by_role("article", name=place["name"])
+            expect(card.get_by_text(place["avalanche_text"], exact=True)).to_be_visible()
+            if center := place["avalanche_center"]:
+                link = card.get_by_role("link", name=center["name"])
+                expect(link).to_have_attribute("href", center["url"])
+        self.shot(page, "next-places")
+        card = page.get_by_role("article", name="Mount St. Helens")
+        route = card.get_by_role("button", name=re.compile("drive,")).first
+        route.click()
+        expect(card.get_by_text("Hazards that the sources name")).to_be_visible()
+        card.get_by_role("button", name=re.compile("^Sources: .* confidence$")).click()
+        card.evaluate("e => e.scrollIntoView({block: 'start'})")
+        self.shot(page, "next-route")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        page.go_back()
+        expect(entry).to_be_visible()
+        self.clean()
+
+    def test_3d_each_published_rating_has_its_credit(self):
+        """Made up: no center, no zone and no rating here exists."""
+
+        def credit(rating):
+            line = f"Source: Example Avalanche Center. Published rating: {rating}. Issued 6:00 PM."
+            return {
+                "center": "Example Avalanche Center",
+                "rating": rating,
+                "issued_at": "2027-01-05T02:00:00Z",
+                "valid_from": "2027-01-05T02:00:00Z",
+                "valid_to": "2027-01-06T02:00:00Z",
+                "url": "https://example.org/forecast",
+                "line": line,
+            }
+
+        def sentence(text, credit):
+            url = "https://example.org/forecast"
+            source = {"name": "Example Avalanche Center", "place": "p-1", "url": url}
+            kind = {"kind": "published_danger", "conflict": False}
+            return kind | {"text": text, "sources": [source], "credit": credit}
+
+        listed = True
+
+        def made_up(route):
+            data = route.fetch().json()
+            row = {"places": [], "band": "above the trees"}
+            for day in data["days"]:
+                day["summary"]["good_until"] = "2099-01-01T00:00:00Z"
+                day["summary"]["items"] = [
+                    sentence("Sentence one.", credit("Example rating C") | {"ours": "It is ours."}),
+                    sentence("Sentence two.", credit("Example rating D") | {"ours": ""}),
+                    sentence("Sentence three.", None),
+                ]
+                if not listed:
+                    day["summary"].pop("ratings_not_shown", None)
+                    continue
+                day["summary"]["ratings_not_shown"] = [
+                    row | {"zone": "Example Zone 1", "credit": credit("Example rating A")},
+                    row | {"zone": "Example Zone 2", "credit": credit("Example rating B")},
+                    row | {"zone": "Example Zone 3", "credit": credit("X") | {"line": ""}},
+                ]
+            route.fulfill(json=data)
+
+        page = self.open(query="?detail=flat", before=lambda p: p.route("**/api/results", made_up))
+        self.day(page, SNOWY)
+        part = page.get_by_role("region", name="Automatic summary")
+        for rating in "ABC":
+            line = part.get_by_text(credit(f"Example rating {rating}")["line"])
+            expect(line).to_be_visible()
+        links = part.get_by_role("link", name="Read the forecast of Example Avalanche Center")
+        expect(links).to_have_count(3)
+        expect(part.get_by_text("Sentence one.")).to_be_visible()
+        expect(part.get_by_text("It is ours.")).to_be_visible()
+        expect(part.get_by_text(re.compile("Sentence (two|three)|rating D"))).to_have_count(0)
+        expect(part.get_by_text("Example Zone 3")).to_have_count(0)
+        expect(part.get_by_text("3 published ratings are not shown")).to_be_visible()
+        part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
+        self.shot(page, "next-ratings")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        self.clean()
+        # A server that does not know the list yet.
+        listed = False
+        page = self.open(query="?detail=flat", before=lambda p: p.route("**/api/results", made_up))
+        self.day(page, SNOWY)
+        part = page.get_by_role("region", name="Automatic summary")
+        expect(part.get_by_text("Sentence one.")).to_be_visible()
+        expect(part.get_by_text(re.compile("Sentence (two|three)|rating D"))).to_have_count(0)
+        expect(part.get_by_text("2 published ratings are not shown")).to_be_visible()
         self.clean()
 
     def test_4_loading_and_errors(self):

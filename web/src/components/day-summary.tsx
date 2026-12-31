@@ -1,7 +1,7 @@
 import { ChevronDown, Split } from "lucide-react";
 import { useState } from "react";
 import type { Summary } from "@/lib/api";
-import { summaryItems } from "@/lib/words";
+import { type Rating, summaryItems, summaryRatings } from "@/lib/words";
 import { cn } from "@/lib/utils";
 
 type Item = Summary["items"][number];
@@ -28,7 +28,8 @@ export function DaySummary(props: {
 }) {
   const { summary, names, now } = props;
   const items = summaryItems(summary, now);
-  if (!summary || !items.length) return null;
+  const { list: ratings, missing } = summaryRatings(summary, now);
+  if (!summary || !(items.length || ratings.length || missing)) return null;
   const more = summary.more_conflicts;
   return (
     <section aria-labelledby="summary-head" className="border-t pt-4">
@@ -46,7 +47,57 @@ export function DaySummary(props: {
           resort to compare its numbers.
         </p>
       )}
+      {(ratings.length > 0 || missing > 0) && (
+        <div className="mt-3 grid gap-2">
+          <h3 className="text-[13px] font-bold">Published avalanche ratings</h3>
+          {ratings.length > 0 && (
+            <ul className="grid gap-2">
+              {ratings.map((r) => (
+                <OtherRating key={[r.zone, r.band, r.credit.line].join()} rating={r} names={names} />
+              ))}
+            </ul>
+          )}
+          {missing > 0 && (
+            <p className="text-[13px] leading-snug">
+              {missing === 1 ? "1 published rating is" : missing + " published ratings are"} not
+              shown, because the credit is not complete. Read the forecast of the avalanche center.
+            </p>
+          )}
+        </div>
+      )}
     </section>
+  );
+}
+
+/** The line of the server and the link, always in sight. No color judges a rating. */
+function CreditLine({ credit }: { credit: Rating["credit"] }) {
+  return (
+    <div className="text-[13px] leading-snug">
+      <p>{credit.line}</p>
+      {credit.ours && <p className="mt-1">{credit.ours}</p>}
+      <a
+        href={credit.url}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex min-h-11 items-center font-semibold text-blue underline underline-offset-2"
+      >
+        Read the forecast of {credit.center}
+      </a>
+    </div>
+  );
+}
+
+function OtherRating({ rating, names }: { rating: Rating; names: Record<string, string> }) {
+  const places = rating.places.flatMap((id) => names[id] ?? []);
+  const where = [rating.zone, rating.band, ...places].filter(Boolean).join(", ");
+  return (
+    <li className="rounded-xl bg-muted px-3.5 pt-2.5">
+      <p className="text-[15px] font-semibold">
+        {where && where + ": "}
+        {rating.credit.rating}
+      </p>
+      <CreditLine credit={rating.credit} />
+    </li>
   );
 }
 
@@ -64,6 +115,11 @@ function Sentence({ item, names }: { item: Item; names: Record<string, string> }
         </span>
       )}
       <p className="text-[15px] leading-snug">{item.text}</p>
+      {item.credit && (
+        <div className="mt-2 rounded-xl bg-muted px-3.5 pt-2.5">
+          <CreditLine credit={item.credit} />
+        </div>
+      )}
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-[13px] text-muted-foreground">
         {!open && (
           <p>

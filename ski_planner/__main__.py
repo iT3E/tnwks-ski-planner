@@ -20,7 +20,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from . import commands, config, place_weather, poc, register, reports
+from . import commands, config, place_page, place_weather, poc, register, reports
 from .fetch import Fetcher, Once
 from .router import Router
 from .web import api, preview, server, stored
@@ -169,7 +169,7 @@ def stored_results(uri: str) -> stored.StoredResults:
 
 
 def stored_places(uri: str) -> stored.StoredPlaces:
-    """For the route of the places, with place_page.with_age. No route yet."""
+    """For the route of the places, with place_page.with_age."""
 
     def read(have: str | None):
         from . import postgres
@@ -198,14 +198,18 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
         Router(settings.router_url, settings.depart),
         places.closures,
         settings.assets_dir,
+        places=stored_places(settings.database_uri)
+        if settings.database_uri
+        else place_page.PlacesFile(settings.results_dir),
     )
 
 
 def run_serve(settings: config.Config) -> int:
     made = make_server(settings, ("", settings.port))
-    if isinstance(made.results, stored.StoredResults):
-        never = threading.Event()  # a daemon: it ends with the server
-        threading.Thread(target=made.results.keep_fresh, args=(never,), daemon=True).start()
+    never = threading.Event()  # the threads are daemons: they end with the server
+    for source in (made.results, made.places):
+        if isinstance(source, stored.StoredResults):
+            threading.Thread(target=source.keep_fresh, args=(never,), daemon=True).start()
     return server.run(made)
 
 
