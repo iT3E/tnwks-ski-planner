@@ -73,7 +73,8 @@ class MemoryStore:
         return [f for f in self.facts.values() if f.station_id and f.source_time >= since]
 
     def people(self):
-        return list(self.the_people)
+        real = [p for p in self.the_people if not p.reference]
+        return real or list(self.the_people)
 
     def drives(self, ski_day):
         return [d for d in self.the_drives.values() if d.ski_day == ski_day]
@@ -90,8 +91,15 @@ class MemoryStore:
         self.publications.append((new.ski_day, new.id, new.decided_at))
         return True
 
-    def call_before(self, ski_day, cutoff):
+    def call_before(self, ski_day, cutoff, complete_since=None):
         found = [p for p in self.publications if p[0] == ski_day and p[2] < cutoff]
+        if complete_since:
+            calls = {id: self.calls[id] for _, id, _ in found}
+            found = [
+                p
+                for p in found
+                if p[2] >= complete_since and calls[p[1]].reference and calls[p[1]].choices
+            ]
         if not found:
             return None
         new = self.calls[max(found, key=lambda p: p[2])[1]]
@@ -101,6 +109,7 @@ class MemoryStore:
             choices=dict(new.choices),
             medians={r.id: float(r.median_in) for r in new.call.rows if r.median_in is not None},
             raw_votes={(v.center, v.resort_id): v.raw_cm for v in new.votes if v.center in CENTERS},
+            reference=new.reference,
         )
 
     def save_scores(self, call, scores, stations, at):
