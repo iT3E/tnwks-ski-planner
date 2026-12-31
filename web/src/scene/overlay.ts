@@ -83,6 +83,8 @@ export class Overlay {
         const x = Math.max(6, Math.min(camera.width - width - 6, px));
         const y = py;
         if (y < this.top || y + ROW > camera.height - this.bottom) continue;
+        const { wide, high } = this.corner;
+        if (x + width > camera.width - wide && y + ROW > camera.height - high) continue;
         const free = this.labels.every(
           (l) => x > l.x + l.width + 3 || x + width + 3 < l.x || y > l.y + ROW + 2 || y + ROW + 2 < l.y,
         );
@@ -108,6 +110,9 @@ export class Overlay {
   /** Room for the bars that lie over the picture, in CSS pixels. */
   top = 82;
   bottom = 84;
+  /** The hint stands on the legend, and the zoom buttons in the right corner. */
+  hint = 128;
+  corner = { wide: 62, high: 174 };
 
   draw(time: number, chosen: number, pixels: number, faded: boolean): void {
     const { canvas } = this;

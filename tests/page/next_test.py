@@ -24,6 +24,7 @@ from test_web import CLOSURES, DRY, PLACES, SNOWY
 from ski_planner import place_page
 from ski_planner.web import api, server
 
+ROOT = Path(__file__).resolve().parents[2]
 PHONE = {
     "viewport": {"width": 390, "height": 844},
     "device_scale_factor": 3,
@@ -68,6 +69,21 @@ SHEETS = {
     ],
     "next-full": ["next-below", "next-resorts", "next-opened", "next-list", "next-end"],
 }
+MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
+SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
+SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
+# Seen from behind and low, and from far away: no angle shows a cut side of the land.
+EDGES = (
+    "crystal-mountain",
+    "timberline",
+    "white-pass",
+    "willamette-pass",
+    "summit-at-snoqualmie",
+    "stevens-pass",
+)
+for view in ("turned", "out"):
+    SHEETS["next-moves"] += [f"map-{name}-{view}" for name in EDGES]
+    SHEETS["next-faults"] += [f"desk-{name}-{view}" for name in EDGES]
 NO_NAME = """const real = WebGL2RenderingContext.prototype.getParameter;
 WebGL2RenderingContext.prototype.getParameter = function (name) {
   return name === 0x9246 ? "Test chip" : real.call(this, name);
@@ -105,24 +121,22 @@ class NextPage(unittest.TestCase):
 
     @classmethod
     def sheets(cls):
-        """Four pictures side by side, to look at them faster."""
+        """Pictures side by side in rows, to look at them faster."""
         page = cls.browser.new_page(
-            viewport={"width": 1590, "height": 844}, device_scale_factor=1.5
+            viewport={"width": 1990, "height": 844}, device_scale_factor=1.5
         )
         for name, parts in SHEETS.items():
-            page.set_viewport_size({"width": 400 * len(parts) - 10, "height": 844})
             files = [SHOTS / f"{part}.jpg" for part in parts]
             tags = "".join(
-                '<img style="width:390px;height:844px" src="data:image/jpeg;base64,'
-                + base64.b64encode(f.read_bytes()).decode()
-                + '">'
+                f'<img style="width:{656 if f.stem.startswith("desk-") else 390}px" '
+                'src="data:image/jpeg;base64,' + base64.b64encode(f.read_bytes()).decode() + '">'
                 for f in files
                 if f.is_file()
             )
             page.set_content(
-                f'<body style="margin:0;display:flex;gap:10px;background:#777">{tags}</body>'
+                f'<body style="margin:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;background:#777">{tags}</body>'
             )
-            page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=84)
+            page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=84, full_page=True)
 
     def open(self, size=PHONE, starts=STARTS[:1], query="?detail=medium", before=None, still=True):
         context = self.browser.new_context(
@@ -151,9 +165,9 @@ class NextPage(unittest.TestCase):
         index = [d["date"] for d in json.loads(self.file.read_text())["days"]].index(date)
         page.get_by_role("radio").nth(index).click()
 
-    def shot(self, page, name):
+    def shot(self, page, name, clip=None):
         page.wait_for_timeout(500)
-        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86)
+        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86, clip=clip)
 
     def clean(self, faults=()):
         self.assertEqual(self.outside, [], "the page asked a third party")
@@ -184,11 +198,11 @@ class NextPage(unittest.TestCase):
         # One picture of the whole page is too tall for a browser to open.
         page.evaluate("scrollTo(0, 480)")
         self.shot(page, "next-below")
-        page.get_by_role("button", name="141 runs and 11 lifts").click()
+        page.get_by_role("button", name="142 runs and 11 lifts").click()
         expect(page.get_by_text("5 short connectors with no name")).to_have_count(1)
         expect(page.get_by_text("1 open bowl with no name")).to_have_count(1)
         expect(page.get_by_text("Run with no name")).to_have_count(0)
-        page.get_by_role("button", name="141 runs and 11 lifts").evaluate(
+        page.get_by_role("button", name="142 runs and 11 lifts").evaluate(
             "(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)"
         )
         self.shot(page, "next-list")
@@ -444,7 +458,7 @@ class NextPage(unittest.TestCase):
 
         def made_up(route):
             data = route.fetch().json()
-            row = {"places": [], "band": "above the trees"}
+            row = {"places": [], "band": "above_treeline"}
             for day in data["days"]:
                 day["summary"]["good_until"] = "2099-01-01T00:00:00Z"
                 day["summary"]["items"] = [
@@ -457,7 +471,12 @@ class NextPage(unittest.TestCase):
                     continue
                 day["summary"]["ratings_not_shown"] = [
                     row | {"zone": "Example Zone 1", "credit": credit("Example rating A")},
-                    row | {"zone": "Example Zone 2", "credit": credit("Example rating B")},
+                    row
+                    | {
+                        "zone": "Example Zone 2",
+                        "band": "example_band",
+                        "credit": credit("Example rating B"),
+                    },
                     row | {"zone": "Example Zone 3", "credit": credit("X") | {"line": ""}},
                 ]
             route.fulfill(json=data)
@@ -473,6 +492,9 @@ class NextPage(unittest.TestCase):
         expect(part.get_by_text("Sentence one.")).to_be_visible()
         expect(part.get_by_text("It is ours.")).to_be_visible()
         expect(part.get_by_text(re.compile("Sentence (two|three)|rating D"))).to_have_count(0)
+        expect(part.get_by_text("Example Zone 1, above treeline: ")).to_be_visible()
+        # A height that the page does not know is shown as it came.
+        expect(part.get_by_text("Example Zone 2, example_band: ")).to_be_visible()
         expect(part.get_by_text("Example Zone 3")).to_have_count(0)
         expect(part.get_by_text("3 published ratings are not shown")).to_be_visible()
         part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
@@ -653,6 +675,97 @@ class NextPage(unittest.TestCase):
         )
         print(json.dumps(numbers, indent=1))
         self.assertLess(numbers["sent_total"], 900_000)
+
+    def test_9_every_map(self):
+        """Each map on the phone and on the desk, with its size and its frame time."""
+        numbers["maps"] = {}
+        for name in MAPS:
+            copy = json.loads((ROOT / f"mountains/{name}.osm.json").read_text())
+            label = f"{len(copy['runs'])} runs and {len(copy['lifts'])} lifts"
+            for kind, size in (("map", PHONE), ("desk", DESK | {"device_scale_factor": 1})):
+                with self.subTest(name, kind=kind):
+                    sent = []
+                    page = self.open(
+                        size=size,
+                        query=f"?detail=medium#resort={name}",
+                        before=lambda p, sent=sent: p.on("requestfinished", sent.append),
+                    )
+                    page.wait_for_selector(DRAWN, timeout=240_000)
+                    self.shot(page, f"{kind}-{name}")
+                    expect(page.get_by_role("button", name=label)).to_have_count(1)
+                    if kind == "map":
+                        numbers["maps"][name] = self.turn(page) | {
+                            "sent": sum(
+                                r.sizes()["responseBodySize"]
+                                for r in sent
+                                if f"/mountains/{name}" in r.url
+                            )
+                        }
+                    if name in EDGES:
+                        self.edges(page, f"{kind}-{name}")
+                    self.clean()
+                    page.context.close()
+        print(json.dumps(numbers["maps"], indent=1))
+
+    def edges(self, page, name):
+        """The other side of the mountain from the lowest angle, and all of it from far away."""
+        for view, keys in (
+            ("turned", ["0"] + ["ArrowRight"] * 18 + ["ArrowDown"] * 12),
+            ("out", ["0"] + ["ArrowRight"] * 5 + ["-"] * 4),
+        ):
+            page.evaluate(
+                """(keys) => {
+                  const map = [...document.querySelectorAll("[data-map] canvas")].at(-1);
+                  for (const key of keys)
+                    map.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+                }""",
+                keys,
+            )
+            page.wait_for_timeout(2500)
+            # Only the map on the phone: the browser takes no sheet over 8192 pixels.
+            phone = name.startswith("map-")
+            clip = page.locator("[data-map]").bounding_box() if phone else None
+            self.shot(page, f"{name}-{view}", clip)
+
+    def turn(self, page):
+        """Turn the map a step in each frame and take the middle time of a frame.
+
+        The test takes the time itself. The page drops a gap of more than a second
+        after a rest, as if the tab was hidden, and a large map in software is that slow.
+        A frame can come before the one of before is drawn, so the test reads a pixel:
+        that waits until the drawing is done.
+        """
+        times = page.evaluate(
+            """async () => {
+              const all = [...document.querySelectorAll("[data-map] canvas")];
+              const [map, gl] = [all.at(-1), all[0].getContext("webgl2")];
+              const next = async () => {
+                await new Promise(requestAnimationFrame);
+                gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+                return performance.now();
+              };
+              const times = [];
+              let last = await next();
+              for (let k = 0; k < 12; k++) {
+                map.dispatchEvent(
+                  new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+                );
+                const now = await next();
+                times.push(now - last);
+                last = now;
+              }
+              return times;
+            }"""
+        )
+        expect(page.get_by_role("button", name="Back to the first view")).to_be_visible()
+        # The first frames still hold work from before the turn.
+        times = sorted(times[3:])
+        data = page.evaluate("({...document.querySelector('[data-map] canvas').dataset})")
+        data.pop("frameMs", None)
+        return data | {
+            "frame_ms": round(times[len(times) // 2], 1),
+            "slowest_ms": round(times[-1], 1),
+        }
 
 
 if __name__ == "__main__":
