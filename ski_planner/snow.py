@@ -18,7 +18,9 @@ SNOW_CM_PER_MM = 1.0
 # error at the station, with a factor between 0.5 and 2.
 # It is off for the call and the score. The page does not have it yet, and the
 # stored pick must be the pick that the page shows. The errors are stored, so
-# the factors can be computed later. Set this to True together with the page.
+# the factors can be computed later. Set this to True together with the page, and
+# raise RULES_VERSION in the same change. Without that, score_summary mixes
+# scores with the factor and scores without it.
 CORRECTION_ON = False
 CORRECTION_AFTER_DAYS = 30
 CORRECTION_MIN = 0.5

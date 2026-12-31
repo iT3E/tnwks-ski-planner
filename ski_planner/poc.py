@@ -90,14 +90,13 @@ def read_stations(fetcher: Fetcher, register: Register, now: datetime) -> dict[s
 
 def report_fields(found: Mapping[str, Fact], day: date, now: datetime) -> dict:
     """What a resort says, for one ski day. Of an old report only the time
-    stays: its numbers and its status are not known any more."""
+    stays: its numbers and its status are not known any more. A count of zero
+    has its own limit of age, in reports.none_open."""
     if not found:
         return {}
     at = reports.report_time(found)
     old = rules.report_is_old(at, now)
-    # A zero with no time stays, because a person must see it before the drive.
-    # A zero with a time that is too old does not.
-    zero = None if old and at is not None else reports.none_open(found)
+    zero = reports.none_open(day, found, now)
 
     def value(kind: str) -> float | None:
         return None if old or kind not in found else found[kind].value

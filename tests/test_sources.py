@@ -433,6 +433,30 @@ class Reports(unittest.TestCase):
                 self.assertEqual((fields["none_open"], fields["none_open_time"]), ("lifts", None))
                 self.assertEqual(fields["new_24h_cm"], 7.62)
 
+    def test_new_lifts_beside_an_old_snow_report(self):
+        """The snow report is 25 hours old, and we read the lifts just now."""
+        now = datetime(2026, 12, 31, 16, 30, tzinfo=UTC)
+        fields = self.fields(self.read("mt-bachelor", self.snow, self.night, now=now), now)
+        self.assertEqual((fields["none_open"], fields["none_open_time"]), ("lifts", None))
+        self.assertEqual((fields["open_status"], fields["new_24h_cm"]), ("not_known", None))
+
+    def test_a_zero_with_no_time_is_as_old_as_our_read(self):
+        found = self.read("mt-bachelor", self.snow, self.night)
+        limit = NOW + timedelta(hours=24)
+        self.assertEqual(self.fields(found, limit)["none_open"], "lifts")
+        self.assertIsNone(self.fields(found, limit + timedelta(seconds=1))["none_open"])
+
+    def test_a_zero_is_for_the_next_ski_day_only(self):
+        trails = self.page.replace("<td>48</td>", "<td>0</td>")
+        for found in (
+            self.read("mt-bachelor", self.snow, self.night),
+            self.read("mt-spokane", trails),
+        ):
+            first, second = skiday.days_to_call(NOW)[:2]
+            self.assertIsNotNone(self.fields(found, day=first)["none_open"])
+            later = self.fields(found, day=second)
+            self.assertEqual((later["none_open"], later["none_open_time"]), (None, None))
+
     def test_zero_trails_have_the_time_of_the_report(self):
         page = self.page.replace("<td>48</td>", "<td>0</td>")
         fields = self.fields(self.read("mt-spokane", page))

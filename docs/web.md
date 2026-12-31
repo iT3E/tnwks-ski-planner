@@ -63,7 +63,7 @@ Each row of a resort on a day:
 | `report.fields.new_24h_in`, `new_48h_in`, `new_72h_in` | New snow, as the resort says |
 | `report.fields.base_in`, `top_in` | Depth of the snow at the base and at the top |
 | `report.fields.lifts_open`, `trails_open` | Open lifts and trails |
-| `report.fields.none_open`, `none_open_time` | `lifts` or `trails` when the report counts zero of them, else `null`, and the time of that count or `null`. The resort stays in the call, so show it: "Report: 0 lifts running, as of Thu 6:00 AM. Check before you go." With no time, say that the resort gives none, and never show `read_at` in its place. Do not show it when `report.fields.time` is there and too old |
+| `report.fields.none_open`, `none_open_time` | `lifts` or `trails` when the report counts zero of them, else `null`, and the time of that count or `null`. The resort stays in the call, so show it: "Report: 0 lifts running, as of Thu 6:00 AM. Check before you go." With no time, say that the resort gives none, and never show `read_at` in its place. It is there for the next ski day only. Do not show it when `none_open_time` is older than `report_old_after_hours`, or `read_at` when there is no `none_open_time`. The age of `report.fields.time` does not count: the lifts of Mt. Bachelor can be new beside an old snow report |
 
 ## POST /api/call
 
