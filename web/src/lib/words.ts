@@ -242,8 +242,9 @@ const creditOut = (credit: Credit | null, now: number, day?: string) =>
 const possibly = (row: NotUsable) => row.may_be_high !== false;
 const rowOut = (row: NotUsable, now: number, day?: string) =>
   outOfTerm(row.source, now, day, !possibly(row));
+/** Every published word that is not surely under High belongs to the top. */
 const top = (credit: Partial<Credit> | null | undefined) =>
-  whole(credit) && soundsHigh(credit.rating);
+  whole(credit) && !surelyBelow(credit.rating);
 
 /**
  * The sentences that the page may show now. After good_until a fact is too old. One
@@ -337,8 +338,43 @@ export function hasTop(summary: Summary | null | undefined): boolean {
     (summary.ratings_not_shown ?? []).some((row) => top(row.credit))
   );
 }
-/** Ratings that say the same of more than one spot. */
-export type Held = Omit<NotUsable, "places" | "zone" | "band"> & { key: string; where: string[] };
+/** The places of a box that have the same source. */
+export interface HeldPart {
+  key: string;
+  where: string[];
+  source: NotUsable["source"];
+  /** That the forecast is not out yet, when it is not so for the whole box. */
+  notOut: string | null;
+}
+/** One box: ratings that say the same of more than one spot. */
+export type Held = Pick<NotUsable, "text" | "call" | "reasons" | "official_forecast" | "may_be_high"> & {
+  key: string;
+  /** All places of the parts. */
+  where: string[];
+  parts: HeldPart[];
+  notOut: string | null;
+};
+/** Only a clear "true" of the server says it. All else says nothing. */
+function notOutText(row: NotUsable): string | null {
+  if (!possibly(row) || row.not_out !== true) return null;
+  const center = typeof row.center === "string" && row.center.trim();
+  return center
+    ? "The forecast of " + center + " for this day is not out yet."
+    : "The center's forecast for this day is not out yet.";
+}
+/**
+ * Ratings that may be High are one box when the warning, the call, the reasons and the link
+ * are the same. Each source stays beside its own places. The others are one box only when
+ * they are the same in everything.
+ */
+function heldKey(row: NotUsable): string {
+  const { places: _p, zone: _z, band: _b, reasons, may_be_high: _m, ...rest } = row;
+  const why = [...new Set((reasons ?? []).map((r) => JSON.stringify([r.code, r.text])))].sort();
+  const { text, call, official_forecast: link } = row;
+  return possibly(row)
+    ? JSON.stringify([true, text ?? null, call ?? null, link ?? null, why])
+    : JSON.stringify([false, rest, why]);
+}
 /** The ratings that may not show: first those that may be High, then the others. */
 export function summaryHeld(
   summary: Summary | null | undefined,
@@ -349,21 +385,34 @@ export function summaryHeld(
   const found = new Map<string, Held>();
   for (const row of (holds(summary, now) && summary.ratings_not_usable) || []) {
     if (rowOut(row, now, day)) continue;
-    const { places: _p, zone: _z, band: _b, reasons, may_be_high: _m, ...rest } = row;
-    // Both at the end, so that a row without one of them has the same key as an equal row.
-    const same = { ...rest, reasons: reasons ?? [], may_be_high: possibly(row) };
-    const key = JSON.stringify(same);
+    const key = heldKey(row);
     const held = found.get(key) ?? {
-      ...same,
-      official_forecast: secure(row.official_forecast) ? row.official_forecast : null,
       key,
+      text: row.text,
+      call: row.call,
+      reasons: row.reasons ?? [],
+      official_forecast: secure(row.official_forecast) ? row.official_forecast : null,
+      may_be_high: possibly(row),
       where: [],
+      parts: [],
+      notOut: null,
     };
+    found.set(key, held);
     const where = heldWhere(row, names);
     if (!held.where.includes(where)) held.where.push(where);
-    found.set(key, held);
+    const source = row.source ?? null;
+    const notOut = notOutText(row);
+    const partKey = JSON.stringify([source, notOut]);
+    let part = held.parts.find((p) => p.key === partKey);
+    if (!part) held.parts.push((part = { key: partKey, where: [], source, notOut }));
+    if (!part.where.includes(where)) part.where.push(where);
   }
-  const all = [...found.values()];
+  const all = [...found.values()].map((held) => {
+    // Once for the box when it is so for each place, or else only beside those places.
+    const notOut = held.parts[0]?.notOut;
+    if (!notOut || held.parts.some((p) => p.notOut !== notOut)) return held;
+    return { ...held, notOut, parts: held.parts.map((p) => ({ ...p, notOut: null })) };
+  });
   return {
     high: all.filter((h) => h.may_be_high),
     other: fresh(summary, now) ? all.filter((h) => !h.may_be_high) : [],
@@ -418,7 +467,7 @@ export function summaryRatings(
   };
 }
 
-/** A published rating of High or Extreme, with our sentence about it when there is one. */
+/** A published rating that is not surely under High, with our sentence about it when there is one. */
 export interface Published {
   key: string;
   text: string | null;
@@ -461,7 +510,8 @@ export function summaryPublished(
     if (!one.where.includes(where)) one.where.push(where);
     found.set(key, one);
   }
-  const first = (p: Published) => (/extreme|5/i.test(p.credit.rating) ? 0 : 1);
+  const first = ({ credit: { rating } }: Published) =>
+    /extreme|5/i.test(rating) ? 0 : soundsHigh(rating) ? 1 : 2;
   return [...found.values()].sort((a, b) => first(a) - first(b));
 }
 

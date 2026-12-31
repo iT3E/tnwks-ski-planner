@@ -32,12 +32,16 @@ Some things stand at the top of the column, above the pick, and at the top of th
 backcountry screen for the day that is chosen there. They are not a second time in the
 summary, and the two kinds have their own head:
 
-- **Published**: a rating of High or Extreme that counts, with the line and the link of its
-  credit, and our sentence when there is one. The page reads this from `credit.rating` in
-  the same way as `sounds_high` in `backcountry/danger.py`.
+- **Published**: a rating that counts and is not surely below High, with the line and the
+  link of its credit, and our sentence when there is one. High and Extreme are read from
+  `credit.rating` in the same way as `sounds_high` in `backcountry/danger.py`. A word that
+  the page does not know is here too.
 - **Not clear**: a row of `ratings_not_usable` that may be High, with the texts of the
   server: the warning, "No call today", the reasons, and the link to the official forecast.
-  The page never says the rating there.
+  The page never says the rating there. Rows of the day with the same warning, call, reasons
+  and link are one box that names every place, with each source beside its own places. When
+  `not_out` is `true`, the box also says that the forecast of the center for this day is not
+  out yet, only for the places where it is so.
 
 The other rows of `ratings_not_usable` are below the sentences, without a tap. Rows that
 are the same in everything are one row with all of their places. A rating with no place says

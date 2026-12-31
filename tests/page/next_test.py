@@ -48,6 +48,12 @@ TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio
   .filter(([, w, h]) => w < 43.5 || h < 43.5)"""
 SHEETS = {
     "next-states": [
+        "next-one-box",
+        "next-one-box-all",
+        "next-not-out",
+        "next-not-out-all",
+        "desk-one-box",
+        "desk-not-out",
         "next-starts",
         "next-later",
         "next-places-mixed",
@@ -549,20 +555,22 @@ class NextPage(unittest.TestCase):
             for day in data["days"]:
                 day["summary"]["good_until"] = "2099-01-01T00:00:00Z"
                 day["summary"]["items"] = [
-                    sentence("Sentence one.", credit("Example rating C") | {"ours": "It is ours."}),
-                    sentence("Sentence two.", credit("Example rating D") | {"ours": ""}),
+                    sentence(
+                        "Sentence one.", credit("Example rating Low C") | {"ours": "It is ours."}
+                    ),
+                    sentence("Sentence two.", credit("Example rating Low D") | {"ours": ""}),
                     sentence("Sentence three.", None),
                 ]
                 if not listed:
                     day["summary"].pop("ratings_not_shown", None)
                     continue
                 day["summary"]["ratings_not_shown"] = [
-                    row | {"zone": "Example Zone 1", "credit": credit("Example rating A")},
+                    row | {"zone": "Example Zone 1", "credit": credit("Example rating Low A")},
                     row
                     | {
                         "zone": "Example Zone 2",
                         "band": "example_band",
-                        "credit": credit("Example rating B"),
+                        "credit": credit("Example rating Low B"),
                     },
                     row | {"zone": "Example Zone 3", "credit": credit("X") | {"line": ""}},
                 ]
@@ -572,13 +580,13 @@ class NextPage(unittest.TestCase):
         self.day(page, SNOWY)
         part = page.get_by_role("region", name="Automatic summary")
         for rating in "ABC":
-            line = part.get_by_text(credit(f"Example rating {rating}")["line"])
+            line = part.get_by_text(credit(f"Example rating Low {rating}")["line"])
             expect(line).to_be_visible()
         links = part.get_by_role("link", name="Read the forecast of Example Avalanche Center")
         expect(links).to_have_count(3)
         expect(part.get_by_text("Sentence one.")).to_be_visible()
         expect(part.get_by_text("It is ours.")).to_be_visible()
-        expect(part.get_by_text(re.compile("Sentence (two|three)|rating D"))).to_have_count(0)
+        expect(part.get_by_text(re.compile("Sentence (two|three)|rating Low D"))).to_have_count(0)
         expect(part.get_by_text("Example Zone 1, above treeline: ")).to_be_visible()
         # A height that the page does not know is shown as it came.
         expect(part.get_by_text("Example Zone 2, example_band: ")).to_be_visible()
@@ -594,7 +602,7 @@ class NextPage(unittest.TestCase):
         self.day(page, SNOWY)
         part = page.get_by_role("region", name="Automatic summary")
         expect(part.get_by_text("Sentence one.")).to_be_visible()
-        expect(part.get_by_text(re.compile("Sentence (two|three)|rating D"))).to_have_count(0)
+        expect(part.get_by_text(re.compile("Sentence (two|three)|rating Low D"))).to_have_count(0)
         expect(part.get_by_text("2 published ratings are not shown")).to_be_visible()
         self.clean()
 
@@ -783,8 +791,8 @@ class NextPage(unittest.TestCase):
             made["ratings_not_usable"].append(made["ratings_not_usable"][3] | bare)
             made["after_good_until"]["official_forecasts"].append("https://example.org/forecast")
             made["ratings_not_shown"] = [
-                published("Example rating A", "Example Zone 4") | {"conflict": True},
-                published("Example rating B", "Example Zone 5"),
+                published("Example rating Low A", "Example Zone 4") | {"conflict": True},
+                published("Example rating Low B", "Example Zone 5"),
             ]
 
         until = datetime.now(UTC) + timedelta(hours=2)
@@ -809,7 +817,7 @@ class NextPage(unittest.TestCase):
         expect(part.get_by_text("Example reason", exact=True)).to_be_visible()
         expect(part.get_by_text("Sources differ")).not_to_have_count(0)
         for rating in "AB":
-            line = published(f"Example rating {rating}", "")["credit"]["line"]
+            line = published(f"Example rating Low {rating}", "")["credit"]["line"]
             expect(part.get_by_text(line)).to_be_visible()
         links = part.get_by_role("link", name="Read the forecast of Example Avalanche Center")
         expect(links).to_have_count(2)
@@ -953,9 +961,9 @@ class NextPage(unittest.TestCase):
 
         def counts(made):
             made["items"] = None  # the sentences of the weather
-            made["ratings_not_shown"] = [published("Example rating A", "Example Zone 4")]
+            made["ratings_not_shown"] = [published("Example rating Low A", "Example Zone 4")]
 
-        line = published("Example rating A", "")["credit"]["line"]
+        line = published("Example rating Low A", "")["credit"]["line"]
         until = datetime.now(UTC) + timedelta(hours=2)
         for size, name in ((PHONE, "next-high-opened"), (DESK, "desk-high-opened")):
             with self.subTest(name):
@@ -1025,7 +1033,7 @@ class NextPage(unittest.TestCase):
         made["items"] = [item | {"text": text, "sources": [source], "credit": credit}]
         made["ratings_not_shown"] = [
             published("Extreme", "Example Zone 5"),
-            published("Example rating A", "Example Zone 6"),
+            published("Example rating Low A", "Example Zone 6"),
         ]
         made["ratings_not_usable"] = made["ratings_not_usable"][:1]
 
@@ -1073,7 +1081,7 @@ class NextPage(unittest.TestCase):
                         self.assertLess(box["y"] + box["height"], pick["y"])
                         # Not a second time in the summary, which keeps the other rating.
                         expect(page.get_by_text("Published rating: High")).to_have_count(2)
-                        expect(part.get_by_text("Example rating A").first).to_be_visible()
+                        expect(part.get_by_text("Example rating Low A").first).to_be_visible()
                         expect(part.get_by_text(re.compile("High|Extreme"))).to_have_count(0)
                     else:
                         card = page.get_by_role("article").first.bounding_box()
@@ -1081,7 +1089,7 @@ class NextPage(unittest.TestCase):
                         self.assertLess(box["y"] + box["height"], card["y"])
                         # The rating below High is there too, under the warnings.
                         rest = page.get_by_role("region", name="Avalanche ratings")
-                        line = published("Example rating A", "")["credit"]["line"]
+                        line = published("Example rating Low A", "")["credit"]["line"]
                         expect(rest.get_by_text(line)).to_be_visible()
                         expect(rest.get_by_text(re.compile("High|Extreme"))).to_have_count(0)
                         self.assertLess(box["y"] + box["height"], rest.bounding_box()["y"])
@@ -1091,12 +1099,15 @@ class NextPage(unittest.TestCase):
                 self.over(page)
                 self.clean()
 
-    def server_data(self, answer, now=make.NOW, change=lambda data: None, **faults):
+    def server_data(self, answer, now=make.NOW, change=lambda data: None, places="pq", **faults):
         """What the code of the server makes at this time from made-up ratings: "answer"
         gives the levels of a day. The first day of the sample stays the same."""
         moved = preview.moved(EXAMPLE.read_text(), make.NOW) | {"run_at": zulu(now)}
         ratings = summary.Ratings(
-            make.ON, lambda day, at: rules(answer(day), day, at), NAMES, CENTERS
+            make.ON,
+            lambda day, at: rules(answer(day), day, at, places=places, ground=places),
+            NAMES | {key: "Place " + key.upper() for key in places},
+            CENTERS,
         )
         with mock.patch.multiple(summary, **faults) if faults else contextlib.nullcontext():
             data = api.Answer(moved, ratings).get(now)
@@ -1104,15 +1115,22 @@ class NextPage(unittest.TestCase):
         return data
 
     def server_answer(
-        self, answer, change=lambda data: None, size=PHONE, now=make.NOW, results=None, **faults
+        self,
+        answer,
+        change=lambda data: None,
+        size=PHONE,
+        now=make.NOW,
+        results=None,
+        places="pq",
+        **faults,
     ):
         """The page with such an answer. The clock of the browser is that of the sample."""
-        data = self.server_data(answer, now, change, **faults)
+        data = self.server_data(answer, now, change, places, **faults)
         dates = [d["date"] for d in data["days"]]
         listed = json.loads(PLACES.read_text())
         listed |= {"old_after_hours": 12, "too_old_after_hours": 24, "run_at": zulu(now)}
-        listed["places"] = listed["places"][:2]
-        for place, key in zip(listed["places"], "pq"):
+        listed["places"] = [json.loads(json.dumps(listed["places"][0])) for _ in places]
+        for place, key in zip(listed["places"], places):
             place |= {"id": key, "name": "Example Place " + key.upper(), "routes": []}
             place |= {"station": None, "avalanche_center": {"name": "Example Center", "url": LINK}}
             for day, text in zip(place["days"], dates):
@@ -1133,7 +1151,7 @@ class NextPage(unittest.TestCase):
 
         def terms(data):
             ends, starts = published("High", "Example Zone 5"), published("High", "Example Zone 6")
-            low = published("Example rating A", "Example Zone 7")
+            low = published("Example rating Low A", "Example Zone 7")
             night, below = (
                 published("High", "Example Zone 9"),
                 published("Moderate", "Example Zone 8"),
@@ -1167,7 +1185,7 @@ class NextPage(unittest.TestCase):
         expect(starts).to_be_visible()
         expect(ended).to_have_count(0)
         expect(part.get_by_text("Its valid time starts")).to_be_visible()
-        expect(part.get_by_text("Example rating A").first).to_be_visible()
+        expect(part.get_by_text("Example rating Low A").first).to_be_visible()
         self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
         self.shot(page, "next-term")
         # The answer stays the same: the page looks at the times by itself.
@@ -1175,7 +1193,7 @@ class NextPage(unittest.TestCase):
         expect(page.get_by_text("Example Zone 5")).to_have_count(0)
         expect(ended).to_be_visible()
         expect(starts).to_be_visible()
-        expect(page.get_by_text("Example rating A")).to_have_count(0)
+        expect(page.get_by_text("Example rating Low A")).to_have_count(0)
         expect(part.get_by_text("Its valid time ended")).to_be_visible()
         expect(high.get_by_text("Example Zone 6, near treeline")).to_be_visible()
         page.clock.fast_forward("13:30:00")
@@ -1352,6 +1370,95 @@ class NextPage(unittest.TestCase):
                     expect(high.get_by_text("No call today")).not_to_have_count(0)
                 page.get_by_role("radio").nth(1).click()
                 self.shot(page, name)
+                self.clean()
+
+    def test_3y2_many_places_in_one_box(self):
+        """A High of each zone ends before a later day. The rows with the same call, reasons and
+        link are one box, and each place, reason, source and link of the server is there."""
+        end, letters = make.NOW + 22 * HOUR, "pqrstu"
+        # Two zones end at the same time, so there are four sources. The last place is of no zone.
+        ends = dict(zip(letters[:5], (0, 0, 1, 2, 3)))
+        levels = [
+            make.level("zone-" + key, 4, valid_to=end - hours * HOUR) for key, hours in ends.items()
+        ]
+        not_out = "The forecast of Sample Avalanche Center for this day is not out yet."
+
+        def as_today(data):
+            """The reader of today can not prove the end."""
+            for day in data["days"]:
+                for row in day["summary"]["ratings_not_usable"]:
+                    row |= {"not_out": False, "center": None}
+
+        def one_reason_less(data):
+            for day in data["days"]:
+                for row in day["summary"]["ratings_not_usable"]:
+                    if row["places"] == ["r"]:
+                        row["reasons"] = row["reasons"][:1]
+
+        cases = (
+            (PHONE, "next-one-box", as_today),
+            (DESK, "desk-one-box", as_today),
+            (PHONE, "next-not-out", lambda data: None),
+            (DESK, "desk-not-out", lambda data: None),
+            (PHONE, None, one_reason_less),
+        )
+        for size, name, change in cases:
+            with self.subTest(size=size["viewport"], change=change.__name__):
+                page, data = self.server_answer(
+                    lambda day: levels, change, size=size, places=letters
+                )
+                rows = data["days"][1]["summary"]["ratings_not_usable"]
+                self.assertEqual({p for r in rows for p in r["places"]}, set(letters))
+                self.assertTrue(all(r["may_be_high"] for r in rows))
+                boxes = {}
+                for row in rows:
+                    why = json.dumps(sorted(r["text"] for r in row["reasons"]))
+                    boxes.setdefault((row["call"], why, row["official_forecast"]), []).append(row)
+                self.assertEqual(len(boxes), 3 if change is one_reason_less else 2)
+                for places in (False, True):
+                    if places:
+                        page.get_by_role("button", name="Backcountry weather").click()
+                        expect(page.get_by_role("article")).to_have_count(6)
+                    page.get_by_role("radio").nth(1).click()
+                    high = self.high(page)
+                    expect(high).to_have_count(1)
+                    expect(page.get_by_text("newer or higher rating")).to_have_count(len(boxes))
+                    cards = high.locator("ul:not(ul ul) > li").filter(has_text="newer or higher")
+                    expect(cards).to_have_count(len(boxes))
+                    for card, ((call, _, link), same) in zip(cards.all(), boxes.items()):
+                        expect(card.get_by_text(call, exact=True)).to_have_count(1)
+                        for text in {r["text"] for row in same for r in row["reasons"]}:
+                            expect(card.get_by_text(text, exact=True)).to_have_count(1)
+                        for row in same:
+                            (key,) = row["places"]
+                            where = f"Example Place {key.upper()}"
+                            expect(card.get_by_text(where)).to_have_count(1)
+                            expect(card.get_by_text(where)).to_be_visible()
+                        official = card.get_by_role("link", name="Read the official forecast")
+                        expect(official).to_have_count(1)
+                        expect(official).to_have_attribute("href", link)
+                        times = {json.dumps(r["source"]) for r in same if r["source"]}
+                        expect(card.get_by_text("Source: Sample Avalanche")).to_have_count(
+                            len(times)
+                        )
+                        said = all(r["not_out"] is True for r in same)
+                        self.assertEqual(said, change is not as_today)
+                        expect(card.get_by_text(not_out, exact=True)).to_have_count(int(said))
+                    self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                    # At the top, and no text runs out of the box or the page.
+                    page.evaluate("scrollTo(0, 0)")
+                    first = high.get_by_text("newer or higher rating").first.bounding_box()
+                    self.assertLess(first["y"] + first["height"], page.viewport_size["height"])
+                    wide = """(e) => [e, ...e.querySelectorAll('*')].some(
+                        (x) => x.clientWidth && x.scrollWidth > x.clientWidth + 1)"""
+                    self.assertFalse(high.evaluate(wide))
+                    self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+                    if name and places:
+                        self.shot(page, name)
+                        if size is PHONE:
+                            # The whole box, longer than the phone.
+                            page.set_viewport_size({"width": 390, "height": 1700})
+                            self.shot(page, name + "-all")
                 self.clean()
 
     def go_to(self, page, at):

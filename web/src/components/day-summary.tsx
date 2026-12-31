@@ -6,6 +6,7 @@ import {
   danger,
   hasTop,
   type Held,
+  type HeldPart,
   NO_PLACE,
   type OutOfTerm,
   type Rating,
@@ -188,9 +189,19 @@ export function Forecast({ url, children }: { url: string; children: React.React
  * the rating. One that may be High has a mark, a frame and the warning in bold.
  */
 export function NotShown({ held }: { held: Held }) {
-  const source = sourceText(held.source);
-  // Most often it is the page of the official forecast, and that link is here already.
-  const link = held.source?.url;
+  const { parts } = held;
+  const many = parts.length > 1;
+  const says = (
+    <>
+      <p className="mt-1 text-[15px]">{held.call}</p>
+      <ul className="mt-1 list-disc pl-4">
+        {held.reasons.map((r) => (
+          <li key={r.code + r.text}>{r.text}</li>
+        ))}
+      </ul>
+      {held.notOut && <p className="mt-2 font-semibold">{held.notOut}</p>}
+    </>
+  );
   return (
     <li
       className={cn(
@@ -205,27 +216,37 @@ export function NotShown({ held }: { held: Held }) {
           {held.text}
         </p>
       )}
-      <ul className="grid gap-1.5 text-[15px] leading-snug font-semibold">
-        {held.where.map((where) => (
-          <li key={where}>{where}</li>
-        ))}
-      </ul>
-      <p className="mt-1 text-[15px]">{held.call}</p>
-      <ul className="mt-1 list-disc pl-4">
-        {held.reasons.map((r) => (
-          <li key={r.code + r.text}>{r.text}</li>
-        ))}
-      </ul>
-      {source && <p className="mt-2">{source}</p>}
-      {secure(link) && link !== held.official_forecast && (
-        <Forecast url={link}>Read the source</Forecast>
-      )}
+      {/* With many sources, what counts for all of the places comes before them. */}
+      {many && says}
+      {parts.map((part) => (
+        <div key={part.key} className={cn(many && "mt-3 border-t border-border pt-3")}>
+          <ul className="grid gap-1.5 text-[15px] leading-snug font-semibold">
+            {part.where.map((where) => (
+              <li key={where}>{where}</li>
+            ))}
+          </ul>
+          {!many && says}
+          {part.notOut && <p className="mt-1 font-semibold">{part.notOut}</p>}
+          <HeldSource source={part.source} official={held.official_forecast} />
+        </div>
+      ))}
       {held.official_forecast ? (
         <Forecast url={held.official_forecast}>Read the official forecast</Forecast>
       ) : (
         <p className="mt-2">We have no link to the official forecast.</p>
       )}
     </li>
+  );
+}
+function HeldSource({ source, official }: { source: HeldPart["source"]; official: string | null }) {
+  const text = sourceText(source);
+  // Most often it is the page of the official forecast, and that link is in the box already.
+  const link = source?.url;
+  return (
+    <>
+      {text && <p className="mt-2">{text}</p>}
+      {secure(link) && link !== official && <Forecast url={link}>Read the source</Forecast>}
+    </>
   );
 }
 

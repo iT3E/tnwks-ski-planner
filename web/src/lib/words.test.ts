@@ -9,6 +9,7 @@ import {
   dayStart,
   duration,
   hasTop,
+  heldWhere,
   HOLD_MS,
   inches,
   liftsOpen,
@@ -394,11 +395,16 @@ test("a rating is over at its own end and hidden before its own start", () => {
           row(from(start)),
           row({ ...from(start), rating: "Moderate" }),
           row({ ...from(start), rating: "A new word" }),
+          row({ ...from(start), rating: "Considerable to High" }),
         ],
         ratings_not_usable: [{ ...HELD, source }, { ...unknown, places: ["p-2"], source }],
       });
       const top = summaryTop(all, now, {}, DAY);
-      assert.equal(top?.published.length, high ? 0 : 1, start);
+      assert.deepEqual(
+        top?.published.map((p) => p.credit.rating),
+        high ? [] : ["High", "Considerable to High", "A new word"],
+        start,
+      );
       const possible = top?.possible[0];
       assert.deepEqual(
         [possible?.text, possible?.where.length, possible?.call],
@@ -407,7 +413,7 @@ test("a rating is over at its own end and hidden before its own start", () => {
       );
       assert.equal(top?.terms.length, high ? 1 : 0, start);
       const list = summaryRatings(all, now, DAY).list.map((r) => r.credit.rating);
-      assert.deepEqual(list, [...(low ? [] : ["Moderate"]), ...(high ? [] : ["A new word"])], start);
+      assert.deepEqual(list, low ? [] : ["Moderate"], start);
     }
   }
   // With no day to compare, a start that is to come is early.
@@ -415,6 +421,9 @@ test("a rating is over at its own end and hidden before its own start", () => {
   // Its end does not wait for the day.
   assert.equal(outOfTerm(term, Date.parse("2027-01-05T18:00:00Z"), "2027-01-06"), "late");
   assert.deepEqual(["Low", "moderate", "2 - Moderate", "3"].map(surelyBelow), [true, true, true, true]);
+  // A text with a lower word and High is not surely below High.
+  const mixed = ["Considerable to High", "Low, High above treeline", "3 - 4", "Moderate / Extreme"];
+  assert.deepEqual(mixed.map(surelyBelow), [false, false, false, false]);
   assert.deepEqual(["High", "4", "No rating", "", "Example"].map(surelyBelow), [false, false, false, false, false]);
   // A time that nobody can read hides nothing.
   for (const bad of [null, undefined, {}, { valid_from: null, valid_to: "" }, { valid_from: "x", valid_to: "y" }])
@@ -459,31 +468,124 @@ test("an end that nobody can read counts as over", () => {
   }
 });
 
-test("only rows that are the same in everything are one row", () => {
-  const source = { ...CREDIT, rating: undefined, line: undefined, read_at: "2027-01-05T03:00:00Z" };
-  const first = { ...HELD, source };
-  const count = (other: object) => {
-    const { high, other: rest } = summaryHeld(made({ ratings_not_usable: [first, other] }), NOW, {});
-    return high.length + rest.length;
-  };
-  assert.equal(count({ ...first, zone: "Zone 2", band: null, places: ["p-2"] }), 1);
-  for (const change of [
-    { may_be_high: false },
-    { text: "Another warning." },
-    { call: "Another call" },
-    { reasons: [] },
-    { reasons: [{ code: "b", text: "A reason." }] },
-    { reasons: [{ code: "a", text: "Another reason." }] },
-    { official_forecast: "https://example.org/another" },
-    { source: null },
-    { source: { ...source, center: "Another Center" } },
-    { source: { ...source, issued_at: "2027-01-05T02:30:00Z" } },
-    { source: { ...source, valid_from: "2027-01-05T02:30:00Z" } },
-    { source: { ...source, valid_to: "2027-01-06T02:30:00Z" } },
-    { source: { ...source, read_at: "2027-01-05T03:30:00Z" } },
-    { source: { ...source, url: "https://example.org/another" } },
-  ])
-    assert.equal(count({ ...first, ...change }), 2, JSON.stringify(change));
+const SOURCE = { ...CREDIT, rating: undefined, line: undefined, read_at: "2027-01-05T03:00:00Z" };
+const heldOf = (...rows: object[]) => summaryHeld(made({ ratings_not_usable: rows }), NOW, {});
+const OTHER_SOURCES = [
+  null,
+  { ...SOURCE, center: "Another Center" },
+  { ...SOURCE, issued_at: "2027-01-05T02:30:00Z" },
+  { ...SOURCE, valid_from: "2027-01-05T02:30:00Z" },
+  { ...SOURCE, valid_to: "2027-01-06T02:30:00Z" },
+  { ...SOURCE, read_at: "2027-01-05T03:30:00Z" },
+  { ...SOURCE, url: "https://example.org/another" },
+];
+
+test("rows that say something else are apart, whether they may be High or not", () => {
+  for (const may_be_high of [true, false]) {
+    const first = { ...HELD, may_be_high, source: SOURCE };
+    const count = (change: object) => {
+      const { high, other } = heldOf(first, { ...first, places: ["p-2"], ...change });
+      return high.length + other.length;
+    };
+    assert.equal(count({ zone: "Zone 2", band: null }), 1);
+    for (const change of [
+      { may_be_high: !may_be_high },
+      { text: "Another warning." },
+      { call: "Another call" },
+      { reasons: [] },
+      { reasons: [{ code: "b", text: "A reason." }] },
+      { reasons: [{ code: "a", text: "Another reason." }] },
+      { reasons: [...HELD.reasons, { code: "b", text: "One more reason." }] },
+      { official_forecast: "https://example.org/another" },
+      { official_forecast: null },
+    ])
+      assert.equal(count(change), 2, JSON.stringify(change));
+    // Another source is a part of the box of a possible High. The other rows stay apart.
+    for (const source of OTHER_SOURCES)
+      assert.equal(count({ source }), may_be_high ? 1 : 2, JSON.stringify(source));
+  }
+});
+
+test("possible Highs that say the same are one box, and nothing of a row gets lost", () => {
+  const b = { code: "b", text: "Reason B." };
+  const reasons = [...HELD.reasons, b];
+  const sources = [SOURCE, ...OTHER_SOURCES];
+  const rows = Array.from({ length: 24 }, (_, k) => ({
+    ...HELD,
+    places: ["p-" + k],
+    zone: "Zone " + (k % 8),
+    source: sources[k % 8],
+    // The same reasons in another order are the same reasons.
+    reasons: k % 2 ? reasons : [...reasons].reverse(),
+  }));
+  const { high, other } = heldOf(...rows);
+  assert.deepEqual([high.length, other.length], [1, 0]);
+  const [box] = high;
+  assert.deepEqual(box?.where, rows.map((r) => heldWhere(r as never, {})));
+  assert.equal(new Set(box?.where).size, 24);
+  assert.deepEqual([box?.text, box?.call, box?.official_forecast], [HELD.text, HELD.call, HELD.official_forecast]);
+  assert.deepEqual(new Set(box?.reasons.map((r) => r.text)), new Set(reasons.map((r) => r.text)));
+  // Each source once, beside its own places.
+  assert.deepEqual(box?.parts.map((p) => p.source), sources);
+  box?.parts.forEach((part, k) =>
+    assert.deepEqual(part.where, rows.filter((r) => r.source === sources[k]).map((r) => heldWhere(r as never, {}))),
+  );
+  // Two rows that differ in one reason only: two boxes, each with its own places.
+  const two = heldOf({ ...HELD, reasons }, { ...HELD, places: ["p-2"] }).high;
+  assert.deepEqual(two.map((h) => [h.where, h.reasons.length]), [
+    [["p-1, Zone 1, below treeline"], 2],
+    [["p-2, Zone 1, below treeline"], 1],
+  ]);
+  // A published High of the same place is never in the box.
+  const top = summaryTop(made({ ratings_not_shown: [row()], ratings_not_usable: rows }), NOW, {});
+  assert.deepEqual([top?.published.length, top?.possible.length], [1, 1]);
+  assert.deepEqual(top?.published[0]?.where, ["Zone 1, p-1"]);
+});
+
+test("that the forecast is not out yet is said only when the server says so", () => {
+  const named = "The forecast of Example Center for this day is not out yet.";
+  const plain = "The center's forecast for this day is not out yet.";
+  const out = { ...HELD, not_out: true, center: "Example Center" };
+  const said = (...rows: object[]) =>
+    heldOf(...rows).high.map((h) => [h.notOut, h.parts.map((p) => p.notOut)]);
+  assert.deepEqual(said(out), [[named, [null]]]);
+  for (const center of [null, undefined, "", " ", 5, {}])
+    assert.deepEqual(said({ ...out, center }), [[plain, [null]]], String(center));
+  for (const not_out of [false, undefined, null, "true", 1, {}, []])
+    assert.deepEqual(said({ ...out, not_out }), [[null, [null]]], String(not_out));
+  const { not_out: _n, ...absent } = out;
+  assert.deepEqual(said(absent), [[null, [null]]]);
+  // The warning and the call stay.
+  const [box] = heldOf(out).high;
+  assert.deepEqual([box?.text, box?.call, box?.where.length], ["A warning.", "No call today", 1]);
+  // Once for a box with many sources, and only beside its own places when it is not so for all.
+  const more = { ...out, places: ["p-2"], source: SOURCE };
+  assert.deepEqual(said(out, more), [[named, [null, null]]]);
+  assert.deepEqual(said(out, { ...more, not_out: false }), [[null, [named, null]]]);
+  assert.deepEqual(said({ ...out, not_out: false }, more), [[null, [null, named]]]);
+  assert.deepEqual(said(out, { ...more, source: null, center: null }), [[null, [named, plain]]]);
+  assert.deepEqual(said(out, { ...more, source: null, not_out: false }), [[null, [named, null]]]);
+  // Nothing about a row that is not a possible High.
+  assert.deepEqual(heldOf({ ...out, may_be_high: false }).other.map((h) => h.notOut), [null]);
+});
+
+test("a published word that is not surely below High is at the top", () => {
+  const words = ["Low", "2 - Moderate", "Considerable", "A new word", "High", "Considerable to High", "No rating", "Extreme"];
+  const all = made({ ratings_not_shown: words.map((rating) => row({ rating })) });
+  assert.deepEqual(summaryPublished(all, NOW, {}).map((p) => p.credit.rating), [
+    "Extreme",
+    "High",
+    "Considerable to High",
+    "A new word",
+    "No rating",
+  ]);
+  assert.deepEqual(summaryRatings(all, NOW).list.map((r) => r.credit.rating), words.slice(0, 3));
+  assert.equal(hasTop(made({ ratings_not_shown: [row({ rating: "A new word" })] })), true);
+  // The same for a sentence.
+  const item = { kind: "published_danger", text: "One.", conflict: false, sources: [] };
+  const one = made({ items: [{ ...item, credit: { ...CREDIT, rating: "A new word", ours: "Ours." } }] });
+  assert.equal(summaryTop(one, NOW, {})?.published.length, 1);
+  assert.equal(summaryItems(one, NOW).length, 0);
 });
 
 test("a row with a part that is not there does not break the page", () => {
