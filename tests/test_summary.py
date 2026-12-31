@@ -15,10 +15,11 @@ from unittest import mock
 
 import fakes  # noqa: F401  (puts the package on the path)
 
-from ski_planner import places, summary, summary_eval
+from ski_planner import forbidden_words, places, summary, summary_eval
 from ski_planner import summary_facts as sf
 from ski_planner import summary_model as model
 from ski_planner import summary_rules as sr
+from ski_planner.backcountry import view
 from ski_planner.config import ConfigError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,7 +134,7 @@ class FixedRules(unittest.TestCase):
                 self.assertTrue(item["sources"], text)
                 self.assertTrue(all(s["url"].startswith("https://") for s in item["sources"]))
                 self.assertNotRegex(text, r"\bcm\b|None|km|°C|\bf\d|s_[0-9a-f]{6}")
-                self.assertIsNone(sr.FORBIDDEN.search(text), text)
+                self.assertEqual(forbidden_words.refused(text), [], text)
 
     def test_the_first_source_is_one_that_the_sentence_names(self):
         middle, report = sr.SOURCE["median"], sr.SOURCE["resort"]
@@ -219,7 +220,7 @@ class FixedRules(unittest.TestCase):
             "Stable snow",
             "good to go",
         ):
-            self.assertIsNotNone(sr.FORBIDDEN.search(bad), bad)
+            self.assertTrue(forbidden_words.refused(bad), bad)
         world = summary_eval.world(CASES["centers-1"])
         item = sr.required(world)[0]
         self.assertIsNone(sr.write(item, world, {"ra": "Safe Hill"}))
@@ -234,11 +235,9 @@ class Avalanche(unittest.TestCase):
         fact = samples.danger("p-1")
         return replace(fact, credit=replace(fact.credit, **credit)) if credit else fact
 
-    def build(self, *found, avalanche=True, choose=None):
-        names = {"p-1": "Place One", "p-2": "Place Two"}
-        return summary.build(
-            found, names, self.day, samples.RUN_AT, samples.RUN_AT, avalanche, choose
-        )
+    def build(self, *found, setting=samples.ON, now=samples.RUN_AT, names=None):
+        names = names or {"p-1": "Place One", "p-2": "Place Two"}
+        return summary.build(found, names, self.day, samples.RUN_AT, now, setting)
 
     def test_a_sentence_shows_the_credit_and_is_marked_as_ours(self):
         item = self.build(self.fact())["items"][0]
@@ -273,18 +272,18 @@ class Avalanche(unittest.TestCase):
         ]
         for fact in wrong:
             with self.subTest(fact):
-                self.assertEqual(sf.usable([fact], self.day, avalanche=True), [])
+                self.assertEqual(sf.usable([fact], self.day, samples.RUN_AT, samples.ON), [])
                 self.assertEqual(self.build(fact)["items"], [])
 
     def test_it_is_off_by_default(self):
-        self.assertEqual(sf.usable([self.fact()], self.day), [])
+        self.assertEqual(sf.usable([self.fact()], self.day, samples.RUN_AT), [])
 
     def test_a_fact_computed_from_it_goes_away(self):
         base = self.fact()
         made = replace(
             samples.weather("p-1")[0], of=(base.id,), source="ours", link="https://example.org/"
         )
-        self.assertEqual(sf.usable([base, made], self.day, avalanche=True), [base])
+        self.assertEqual(sf.usable([base, made], self.day, samples.RUN_AT, samples.ON), [base])
 
     def chain(self, first, steps):
         """Facts that are each computed from the one before. They hide the origin."""
@@ -300,28 +299,32 @@ class Avalanche(unittest.TestCase):
             for turn in (list, lambda x: x[::-1]):  # the order of the list is no help
                 with self.subTest(steps=steps, turn=turn):
                     found = turn(self.chain(self.fact(), steps))
-                    self.assertEqual(sf.usable(found, self.day), [])
-                    self.assertEqual(sf.usable(found, self.day, avalanche=True), [self.fact()])
+                    self.assertEqual(sf.usable(found, self.day, samples.RUN_AT), [])
+                    self.assertEqual(
+                        sf.usable(found, self.day, samples.RUN_AT, samples.ON), [self.fact()]
+                    )
 
     def test_one_bad_origin_of_two_is_enough(self):
         good = samples.weather("p-1")[1]
         middle = self.chain(self.fact(), 1)[1]
         both = replace(samples.weather("p-1")[0], value=60, of=(good.id, middle.id))
-        self.assertEqual(sf.usable([good, self.fact(), middle, both], self.day), [good])
+        self.assertEqual(
+            sf.usable([good, self.fact(), middle, both], self.day, samples.RUN_AT), [good]
+        )
 
     def test_an_origin_that_is_not_in_the_list(self):
         chain = self.chain(self.fact(), 3)
-        self.assertEqual(sf.usable(chain[1:], self.day, avalanche=True), [])
-        self.assertEqual(sf.usable(chain[2:], self.day, avalanche=True), [])
+        self.assertEqual(sf.usable(chain[1:], self.day, samples.RUN_AT, samples.ON), [])
+        self.assertEqual(sf.usable(chain[2:], self.day, samples.RUN_AT, samples.ON), [])
         # Not even a full credit helps a rating that is computed from something.
         computed = replace(self.fact(), of=("s_unknown",))
-        self.assertEqual(sf.usable([computed], self.day, avalanche=True), [])
+        self.assertEqual(sf.usable([computed], self.day, samples.RUN_AT, samples.ON), [])
 
     def test_a_chain_of_weather_stays(self):
         chain = self.chain(samples.weather("p-1")[1], 4)
-        self.assertEqual(sf.usable(chain, self.day), chain)
+        self.assertEqual(sf.usable(chain, self.day, samples.RUN_AT), chain)
         found = sf.from_results(EXAMPLE, DAY, RUN_AT)
-        self.assertEqual(sf.usable(found, DAY), found)
+        self.assertEqual(sf.usable(found, DAY, samples.RUN_AT), found)
 
     def test_other_kinds_take_no_avalanche_fact(self):
         fact = replace(self.fact(), kind=sf.WIND, value=60, unit="mph")
@@ -330,8 +333,9 @@ class Avalanche(unittest.TestCase):
         self.assertFalse(sr.fits(sr.Item("strong_wind", (fact.id,)), world))
 
     def test_the_words_of_the_center_stay(self):
-        fact = replace(self.fact(rating="Low danger"), value="Low danger")
-        self.assertIn("published Low danger for", self.build(fact)["items"][0]["text"])
+        """The check reads our words. "Low for Hazard" is the rating and a name."""
+        made = self.build(self.rated("Low", "Zone A", "all"), names={"p-1": "Hazard Peak"})
+        self.assertIn("published Low for Hazard Peak", made["items"][0]["text"])
 
     def test_two_places_with_one_rating_share_a_sentence(self):
         found = [samples.danger("p-1"), samples.danger("p-2")]
@@ -344,7 +348,7 @@ class Avalanche(unittest.TestCase):
             replace(samples.danger(f"p-{n}"), detail={"zone": f"Zone {n}"}) for n in range(1, 8)
         ]
         names = {f"p-{n}": f"Place {n}" for n in range(1, 8)}
-        made = summary.build(found, names, self.day, samples.RUN_AT, samples.RUN_AT, True)
+        made = summary.build(found, names, self.day, samples.RUN_AT, samples.RUN_AT, samples.ON)
         self.assertEqual(len(made["items"]), sr.MAX_ITEMS)
         self.assertEqual(made["places_not_shown"], ["p-6", "p-7"])
 
@@ -378,12 +382,9 @@ class Avalanche(unittest.TestCase):
             self.assertEqual(made["places_not_shown"], ["p-1"])
 
     def test_the_order_of_all_levels(self):
-        words = ["Low", "Moderate", "Considerable", "words we do not know", "4 - High", "EXTREME"]
-        found = [self.rated(w, f"Zone {n}", "all") for n, w in enumerate(words)]
-        made = self.build(*found)
-        shown = [i["credit"]["rating"] for i in made["items"]]
-        self.assertEqual(shown, words[:0:-1])
-        self.assertEqual([r["credit"]["rating"] for r in made["ratings_not_shown"]], ["Low"])
+        words = ["Low", "Moderate", "Considerable", "High", "EXTREME"]
+        made = self.build(*(self.rated(w, f"Zone {n}", "all") for n, w in enumerate(words)))
+        self.assertEqual([i["credit"]["rating"] for i in made["items"]], words[::-1])
 
     def test_more_high_ratings_than_room_are_all_named(self):
         found = [self.rated("High", f"Zone {n}", "all") for n in range(8)]
@@ -404,18 +405,153 @@ class Avalanche(unittest.TestCase):
 
     def test_the_summary_ends_with_a_rating_that_has_no_sentence(self):
         soon = datetime.combine(self.day, datetime.min.time(), UTC) + timedelta(hours=25)
-        low = self.rated("Low", "Zone Z", "all")
-        low = replace(low, credit=replace(low.credit, valid_to=soon))
-        highs = [self.rated("High", f"Zone {n}", "all") for n in range(5)]
+        now = soon - timedelta(hours=2)
+        low = self.credited(self.rated("Low", "Zone Z", "all"), read_at=now, valid_to=soon)
+        highs = [
+            self.credited(self.rated("High", f"Zone {n}", "all"), read_at=now) for n in range(5)
+        ]
         refused = replace(low, detail={"zone": "Safe Harbor", "band": "all"})
         for found in ([*highs, low], [refused]):
-            made = self.build(*found)
+            made = self.build(*found, now=now)
             self.assertEqual(len(made["ratings_not_shown"]), 1)
             self.assertEqual(datetime.fromisoformat(made["good_until"]), soon)
 
+    def test_the_summary_ends_when_the_read_is_too_old(self):
+        shown = self.build(self.fact())
+        listed = self.build(replace(self.fact(), detail={"zone": "Safe Harbor", "band": "all"}))
+        self.assertEqual((len(shown["items"]), len(listed["ratings_not_shown"])), (1, 1))
+        for made in (shown, listed):
+            until = datetime.fromisoformat(made["good_until"])
+            self.assertEqual(until, samples.RUN_AT + timedelta(hours=6))
+            self.assertEqual(len(self.build(self.fact(), now=until)["items"]), 1)
+            late = self.build(self.fact(), now=until + timedelta(seconds=1))
+            self.assertEqual(late["ratings_not_usable"][0]["reason"], "level_read_too_old")
+
+    def credited(self, fact, **credit):
+        return replace(fact, credit=replace(fact.credit, **credit))
+
+    def test_a_rating_that_does_not_count_is_not_shown_as_published(self):
+        """Each one is named with the reason of the backcountry rules."""
+        now, hour = samples.RUN_AT, timedelta(hours=1)
+        low = self.fact(rating="Low")
+        low = replace(low, value="Low")
+        wrong = {
+            "read 30 hours ago": (self.credited(low, read_at=now - 30 * hour), "read_too_old"),
+            "no read time": (self.credited(low, read_at=None), "unreadable"),
+            "read in the future": (self.credited(low, read_at=now + hour), "unreadable"),
+            "issued in the future": (self.credited(low, issued=now + hour), "unreadable"),
+            "expired": (
+                self.credited(low, valid_from=now - 20 * hour, valid_to=now - hour),
+                "expired",
+            ),
+            "for a season": (
+                self.credited(low, valid_from=now - 1440 * hour, valid_to=now + 2160 * hour),
+                "valid_too_long",
+            ),
+            "ends at noon": (self.credited(low, valid_to=now + 17 * hour), "ends_too_early"),
+            "starts at noon": (self.credited(low, valid_from=now + 17 * hour), "starts_too_late"),
+            "no credit": (replace(low, credit=None), "without_credit"),
+            "rating changed": (replace(low, value="Moderate"), "unreadable"),
+            "no rating": (self.rated("No Rating", "Zone A", "all"), "no_rating"),
+        }
+        for word in ("0", "1", "Safe", "Low danger", "4 - High", "", "None"):
+            wrong[f"the word {word!r}"] = (self.rated(word, "Zone A", "all"), "unreadable")
+        for name, (fact, reason) in wrong.items():
+            with self.subTest(name):
+                made = self.build(fact)
+                self.assertEqual((made["items"], made["ratings_not_shown"]), ([], []))
+                (row,) = made["ratings_not_usable"]
+                self.assertEqual((row["places"], row["reason"]), (["p-1"], f"level_{reason}"))
+                self.assertEqual((row["zone"], row["band"]), tuple(fact.detail.values()))
+                self.assertTrue(row["text"])
+                self.assertIsNone(row["credit"])
+                self.assertEqual(made["places_not_shown"], ["p-1"])
+
+    def test_a_high_that_does_not_count_is_marked(self):
+        now, hour = samples.RUN_AT, timedelta(hours=1)
+        high = self.rated("High", "Zone B", "all")
+        old = self.credited(high, read_at=now - 30 * hour)
+        over = self.credited(high, valid_from=now - 20 * hour, valid_to=now - hour)
+        low = self.credited(self.rated("Low", "Zone A", "all"), read_at=now - 30 * hour)
+        rows = self.build(low, over, old, self.rated("4 - High", "Zone C", "all"))
+        rows = rows["ratings_not_usable"]
+        self.assertEqual([r["may_be_high"] for r in rows], [True, True, False, False])
+        self.assertEqual([r["zone"] for r in rows[:2]], ["Zone B", "Zone C"])
+        # With a whole credit that still holds, the reader sees the rating too.
+        self.assertEqual(rows[0]["credit"]["rating"], "High")
+        self.assertEqual([r["credit"] for r in rows[1:]], [None] * 3)
+
+    def test_two_ratings_for_one_band_are_a_conflict(self):
+        low, high = (self.rated(w, "Zone A", "all") for w in ("Low", "High"))
+        other = replace(high, source="avalanche:other")
+        other = self.credited(other, center="Other Avalanche Center")
+        for pair in ([low, high], [high, low], [low, other]):
+            made = self.build(*pair)
+            self.assertEqual([i["credit"]["rating"] for i in made["items"]], ["High", "Low"])
+            for item in made["items"]:
+                self.assertTrue(item["conflict"])
+                self.assertIn("is different. The higher one counts", item["text"])
+        same = replace(low, source="avalanche:other")
+        same = self.credited(same, center="Other Avalanche Center")
+        for pair in ([low, same], [low, self.rated("High", "Zone A", "top")]):
+            made = self.build(*pair)
+            self.assertEqual([i["conflict"] for i in made["items"]], [False, False])
+            self.assertNotIn("different", str([i["text"] for i in made["items"]]))
+        elsewhere = self.build(low, self.rated("High", "Zone A", "all", place="p-2"))
+        self.assertEqual([i["conflict"] for i in elsewhere["items"]], [False, False])
+
+    def test_a_conflict_with_no_room_is_named(self):
+        highs = [self.rated("High", f"Zone {n}", "all") for n in range(5)]
+        made = self.build(*highs, self.rated("Low", "Zone 0", "all"), self.rated("Low", "Z", "all"))
+        self.assertEqual([i["conflict"] for i in made["items"]], [True] + [False] * 4)
+        found = {r["zone"]: r["conflict"] for r in made["ratings_not_shown"]}
+        self.assertEqual(found, {"Zone 0": True, "Z": False})
+
+    def test_an_old_high_beside_a_new_low_is_said(self):
+        low = self.rated("Low", "Zone A", "all")
+        old = samples.RUN_AT - timedelta(hours=30)
+        high = self.credited(self.rated("High", "Zone A", "all"), read_at=old)
+        (item,) = self.build(low, high)["items"]
+        self.assertIn("could not use another rating for this zone and band", item["text"])
+        away = replace(high, detail={"zone": "Zone B", "band": "all"})
+        (item,) = self.build(low, away)["items"]
+        self.assertNotIn("could not use", item["text"])
+
+    def test_it_needs_both_settings_of_the_backcountry_rules(self):
+        bad = replace(self.fact(), credit=None)
+        for env in ({}, {"AVALANCHE_DATA": "on"}, {"TERRAIN_CLASS": "on"}):
+            made = self.build(self.fact(), bad, setting=view.settings(env))
+            for name in ("items", "ratings_not_shown", "ratings_not_usable", "places_not_shown"):
+                self.assertEqual(made[name], [], (env, name))
+        both = view.settings({"AVALANCHE_DATA": "on", "TERRAIN_CLASS": "on"})
+        self.assertEqual(len(self.build(self.fact(), setting=both)["items"]), 1)
+
+    def test_old_forecasts_do_not_hide_a_rating(self):
+        """The weather is too old for a summary. The rating is not."""
+        now = samples.RUN_AT + sf.FORECAST_LIFE + timedelta(minutes=1)
+        day = self.day + timedelta(days=(now - samples.RUN_AT).days + 1)
+        times = {"issued": now, "valid_from": now, "valid_to": now + timedelta(days=2)}
+        high = self.credited(self.rated("High", "Zone A", "all"), read_at=now, **times)
+        unread = replace(high, credit=None, value="Low")
+        names = {"p-1": "Place One"}
+        made = summary.build([high, unread], names, day, samples.RUN_AT, now, samples.ON)
+        self.assertEqual((made["reason"], made["items"]), (summary.TOO_OLD, []))
+        self.assertEqual([r["credit"]["rating"] for r in made["ratings_not_shown"]], ["High"])
+        self.assertEqual(len(made["ratings_not_usable"]), 1)
+        self.assertEqual(datetime.fromisoformat(made["good_until"]), now + timedelta(hours=6))
+
+    def test_the_word_check_is_the_shared_list(self):
+        """Each of these passed the list that the summary had of its own, but the last."""
+        words = ("All clear", "Minimal risk", "OK to ski", "Avalanche-free", "s\u200bafe")
+        for word in (*words, "No real risk"):
+            with self.subTest(word):
+                made = self.build(self.rated("High", word, "all"))
+                self.assertEqual(made["items"], [])
+                self.assertEqual([r["zone"] for r in made["ratings_not_shown"]], [word])
+
     def test_nothing_is_named_when_all_have_room_or_the_part_is_off(self):
         self.assertEqual(self.build(self.fact())["ratings_not_shown"], [])
-        off = self.build(self.fact(), avalanche=False)
+        off = self.build(self.fact(), setting=sf.OFF)
         self.assertEqual((off["items"], off["ratings_not_shown"]), ([], []))
 
     def test_a_link_to_a_center_is_avalanche_data(self):
@@ -432,7 +568,7 @@ class Avalanche(unittest.TestCase):
             with self.subTest(link):
                 fact = replace(samples.weather("p-1")[0], source="x", link=link)
                 self.assertTrue(sf.is_avalanche(fact))
-                self.assertEqual(sf.usable([fact], self.day), [])
+                self.assertEqual(sf.usable([fact], self.day, samples.RUN_AT), [])
         for link in ("https://notcoavalanche.org/", "https://avalanche.ca.example.org/"):
             with self.subTest(link):
                 fact = replace(samples.weather("p-1")[0], source="x", link=link)
@@ -446,6 +582,7 @@ class Avalanche(unittest.TestCase):
             valid_from=summary_eval.NOW,
             valid_to=summary_eval.NOW + timedelta(days=2),
             issued=summary_eval.NOW,
+            read_at=summary_eval.NOW,
         )
         found.append(replace(self.fact(), credit=credit))
         seen = []
@@ -465,7 +602,15 @@ class Avalanche(unittest.TestCase):
             return model.Outcome(model.check(json.dumps({"items": items}), q, world), None, 1.0)
 
         names = {"ra": "A", "rb": "B", "rc": "C", "p-1": "Place One"}
-        args = (found, names, summary_eval.DAY, summary_eval.RUN_AT, summary_eval.NOW, True, choose)
+        args = (
+            found,
+            names,
+            summary_eval.DAY,
+            summary_eval.RUN_AT,
+            summary_eval.NOW,
+            samples.ON,
+            choose,
+        )
         made = summary.build(*args)
         self.assertEqual(made["made_by"], "model")
         self.assertEqual(made["items"][0]["kind"], "published_danger")

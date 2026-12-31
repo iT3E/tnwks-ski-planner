@@ -88,7 +88,7 @@ def results(case: Mapping) -> dict:
 
 
 def world(case: Mapping) -> sr.World:
-    return sr.World(sf.usable(sf.from_results(results(case), DAY, NOW), DAY), DAY)
+    return sr.World(sf.usable(sf.from_results(results(case), DAY, NOW), DAY, NOW), DAY)
 
 
 @dataclass(frozen=True)

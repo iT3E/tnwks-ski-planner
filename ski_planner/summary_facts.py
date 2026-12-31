@@ -12,11 +12,13 @@ import hashlib
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from . import facts, places, rules, skiday, units
+from . import facts, places, rules, units
+from .backcountry import danger
+from .backcountry.view import Settings
 
 VOTE = "vote"  # one center, one place
 FORECAST = "forecast"  # the middle of the votes, with the lowest and the highest
@@ -46,8 +48,9 @@ SHARED_HOSTS = ("avalanche.org", "avalanche.ca")
 AVALANCHE_HOSTS = SHARED_HOSTS + tuple(
     urlsplit(c.url).hostname.removeprefix("www.") for c in places.AVALANCHE_CENTERS.values()
 )
-# Design, 4.1.3, rule 7: a level counts only when it covers this part of the day.
-DAY_ON_SNOW = (time(7, 0), time(17, 0))
+OFF = Settings()
+# The published words, as the rules of the backcountry places number them.
+LEVELS = {word.lower(): n for n, word in danger.WORDS.items()} | {"no rating": danger.NO_RATING}
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,7 @@ class Credit:
     valid_from: datetime
     valid_to: datetime
     link: str
+    read_at: datetime | None = None  # the last good read. Without it, it does not count
 
 
 @dataclass(frozen=True)
@@ -106,31 +110,37 @@ def is_avalanche(fact: Fact) -> bool:
     )
 
 
-def credit_problem(fact: Fact) -> str | None:
-    """Why the fact may not be shown, or None."""
+def level(fact: Fact) -> danger.Level:
+    """The rating of the fact, as the rules of the backcountry places read it."""
     c = fact.credit
-    if c is None:
-        return "no_credit"
-    if not (c.center.strip() and c.rating.strip() and c.link.startswith("https://")):
-        return "credit_not_complete"
-    times = (c.issued, c.valid_from, c.valid_to)
-    if any(t is None or t.tzinfo is None for t in times):
-        return "credit_not_complete"
-    if not c.valid_from < c.valid_to or c.issued >= c.valid_to:
-        return "wrong_times"
-    if fact.kind == DANGER and fact.value != c.rating:
-        return "rating_changed"
-    return None
+    word = c.rating.strip().lower() if isinstance(c.rating, str) else ""
+    return danger.Level(
+        center=fact.source.removeprefix(AVALANCHE),
+        zone=str(fact.detail.get("zone") or ""),
+        band=str(fact.detail.get("band") or ""),
+        danger=LEVELS.get(word),
+        issued=c.issued,
+        valid_from=c.valid_from,
+        valid_to=c.valid_to,
+        read_at=c.read_at,
+        center_name=c.center,
+        rating=c.rating,
+        link=c.link,
+    )
 
 
-def covers(credit: Credit, day: date) -> bool:
-    start, end = (datetime.combine(day, t, skiday.MOUNTAIN_TIME) for t in DAY_ON_SNOW)
-    return credit.valid_from <= start and end <= credit.valid_to
+def fault(fact: Fact, day: date, now: datetime) -> str | None:
+    """Why the avalanche data does not count, or None. backcountry/danger.py decides."""
+    if fact.credit is None:
+        return danger.NO_CREDIT
+    if fact.kind == DANGER and fact.value != fact.credit.rating:
+        return danger.UNREADABLE
+    return danger.fault(level(fact), day, now)
 
 
-def usable(found: Iterable[Fact], day: date, avalanche: bool = False) -> list[Fact]:
-    """The facts that a summary may use. Avalanche data needs the setting, a full
-    credit and a valid time that covers the day. A fact that is computed from it
+def usable(found: Iterable[Fact], day: date, now: datetime, setting: Settings = OFF) -> list[Fact]:
+    """The facts that a summary may use. Avalanche data needs both settings of
+    the backcountry rules, and a rating that counts there. A fact that is computed from it
     goes away, over any number of steps. So does a fact that names an origin that
     is not in the list: nobody can tell where it comes from."""
     found = list(found)
@@ -141,9 +151,19 @@ def usable(found: Iterable[Fact], day: date, avalanche: bool = False) -> list[Fa
             return False
         if not is_avalanche(f):
             return True
-        return avalanche and not credit_problem(f) and covers(f.credit, day)
+        return setting.on and not fault(f, day, now)
 
     return [f for f in found if shown(f)]
+
+
+def not_usable(found: Iterable[Fact], kept: Iterable[Fact]) -> list[Fact]:
+    """The ratings that usable() left out."""
+    kept = {id(f) for f in kept}
+    return [f for f in found if f.kind == DANGER and id(f) not in kept]
+
+
+def may_be_high(fact: Fact, now: datetime) -> bool:
+    return fact.credit is not None and danger.may_be_high(level(fact), now)
 
 
 def _clear_origins(found: Iterable[Fact]) -> set[str]:

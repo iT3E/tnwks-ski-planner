@@ -17,6 +17,8 @@ from . import skiday
 from . import summary_facts as sf
 from . import summary_model as model
 from . import summary_rules as sr
+from .backcountry import danger, words
+from .backcountry.view import Settings
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +73,7 @@ def _credit(c: sf.Credit) -> dict:
         "issued_at": _iso(c.issued),
         "valid_from": _iso(c.valid_from),
         "valid_to": _iso(c.valid_to),
+        "read_at": _iso(c.read_at),
         "url": c.link,
         "line": f"Source: {c.center}. Published rating: {c.rating}. Issued {_when(c.issued)}. "
         f"Valid {_when(c.valid_from)} to {_when(c.valid_to)}.",
@@ -87,12 +90,13 @@ def _row(item: sr.Item, world: sr.World, names: Mapping[str, str]) -> dict | Non
     text = sr.write(item, world, names)
     found = world.get(item)
     avalanche = [f for f in found if sf.is_avalanche(f)]
-    if text is None or any(sf.credit_problem(f) for f in avalanche):
+    if text is None or any(f.credit is None for f in avalanche):
         return None
     return {
         "kind": item.kind,
         "text": text,
-        "conflict": sr.KINDS[item.kind].conflict,
+        "conflict": sr.KINDS[item.kind].conflict
+        or (item.kind == sf.DANGER and sr.differs(found, world)),
         "places": list(dict.fromkeys(f.place_id for f in found if f.place_id)),
         "fact_ids": list(item.ids),
         "sources": _sources(item, world),
@@ -113,21 +117,57 @@ def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
                 "places": list(dict.fromkeys(f.place_id for f in rest if f.place_id)),
                 "zone": rest[0].detail.get("zone"),
                 "band": rest[0].detail.get("band"),
+                "conflict": sr.differs(rest, world),
                 "credit": credit,
             }
             out.append(row)
     return out
 
 
+def _ratings_not_usable(refused: list[sf.Fact], day: date, now: datetime) -> list[dict]:
+    """Each rating that does not count, with the reason. The rating is not in it. Only
+    one that may be High and that a reader can see as it is comes with its credit."""
+    out = []
+    for f in refused:
+        # A rating that counts by itself is here when it is computed from something.
+        reason = sf.fault(f, day, now) or danger.UNREADABLE
+        high = sf.may_be_high(f, now)
+        credit = None
+        if high and f.value == f.credit.rating and danger.may_be_shown(sf.level(f), now):
+            credit = _credit(f.credit)
+            del credit["ours"]
+        row = {
+            "places": [f.place_id] if f.place_id else [],
+            "zone": f.detail.get("zone"),
+            "band": f.detail.get("band"),
+            "reason": reason,
+            "text": words.REASONS[reason],
+            "may_be_high": high,
+            "credit": credit,
+        }
+        out.append(row)
+    return sorted(
+        out,
+        key=lambda r: (
+            not r["may_be_high"],
+            *(str(r[k] or "") for k in ("places", "zone", "band")),
+        ),
+    )
+
+
+def _ratings_end(world: sr.World, not_usable: list[dict]) -> list[datetime]:
+    """When a rating of the answer must go: its end, or a read that is too old."""
+    ends = [datetime.fromisoformat(r["credit"]["valid_to"]) for r in not_usable if r["credit"]]
+    for f in world.of(sf.DANGER):
+        ends += [f.credit.valid_to, f.credit.read_at + danger.LEVEL_MAX_AGE]
+    return ends
+
+
 def _good_until(rows: list[dict], world: sr.World, run_at: datetime) -> datetime:
     """The first moment when a fact of the summary is too old to show."""
     ends = [run_at + sf.FORECAST_LIFE]
-    # A rating is in a sentence or in the list of those with none. Both end.
-    ends += [f.credit.valid_to for f in world.of(sf.DANGER)]
     for f in (world.by_id[i] for row in rows for i in row["fact_ids"]):
-        if f.credit:
-            ends.append(f.credit.valid_to)
-        elif f.time and (f.kind in sf.REPORTED.values() or f.kind == sf.NONE_OPEN):
+        if f.time and (f.kind in sf.REPORTED.values() or f.kind == sf.NONE_OPEN):
             ends.append(f.time + sf.REPORT_LIFE)
     return min(ends)
 
@@ -146,6 +186,7 @@ def _empty(day: date, run_at: datetime | None, reason: str) -> dict:
         "more_conflicts": 0,
         "places_not_shown": [],
         "ratings_not_shown": [],
+        "ratings_not_usable": [],
     }
 
 
@@ -155,15 +196,18 @@ def build(
     day: date,
     run_at: datetime,
     now: datetime,
-    avalanche: bool = False,
+    setting: Settings = sf.OFF,
     choose: Callable[[sr.World], model.Outcome] | None = None,
 ) -> dict:
-    """The summary of any facts. avalanche data is off by default.
-    choose is the model step; None is off."""
-    if now - run_at > sf.FORECAST_LIFE:
-        return _empty(day, run_at, TOO_OLD)
-    world = sr.World(sf.usable(found, day, avalanche), day)
-    items, made_by = sr.select(world), RULES
+    """The summary of any facts. Avalanche data is off by default: it needs both
+    settings of the backcountry rules. choose is the model step; None is off."""
+    found = list(found)
+    good = sf.usable(found, day, now, setting)
+    refused = sf.not_usable(found, good) if setting.on else []
+    world = sr.World(good, day, [f for f in refused if sf.may_be_high(f, now)])
+    too_old = now - run_at > sf.FORECAST_LIFE
+    # Old weather makes no sentence. The ratings have their own times.
+    items, made_by = [] if too_old else sr.select(world), RULES
     if choose is not None and items:
         outcome = choose(world)
         if outcome.refused:
@@ -179,20 +223,24 @@ def build(
                 log.warning("summary %s: fixed rules stand, word_check", day)
     rows = [row for i in items if (row := _row(i, world, names))]
     left = _ratings_not_shown(rows, world)
+    bad = _ratings_not_usable(refused, day, now)
+    ends = _ratings_end(world, bad)
     unnamed = {
         # The page must name these. A summary never drops a rating in silence.
-        "places_not_shown": sorted({p for r in left for p in r["places"]}),
+        "places_not_shown": sorted({p for r in (*left, *bad) for p in r["places"]}),
         "ratings_not_shown": left,
+        "ratings_not_usable": bad,
     }
     if not rows:
-        until = _iso(_good_until(rows, world, run_at)) if left else None
-        return {**_empty(day, run_at, NOTHING), "good_until": until, **unnamed}
+        until = _iso(min(ends)) if ends else None
+        reason = TOO_OLD if too_old else NOTHING
+        return {**_empty(day, run_at, reason), "good_until": until, **unnamed}
     shown = {(r["kind"], tuple(r["fact_ids"])) for r in rows}
     return {
         **_empty(day, run_at, ""),
         "made_by": made_by,
         "label": LABEL[made_by],
-        "good_until": _iso(_good_until(rows, world, run_at)),
+        "good_until": _iso(min([_good_until(rows, world, run_at), *ends])),
         "reason": None,
         "items": rows,
         "more_conflicts": sum((i.kind, i.ids) not in shown for i in sr.conflicts(world)),

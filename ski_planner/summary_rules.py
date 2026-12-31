@@ -8,13 +8,12 @@ same check. Design Doc, section 4.1.6.
 Pure functions: no network, no clock, no database.
 """
 
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from . import facts, rules, skiday
+from . import facts, forbidden_words, rules, skiday
 from .summary_facts import (
     DANGER,
     FORECAST,
@@ -30,13 +29,12 @@ from .summary_facts import (
     WIND,
     Fact,
     is_avalanche,
+    level,
 )
 
 SUMMARY_VERSION = "1"
 MAX_ITEMS = 5  # section 4.1.6
 MAX_CONFLICTS = 2  # so many conflicts must be in each summary
-# The words of the danger scale, the lowest first. They only set an order.
-DANGER_WORDS = ("low", "moderate", "considerable", "high", "extreme")
 TOP = 3  # places in one sentence
 
 # The limits of rules.py say when a center is close to a value. These two say
@@ -66,13 +64,6 @@ SOURCE = {
     "report": "Page of the resort",
 }
 
-# Rule 6 of the backcountry view: no sentence calls a place safe, in any words.
-FORBIDDEN = re.compile(
-    r"\b(?:(?:un)?safe\w*|(?:no|low|little|zero|free of|without)\W+(?:\w+\W+)?(?:risk|danger|hazard)"
-    r"|(?:risk|danger|hazard)\W?free|harmless|secure|stable|green light|good to go|go for it)\b",
-    re.IGNORECASE,
-)
-
 
 @dataclass(frozen=True)
 class Item:
@@ -83,8 +74,10 @@ class Item:
 class World:
     """The facts of one summary, by ID and by kind."""
 
-    def __init__(self, found: Sequence[Fact], day: date):
+    def __init__(self, found: Sequence[Fact], day: date, maybe_high: Sequence[Fact] = ()):
         self.day = day
+        # Ratings that do not count, and may be High. Only for a word beside others.
+        self.maybe_high = tuple(maybe_high)
         self.by_id = {f.id: f for f in found}
         self.facts = tuple(self.by_id.values())
         # Only resorts get an order. Backcountry places never do (4.1.3, rule 7).
@@ -326,9 +319,14 @@ def _w_danger(found, world, name) -> str:
     f = found[0]
     where = ", ".join(str(f.detail[k]) for k in ("zone", "band") if f.detail.get(k))
     places = _and([name(f) for f in found])
+    beside = ""
+    if differs(found, world):
+        beside += " Another rating for this zone and band is different. The higher one counts."
+    if _spots(found) & _spots(world.maybe_high):
+        beside += " We could not use another rating for this zone and band, and it may be higher."
     return (
         f"{f.credit.center} published {f.credit.rating} for {places}"
-        f"{f' ({where})' if where else ''}. Read the full forecast before you go."
+        f"{f' ({where})' if where else ''}.{beside} Read the full forecast before you go."
     )
 
 
@@ -420,12 +418,14 @@ def required(world: World, room: int = MAX_ITEMS) -> list[Item]:
     return out[: min(MAX_CONFLICTS, room)]
 
 
-def danger_rank(rating: str) -> float:
-    """The place of a published rating in the order. The highest word counts.
-    A rating that we can not read comes right after High: it may be a high one."""
-    words = re.findall(r"[a-z]+|[0-9]+", rating.lower())
-    found = [n for n, word in enumerate(DANGER_WORDS, 1) if word in words or str(n) in words]
-    return max(found, default=3.5)
+def _spots(found: Sequence[Fact]) -> set[tuple]:
+    return {(f.place_id, f.detail.get("zone"), f.detail.get("band")) for f in found}
+
+
+def differs(found: Sequence[Fact], world: World) -> bool:
+    """Another published rating for the same place, zone and band is not the same."""
+    here = _spots(found)
+    return len({level(f).danger for f in world.of(DANGER) if _spots([f]) & here}) > 1
 
 
 def ratings(world: World) -> list[tuple[Fact, ...]]:
@@ -439,7 +439,7 @@ def ratings(world: World) -> list[tuple[Fact, ...]]:
     def order(found):
         f = found[0]
         where = [str(f.detail.get(k) or "") for k in ("zone", "band")]
-        return -danger_rank(f.credit.rating), f.credit.center, *where, f.place_id or ""
+        return -level(f).danger, f.credit.center, *where, f.place_id or ""
 
     return sorted((tuple(g) for g in groups.values()), key=order)
 
@@ -530,4 +530,4 @@ def write(item: Item, world: World, names: Mapping[str, str]) -> str | None:
     for f in world.get(item):
         if f.credit:
             ours = ours.replace(f"{f.credit.center} published {f.credit.rating} for", "")
-    return None if FORBIDDEN.search(ours) else text
+    return None if forbidden_words.refused(ours) else text

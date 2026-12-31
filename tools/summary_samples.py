@@ -18,10 +18,12 @@ if (ROOT / "ski_planner").is_dir():
 
 from ski_planner import summary
 from ski_planner import summary_facts as sf
+from ski_planner.backcountry.view import Settings
 
 DAY = date(2027, 1, 14)
 RUN_AT = datetime(2027, 1, 14, 2, 0, tzinfo=UTC)
 PAGE = "https://example.org/forecast"
+ON = Settings(avalanche_data=True, terrain_class=True)
 
 
 def danger(place: str) -> sf.Fact:
@@ -32,6 +34,7 @@ def danger(place: str) -> sf.Fact:
         valid_from=datetime(2027, 1, 14, 2, 0, tzinfo=UTC),
         valid_to=datetime(2027, 1, 15, 2, 0, tzinfo=UTC),
         link=PAGE,
+        read_at=RUN_AT,
     )
     return sf.Fact(
         kind=sf.DANGER,
@@ -89,9 +92,7 @@ def make(results: dict) -> dict[str, dict]:
             "sample": True,
             "note": "Sample data, made up. The center, the place, the rating and the numbers "
             "do not exist.",
-            "days": {
-                DAY.isoformat(): summary.build(found, names, DAY, RUN_AT, RUN_AT, avalanche=True)
-            },
+            "days": {DAY.isoformat(): summary.build(found, names, DAY, RUN_AT, RUN_AT, ON)},
         },
     }
 

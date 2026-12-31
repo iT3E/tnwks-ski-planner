@@ -9,7 +9,7 @@
    "made_by": "rules",
    "label": "Automatic summary",
    "version": "1",
-   "good_until": "2027-01-15T02:00:00Z",
+   "good_until": "2027-01-14T08:00:00Z",
    "reason": null,
    "items": [
     {
@@ -37,6 +37,7 @@
       "issued_at": "2027-01-14T01:00:00Z",
       "valid_from": "2027-01-14T02:00:00Z",
       "valid_to": "2027-01-15T02:00:00Z",
+      "read_at": "2027-01-14T02:00:00Z",
       "url": "https://example.org/forecast",
       "line": "Source: Example Avalanche Center. Published rating: Considerable. Issued 5:00 PM Wednesday, January 13. Valid 6:00 PM Wednesday, January 13 to 6:00 PM Thursday, January 14.",
       "ours": "This sentence is ours. Example Avalanche Center did not write or check it."
@@ -87,7 +88,8 @@
    ],
    "more_conflicts": 0,
    "places_not_shown": [],
-   "ratings_not_shown": []
+   "ratings_not_shown": [],
+   "ratings_not_usable": []
   }
  }
 }

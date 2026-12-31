@@ -46,8 +46,9 @@ The wrapper with `sample` and `note` is in the samples only.
 | `items[].sources` | One or more links, each with `name`, `place`, `url`, `time` and `time_basis`. The words of `time_basis` are in results-json.md. The first one is always one that the sentence names: for two centers the lowest and then the highest, and for our middle of the forecasts that middle, with the forecasts behind it |
 | `items[].credit` | `null`, or the credit of an avalanche center. See below |
 | `more_conflicts` | How many conflicts are not in the list. The page can say "and 3 more" |
-| `places_not_shown` | Places with at least one published rating that no sentence shows |
-| `ratings_not_shown` | Each published rating that no sentence shows, the highest danger first: `places`, `zone`, `band` and `credit`. The page must show each one with the line and the link of its credit, also when `items` is empty |
+| `places_not_shown` | Places with at least one rating in one of the next two lists |
+| `ratings_not_shown` | Each published rating that counts and that no sentence shows, the highest danger first: `places`, `zone`, `band`, `conflict` and `credit`. The page must show each one with the line and the link of its credit, also when `items` is empty |
+| `ratings_not_usable` | Each rating that does not count: `places`, `zone`, `band`, `reason`, `text`, `may_be_high` and `credit`. The page must show `text` for each one, and first those with `may_be_high`. `credit` is `null`, or the credit of a High that a reader may still see |
 
 The page shows `label` over the list, and at least one source beside each
 sentence. When `items` is empty, it shows no summary.
@@ -87,7 +88,7 @@ with the fixed rules only.
 
 ## Facts from other modules
 
-`summary.build(facts, names, day, run_at, now, avalanche=False)` takes any list of
+`summary.build(facts, names, day, run_at, now, setting=OFF)` takes any list of
 `summary_facts.Fact`. `names` maps the ID of a place to its name.
 
 **Weather of a backcountry place.** Use the kinds `forecast`, `wind` and `snow_line`
@@ -99,22 +100,26 @@ can show only the middle as its source. Backcountry places never get an order, s
 
 **Data of an avalanche center.** Use the kind `published_danger`, a source that starts
 with `avalanche:`, and a `Credit`: center, published rating, issue time, valid from,
-valid to, and link. The details `zone` and `band` are optional.
+valid to, link, and the time of the last good read. The details `zone` and `band` are optional.
 
-- A fact with no credit, with a part missing, or with a rating that is not the published
-  one is dropped. So is one whose valid time does not cover the day from 7 AM to 5 PM.
-- The highest danger comes first. A rating with words that we do not know comes
-  right after High. Each rating with no sentence is in `ratings_not_shown`.
-- Such data is off by default: `avalanche=True` turns it on.
+- `backcountry/danger.py` decides if a rating counts, as for the backcountry places. One with
+  no credit, an old read, a wrong time, or a word that is not on the published scale is in no
+  sentence. It is in `ratings_not_usable` with the reason.
+- The highest danger comes first. Each rating that counts and has no sentence is in
+  `ratings_not_shown`.
+- Two different ratings for one place, zone and band are a conflict. Both sentences say so.
+  A sentence also says when a rating that may be High could not be used beside it.
+- Such data is off by default. It needs both settings of the [backcountry
+  rules](backcountry.md), `AVALANCHE_DATA` and `TERRAIN_CLASS`. There is no setting of its own.
 - A fact that is computed from it is dropped, over any number of steps. Say it in our words
   only when the rules for that exist.
 - `of` of a fact names the facts that it is computed from. All of them must be in the list,
   or the fact is dropped, because nobody can tell where it comes from. This holds for weather
   too.
 - The item has a `credit` with `center`, `rating`, `issued_at`, `valid_from`, `valid_to`,
-  `url`, `line` and `ours`. The page must show `line` with the link, and `ours`, which
+  `read_at`, `url`, `line` and `ours`. The page must show `line` with the link, and `ours`, which
   says that the sentence is ours.
-- The caller checks that the read itself is fresh. This module does not know when it was.
+- The words of each sentence pass the shared list in `forbidden_words.py`.
 
 ## The model step
 
