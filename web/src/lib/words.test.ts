@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Call, Report, Results, Summary } from "./api.ts";
-import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, removedText, standing, summaryItems, summaryRatings, unnamedRuns } from "./words.ts";
+import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, ratingWhere, removedText, standing, summaryItems, summaryRatings, unnamedRuns } from "./words.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const report = (fields: Report["fields"]): Report => ({ state: "read", url: "https://example.org/", fields });
@@ -132,4 +132,14 @@ test("a published rating has all of its credit, or the page says that it is miss
     assert.deepEqual([found.list.length, found.missing], [0, 1], key);
   }
   assert.equal(summaryRatings(made([]), NOW).missing, 0);
+});
+
+test("the height of a rating is in plain words, and a new value stays as it is", () => {
+  const where = (zone: string | null, band: string | null) => ratingWhere({ zone, band }, []);
+  assert.equal(where("Zone 1", "below_treeline"), "Zone 1, below treeline");
+  assert.equal(where("Zone 1", "near_treeline"), "Zone 1, near treeline");
+  assert.equal(where(null, "above_treeline"), "Above treeline");
+  assert.equal(where("Zone 1", "Some_new band"), "Zone 1, Some_new band");
+  assert.equal(where("Zone 1", null), "Zone 1");
+  assert.equal(ratingWhere({ zone: null, band: null }, ["Place"]), "Place");
 });

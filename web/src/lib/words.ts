@@ -188,6 +188,22 @@ export function summaryItems(summary: Summary | null | undefined, now: number): 
     .filter((item) => item.sources.length > 0);
 }
 
+const BANDS: Record<string, string> = {
+  below_treeline: "Below treeline",
+  near_treeline: "Near treeline",
+  above_treeline: "Above treeline",
+};
+/** A value that the page does not know stays as it is, so that no rating is lost. */
+export function bandName(band: string): string {
+  return BANDS[band] ?? band;
+}
+/** Where a published rating holds, such as "Zone 1, near treeline". */
+export function ratingWhere(rating: Pick<Rating, "zone" | "band">, places: string[]): string {
+  const { zone, band } = rating;
+  const name = band && (zone && band in BANDS ? bandName(band).toLowerCase() : bandName(band));
+  return [zone, name, ...places].filter(Boolean).join(", ");
+}
+
 export type Rating = { places: string[]; zone: string | null; band: string | null; credit: Credit };
 /**
  * The published ratings that no sentence shows, and how many the page has to leave out
