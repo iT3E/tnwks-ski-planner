@@ -14,7 +14,7 @@ from ski_planner import facts  # noqa: E402
 from ski_planner.fetch import SourceError  # noqa: E402
 from ski_planner.rules import CENTERS  # noqa: E402
 from ski_planner.snow import CORRECTION_AFTER_DAYS  # noqa: E402
-from ski_planner.store import OldCall  # noqa: E402
+from ski_planner.store import OldCall, PageRun  # noqa: E402
 
 
 class MemoryStore:
@@ -25,6 +25,7 @@ class MemoryStore:
         self.scores, self.errors = {}, {}
         self.scored_calls = {}
         self.pages = []
+        self.runs_with_calls = set()
         self.places = None
 
     def __enter__(self):
@@ -41,7 +42,11 @@ class MemoryStore:
 
     def page_run_before(self, at):
         runs = [datetime.fromisoformat(p["run_at"]) for p in self.pages]
-        return max((r for r in runs if r < at), default=None)
+        newest = max((r for r in runs if r < at), default=None)
+        return newest and PageRun(newest, newest in self.runs_with_calls)
+
+    def calls_are_stored(self, run_at):
+        self.runs_with_calls.add(run_at.replace(microsecond=0))
 
     def save_places(self, data):
         self.places = data

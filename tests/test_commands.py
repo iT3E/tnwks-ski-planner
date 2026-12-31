@@ -522,11 +522,59 @@ class ReferenceRuns:
     def test_an_unchanged_call_of_a_running_collector_is_scored(self):
         """Its one publication is 30 hours old, and the page had newer results. Today a
         pick cannot stay the same for so long, because the rules refuse an old run of a
-        model. So this test sets the state itself: the later run stores the page only."""
+        model. So this test sets the state itself: a later run with no change stores the
+        page and the mark."""
         self.run_at(self.EVENING - timedelta(hours=30), FAR)
-        self.store.save_page(page(self.EVENING - timedelta(hours=5)))
+        later = self.EVENING - timedelta(hours=5)
+        self.store.save_page(page(later))
+        self.store.calls_are_stored(later)
         self.assertEqual(self.publications(), 1)
         self.assertEqual(self.rule_score().status, rules.SCORED)
+
+    def test_a_second_run_with_no_change_has_the_mark(self):
+        """The same as above with two real runs, one hour apart."""
+        first = self.run_at(NOW, FAR)
+        at = NOW + timedelta(hours=1)
+        self.assertEqual(self.run_at(at, FAR).id, first.id)
+        self.assertEqual(self.publications(), 1)
+        self.assertEqual(self.store.page_run_before(self.EVENING).run_at, at)
+        self.assertEqual(self.rule_score().status, rules.SCORED)
+
+    def test_a_page_with_no_calls_gives_no_score_and_is_counted(self):
+        """The calls stopped 30 hours before the evening, or in the last run only. The page
+        went on, as after a failed migration, and showed what nobody can judge now."""
+        for hours in (30, 11):
+            with self.subTest(hours):
+                self.start_again()
+                old = self.run_at(self.EVENING - timedelta(hours=hours), FAR)
+                self.store.save_page(page(self.EVENING - timedelta(hours=5)))
+                score = self.rule_score()
+                self.assertEqual((score.status, score.ratio), (rules.SCORE_CALLS_MISSING, None))
+                self.assertEqual(self.scored_call(), old.id)
+
+    def test_a_later_try_of_the_same_run_sets_the_mark(self):
+        at = self.EVENING - timedelta(hours=5)
+        self.run_at(at - timedelta(hours=6), FAR)
+        self.store.save_page(page(at))
+        self.assertFalse(self.store.page_run_before(self.EVENING).calls_stored)
+        self.run_at(at, FAR)
+        self.assertEqual(self.rule_score().status, rules.SCORED)
+
+    def test_a_run_that_stops_in_its_calls_has_no_mark(self):
+        at = self.EVENING - timedelta(hours=5)
+        with (
+            mock.patch.object(self.store, "publish", side_effect=RuntimeError("not expected")),
+            self.assertRaises(RuntimeError),
+        ):
+            self.run_at(at, FAR)
+        self.assertFalse(self.store.page_run_before(self.EVENING).calls_stored)
+
+    def test_the_mark_finds_the_page_of_a_run_with_parts_of_a_second(self):
+        at = NOW.replace(microsecond=123456)
+        self.store.save_page(page(NOW.replace(microsecond=0)))
+        commands.collect(self.store, REGISTER, sources(at), at)
+        commands.decide(self.store, REGISTER, FAR, at)
+        self.assertTrue(self.store.page_run_before(self.EVENING).calls_stored)
 
     def test_the_score_names_the_call_that_it_judged(self):
         """The complete one, and not the newer one that lacks a drive."""

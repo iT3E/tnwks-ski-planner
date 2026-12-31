@@ -328,6 +328,8 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
             "new" if changed else "no change",
         )
         out.append(new_call)
+    # Only now: a run that stops before has a page with no calls of its own.
+    store.calls_are_stored(now)
     return out
 
 
@@ -380,15 +382,20 @@ def score(store: Store, register: Register, now: datetime) -> dict[date, list[ru
         if call is None:
             log.info("day %s: no call from the evening before, so no score", day)
             continue
-        run_at = store.page_run_before(cutoff)
-        if run_at is None or cutoff - run_at > PAGE_MAX_AGE:
-            # No run, so not by published_at: a call that did not change keeps its
-            # first time there, while the collector runs.
+        page = store.page_run_before(cutoff)
+        # Not by published_at: a call that did not change keeps its first time there,
+        # while the collector runs.
+        status = None
+        if page is None or cutoff - page.run_at > PAGE_MAX_AGE:
+            status, why = rules.SCORE_TOO_OLD, "the results of the evening before were too old"
+        elif not page.calls_stored:
+            status, why = rules.SCORE_CALLS_MISSING, "the evening before has a page with no calls"
+        if status:
             if call.outcome != rules.NO_PEOPLE:
                 pickers = ("rule", *rules.rivals((), ()))
-                out[day] = [rules.Score(p, rules.SCORE_TOO_OLD) for p in pickers]
+                out[day] = [rules.Score(p, status) for p in pickers]
                 store.save_scores(call, out[day], 0, now)
-            log.warning("day %s: the results of the evening before were too old, no score", day)
+            log.warning("day %s: %s, no score", day, why)
             continue
         judged = call
         # Only a missing drive lets an older pick stand in: the forecast was there. With

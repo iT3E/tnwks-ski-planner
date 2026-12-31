@@ -14,7 +14,7 @@ from unittest import mock
 from fakes import MemoryStore, forecast_fact, station_fact
 
 from ski_planner import facts, rules, skiday, units
-from ski_planner.store import Drive, NewCall, Person, ResortFacts, Vote
+from ski_planner.store import Drive, NewCall, PageRun, Person, ResortFacts, Vote
 
 UTC = UTC
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
@@ -394,6 +394,29 @@ class InPostgres(Contract, unittest.TestCase):
         self.assertEqual((row["id"], row["reference"]), ("old", False))
         self.assertIsNone(self.one("SELECT stored_at FROM call_publications")["stored_at"])
 
+    def test_the_runs_of_before_get_their_mark_from_the_read_of_the_sources(self):
+        """The run whose migration failed stored its page and read nothing."""
+        from ski_planner import postgres
+
+        run = self.store.db.execute
+        run("DROP SCHEMA public CASCADE")
+        run("CREATE SCHEMA public")
+        before = [m for m in postgres.migrations() if m[0] < 6]
+        with mock.patch.object(postgres, "migrations", lambda: before):
+            self.store.migrate()
+        good, stopped, failed = (NOW + timedelta(hours=6 * n) for n in range(3))
+        for at in (good, stopped, failed):
+            self.store.save_page({"run_at": at.isoformat(), "schema": 1})
+        for at in (good, stopped):
+            self.store.begin_run(at.isoformat(), at.replace(microsecond=250000))
+        self.store.finish_run(good.isoformat(), good, {})
+        self.assertEqual(self.store.migrate(), [6])
+        marks = {
+            at: self.store.page_run_before(at + timedelta(seconds=1)).calls_stored
+            for at in (good, stopped, failed)
+        }
+        self.assertEqual(marks, {good: True, stopped: False, failed: False})
+
     def test_the_view_shows_the_newest_call(self):
         self.store.publish(self.call("a", NOW))
         self.store.publish(self.call("b", LATER, 8.0))
@@ -482,17 +505,27 @@ class InPostgres(Contract, unittest.TestCase):
     def test_a_day_with_results_that_were_too_old_is_counted(self):
         self.store.publish(self.call("a", NOW))
         old = self.store.call_before(DAY, LATER)
-        found = [rules.Score(p, rules.SCORE_TOO_OLD) for p in old.choices]
-        self.store.save_scores(old, found, 0, LATER)
-        row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
-        self.assertEqual((row["days_results_too_old"], row["days_scored"]), (1, 0))
-        self.assertIsNone(row["average_ratio"])
+        both = {
+            rules.SCORE_TOO_OLD: "days_results_too_old",
+            rules.SCORE_CALLS_MISSING: "days_calls_missing",
+        }
+        for status, column in both.items():
+            self.store.save_scores(old, [rules.Score(p, status) for p in old.choices], 0, LATER)
+            row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
+            days = {k: n for k, n in row.items() if k.startswith("days_") and n}
+            self.assertEqual(days, {column: 1})
+            self.assertIsNone(row["average_ratio"])
 
     def test_the_time_of_the_page_before_a_time(self):
         self.assertIsNone(self.store.page_run_before(LATER))
         for at in (NOW, NOW + timedelta(hours=1)):
             self.store.save_page({"run_at": at.isoformat(), "schema": 1})
-        self.assertEqual(self.store.page_run_before(NOW + timedelta(minutes=1)), NOW)
+        self.store.calls_are_stored(NOW.replace(microsecond=5))
+        self.assertEqual(self.store.page_run_before(NOW + timedelta(minutes=1)), PageRun(NOW, True))
+        later = NOW + timedelta(hours=1)
+        self.assertEqual(
+            self.store.page_run_before(later + timedelta(minutes=1)), PageRun(later, False)
+        )
         self.assertIsNone(self.store.page_run_before(NOW))
 
     def test_the_summary_of_the_score(self):

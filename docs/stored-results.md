@@ -42,8 +42,9 @@ newest call is of the reference (see below). `score_summary` has the averages of
 method, apart for each `rules_version` and for the reference. To compare two methods,
 use `average_on_pick_days`. It also counts the days with no ratio, each under its
 reason: no pick, no station near the pick, no data at that station
-(`days_no_station_data`), and no new water at any station (`days_no_new_water`), and
-results that were too old for a call on that evening (`days_results_too_old`).
+(`days_no_station_data`), no new water at any station (`days_no_new_water`),
+results that were too old for a call on that evening (`days_results_too_old`), and
+results whose calls are not in the storage (`days_calls_missing`).
 
 ## A fact
 
@@ -98,6 +99,14 @@ nobody.
   gets the status `results_too_old` and no ratio, and the log has a warning. This does
   not use `published_at`, because a call that did not change while the collector ran was
   still on the page. The forecasts of such a day do not go into `vote_errors`.
+- **Only the calls of the results that the page showed.** A run stores its page first
+  and its calls last. When all calls are stored, or did not change, it sets
+  `calls_stored` in its row of `page_results`. A run that fails between the two, for
+  example at a migration, has no mark. When the newest run before the evening has no
+  mark, each method gets the status `calls_missing` and no ratio, and the log has a
+  warning. A later try of the same run sets the mark. Migration 6 marks the runs of
+  before that read their sources to the end. For those runs, an error of the calls
+  themselves is not known.
 - **No forecast.** When the newest call has the outcome `no_forecast`, no older pick
   stands in, and the day has no score.
 - **What the ratio says.** It is against the best of all measured stations, also those
@@ -108,7 +117,10 @@ nobody.
 - **No page shows them.** `current_calls` leaves them out. A page that reads `calls` or
   `scores` itself must do the same: this pick is not the pick of the reader.
 - **A way back is safe.** The two rows are not `active`. Release 0.21.0 and older read
-  active rows only, so they see nobody. Delete nothing.
+  active rows only, so they see nobody. Delete nothing. But a release before migration 6
+  knows neither `results_too_old` nor `calls_missing`. It scores the last 3 days again, so
+  it can put a normal score in the place of such a row. It also sets no mark, so after the
+  return to the new release the days of its runs in the last 3 days get `calls_missing`.
 
 ## The results of the page
 

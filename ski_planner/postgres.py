@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from .facts import Fact
 from .rules import CENTERS, NO_ROUTE, Score, drive_state
 from .snow import CORRECTION_AFTER_DAYS
-from .store import Drive, NewCall, OldCall, Person
+from .store import Drive, NewCall, OldCall, PageRun, Person
 
 log = logging.getLogger(__name__)
 
@@ -123,10 +123,19 @@ class PostgresStore:
             (data["run_at"], data["schema"], Jsonb(data)),
         )
 
-    def page_run_before(self, at: datetime) -> datetime | None:
-        return self.db.execute(
-            "SELECT max(run_at) AS at FROM page_results WHERE run_at < %s", (at,)
-        ).fetchone()["at"]
+    def page_run_before(self, at: datetime) -> PageRun | None:
+        row = self.db.execute(
+            "SELECT run_at, calls_stored FROM page_results WHERE run_at < %s "
+            "ORDER BY run_at DESC LIMIT 1",
+            (at,),
+        ).fetchone()
+        return PageRun(**row) if row else None
+
+    def calls_are_stored(self, run_at: datetime) -> None:
+        self.db.execute(
+            "UPDATE page_results SET calls_stored = true WHERE run_at = %s",
+            (run_at.replace(microsecond=0),),  # results.json has whole seconds
+        )
 
     def save_places(self, data: Mapping) -> None:
         """places.json as the only row, so a place that left the list is gone. An
