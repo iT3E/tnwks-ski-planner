@@ -6,11 +6,9 @@ node=node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d027
 {
   echo "== lock"
   docker run --rm -v "$PWD/web:/w" -w /w "$node" sh -c \
-    'npm install --package-lock-only --ignore-scripts --no-audit --no-fund 2>&1 | tail -20; npm audit 2>&1 | tail -12; chmod a+r package-lock.json; npm --version'
-  echo "== osm"
-  python3 tools/osm_snapshot.py crystal-mountain 46.905,-121.525,46.965,-121.445 --tags
+    'npm install --package-lock-only --ignore-scripts --no-audit --no-fund 2>&1 | tail -20; npm audit 2>&1 | tail -12; chmod a+r package-lock.json'
   echo "== trees"
-  python3 -m pip install -q numpy pillow 2>&1 | tail -2
+  python3 -m pip install -q numpy pillow rasterio 2>&1 | tail -2
   python3 tools/tree_cover.py crystal-mountain --preview "$out/p1.jpg"
   [ -f "$out/p1-near.jpg" ] && mv "$out/p1-near.jpg" "$out/p2.jpg"
   echo "== terrain"

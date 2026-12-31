@@ -1,13 +1,13 @@
-"""Find the trees of a resort on the aerial photos of the USGS.
+"""Find the trees of a resort on the aerial photos of the USDA.
 
   python3 tools/tree_cover.py crystal-mountain [--preview FILE.jpg]
 
 A person runs this after tools/osm_snapshot.py, and commits the two files that it
-writes to mountains/. It needs numpy and Pillow. The image build and the page
-never ask the photo server.
+writes to mountains/. It needs numpy, Pillow and rasterio. The image build and
+the page never ask the photo server.
 
-The photos (NAIP, 4 bands, summer) are in the public domain. The credit is
-"USGS, USDA, The National Map: Orthoimagery".
+The photos (NAIP, 4 bands, summer) are a work of the USDA, in the public domain.
+The credit is "USDA NAIP".
 
 A cell of 5 m gets the share of its area under trees, in 4 steps. A conifer is
 dark in red light and brighter in near infrared. Grass is bright in both, and
@@ -15,7 +15,6 @@ rock and a road have about the same value in both.
 """
 
 import argparse
-import io
 import json
 import sys
 import urllib.parse
@@ -24,74 +23,64 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+import rasterio
 from PIL import Image, ImageFilter
+from rasterio.enums import Resampling
+from rasterio.transform import from_bounds
+from rasterio.vrt import WarpedVRT
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ski_planner.web import mountains
 from ski_planner.web.assets import download
 
-SERVICE = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer"
+# Microsoft keeps a copy of the photos of the USDA, with the date of each flight.
+SEARCH = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
+SIGN = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
 PIXELS = 5  # for one side of a cell of tree cover, so 1 m
 STEPS = (0.15, 0.45, 0.75)
 
 
-def get(path: str, **query) -> bytes:
-    return download(f"{SERVICE}/{path}?{urllib.parse.urlencode(query)}")
+def get(address: str, **query) -> dict:
+    return json.loads(download(f"{address}?{urllib.parse.urlencode(query)}"))
 
 
-def photo(land: mountains.Frame, bands: str) -> np.ndarray:
-    """Three bands over the land, one pixel for each meter, north at the top."""
+def photo(land: mountains.Frame) -> tuple[np.ndarray, np.ndarray, str]:
+    """Color, near infrared and the year, one pixel for each meter, north at the
+    top. The newest flight comes first, and an older one fills its holes."""
     half = mountains.TREE_CELL / 2
     west, south = land.degrees(-land.half_x - half, -land.half_y - half)
     east, north = land.degrees(land.half_x + half, land.half_y + half)
     nx, ny = land.size(mountains.TREE_CELL)
-    width, height, step = nx * PIXELS, ny * PIXELS, 2000
-    whole = np.zeros((height, width, 3), np.uint8)
-    for top in range(0, height, step):
-        for left in range(0, width, step):
-            w, h = min(step, width - left), min(step, height - top)
-            box = (
-                west + (east - west) * left / width,
-                north - (north - south) * (top + h) / height,
-                west + (east - west) * (left + w) / width,
-                north - (north - south) * top / height,
-            )
-            body = get(
-                "exportImage",
-                bbox=",".join(f"{v:.7f}" for v in box),
-                bboxSR=4326,
-                imageSR=4326,
-                size=f"{w},{h}",
-                bandIds=bands,
-                format="png",
-                interpolation="RSP_BilinearInterpolation",
-                adjustAspectRatio="false",
-                f="image",
-            )
-            piece = Image.open(io.BytesIO(body)).convert("RGB")
-            whole[top : top + h, left : left + w] = np.asarray(piece)
-    return whole
-
-
-def year(land: mountains.Frame) -> str | None:
-    """The year of the photo in the middle of the land."""
-    try:
-        body = get(
-            "query",
-            geometry=f"{land.lon},{land.lat}",
-            geometryType="esriGeometryPoint",
-            inSR=4326,
-            outFields="*",
-            returnGeometry="false",
-            f="json",
-        )
-        rows = [one["attributes"] for one in json.loads(body).get("features", ())]
-    except (OSError, ValueError) as e:
-        print(f"no year: {e}", file=sys.stderr)
-        return None
-    print("photo:", json.dumps(rows)[:1500])
-    return max((str(v) for r in rows for k, v in r.items() if k.lower() == "year"), default=None)
+    width, height = nx * PIXELS, ny * PIXELS
+    grid = from_bounds(west, south, east, north, width, height)
+    box = f"{west},{south},{east},{north}"
+    found = get(SEARCH, collections="naip", bbox=box, limit=50)["features"]
+    found.sort(key=lambda one: one["properties"]["datetime"], reverse=True)
+    whole, years = np.zeros((4, height, width), np.uint8), set()
+    for one in found:
+        empty = ~whole.any(axis=0)
+        if not empty.any():
+            break
+        signed = get(SIGN, href=one["assets"]["image"]["href"])["href"]
+        with (
+            rasterio.open(signed) as file,
+            WarpedVRT(
+                file,
+                crs="EPSG:4326",
+                transform=grid,
+                width=width,
+                height=height,
+                resampling=Resampling.average,
+            ) as view,
+        ):
+            piece = view.read((1, 2, 3, 4))
+        use = empty & piece.any(axis=0)
+        print(one["id"], f"{use.mean():.1%} of the land")
+        if use.any():
+            whole[:, use] = piece[:, use]
+            years.add(str(one["properties"]["datetime"])[:4])
+    return np.moveaxis(whole[:3], 0, 2), whole[3], " and ".join(sorted(years))
 
 
 def smooth(a: np.ndarray, radius: float) -> np.ndarray:
@@ -101,7 +90,7 @@ def smooth(a: np.ndarray, radius: float) -> np.ndarray:
 
 def canopy(color: np.ndarray, infrared: np.ndarray) -> np.ndarray:
     red, green, blue = (color[..., i].astype(np.float32) for i in range(3))
-    near = infrared[..., 0].astype(np.float32)
+    near = infrared.astype(np.float32)
     green_share = (near - red) / np.maximum(near + red, 1)
     light = (red + green + blue) / 3
     # A crown, and the shadow that it throws on the next one.
@@ -134,7 +123,7 @@ def main() -> None:
     file = mountains.DATA / f"{args.resort}.osm.json"
     land = mountains.frame(json.loads(file.read_text()))
     nx, ny = land.size(mountains.TREE_CELL)
-    color, infrared = photo(land, "0,1,2"), photo(land, "3,3,3")
+    color, infrared, years = photo(land)
     trees = canopy(color, infrared)
     share = trees.reshape(ny, PIXELS, nx, PIXELS).mean(axis=(1, 3))[::-1]  # south first
     steps = np.digitize(share, STEPS).astype(np.uint8).ravel()
@@ -147,11 +136,11 @@ def main() -> None:
         "nx": nx,
         "ny": ny,
         "cell_m": mountains.TREE_CELL,
-        "photo_year": year(land),
-        "source": "NAIP aerial photos, USGS The National Map",
-        "service": SERVICE,
+        "photo_year": years,
+        "source": "NAIP aerial photos of the USDA Farm Production and Conservation Business Center",
+        "service": SEARCH,
         "license": "Public domain",
-        "credit": "USGS, USDA, The National Map: Orthoimagery",
+        "credit": "USDA NAIP",
         "read_on": datetime.now(UTC).date().isoformat(),
         "share_under_trees": round(float(share.mean()), 3),
     }

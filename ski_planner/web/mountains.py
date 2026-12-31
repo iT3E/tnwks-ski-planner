@@ -268,11 +268,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("folder", type=Path)
     args = parser.parse_args(argv)
     good = True
-    for file in sorted(DATA.glob("*.osm.json")):
-        resort = file.name.removesuffix(".osm.json")
+    resorts = sorted(f.name.removesuffix(".osm.json") for f in DATA.glob("*.osm.json"))
+    for resort in resorts:
         fetched, size, same = build(resort, args.folder)
         good &= same
         print(f"{resort}: {fetched / 1e6:.1f} MB of tiles, {size / 1e6:.2f} MB for the page")
+    (args.folder / "index.json").write_text(json.dumps(resorts))
     return 0 if good else 1
 
 

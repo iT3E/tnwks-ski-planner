@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "types": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "node --test \"src/**/*.test.ts\"",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
@@ -27,7 +27,6 @@
     "@vitejs/plugin-react": "6.4.0",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
-    "vite": "8.4.6",
-    "vitest": "5.1.2"
+    "vite": "8.4.6"
   }
 }

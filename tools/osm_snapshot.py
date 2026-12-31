@@ -83,7 +83,15 @@ def why_not(tags: dict) -> str | None:
         return None if tags["aerialway"] in LIFTS else f"aerialway {tags['aerialway']}"
     if tags["piste:type"] != "downhill":
         return f"piste type {tags['piste:type']}"
-    if tags.get("backcountry") == "yes" or tags.get("piste:backcountry") == "yes":
+    # The page must not send a person to land that nobody patrols. The map has no
+    # sure word for it, so each hint is enough to leave a line out.
+    name = tags.get("piste:name") or tags.get("name") or ""
+    if (
+        tags.get("backcountry") == "yes"
+        or tags.get("piste:backcountry") == "yes"
+        or tags.get("piste:grooming") == "backcountry"
+        or "backcountry" in name.lower()
+    ):
         return "backcountry"
     if tags.get("piste:difficulty") not in LEVELS:
         return f"difficulty {tags.get('piste:difficulty', 'not given')}"
