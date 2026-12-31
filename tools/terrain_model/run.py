@@ -195,3 +195,206 @@ def write(path: Path, values, cell_m: int, buffer_m: int) -> Path:
     with rasterio.open(
         path,
         "w",
+        height=side,
+        width=side,
+        count=1,
+        dtype=values.dtype,
+        crs=FROZEN["square"]["crs"],
+        transform=from_origin(west, north, cell_m, cell_m),
+        nodata=NO_VALUE,
+    ) as file:
+        file.write(values, 1)
+    return path
+
+
+def canopy(cell_m: int, buffer_m: int):
+    """Tree canopy in percent, cut out by the service on our own grid."""
+    import numpy as np
+    from rasterio.io import MemoryFile
+
+    data = FROZEN["data"]["canopy"]
+    west, north, side = grid(FROZEN["square"], cell_m, buffer_m)
+    edge = side * cell_m
+    code = FROZEN["square"]["crs"].split(":")[1]
+    rule = {"mosaicMethod": "esriMosaicAttribute", "where": f"name = '{data['layer']}'"}
+    query = {
+        "bbox": f"{west},{north - edge},{west + edge},{north}",
+        "bboxSR": code,
+        "imageSR": code,
+        "size": f"{side},{side}",
+        "format": "tiff",
+        "pixelType": "U8",
+        "interpolation": "RSP_NearestNeighbor",
+        "mosaicRule": json.dumps(rule),
+        "f": "image",
+    }
+    body = get(f"{data['service']}/exportImage?{urllib.parse.urlencode(query)}")
+    with MemoryFile(body) as memory, memory.open() as file:
+        values = file.read(1).astype("int16")
+    if values.shape != (side, side):
+        raise SystemExit("canopy: the answer has another size")
+    if not ((values > 0) & (values <= 100)).any():
+        raise SystemExit("canopy: the answer has no tree")
+    return np.where((values < 0) | (values > 100), 0, values).astype("int16")
+
+
+def one(folder: Path, pattern: str) -> Path:
+    found = sorted(folder.glob(pattern))
+    if len(found) != 1:
+        raise SystemExit(f"{pattern}: {len(found)} files, expected 1")
+    return found[0]
+
+
+def run_v2(code: Path, work: Path) -> Path:
+    import numpy as np
+    import rasterio
+
+    asked = FROZEN["v2"]
+    size = asked["cell_m"], asked["buffer_m"]
+    model = work / "model"
+    shutil.copytree(code, model)
+    dem = elevation("dem_v2", work, *size)
+    trees = canopy(*size)
+    percent = write(work / "canopy.tif", trees, *size)
+    share = np.vectorize(canopy_share, otypes=["float32"])(trees)
+    forest = write(work / "forest.tif", share, *size)
+
+    say("version 2.0: start zones")
+    s = asked["start_zone"]
+    numbers = ("radius_cells", "prob", "wind_dir", "wind_tolerance", "cutoff", "sieve_cells")
+    words = [s["forest_type"], str(dem), str(percent), *(str(s[n]) for n in numbers)]
+    child(ZONES_V2, model, "PRA/PRA_AutoATES-v2.0.py", *words)
+    zones = model / "PRA" / "PRA_binary.tif"
+
+    say("version 2.0: flow")
+    f = asked["flow"]
+    flow = work / "flow"
+    flow.mkdir()
+    words = [str(x) for x in (f["alpha"], f["exponent"], flow, dem, zones)]
+    words += [f"forest={forest}", f"flux={f['flux']}", f"max_z={f['max_z']}"]
+    child(FLOW_V2, model / "FlowPy_detrainment", *words)
+    with rasterio.open(one(flow, "res_*/cell_counts.tif")) as file:
+        counts = np.minimum(file.read(1), MOST_COUNTED).astype("int16")
+    with rasterio.open(one(flow, "res_*/FP_travel_angle.tif")) as file:
+        angle = file.read(1).astype("int16")
+
+    say("version 2.0: classes")
+    out = work / "classes"
+    out.mkdir()
+    given = {
+        "wd": str(out),
+        "DEM": str(dem),
+        "canopy": str(percent),
+        "cell_count": str(write(work / "counts.tif", counts, *size)),
+        "FP": str(write(work / "angle.tif", angle, *size)),
+        "SZ": str(zones),
+        **asked["classes"],
+    }
+    child(CLASSES_V2, model, json.dumps(given))
+    return out / "ates_gen.tif"
+
+
+def run_v3(code: Path, work: Path) -> Path:
+    asked = FROZEN["v3"]
+    size = asked["cell_m"], asked["buffer_m"]
+    dem = elevation("dem_v3", work, *size)
+    percent = write(work / "canopy.tif", canopy(*size), *size)
+    text = (code / asked["settings"].split()[0]).read_text()
+    say("version 3.0: all steps")
+    said = child(RUN_V3, code, settings_v3(text, work, dem, percent))
+    return Path([x for x in said.splitlines() if x.startswith("RASTER ")][-1].split(" ", 1)[1])
+
+
+def public(version: str, cells: list) -> tuple[list[int], int]:
+    """The code of the public map at the center of each cell, and the number of
+    tiles that do not exist. Such a tile has no color, so it is clear."""
+    from PIL import Image
+    from rasterio.warp import transform
+
+    data = FROZEN["data"]["public_map"]
+    zoom, tiles, missing = data["zoom"][version], {}, 0
+    lon, lat = transform(
+        FROZEN["square"]["crs"], "EPSG:4326", [c[2] for c in cells], [c[3] for c in cells]
+    )
+    found = []
+    for at in zip(lon, lat, strict=True):
+        column, row, x, y = pixel(*at, zoom)
+        if (column, row) not in tiles:
+            try:
+                body = get(f"{data['tiles']}/{version}/{zoom}/{column}/{row}.png")
+                tiles[column, row] = Image.open(io.BytesIO(body)).convert("RGBA").load()
+            except urllib.error.HTTPError as error:
+                if error.code != 404:
+                    raise
+                tiles[column, row] = None
+                missing += 1
+        tile = tiles[column, row]
+        found.append(compare.CLEAR if tile is None else compare.code_of(tile[x, y]))
+    return found, missing
+
+
+def check(version: str, raster: Path) -> dict:
+    import rasterio
+
+    asked = FROZEN[version]
+    size = asked["cell_m"], asked["buffer_m"]
+    cells = inside(FROZEN["square"], *size)
+    side = grid(FROZEN["square"], *size)[2]
+    with rasterio.open(raster) as file:
+        values, empty = file.read(1), file.nodata
+    if values.shape != (side, side):
+        raise SystemExit(f"{version}: the result has another grid")
+    ours = [int(values[r, c]) for r, c, *_ in cells]
+    ours = [None if v in (empty, NO_VALUE) else v for v in ours]
+    theirs, missing = public(version, cells)
+    found = compare.summary(ours, theirs, FROZEN["pass"]["min_share_equal"])
+    return {**found, "no_value_of_ours": ours.count(None), "public_tiles_missing": missing}
+
+
+class Memory(threading.Thread):
+    """The highest memory of this process and its children, once a second.
+    Shared pages count for each process, so this makes it higher, never lower."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.peak_mib = 0.0
+        self.over = threading.Event()
+
+    def run(self):
+        import psutil
+
+        me = psutil.Process()
+        while not self.over.wait(1):
+            total = 0
+            for process in (me, *me.children(recursive=True)):
+                try:
+                    total += process.memory_info().rss
+                except psutil.Error:
+                    continue
+            self.peak_mib = max(self.peak_mib, total / 2**20)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--code", type=Path, required=True)
+    parser.add_argument("--work", type=Path, required=True)
+    given = parser.parse_args()
+    memory = Memory()
+    memory.start()
+    results = {}
+    for version, run in (("v3", run_v3), ("v2", run_v2)):
+        work = given.work.resolve() / version
+        work.mkdir(parents=True)
+        started = time.monotonic()
+        raster = run(given.code.resolve() / version, work)
+        results[version] = check(version, raster)
+        results[version]["minutes"] = round((time.monotonic() - started) / 60, 1)
+        say(f"{version}: done")
+    memory.over.set()
+    found = compare.verdict(results, memory.peak_mib, FROZEN["pass"]["memory_limit_mib"])
+    print("RESULT", json.dumps({"frozen_version": FROZEN["version"], **found}), flush=True)
+    return 0 if found["pass"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
