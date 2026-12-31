@@ -109,3 +109,43 @@ export function order([x, y]: [number, number], inner: Inner): { behind: number[
     before: [SOUTH, NORTH, WEST, EAST].filter((p) => near.has(p)),
   };
 }
+
+const VEIL_CELL = 50;
+const between = (v: number, low: number, high: number) => Math.min(1, Math.max(0, (v - low) / (high - low)));
+
+/**
+ * Where mist lies on the land, from 0 to 255 on a coarse grid. It is near the edge only,
+ * and never within 250 m of a run or lift, so that the land ends in the shape of the resort.
+ */
+export function veil(about: About, points: Iterable<readonly number[]>): { data: Uint8Array; nx: number; ny: number } {
+  const { half_x, half_y } = about;
+  const nx = Math.round((2 * half_x) / VEIL_CELL);
+  const ny = Math.round((2 * half_y) / VEIL_CELL);
+  const far = new Float32Array(nx * ny).fill(1e6);
+  for (const [x, y] of points) {
+    const i = Math.min(nx - 1, Math.max(0, Math.floor((x + half_x) / VEIL_CELL)));
+    const j = Math.min(ny - 1, Math.max(0, Math.floor((y + half_y) / VEIL_CELL)));
+    far[j * nx + i] = 0;
+  }
+  // The way to the nearest line, in two walks over the grid.
+  const walk = (i: number, j: number, d: number) => {
+    const at = j * nx + i;
+    const look = (di: number, dj: number, way: number) => {
+      const [a, b] = [i + di, j + dj];
+      if (a >= 0 && a < nx && b >= 0 && b < ny) far[at] = Math.min(far[at], far[b * nx + a] + way * VEIL_CELL);
+    };
+    look(-d, 0, 1);
+    look(0, -d, 1);
+    look(-d, -d, Math.SQRT2);
+    look(d, -d, Math.SQRT2);
+  };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) walk(i, j, 1);
+  for (let j = ny - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) walk(i, j, -1);
+  const data = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const edge = (Math.min(i, nx - 1 - i, j, ny - 1 - j) + 0.5) * VEIL_CELL;
+      data[j * nx + i] = Math.round(255 * between(far[j * nx + i], 350, 750) * (1 - between(edge, 450, 1100)));
+    }
+  return { data, nx, ny };
+}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Camera, fit, startYaw, type View } from "./camera.ts";
-import { cells, MIDDLE, order, sortTrees } from "./fringe.ts";
+import { cells, MIDDLE, order, sortTrees, veil } from "./fringe.ts";
 import { areas, inside, liftPath, plant, runPath, spread } from "./land.ts";
 import { type About, decode, heightAt, type Mountain } from "./pack.ts";
 import { firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
@@ -187,4 +187,14 @@ test("the strips are drawn from the back to the front", () => {
   // In the corner the west strip is the nearest one, so it comes last.
   assert.deepEqual(order([-9000, -9000], inner), { behind: [2, 4], before: [3, 1] });
   assert.deepEqual(order([9000, 0], inner), { behind: [1, 3, 4], before: [2] });
+});
+
+test("mist lies near the edge of the land only, and never on a run or lift", () => {
+  const line = Array.from({ length: 90 }, (_, k) => [-1000 + k * 10, -1500]);
+  const { data, nx, ny } = veil(large, line);
+  assert.deepEqual([nx, ny, data.length], [60, 80, 4800]);
+  const at = (x: number, y: number) => data[Math.floor((y + 2000) / 50) * nx + Math.floor((x + 1500) / 50)];
+  for (const [x, y] of line) for (const d of [-200, 0, 200]) assert.equal(at(x, y + d), 0);
+  assert.equal(at(1400, 1900), 255);
+  assert.equal(at(0, 500), 0, "the middle has none, also far from a line");
 });

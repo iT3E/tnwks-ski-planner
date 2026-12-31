@@ -1,7 +1,7 @@
 // The mountain of a resort in WebGL 2. It draws only when something moved, and
 // the chairs and the names lie on a second canvas on top.
 import { Camera, fit, startYaw, type View } from "./camera.ts";
-import { cells, type Inner, MIDDLE, MIST, order, type Part, sortTrees } from "./fringe.ts";
+import { cells, type Inner, MIDDLE, MIST, order, type Part, sortTrees, veil } from "./fringe.ts";
 import { buffer, type GL, Program, texture } from "./gl.ts";
 import { areas, corridors, inside, liftPath, type Path, plant, runPath, spread } from "./land.ts";
 import { LIFT_COLOR, Overlay } from "./overlay.ts";
@@ -93,7 +93,7 @@ export class WebGLScene implements MapScene {
   private touched = false;
 
   private programs!: Record<"terrain" | "mist" | "tree" | "line", Program>;
-  private textures!: Record<"heights" | "light" | "ground" | "areas" | "trees" | "tracks", WebGLTexture>;
+  private textures!: Record<"heights" | "light" | "ground" | "areas" | "trees" | "tracks" | "veil", WebGLTexture>;
   private grids = new Map<number, Grid>();
   /** The mist has no points in memory. */
   private nothing!: WebGLVertexArrayObject;
@@ -175,7 +175,9 @@ export class WebGLScene implements MapScene {
     const lightSize = [Math.round((768 * half_x) / long), Math.round((768 * half_y) / long)];
     const most = Math.min(this.settings.ground, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
     const groundSize = [Math.round((most * half_x) / long), Math.round((most * half_y) / long)];
+    const mist = veil(land.about, [...this.runs, ...this.lifts].flatMap((path) => path.points));
     this.textures = {
+      veil: texture(gl, byte, mist.nx, mist.ny, mist.data),
       heights: texture(gl, [gl.R32F, gl.RED, gl.FLOAT], nx, ny, land.heights, gl.NEAREST),
       light: texture(gl, color, lightSize[0], lightSize[1], null),
       ground: texture(gl, color, groundSize[0], groundSize[1], null),
@@ -258,7 +260,7 @@ export class WebGLScene implements MapScene {
     program.use();
     const { half_x, half_y, heights } = land.about;
     gl.uniform4f(program.at("uLand"), half_x, half_y, heights.cell, this.camera.middle);
-    const units = { uHeights: "heights", uLight: "light", uGround: "ground", uAreas: "areas", uTrees: "trees", uTracks: "tracks" } as const;
+    const units = { uHeights: "heights", uLight: "light", uGround: "ground", uAreas: "areas", uTrees: "trees", uTracks: "tracks", uVeil: "veil" } as const;
     Object.entries(units).forEach(([name, key], unit) => {
       if (program.at(name)) program.texture(name, unit, textures[key]);
     });
