@@ -1,0 +1,270 @@
+"""The command "serve": the pages, results.json and the call.
+
+Plain Python, one process, no write to the disk. The access log has the
+method, the route, the status and the time, and nothing that a person sent.
+"""
+
+import gzip
+import hashlib
+import json
+import logging
+import re
+import signal
+import threading
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from ..register import Closure
+from ..router import Router
+from . import api
+
+log = logging.getLogger("ski_planner.web")
+
+STATIC = Path(__file__).resolve().parent / "static"
+MAX_BODY = 4096
+MAX_CALLS = 4  # at the same time, over all visitors
+READ_TIMEOUT_S = 15
+
+TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain; charset=utf-8",
+}
+PACKED = {".html", ".css", ".js", ".mjs", ".json", ".svg", ".txt"}
+TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png", re.ASCII)
+
+HEADERS = {
+    # The page can reach this server and nothing else. MapLibre starts its
+    # worker from a file of ours.
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; worker-src 'self' blob:; connect-src 'self'; "
+        "img-src 'self' blob: data:; style-src 'self'; font-src 'self'; manifest-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "X-Robots-Tag": "noindex, nofollow",
+}
+
+
+class File:
+    """A small file, held in memory with its packed form."""
+
+    def __init__(self, path: Path):
+        self.type = TYPES[path.suffix]
+        self.body = path.read_bytes()
+        self.packed = gzip.compress(self.body, 6, mtime=0) if path.suffix in PACKED else None
+        self.tag = '"' + hashlib.sha256(self.body).hexdigest()[:20] + '"'
+
+
+def load_files(static: Path, assets: Path) -> dict[str, File]:
+    files = {}
+    for root, prefix in ((static, "/"), (assets / "vendor", "/vendor/")):
+        for path in sorted(root.rglob("*")) if root.is_dir() else ():
+            if path.is_file() and path.suffix in TYPES:
+                files[prefix + path.relative_to(root).as_posix()] = File(path)
+    files["/"] = files["/index.html"]
+    index = assets / "tiles" / "index.json"
+    if index.is_file():
+        files["/tiles/index.json"] = File(index)
+    return files
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64
+
+    def __init__(
+        self,
+        address: tuple[str, int],
+        results: api.Results,
+        router: Router,
+        closures: tuple[Closure, ...],
+        assets: Path,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        static: Path = STATIC,
+    ):
+        self.results = results
+        self.router = router
+        self.closures = closures
+        self.now = now
+        self.files = load_files(static, assets)
+        self.tiles = assets / "tiles"
+        self.calls = threading.BoundedSemaphore(MAX_CALLS)
+        super().__init__(address, Handler)
+
+    def handle_error(self, request, client_address):
+        # The default prints a trace with the address of the visitor.
+        log.warning("a connection ended with an error")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: Server
+    protocol_version = "HTTP/1.1"
+    server_version, sys_version = "ski-planner", ""
+    timeout = READ_TIMEOUT_S
+
+    def do_GET(self):
+        self._answer(self._get)
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        self._answer(self._post)
+
+    def _answer(self, handle: Callable[[str], str]) -> None:
+        began, self.sent = time.monotonic(), 0
+        path = urlsplit(self.path).path
+        try:
+            route = handle(path)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+            route = "gone"
+        except Exception as e:
+            # The text of the error can hold a value of a person.
+            log.error("stopped: %s", type(e).__name__)
+            self.close_connection = True
+            route = "error"
+            if not self.sent:
+                self._json(500, {"error": "server_error"})
+        took = round((time.monotonic() - began) * 1000)
+        log.info("%s %s %s %sms", self.command, route, self.sent, took)
+
+    def _get(self, path: str) -> str:
+        if path == "/healthz":
+            self._json(200, {"status": "ok"})
+            return path
+        if path == "/api/results":
+            try:
+                self._json(200, self.server.results.get())
+            except api.NoResults as e:
+                self._json(503, {"error": str(e)})
+            return path
+        if file := self.server.files.get(path):
+            self._file(file, lasting=path.startswith("/vendor/"))
+            return "static"
+        if tile := TILE.fullmatch(path):
+            # Digits only, so the path stays inside the folder.
+            z, x, y = tile.groups()
+            place = self.server.tiles / str(int(z)) / str(int(x)) / f"{int(y)}.png"
+            try:
+                body = place.read_bytes()
+            except OSError:
+                self._json(404, {"error": "no_such_tile"})
+            else:
+                self._send(200, "image/png", body, "public, max-age=2592000, immutable")
+            return "/tiles"
+        self._json(405 if path == "/api/call" else 404, {"error": "not_found"})
+        return "unknown"
+
+    def _post(self, path: str) -> str:
+        if path != "/api/call":
+            self.close_connection = True
+            self._json(404, {"error": "not_found"})
+            return "unknown"
+        kind = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if kind != "application/json" or self.headers.get("Sec-Fetch-Site", "same-origin") not in (
+            "same-origin",
+            "none",
+        ):
+            self.close_connection = True
+            self._json(415, {"error": "wrong_type"})
+            return path
+        length = self.headers.get("Content-Length", "")
+        if not (length.isascii() and length.isdigit()) or int(length) > MAX_BODY:
+            self.close_connection = True
+            self._json(413, {"error": "wrong_size"})
+            return path
+        body = self.rfile.read(int(length))
+        if not self.server.calls.acquire(timeout=5):
+            self._json(503, {"error": "busy"})
+            return path
+        try:
+            day, starts = api.parse_call(body)
+            answer = api.make_call(
+                self.server.results.get(),
+                day,
+                starts,
+                self.server.router,
+                self.server.closures,
+                self.server.now(),
+            )
+            self._json(200, answer)
+        except api.BadRequest as e:
+            self._json(400, {"error": str(e)})
+        except api.NoResults as e:
+            self._json(503, {"error": str(e)})
+        finally:
+            self.server.calls.release()
+        return path
+
+    def _json(self, status: int, data: dict) -> None:
+        body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+        packed = None
+        if len(body) > 1024 and "gzip" in self.headers.get("Accept-Encoding", ""):
+            packed = gzip.compress(body, 5, mtime=0)
+        self._send(status, "application/json", packed or body, "no-store", packed is not None)
+
+    def _file(self, file: File, lasting: bool) -> None:
+        cache = "public, max-age=86400" if lasting else "no-cache"
+        if self.headers.get("If-None-Match") == file.tag:
+            self._send(304, file.type, b"", cache, tag=file.tag)
+            return
+        pack = file.packed is not None and "gzip" in self.headers.get("Accept-Encoding", "")
+        self._send(200, file.type, file.packed if pack else file.body, cache, pack, file.tag)
+
+    def _send(
+        self,
+        status: int,
+        kind: str,
+        body: bytes,
+        cache: str,
+        packed: bool = False,
+        tag: str | None = None,
+    ) -> None:
+        self.sent = status
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", cache)
+        self.send_header("Vary", "Accept-Encoding")
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+        if tag:
+            self.send_header("ETag", tag)
+        if status != 304:
+            self.send_header("Content-Length", str(len(body)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        for name, value in HEADERS.items():
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD" and status != 304:
+            self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        """No default log: it has the address of the visitor and the path."""
+
+
+def run(server: Server) -> int:
+    def stop(*_):
+        # shutdown() waits for the loop, so it needs another thread.
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    log.info("serving on port %s, %s files", server.server_address[1], len(server.files))
+    with server:
+        server.serve_forever()
+    return 0

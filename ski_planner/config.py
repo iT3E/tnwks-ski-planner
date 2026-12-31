@@ -1,0 +1,66 @@
+"""Settings, from the environment."""
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import time, timedelta
+from pathlib import Path
+
+DEFAULT_ROUTER = "http://router.ski-planner.svc.cluster.local:8002/route"
+# The design asks for the hour of the trip and names none (section 4.1.4).
+DEFAULT_DEPART = "06:00"
+# Each read is about 130 of the 10,000 calls a day that Open-Meteo permits, and
+# a model has a new run every 6 hours. A shorter interval gives nothing new.
+MIN_INTERVAL = timedelta(hours=1)
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    results_dir: Path
+    interval: timedelta | None  # None: run one time
+    router_url: str
+    depart: time
+    contact: str
+    version: str
+    log_level: str
+    port: int
+    assets_dir: Path
+
+
+def load(env: Mapping[str, str] = os.environ) -> Config:
+    folder = Path(env.get("RESULTS_DIR") or "/results")
+    if not folder.is_dir():
+        raise ConfigError("RESULTS_DIR is not a folder")
+    try:
+        minutes = int(env.get("INTERVAL_MINUTES") or 0)
+    except ValueError:
+        raise ConfigError("INTERVAL_MINUTES is not a whole number") from None
+    interval = timedelta(minutes=minutes) if minutes else None
+    if interval is not None and interval < MIN_INTERVAL:
+        raise ConfigError("INTERVAL_MINUTES is less than 60")
+    try:
+        depart = time.fromisoformat(env.get("DEPART_AT") or DEFAULT_DEPART)
+    except ValueError:
+        raise ConfigError("DEPART_AT is not a time like 06:00") from None
+    level = (env.get("LOG_LEVEL") or "INFO").upper()
+    if level not in ("DEBUG", "INFO", "WARNING", "ERROR"):
+        raise ConfigError("LOG_LEVEL is not DEBUG, INFO, WARNING or ERROR")
+    try:
+        port = int(env.get("PORT") or 8080)
+    except ValueError:
+        raise ConfigError("PORT is not a whole number") from None
+    return Config(
+        results_dir=folder,
+        interval=interval,
+        router_url=env.get("ROUTER_URL") or DEFAULT_ROUTER,
+        depart=depart.replace(second=0, microsecond=0, tzinfo=None),
+        contact=env.get("CONTACT") or "",
+        version=env.get("APP_VERSION") or "0",
+        log_level=level,
+        port=port,
+        assets_dir=Path(env.get("ASSETS_DIR") or "/app/assets"),
+    )

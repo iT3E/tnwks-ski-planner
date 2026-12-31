@@ -1,0 +1,8 @@
+[project]
+name = "ski-planner"
+version = "0"
+requires-python = ">=3.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"

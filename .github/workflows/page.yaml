@@ -1,0 +1,96 @@
+---
+# The pages in a real browser: tests/page/page_test.py on a phone size and a
+# desk size, with the pictures as an artifact.
+name: "Page"
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: page-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page:
+    name: page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Playwright
+        run: |
+          python -m pip install --disable-pip-version-check "playwright==1.66.1"
+          python -m playwright install --with-deps chromium
+
+      - name: Fetch the map library, the fonts and the tiles
+        run: |
+          python -m ski_planner.web.assets "$RUNNER_TEMP/assets"
+
+      - name: Tests
+        env:
+          PYTHONPATH: "."
+        run: |
+          export ASSETS_DIR="$RUNNER_TEMP/assets" SHOTS_DIR="$RUNNER_TEMP/shots"
+          python tests/page/page_test.py
+
+      - name: "Keep the picture sheet-levels"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/sheet-levels.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture sheet-others"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/sheet-others.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture phone-call"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/phone-call.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture phone-mountain"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/phone-mountain.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture desk-call"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/desk-call.jpg
+          archive: false
+          retention-days: 14
+
+      - name: "Keep the picture desk-mountain"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/desk-mountain.jpg
+          archive: false
+          retention-days: 14

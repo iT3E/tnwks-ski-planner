@@ -1,0 +1,42 @@
+# Passes that close each winter (Design Doc, section 4.1.4). A closed pass
+# leaves the route.
+#
+# from and until are month and day, and the year goes over New Year. They are
+# wider than the record of each road, on purpose: a route that avoids an open
+# pass is longer, and a route over a closed pass is wrong.
+
+[[closure]]
+id = "chinook-pass"
+name = "Chinook Pass, SR 410"
+lat = 46.8717
+lon = -121.5155
+from = "10-15"
+until = "06-15"
+source = "https://wsdot.wa.gov/travel/roads-bridges/mountain-pass-closure-and-opening-dates"
+
+[[closure]]
+id = "cayuse-pass"
+name = "Cayuse Pass, SR 123"
+lat = 46.8669
+lon = -121.5386
+from = "10-15"
+until = "06-15"
+source = "https://wsdot.wa.gov/travel/roads-bridges/mountain-pass-closure-and-opening-dates"
+
+[[closure]]
+id = "north-cascades-highway"
+name = "Washington Pass, SR 20"
+lat = 48.5254
+lon = -120.6469
+from = "11-01"
+until = "06-15"
+source = "https://wsdot.wa.gov/about/news/2026/sr-20-north-cascades-highway-closed-season"
+
+[[closure]]
+id = "mckenzie-pass"
+name = "McKenzie Pass, OR 242"
+lat = 44.2603
+lon = -121.8017
+from = "11-01"
+until = "06-30"
+source = "https://www.oregon.gov/odot/regions/pages/mckenzie-highway.aspx"
