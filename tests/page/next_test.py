@@ -134,7 +134,7 @@ class NextPage(unittest.TestCase):
                 if f.is_file()
             )
             page.set_content(
-                f'<body style="margin:0;display:flex;flex-wrap:wrap;gap:10px;background:#777">{tags}</body>'
+                f'<body style="margin:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;background:#777">{tags}</body>'
             )
             page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=84, full_page=True)
 
@@ -165,9 +165,9 @@ class NextPage(unittest.TestCase):
         index = [d["date"] for d in json.loads(self.file.read_text())["days"]].index(date)
         page.get_by_role("radio").nth(index).click()
 
-    def shot(self, page, name):
+    def shot(self, page, name, clip=None):
         page.wait_for_timeout(500)
-        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86)
+        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86, clip=clip)
 
     def clean(self, faults=()):
         self.assertEqual(self.outside, [], "the page asked a third party")
@@ -722,7 +722,10 @@ class NextPage(unittest.TestCase):
                 keys,
             )
             page.wait_for_timeout(2500)
-            self.shot(page, f"{name}-{view}")
+            # Only the map on the phone: the browser takes no sheet over 8192 pixels.
+            phone = name.startswith("map-")
+            clip = page.locator("[data-map]").bounding_box() if phone else None
+            self.shot(page, f"{name}-{view}", clip)
 
     def turn(self, page):
         """Turn the map a step in each frame and take the middle time of a frame.
