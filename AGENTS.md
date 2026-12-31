@@ -8,10 +8,11 @@ tnwks-ops is the reference for anything not covered there.
 ## What this is
 
 A Python app. CI builds the image `ghcr.io/it3e/<this repo>`,
-which is public. It is
-the private ski day planner of effort 0024 in tnwks-coe: a collector of
-forecasts and station values, the rules of the resort call, and the client of
-our router. It is deployed from `kubernetes/apps/ski-planner/` in tnwks-ops.
+which is public. This
+repository is public too: code, history, PR texts, job logs and artifacts. The
+page itself is private. It is the ski day planner of effort 0024 in tnwks-coe:
+a collector of forecasts and station values, the rules of the resort call, and
+the client of our router. It is deployed from `kubernetes/apps/ski-planner/` in tnwks-ops.
 
 - The limits in `ski_planner/rules.py` come from the design and stay fixed for
   the first 30 days of scores. Change the design first.
@@ -23,8 +24,8 @@ our router. It is deployed from `kubernetes/apps/ski-planner/` in tnwks-ops.
 ## Change workflow
 
 - Every change goes through a PR, squash-merged. Never push to `main`.
-  GitHub Free has no rulesets on private repos, so nothing enforces this
-  except you: merge with `gh-merge-safe.sh <pr> iT3E/<this repo>`, which
+  The repository is public, but main has no ruleset yet, so nothing enforces
+  this except you: merge with `gh-merge-safe.sh <pr> iT3E/<this repo>`, which
   refuses unless every check passed. Renovate merges its own PRs only when
   every check is green (`ignoreTests: false`).
 - Install the hooks once per clone: `task precommit:init`.

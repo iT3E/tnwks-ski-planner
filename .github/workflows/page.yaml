@@ -17,7 +17,7 @@ jobs:
   page:
     name: page
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -39,6 +39,11 @@ jobs:
       - name: Fetch the map library, the fonts and the tiles
         run: |
           python -m ski_planner.web.assets "$RUNNER_TEMP/assets"
+          python -m ski_planner.web.mountains "$RUNNER_TEMP/assets/mountains"
+
+      - name: Build the new page, in the same way as the image
+        run: |
+          docker build --target page-files --output "type=local,dest=$RUNNER_TEMP/assets/next" .
 
       - name: Tests
         env:
@@ -46,6 +51,14 @@ jobs:
         run: |
           export ASSETS_DIR="$RUNNER_TEMP/assets" SHOTS_DIR="$RUNNER_TEMP/shots"
           python tests/page/page_test.py
+
+      - name: Tests of the new page
+        if: "!cancelled()"
+        env:
+          PYTHONPATH: "."
+        run: |
+          export ASSETS_DIR="$RUNNER_TEMP/assets" SHOTS_DIR="$RUNNER_TEMP/shots"
+          python tests/page/next_test.py
 
       - name: "Keep the picture sheet-levels"
         if: always()
@@ -93,4 +106,67 @@ jobs:
         with:
           path: ${{ runner.temp }}/shots/desk-mountain.jpg
           archive: false
+          retention-days: 14
+
+      - name: "Keep next-pick.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/next-pick.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: "Keep next-full.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/next-full.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: "Keep next-desk.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/next-desk.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: "Keep next-moves.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/next-moves.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: "Keep next-states.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/next-states.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: "Keep next-faults.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/next-faults.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: "Keep numbers.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/shots/numbers.txt
+          archive: false
+          if-no-files-found: ignore
           retention-days: 14

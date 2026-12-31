@@ -1,4 +1,8 @@
 *
 !ski_planner/
 !requirements.txt
+!mountains/
+!web/
+web/node_modules/
+web/dist/
 **/__pycache__/
