@@ -481,15 +481,22 @@ class NextPage(unittest.TestCase):
         print(json.dumps(numbers["maps"], indent=1))
 
     def turn(self, page):
-        """Turn the map a step in each frame and take the middle time between frames.
+        """Turn the map a step in each frame and take the middle time of a frame.
 
         The test takes the time itself. The page drops a gap of more than a second
         after a rest, as if the tab was hidden, and a large map in software is that slow.
+        A frame can come before the one of before is drawn, so the test reads a pixel:
+        that waits until the drawing is done.
         """
         times = page.evaluate(
             """async () => {
-              const map = [...document.querySelectorAll("[data-map] canvas")].at(-1);
-              const next = () => new Promise(requestAnimationFrame);
+              const all = [...document.querySelectorAll("[data-map] canvas")];
+              const [map, gl] = [all.at(-1), all[0].getContext("webgl2")];
+              const next = async () => {
+                await new Promise(requestAnimationFrame);
+                gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+                return performance.now();
+              };
               const times = [];
               let last = await next();
               for (let k = 0; k < 12; k++) {
