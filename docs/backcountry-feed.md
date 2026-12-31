@@ -6,7 +6,8 @@ answer into levels for the rules ([backcountry.md](backcountry.md)).
 
 **It is off, and nothing calls it yet.** It needs `AVALANCHE_DATA=on` and
 `TERRAIN_CLASS=on`. With one of them off it makes no request and gives back no
-copy, so the caller deletes the old one. No test makes a request.
+copy, so the caller deletes the old one
+([backcountry-copy.md](backcountry-copy.md)). No test makes a request.
 
 ## The feed
 

@@ -23,6 +23,7 @@ from ski_planner.backcountry.danger import (
     DAY_END,
     HIGH,
     ISSUE_MAX_AGE,
+    LEVEL_MAX_AGE,
     NO_RATING,
     WORDS,
     Level,
@@ -43,6 +44,7 @@ BANDS = ("lower", "middle", "upper")
 BAND_NAMES = dict(zip(BANDS, shared.BANDS, strict=True))
 NO_RATING_WORD = "No rating"
 NO_RATING_CODES = (-1, 0)
+MAP_MAX_AGE = LEVEL_MAX_AGE  # how long the rules use a level of the map
 # What a value of a stored copy can raise. One bad reading never hides another.
 BAD_ITEM = (FeedError, KeyError, TypeError, AttributeError, ValueError, OverflowError)
 # Longer texts are prose, and "high" in prose is no rating.

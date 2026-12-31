@@ -1,0 +1,397 @@
+"""Where the copy of the published forecast stays, and when it goes
+(docs/backcountry-copy.md).
+
+Off by default, like the reader, and nothing calls it yet. The collector calls
+"tick". The page calls "for_page", which only reads. With the setting off, "tick"
+deletes the copy, and "for_page" does not read it.
+
+Three things hold here. Only the fields that the rules need are kept. Each part
+goes at its own end, and the row says when all of it is over. And a High never
+goes with a copy without a word: a copy that is lost, broken or half done counts
+as one that may hold a High, until the map of the center can be read again.
+"""
+
+import logging
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Protocol
+
+from ski_planner import center_feed
+from ski_planner.backcountry.feed import (
+    BAD_ITEM,
+    BANDS,
+    HIGH,
+    ISSUE_MAX_AGE,
+    MAP_MAX_AGE,
+    NO_RATING,
+    NO_RATING_WORD,
+    NWAC,
+    WORDS,
+    Center,
+    age_of,
+    has_high,
+    sounds_high,
+    time_of,
+)
+from ski_planner.backcountry.view import Settings
+
+log = logging.getLogger(__name__)
+
+KEEP = timedelta(hours=center_feed.KEEP_HOURS)
+# Our own number. An update takes a few minutes. When it is open for longer, the
+# collector stopped in it, and nobody knows what the center said.
+OPEN_MAX = timedelta(minutes=15)
+NEVER = timedelta(microseconds=-1)
+LONGEST_TEXT = 300
+RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
+
+# The one table. It is no migration yet: docs/backcountry-copy.md.
+TABLE = """
+CREATE TABLE forecast_copy (
+    center        text PRIMARY KEY,
+    data          jsonb NOT NULL,
+    delete_after  timestamptz NOT NULL,
+    open_since    timestamptz
+)
+"""
+
+
+@dataclass(frozen=True)
+class Row:
+    data: object = field(repr=False)  # a log can not show a level
+    delete_after: datetime
+    open_since: datetime | None = None  # an update has begun, and is not stored
+
+
+class Rows(Protocol):
+    """The one row of a center. A fault of the storage is raised."""
+
+    def read(self) -> Row | None: ...
+
+    def write(self, data: Mapping, delete_after: datetime) -> None:
+        """Takes the place of the old row, and the update is not open any more."""
+
+    def open(self, at: datetime, delete_after: datetime) -> None:
+        """An update begins. The old data stay, and the row is not deleted
+        before delete_after."""
+
+    def remove(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class Kept:
+    copy: dict | None = field(repr=False)  # None when nothing is left
+    delete_after: datetime | None  # the end of the last part
+    too_old: int  # each High that ends by its age, and by no answer and no end time
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > LONGEST_TEXT:
+        raise ValueError("text")
+    return value
+
+
+def _rating(part: Mapping) -> dict:
+    number, word = part["danger"], part["rating"]
+    if number is None:
+        if word not in (None, WORDS[HIGH]):
+            raise ValueError("rating")
+    elif type(number) is not int or word != RATINGS[number]:
+        raise ValueError("rating")
+    return {"danger": number, "rating": word}
+
+
+def _reading(item: Mapping) -> dict:
+    """The fields that feed.levels reads, and no other one."""
+    on_map = item["map_danger"]
+    if on_map is not None and (type(on_map) is not int or on_map not in WORDS):
+        raise ValueError("map_danger")
+    return {
+        **{key: _text(item[key]) for key in ("center", "center_name", "zone", "link")},
+        **{key: time_of(item[key]).isoformat() for key in ("issued", "expires", "read_at")},
+        "ratings": {band: _rating(item["ratings"][band]) for band in BANDS},
+        "map_danger": on_map,
+    }
+
+
+def _possible(item: Mapping, now: datetime) -> dict:
+    if item["word"] not in WORDS.values() or not isinstance(item["zone"], str):
+        raise ValueError("possible")
+    if len(item["zone"]) > LONGEST_TEXT:
+        raise ValueError("possible")
+    # A time that is not here yet counts as now, so that the High does not go.
+    read_at = min(time_of(item["read_at"]), now)
+    until = item.get("until")
+    return {
+        **{key: _text(item[key]) for key in ("center", "center_name")},
+        "zone": item["zone"],
+        "word": item["word"],
+        "is_guess": item.get("is_guess") is True,
+        "until": None if until is None else time_of(until).isoformat(),
+        "read_at": read_at.isoformat(),
+    }
+
+
+def _on_map(item: Mapping) -> dict:
+    if type(item["danger"]) is not int or not NO_RATING < item["danger"] < HIGH:
+        raise ValueError("danger")
+    return {
+        "center": _text(item["center"]),
+        "zone": _text(item["zone"]),
+        "danger": item["danger"],
+        "read_at": time_of(item["read_at"]).isoformat(),
+    }
+
+
+def lost(center: Center, at: datetime, zones: Collection[str] = ()) -> list[dict]:
+    """Nobody can say what the copy held. A High of any zone is possible, so the
+    page gives no rank. The first one goes with the next map that can be read. Each
+    zone that we want has its own one, which stays until that zone gives an answer."""
+    return [
+        {
+            "center": center.id,
+            "center_name": center.name,
+            "zone": zone,
+            "word": WORDS[HIGH],
+            "is_guess": True,
+            "until": None,
+            "read_at": at.isoformat(),
+        }
+        for zone in ("", *sorted(zones))
+    ]
+
+
+def _items(copy: Mapping, part: str) -> Iterable:
+    items = copy.get(part)
+    if items is None:
+        return ()
+    if not isinstance(items, list):
+        raise TypeError(part)
+    return items
+
+
+def _is_high(item: Mapping) -> bool:
+    ratings = [value for band in BANDS for value in item["ratings"][band].values()]
+    return any(map(sounds_high, [item["map_danger"], *ratings]))
+
+
+def needed(
+    copy: object,
+    now: datetime,
+    keep: timedelta = KEEP,
+    center: Center = NWAC,
+    zones: Collection[str] = (),
+) -> Kept:
+    """What may stay of a copy. A part that nobody can read goes, and "lost"
+    takes its place when it can have held a High."""
+    ends: list[datetime] = []
+    found: dict[str, list] = {
+        "readings": [],
+        "held": [],
+        "possible_high": [],
+        "zones_on_map": [],
+    }
+    too_old = 0
+    is_lost = not isinstance(copy, Mapping) or copy.get("schema") != center_feed.SCHEMA
+    copy = {} if is_lost else copy
+
+    for part in ("readings", "held"):
+        try:
+            items = _items(copy, part)
+        except TypeError:
+            is_lost = True
+            continue
+        for raw in items:
+            try:
+                item = _reading(raw)
+                expires, issued = time_of(item["expires"]), time_of(item["issued"])
+                kept_to = min(expires, time_of(item["read_at"]) + keep)
+                high_to = min(expires, issued + ISSUE_MAX_AGE)
+                is_new = part == "readings" and timedelta(0) <= age_of(item["read_at"], now) <= keep
+                if is_new and expires > now:
+                    found["readings"].append(item)
+                    ends.append(max(kept_to, high_to) if _is_high(item) else kept_to)
+                elif has_high(item, now):
+                    # Its High is not over, so it stays for that only.
+                    found["held"].append(item)
+                    ends.append(high_to)
+                elif _is_high(item) and expires > now:
+                    too_old += 1
+            except BAD_ITEM:
+                is_lost = True
+
+    try:
+        possible = _items(copy, "possible_high")
+    except TypeError:
+        possible, is_lost = (), True
+    for raw in possible:
+        try:
+            item = _possible(raw, now)
+            end = time_of(item["read_at"]) + ISSUE_MAX_AGE
+            if end >= now:
+                found["possible_high"].append(item)
+                ends.append(end)
+            else:
+                too_old += sounds_high(item["word"])
+        except BAD_ITEM:
+            is_lost = True
+    if is_lost:
+        found["possible_high"] += lost(center, now, zones)
+        ends.append(now + ISSUE_MAX_AGE)
+
+    # The rest only makes the stop smaller, or the log better. In doubt it goes.
+    try:
+        for raw in _items(copy, "zones_on_map"):
+            item = _on_map(raw)
+            if timedelta(0) <= age_of(item["read_at"], now) <= MAP_MAX_AGE:
+                found["zones_on_map"].append(item)
+                ends.append(time_of(item["read_at"]) + MAP_MAX_AGE)
+    except BAD_ITEM:
+        found["zones_on_map"] = []
+    tried_at, faults = None, {}
+    try:
+        at = time_of(copy["tried_at"])
+        if timedelta(0) <= age_of(copy["tried_at"], now) <= MAP_MAX_AGE:
+            tried_at = at.isoformat()
+            ends.append(at + MAP_MAX_AGE)
+            # A code of ours is one word. Anything else can be a text of the center.
+            faults = {
+                _text(zone): code if isinstance(code, str) and code.isidentifier() else "other"
+                for zone, code in copy["faults"].items()
+            }
+    except BAD_ITEM:
+        pass
+    if not ends:
+        return Kept(None, None, too_old)
+    kept = {"schema": center_feed.SCHEMA, "tried_at": tried_at, **found, "faults": faults}
+    return Kept(kept, max(ends), too_old)
+
+
+def _of_row(
+    row: Row | None,
+    now: datetime,
+    keep: timedelta,
+    center: Center,
+    open_max: timedelta,
+    zones: Collection[str] = (),
+) -> Kept:
+    if row is None:
+        return Kept(None, None, 0)
+    data = row.data
+    since = row.open_since
+    if since is not None and not timedelta(0) <= now - since <= open_max:
+        # An update began, and its answers were never stored. The old data can
+        # say "Low" where the center has said High since.
+        since = min(since, now)
+        data = dict(data) if isinstance(data, Mapping) else {}
+        possible = data.get("possible_high")
+        possible = [*possible] if isinstance(possible, list) else []
+        data |= {"possible_high": [*possible, *lost(center, since, zones)]}
+        data["tried_at"] = since.isoformat()
+    kept = needed(data, now, keep, center, zones)
+    return Kept(None, None, kept.too_old) if row.delete_after < now else kept
+
+
+class _OpensFirst:
+    """Marks the row before the first request. When that fails, there is no
+    request: an answer that nobody can store is no use."""
+
+    def __init__(self, fetcher, before: Callable[[], None]):
+        self.fetcher, self.before, self.is_open = fetcher, before, False
+
+    def get_json(self, url: str) -> object:
+        if not self.is_open:
+            self.before()
+            self.is_open = True
+        return self.fetcher.get_json(url)
+
+
+def tick(
+    setting: Settings,
+    rows: Rows,
+    fetcher,
+    wanted: Collection[str],
+    now: datetime,
+    keep: timedelta = KEEP,
+    center: Center = NWAC,
+) -> dict | None:
+    """One turn of the collector: delete what is over, read the center when it is
+    time, and store the result. The old parts go before the request, so they also
+    go when the center does not answer or the update breaks off."""
+    if not setting.on:
+        rows.remove()
+        return None
+    row = rows.read()
+    # Only one collector runs at a time, so an open update is one that broke off.
+    kept = _of_row(row, now, keep, center, NEVER, wanted)
+    if kept.too_old:
+        log.warning("forecast: %d possible High ended by age, with no new answer", kept.too_old)
+    if row is not None and row.open_since is not None:
+        log.warning("forecast: the last update was not stored")
+    if kept.copy is None:
+        if row is not None:
+            rows.remove()
+    elif row.data != kept.copy or row.open_since is not None:
+        rows.write(kept.copy, kept.delete_after)
+
+    reader = _OpensFirst(fetcher, lambda: rows.open(now, now + ISSUE_MAX_AGE))
+    copy = center_feed.update(setting, reader, kept.copy, wanted, now, keep, center)
+    new = needed(copy, now, keep, center)
+    if new.copy is None:
+        if kept.copy is not None or reader.is_open:
+            rows.remove()
+    elif new.copy != kept.copy or reader.is_open:
+        rows.write(new.copy, new.delete_after)
+    return new.copy
+
+
+def for_page(
+    setting: Settings,
+    read: Callable[[], Row | None],
+    now: datetime,
+    keep: timedelta = KEEP,
+    center: Center = NWAC,
+) -> dict | None:
+    """The copy for feed.levels, and nothing that is over, also when the
+    collector has not deleted it yet. Call it for each view: a copy in memory gets
+    old. A fault of the storage is raised, and the rules then have no level."""
+    if not setting.on:
+        return None
+    return _of_row(read(), now, keep, center, OPEN_MAX).copy
+
+
+class PostgresRows:
+    """TABLE holds one row for each center. db is a connection of psycopg with
+    autocommit and rows as dicts, as the one of PostgresStore."""
+
+    READ = "SELECT data, delete_after, open_since FROM forecast_copy WHERE center = %s"
+
+    def __init__(self, db, center: Center = NWAC):
+        self.db, self.center = db, center.id
+
+    def read(self) -> Row | None:
+        found = self.db.execute(self.READ, (self.center,)).fetchone()
+        return Row(**found) if found else None
+
+    def write(self, data: Mapping, delete_after: datetime) -> None:
+        from psycopg.types.json import Jsonb
+
+        self.db.execute(
+            "INSERT INTO forecast_copy (center, data, delete_after) VALUES (%s, %s, %s) "
+            "ON CONFLICT (center) DO UPDATE SET data = EXCLUDED.data, "
+            "delete_after = EXCLUDED.delete_after, open_since = NULL",
+            (self.center, Jsonb(data), delete_after),
+        )
+
+    def open(self, at: datetime, delete_after: datetime) -> None:
+        self.db.execute(
+            "INSERT INTO forecast_copy (center, data, delete_after, open_since) "
+            "VALUES (%s, jsonb_build_object('schema', %s::int), %s, %s) "
+            "ON CONFLICT (center) DO UPDATE SET open_since = EXCLUDED.open_since, "
+            "delete_after = greatest(forecast_copy.delete_after, EXCLUDED.delete_after)",
+            (self.center, center_feed.SCHEMA, delete_after, at),
+        )
+
+    def remove(self) -> None:
+        self.db.execute("DELETE FROM forecast_copy WHERE center = %s", (self.center,))
