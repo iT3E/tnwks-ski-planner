@@ -37,7 +37,7 @@ from ski_planner.web.assets import download
 # Microsoft keeps a copy of the photos of the USDA, with the date of each flight.
 SEARCH = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 SIGN = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
-PIXELS = 5  # for one side of a cell of tree cover, so 1 m
+PIXELS = 5  # for one side of a cell of tree cover, so about 1 m
 STEPS = (0.15, 0.45, 0.75)
 # The darkest hundredth of the photo of Crystal Mountain: red, green, blue and near
 # infrared. The limits below fit that photo. Haze makes the shadows of another
@@ -52,10 +52,10 @@ def get(address: str, **query) -> dict:
 def photo(land: mountains.Frame) -> tuple[np.ndarray, np.ndarray, str]:
     """Color, near infrared and the year, one pixel for each meter, north at the
     top. The newest flight comes first, and an older one fills its holes."""
-    half = mountains.TREE_CELL / 2
+    half = land.tree_cell / 2
     west, south = land.degrees(-land.half_x - half, -land.half_y - half)
     east, north = land.degrees(land.half_x + half, land.half_y + half)
-    nx, ny = land.size(mountains.TREE_CELL)
+    nx, ny = land.size(land.tree_cell)
     width, height = nx * PIXELS, ny * PIXELS
     grid = from_bounds(west, south, east, north, width, height)
     box = f"{west},{south},{east},{north}"
@@ -129,7 +129,7 @@ def main() -> None:
     args = parser.parse_args()
     file = mountains.DATA / f"{args.resort}.osm.json"
     land = mountains.frame(json.loads(file.read_text()))
-    nx, ny = land.size(mountains.TREE_CELL)
+    nx, ny = land.size(land.tree_cell)
     color, infrared, years = photo(land)
     trees = canopy(color, infrared)
     share = trees.reshape(ny, PIXELS, nx, PIXELS).mean(axis=(1, 3))[::-1]  # south first
@@ -142,7 +142,7 @@ def main() -> None:
     about = {
         "nx": nx,
         "ny": ny,
-        "cell_m": mountains.TREE_CELL,
+        "cell_m": land.tree_cell,
         "photo_year": years,
         "source": "NAIP aerial photos of the USDA Farm Production and Conservation Business Center",
         "service": SEARCH,

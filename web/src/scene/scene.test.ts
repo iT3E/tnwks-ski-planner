@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Camera, fit, startYaw, type View } from "./camera.ts";
-import { areas, inside, liftPath, plant, runPath } from "./land.ts";
+import { areas, inside, liftPath, plant, runPath, spread } from "./land.ts";
 import { type About, decode, heightAt, type Mountain } from "./pack.ts";
 import { firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
 
@@ -130,4 +130,14 @@ test("very slow frames count, and a hidden tab does not", () => {
   let middle = null;
   while (middle === null) middle = hidden.frame((now += 16));
   assert.equal(middle, 16);
+});
+
+test("a larger forest does not get more trees than that of Crystal Mountain", () => {
+  assert.equal(spread(land), 1);
+  assert.equal(spread({ ...land, trees: null }), 1);
+  const nx = 1200;
+  const trees = { cell: 6.25, nx, ny: nx, photo_year: "2023" };
+  const wide = { ...land, about: { ...land.about, trees }, trees: new Uint8Array(nx * nx).fill(3) };
+  const area = (nx * 6.25) ** 2;
+  assert.ok(Math.abs(area / spread(wide) ** 2 - 14_300_000) < 1);
 });

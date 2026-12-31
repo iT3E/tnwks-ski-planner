@@ -57,7 +57,7 @@ test("a resort that is not the pick says where it stands", () => {
   assert.equal(removedText(call, "a"), null);
   assert.equal(removedText(null, "c"), null);
   assert.equal(removedText(call, "c"), "over your limit");
-  assert.match(standing(call, "b", names), /pick is Alpha\\. This one is next/);
+  assert.match(standing(call, "b", names), /pick is Alpha\. This one is next/);
   assert.equal(standing(call, "c", names), "Not in the choice: over your limit. The pick is Alpha.");
   assert.match(standing({ ...call, pick: null, runner_up: null }, "b", names), /no pick for this day/);
   assert.match(standing(null, "a", names), /Add your start/);

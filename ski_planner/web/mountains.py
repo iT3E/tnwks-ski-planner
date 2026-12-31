@@ -26,8 +26,10 @@ from pathlib import Path
 from .assets import THREADS, TILES, download
 
 DATA = Path(__file__).resolve().parent.parent.parent / "mountains"
-CELL = 10  # meters between two heights
-TREE_CELL = 5  # meters between two values of tree cover
+CELLS = (10, 12.5, 20)  # meters between two heights
+# The grid of Crystal Mountain, the one that a person tried on a phone. A resort on
+# more land takes the next cell, so that no page gets more data than that one.
+MOST_CELLS = 401 * 621
 MARGIN = 420  # meters of land around the runs and lifts
 STEP = 0.1  # meters in one unit of height
 # Zoom 14 has about 6.5 m to a pixel here, and zoom 13 about 13 m. The source of
@@ -80,8 +82,17 @@ class Frame:
     def degrees(self, x: float, y: float) -> tuple[float, float]:
         return self.lon + x / self.m_lon, self.lat + y / M_LAT
 
-    def size(self, cell: int) -> tuple[int, int]:
-        return 2 * self.half_x // cell + 1, 2 * self.half_y // cell + 1
+    def size(self, cell: float) -> tuple[int, int]:
+        return int(2 * self.half_x / cell) + 1, int(2 * self.half_y / cell) + 1
+
+    @property
+    def cell(self) -> float:
+        return next(c for c in CELLS if math.prod(self.size(c)) <= MOST_CELLS)
+
+    @property
+    def tree_cell(self) -> float:
+        """Meters between two values of tree cover."""
+        return self.cell / 2
 
 
 def frame(snapshot: dict) -> Frame:
@@ -188,14 +199,14 @@ def heights(land: Frame, tiles: dict) -> list[list[float]]:
         i = px % SIDE * 3
         return row[i] * 256 + row[i + 1] + row[i + 2] / 256 - 32768
 
-    nx, ny = land.size(CELL)
+    nx, ny = land.size(land.cell)
     across = []
     for i in range(nx):
-        lon, _ = land.degrees(-land.half_x + i * CELL, 0)
+        lon, _ = land.degrees(-land.half_x + i * land.cell, 0)
         across.append(world(lon, land.lat, ZOOM)[0] - 0.5)
     out = []
     for j in range(ny):
-        _, lat = land.degrees(0, -land.half_y + j * CELL)
+        _, lat = land.degrees(0, -land.half_y + j * land.cell)
         py = world(land.lon, lat, ZOOM)[1] - 0.5
         y0 = math.floor(py)
         t, row = py - y0, []
@@ -249,13 +260,13 @@ def build(resort: str, folder: Path) -> tuple[int, int, bool]:
     land = frame(snapshot)
     tiles, fetched, found = fetch_terrain(land)
     low, packed = pack_heights(heights(land, tiles))
-    nx, ny = land.size(CELL)
+    nx, ny = land.size(land.cell)
     about = {
         "schema": 1,
         "id": resort,
         "half_x": land.half_x,
         "half_y": land.half_y,
-        "heights": {"cell": CELL, "nx": nx, "ny": ny, "low_m": round(low, 2), "step_m": STEP},
+        "heights": {"cell": land.cell, "nx": nx, "ny": ny, "low_m": round(low, 2), "step_m": STEP},
         "trees": None,
         "runs": shapes(land, snapshot["runs"], ("id", "name", "level", "area")),
         "lifts": shapes(land, snapshot["lifts"], ("id", "name", "kind", "seats")),
@@ -267,10 +278,15 @@ def build(resort: str, folder: Path) -> tuple[int, int, bool]:
     if cover.is_file():
         trees = json.loads((DATA / f"{resort}.trees.json").read_text())
         body = zlib.decompress(cover.read_bytes())
-        tx, ty = land.size(TREE_CELL)
+        tx, ty = land.size(land.tree_cell)
         if (trees["nx"], trees["ny"]) != (tx, ty) or len(body) != (tx * ty + 3) // 4:
             raise ValueError(f"{resort}: the tree cover is of another piece of land")
-        about["trees"] = {"cell": TREE_CELL, "nx": tx, "ny": ty, "photo_year": trees["photo_year"]}
+        about["trees"] = {
+            "cell": land.tree_cell,
+            "nx": tx,
+            "ny": ty,
+            "photo_year": trees["photo_year"],
+        }
         packed += body
     folder.mkdir(parents=True, exist_ok=True)
     text = json.dumps(about, ensure_ascii=False, separators=(",", ":"))
