@@ -156,6 +156,7 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
         Router(settings.router_url, settings.depart),
         places.closures,
         settings.assets_dir,
+        places=settings.results_dir,
     )
 
 

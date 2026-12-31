@@ -1,6 +1,6 @@
 """What the server needs for the backcountry places: the file, and the drives to
 the trailheads (Design Doc, sections 4.1.3 and 4.1.4). docs/places.md describes
-both answers. No route uses this module yet.
+both answers. web/server.py gives them to the page.
 
 As in web/api.py, a start point stays in memory for one request, and no function
 here logs, stores or caches one.

@@ -5,7 +5,8 @@ part of section 4.1.3 of the design: **weather only**. The data says nothing
 about avalanche danger, holds no rank, no class and no color, and links to the
 public page of the avalanche center. The app sends no request to a center.
 
-It is off until `PLACES_FILE` is set. No route and no page uses it yet.
+It is off until `PLACES_FILE` is set. The new page shows the places only
+when the server has a `places.json`.
 
 ## The list
 

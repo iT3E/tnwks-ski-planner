@@ -9,6 +9,7 @@ draws in software here, so a frame takes far longer than on a phone.
 
 import base64
 import json
+import re
 import tempfile
 import threading
 import time
@@ -48,6 +49,8 @@ SHEETS = {
         "next-why",
         "next-source",
         "next-change",
+        "next-places",
+        "next-route",
     ],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": [
@@ -75,7 +78,12 @@ class NextPage(unittest.TestCase):
         cls.file = Path(folder.name) / "results.json"
         cls.file.write_text(example())
         cls.server = server.Server(
-            ("127.0.0.1", 0), api.Results(Path(folder.name)), StubRouter(), CLOSURES, ASSETS
+            ("127.0.0.1", 0),
+            api.Results(Path(folder.name)),
+            StubRouter(),
+            CLOSURES,
+            ASSETS,
+            places=Path(folder.name),
         )
         cls.at = f"http://127.0.0.1:{cls.server.server_address[1]}"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -320,6 +328,48 @@ class NextPage(unittest.TestCase):
         self.shot(page, "next-change")
         for button in why.get_by_role("button").all():
             self.assertGreaterEqual(button.bounding_box()["height"], 44)
+        self.clean()
+
+    def test_3c_the_backcountry_places(self):
+        """Weather only, in the order of the list. With no list there is no entry."""
+        page = self.open(query="?detail=flat")
+        self.day(page, SNOWY)
+        entry = page.get_by_role("button", name="Backcountry weather")
+        expect(page.get_by_role("region", name="All resorts")).to_be_visible()
+        expect(entry).to_have_count(0)
+        self.clean()
+        sample = json.loads((ROOT / "examples/places.sample.json").read_text())
+        sample["run_at"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        file = self.file.with_name("places.json")
+        self.addCleanup(file.unlink)
+        file.write_text(json.dumps(sample))
+        page = self.open(query="?detail=flat")
+        entry = page.get_by_role("button", name="Backcountry weather")
+        entry.click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Backcountry weather")
+        expect(page.get_by_text(sample["call"])).to_be_visible()
+        cards = page.get_by_role("article")
+        names = [p["name"] for p in sample["places"]]
+        self.assertEqual(cards.evaluate_all("a => a.map(e => e.ariaLabel)"), names)
+        for place in sample["places"]:
+            card = page.get_by_role("article", name=place["name"])
+            expect(card.get_by_text(place["avalanche_text"], exact=True)).to_be_visible()
+            if center := place["avalanche_center"]:
+                link = card.get_by_role("link", name=center["name"])
+                expect(link).to_have_attribute("href", center["url"])
+        self.shot(page, "next-places")
+        card = page.get_by_role("article", name="Mount St. Helens")
+        route = card.get_by_role("button", name=re.compile("drive,")).first
+        route.click()
+        expect(card.get_by_text("Hazards that the sources name")).to_be_visible()
+        card.get_by_role("button", name=re.compile("^Sources: .* confidence$")).click()
+        card.evaluate("e => e.scrollIntoView({block: 'start'})")
+        self.shot(page, "next-route")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        page.go_back()
+        expect(entry).to_be_visible()
         self.clean()
 
     def test_4_loading_and_errors(self):

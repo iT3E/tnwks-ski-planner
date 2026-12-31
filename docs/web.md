@@ -10,6 +10,8 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 | `GET /` | The page, one app with an address for each level |
 | `GET /api/results` | The values of [results.json](results-json.md) in US units, for each resort and day |
 | `POST /api/call` | The call for `{"date": "2027-01-05", "starts": [{"lat": 47.04, "lon": -122.9, "limit_min": 240}]}` |
+| `GET /api/places` | The backcountry places of [places.md](places.md), or `{"places": null}` when no list is set |
+| `POST /api/place-drives` | The drives to the trailheads, for the same question as `/api/call` |
 | `GET /next/` | The new page. See "The new page" |
 | `GET /mountains/...` | `index.json` with the resorts that have a map, and two files for each. See "The map of a resort" |
 | `GET /vendor/...`, `GET /tiles/z/x/y.png` | The map library, the fonts and the elevation tiles |
@@ -160,6 +162,11 @@ then "Source" with the model, its run, our read and the link. "What would change
 shows `flips` as text: the answer of the same rule with less snow at the pick, or
 with another drive limit. The page makes none of these answers. A report that is too
 old, or has no time, shows no numbers.
+
+With a list of backcountry places, the page has the entry "Backcountry weather" at
+`#places`. It is weather only, in the order of the list, with the link of the
+avalanche center on each place. With no list there is no entry. The places come from
+the file `places.json` in `RESULTS_DIR`, also when the results come from the database.
 
 The list "All resorts" has one row for each resort, in the order of `ranking[]`. A
 tap opens the resort: its map, its five forecasts and what the rule says about it.
