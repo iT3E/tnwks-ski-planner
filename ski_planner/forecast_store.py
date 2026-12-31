@@ -31,6 +31,7 @@ from ski_planner.backcountry.feed import (
     WORDS,
     Center,
     age_of,
+    can_be_stored,
     has_high,
     high_ends,
     possible_ends,
@@ -47,7 +48,6 @@ KEEP = timedelta(hours=center_feed.KEEP_HOURS)
 OPEN_MAX = timedelta(minutes=15)
 NEVER = timedelta(microseconds=-1)
 CLOCKS = timedelta(minutes=1)  # our own number: how far two clocks may differ
-LONGEST_TEXT = 300
 RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
 
 # The one table. It is no migration yet: docs/backcountry-copy.md.
@@ -103,7 +103,7 @@ class Kept:
 
 
 def _text(value: object) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > LONGEST_TEXT:
+    if not isinstance(value, str) or not value.strip() or not can_be_stored(value):
         raise ValueError("text")
     return value
 
@@ -132,16 +132,14 @@ def _reading(item: Mapping) -> dict:
 
 
 def _possible(item: Mapping, now: datetime) -> dict:
-    if item["word"] not in WORDS.values() or not isinstance(item["zone"], str):
-        raise ValueError("possible")
-    if len(item["zone"]) > LONGEST_TEXT:
+    if item["word"] not in WORDS.values():
         raise ValueError("possible")
     # A time that is not here yet counts as now, so that the High does not go.
     read_at = min(time_of(item["read_at"]), now)
     until = item.get("until")
     return {
         **{key: _text(item[key]) for key in ("center", "center_name")},
-        "zone": item["zone"],
+        "zone": "" if item["zone"] == "" else _text(item["zone"]),
         "word": item["word"],
         "is_guess": item.get("is_guess") is True,
         "until": None if until is None else time_of(until).isoformat(),

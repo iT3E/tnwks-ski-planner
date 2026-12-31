@@ -203,6 +203,27 @@ class Contract:
                 self.assertTrue(is_stopped or item["id"] == "q" or line == "High", name)
             self.LATER += 3 * HOUR
 
+    # K5
+    def test_an_odd_link_or_name_takes_the_level_of_one_place_only(self):
+        look = base.NoAnswerLosesAHigh()
+        link = "https://example.org/sample"
+        for odd in ("x" * 300, "\0", "\n#", "\x7f", "\ud800"):
+            turn(self.rows, Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q))
+            now = self.LATER
+            zone = {"id": 1, "name": "x", "url": link + odd + "x"}
+            fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1, forecast_zone=[zone]), LOW_Q)
+            turn(self.rows, fake, now)
+            look.assert_no_level_and_no_stop(page(self.rows, now), ascii(odd), now)
+            # A High under such a name on the map stops the call, and is stored.
+            the_map = layer(p=1, q=1, r=4)
+            the_map["features"][3]["properties"]["name"] = "zone" + odd + "x"
+            now += 3 * HOUR
+            turn(self.rows, Fake(the_map, product(1, 1, 1, 1), LOW_Q), now)
+            look.assert_stops(page(self.rows, now), ascii(odd), now)
+            stored = self.rows.read().data["possible_high"]
+            self.assertEqual([x["zone"] for x in stored], [""], ascii(odd))
+            self.rows.remove(self.rows.read())
+
     def test_a_turn_from_the_request_to_the_page(self):
         turn(self.rows, Fake(layer(p=3, q=1), product(), LOW_Q))
         self.assertIsNone(self.rows.read().open_since)
@@ -233,6 +254,15 @@ class InPostgres(Contract, unittest.TestCase):
         self.db.execute(forecast_store.TABLE)
         self.addCleanup(self.db.execute, "DROP TABLE IF EXISTS forecast_copy")
         self.rows, self.others = PostgresRows(self.db, SAMPLE), PostgresRows(other, SAMPLE)
+
+    def test_the_database_refuses_the_signs_that_we_refuse(self):
+        import psycopg
+
+        for odd in ("\0", "\ud800"):
+            self.assertFalse(feed.can_be_stored(odd))
+            with self.assertRaises(psycopg.Error):
+                self.rows.put(None, Row({"x": odd}, self.END))
+        self.assertIsNone(self.rows.read())
 
     def test_the_row_of_another_center_stays(self):
         other = PostgresRows(self.db)
@@ -467,6 +497,8 @@ class NoCopyTakesAHigh(unittest.TestCase):
             {"ratings": {**reading["ratings"], "upper": {"danger": 1, "rating": "High"}}},
             {"ratings": {**reading["ratings"], "upper": {"danger": True, "rating": "Low"}}},
             {"zone": "x" * 1000},
+            {"zone": "zone\0"},
+            {"link": "https://example.org/\0"},
         ):
             bad.append({**good, "readings": [{**reading, **change}, good["readings"][1]]})
         for number, data in enumerate(bad):

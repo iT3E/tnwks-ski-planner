@@ -14,6 +14,7 @@ High is kept: see possible_high in center_feed.py.
 """
 
 import re
+import unicodedata
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -49,6 +50,7 @@ MAP_MAX_AGE = LEVEL_MAX_AGE  # how long the rules use a level of the map
 BAD_ITEM = (FeedError, KeyError, TypeError, AttributeError, ValueError, OverflowError)
 # Longer texts are prose, and "high" in prose is no rating.
 LONGEST_RATING = 40
+LONGEST_TEXT = 300  # our own number, for a name or a link
 # The whole list. Another name with "id" in it can hold a level: "rating_id".
 NO_RATING_KEYS = ("id", "zone_id", "center_id", "name", "url", "link", "author")
 DAYS = ("current", "tomorrow")
@@ -97,6 +99,13 @@ def _text(value: object) -> str:
     if not isinstance(value, str) or not value.strip():
         raise FeedError("credit_missing")
     return value.strip()
+
+
+def can_be_stored(text: str) -> bool:
+    """A name or a link that the storage takes. PostgreSQL refuses a NUL and half
+    of a sign, and the whole copy with it. No name or link needs a control sign."""
+    is_odd = any(unicodedata.category(sign) in ("Cc", "Cs") for sign in text)
+    return len(text) <= LONGEST_TEXT and not is_odd
 
 
 def time_of(value: object) -> datetime:
@@ -198,7 +207,7 @@ def highs_on_map(layer: object, center: Center) -> set[str]:
             continue
         if any(_is_on_danger(key) and _holds_high(value) for key, value in about.items()):
             name = about.get("name")
-            found.add(name if isinstance(name, str) else "")
+            found.add(name if isinstance(name, str) and can_be_stored(name) else "")
     return found
 
 
@@ -260,7 +269,7 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
     if expires <= issued:
         raise FeedError("time_unreadable")
     link = _text(mine[0].get("url"))
-    if not link.startswith("https://"):
+    if not link.startswith("https://") or not can_be_stored(link):
         raise FeedError("credit_missing")
     ratings = {band: _rating(current[0].get(band)) for band in BANDS}
     # The map of the center shows one level for each zone. If it is higher than
