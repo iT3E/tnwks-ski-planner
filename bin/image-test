@@ -43,7 +43,8 @@ try:
         except OSError:
             time.sleep(0.2)
     tiles = json.load(urllib.request.urlopen(at + "/tiles/index.json"))["tiles"]
-    for path in ("/", "/api/results", "/vendor/maplibre-gl.mjs", f"/tiles/{tiles[-1]}.png"):
+    for path in ("/", "/api/results", "/vendor/maplibre-gl.mjs", f"/tiles/{tiles[-1]}.png",
+                 "/next/", "/mountains/index.json", "/mountains/crystal-mountain.bin"):
         assert urllib.request.urlopen(at + path).status == 200, path
 finally:
     server.terminate()

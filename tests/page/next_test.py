@@ -1,0 +1,300 @@
+"""The new page in a real browser, with pictures and measurements.
+
+  ASSETS_DIR=... SHOTS_DIR=... python3 tests/page/next_test.py
+
+ASSETS_DIR has the files of the image build: "next" (the page), "mountains" (the
+maps) and the fonts. The start is a public town, and the router is a stub. WebGL
+draws in software here, so a frame takes far longer than on a phone.
+"""
+
+import base64
+import json
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, example
+from playwright.sync_api import expect, sync_playwright
+from test_web import CLOSURES, DRY, SNOWY
+
+from ski_planner.web import api, server
+
+PHONE = {
+    "viewport": {"width": 390, "height": 844},
+    "device_scale_factor": 3,
+    "is_mobile": True,
+    "has_touch": True,
+}
+DESK = {"viewport": {"width": 1440, "height": 900}, "device_scale_factor": 1.5}
+NO_MAP = "2026-12-31"  # the pick of this day has no map yet
+DRAWN = "[data-map='3d']"
+TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio], [role=slider]')]
+  .filter((e) => e.offsetParent && !e.closest('p'))
+  .map((e) => {
+    // The row of the slider takes the finger, and not only its thumb.
+    const box = (e.closest('[data-slot=slider]') ?? e).getBoundingClientRect();
+    return [e.getAttribute('aria-label') ?? e.textContent, box.width, box.height];
+  })
+  .filter(([, w, h]) => w < 43.5 || h < 43.5)"""
+SHEETS = {
+    "next-states": ["next-no-pick", "next-no-map", "next-first", "next-loading"],
+    "next-faults": ["next-error", "next-old", "next-too-old", "next-flat"],
+    "next-moves": ["next-near", "next-lift", "next-run", "next-turned"],
+}
+numbers: dict = {}
+
+
+class NextPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.file = Path(folder.name) / "results.json"
+        cls.file.write_text(example())
+        cls.server = server.Server(
+            ("127.0.0.1", 0), api.Results(Path(folder.name)), StubRouter(), CLOSURES, ASSETS
+        )
+        cls.at = f"http://127.0.0.1:{cls.server.server_address[1]}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.server.shutdown)
+        play = sync_playwright().start()
+        cls.addClassCleanup(play.stop)
+        cls.browser = play.chromium.launch(args=[*SOFTWARE_GL, "--enable-precise-memory-info"])
+        cls.addClassCleanup(cls.browser.close)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        cls.addClassCleanup(cls.sheets)
+        cls.addClassCleanup(
+            lambda: (SHOTS / "numbers.txt").write_text(json.dumps(numbers, indent=1))
+        )
+
+    @classmethod
+    def sheets(cls):
+        """Four pictures side by side, to look at them faster."""
+        page = cls.browser.new_page(
+            viewport={"width": 1590, "height": 844}, device_scale_factor=1.5
+        )
+        for name, parts in SHEETS.items():
+            files = [SHOTS / f"{part}.jpg" for part in parts]
+            tags = "".join(
+                '<img style="width:390px;height:844px" src="data:image/jpeg;base64,'
+                + base64.b64encode(f.read_bytes()).decode()
+                + '">'
+                for f in files
+                if f.is_file()
+            )
+            page.set_content(
+                f'<body style="margin:0;display:flex;gap:10px;background:#777">{tags}</body>'
+            )
+            page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=84)
+
+    def open(self, size=PHONE, starts=STARTS[:1], query="?detail=medium", before=None, still=True):
+        context = self.browser.new_context(
+            **size, reduced_motion="reduce" if still else "no-preference", locale="en-US"
+        )
+        self.addCleanup(context.close)
+        text = json.dumps(json.dumps(starts))
+        context.add_init_script(
+            f"localStorage.getItem('ski.starts') ?? localStorage.setItem('ski.starts', {text})"
+        )
+        page = context.new_page()
+        self.faults, self.outside = [], []
+        page.on("pageerror", lambda e: self.faults.append(str(e)))
+        page.on("console", lambda m: m.type in ("error", "warning") and self.faults.append(m.text))
+        page.on(
+            "request",
+            lambda r: r.url.startswith((self.at, "blob:")) or self.outside.append(r.url),
+        )
+        if before:
+            before(page)
+        page.goto(self.at + "/next/" + query)
+        return page
+
+    def day(self, page, date):
+        page.get_by_role("radio").first.wait_for()
+        index = [d["date"] for d in json.loads(self.file.read_text())["days"]].index(date)
+        page.get_by_role("radio").nth(index).click()
+
+    def shot(self, page, name, full=False):
+        page.wait_for_timeout(500)
+        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86, full_page=full)
+
+    def clean(self, faults=()):
+        self.assertEqual(self.outside, [], "the page asked a third party")
+        left = [f for f in self.faults if not any(x in f for x in (*faults, "[.WebGL-"))]
+        self.assertEqual(left, [])
+
+    def test_1_the_pick(self):
+        page = self.open(query="?detail=high")
+        self.day(page, SNOWY)
+        expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "next-pick")
+        expect(page.get_by_text("Open lifts not known.")).to_be_visible()
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        body = page.inner_text("body")
+        self.assertNotRegex(body, r"\d ?cm\b|null|undefined|NaN")
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        page.get_by_role("button", name="Zoom in").click()
+        page.get_by_role("button", name="Zoom in").click()
+        self.shot(page, "next-near")
+        self.clean()
+
+    def test_2_a_run_from_the_list(self):
+        page = self.open()
+        self.day(page, SNOWY)
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        page.get_by_role("button", name="138 runs and 11 lifts").click()
+        self.shot(page, "next-full", full=True)
+        page.get_by_role("button", name="Green Valley").first.click()
+        expect(page.locator("[aria-live=polite]")).to_contain_text("4-seat chairlift")
+        self.shot(page, "next-lift")
+        page.get_by_role("button", name="Snorting Elk").first.click()
+        expect(page.locator("[aria-live=polite]")).to_contain_text("drops")
+        self.shot(page, "next-run")
+        self.clean()
+
+    def test_3_states(self):
+        page = self.open()
+        self.day(page, DRY)
+        expect(page.get_by_role("heading", level=1)).to_have_text("No clear pick")
+        self.shot(page, "next-no-pick")
+        self.clean()
+        page = self.open()
+        self.day(page, NO_MAP)
+        expect(page.get_by_text("We have no map of this resort yet.")).to_be_visible()
+        self.shot(page, "next-no-map")
+        self.clean()
+        page = self.open(starts=[])
+        expect(page.get_by_role("heading", level=1)).to_have_text("Where do you start?")
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "next-first")
+        page.get_by_label("Choose a town near you").select_option("Yakima")
+        expect(page.get_by_text("My drive limit").first).to_be_visible()
+        kept = json.loads(page.evaluate("localStorage.getItem('ski.starts')"))
+        self.assertEqual([s["name"] for s in kept], ["Yakima"])
+        self.clean()
+
+    def test_4_loading_and_errors(self):
+        held = []
+        page = self.open(before=lambda p: p.route("**/api/results", held.append))
+        expect(page.get_by_role("status")).to_be_visible()
+        self.shot(page, "next-loading")
+        page = self.open(
+            before=lambda p: p.route("**/api/results", lambda r: r.fulfill(status=503, json={}))
+        )
+        expect(page.get_by_role("heading", level=1)).to_have_text("No forecast yet")
+        self.shot(page, "next-error")
+        page.unroute("**/api/results")
+        page.get_by_role("button", name="Try again").click()
+        expect(page.get_by_role("radio").first).to_be_visible()
+        self.clean(["503"])
+        page = self.open(
+            before=lambda p: p.route("**/api/call", lambda r: r.fulfill(status=503, json={}))
+        )
+        expect(page.get_by_role("heading", level=1)).to_have_text("No answer")
+        self.clean(["503"])
+
+    def test_5_old_forecasts(self):
+        self.addCleanup(self.file.write_text, self.file.read_text())
+        self.file.write_text(example(14))
+        page = self.open()
+        self.day(page, SNOWY)
+        expect(page.get_by_text("These forecasts are old")).to_be_visible()
+        self.shot(page, "next-old")
+        self.file.write_text(example(30))
+        page = self.open()
+        expect(page.get_by_role("heading", level=1)).to_have_text("The forecasts are too old")
+        self.assertEqual(page.get_by_role("radio").count(), 0)
+        self.shot(page, "next-too-old")
+        self.clean()
+
+    def test_6_keys_and_the_flat_map(self):
+        page = self.open()
+        self.day(page, SNOWY)
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        on_top = page.locator("[data-map] canvas").last
+        on_top.focus()
+        expect(page.get_by_role("button", name="The needle shows north")).to_be_visible()
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowRight")
+        back = page.get_by_role("button", name="Back to the first view")
+        expect(back).to_be_visible()
+        self.shot(page, "next-turned")
+        page.keyboard.press("0")
+        expect(page.get_by_role("button", name="The needle shows north")).to_be_visible()
+        self.clean()
+        page = self.open(query="?detail=flat")
+        self.day(page, SNOWY)
+        page.wait_for_selector("[data-map='flat']")
+        self.shot(page, "next-flat")
+        self.clean()
+
+    def test_7_the_desk(self):
+        page = self.open(size=DESK, query="?detail=high")
+        self.day(page, SNOWY)
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "next-desk")
+        self.clean()
+
+    def test_8_numbers(self):
+        """A cold start with the detail that the page chooses by itself."""
+        context = self.browser.new_context(**PHONE)
+        self.addCleanup(context.close)
+        context.add_init_script(
+            f"localStorage.setItem('ski.starts', {json.dumps(json.dumps(STARTS[:1]))})"
+        )
+        page = context.new_page()
+        wire = context.new_cdp_session(page)
+        sizes, names = {}, {}
+        wire.on(
+            "Network.responseReceived",
+            lambda e: names.update({e["requestId"]: e["response"]["url"]}),
+        )
+        wire.on(
+            "Network.loadingFinished",
+            lambda e: sizes.update({e["requestId"]: e["encodedDataLength"]}),
+        )
+        wire.send("Network.enable")
+        # About the speed of a phone with a weak signal.
+        wire.send(
+            "Network.emulateNetworkConditions",
+            {"offline": False, "latency": 100, "downloadThroughput": 1e6, "uploadThroughput": 4e5},
+        )
+        page.goto(self.at + "/next/")
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        page.wait_for_timeout(1500)
+        paint = page.evaluate(
+            "performance.getEntriesByType('paint').map((e) => [e.name, Math.round(e.startTime)])"
+        )
+        map_ms = page.evaluate("Number(document.querySelector('[data-map] canvas').dataset.ready)")
+        box = page.locator("[data-map]").bounding_box()
+        x, y = box["x"] + 200, box["y"] + 200
+        page.mouse.move(x, y)
+        page.mouse.down()
+        for k in range(60):
+            page.mouse.move(x + 2 * (k % 30), y)
+            time.sleep(0.02)
+        page.mouse.up()
+        page.wait_for_timeout(1500)
+        canvas = page.evaluate("({...document.querySelector('[data-map] canvas').dataset})")
+        heap = page.evaluate("performance.memory?.usedJSHeapSize")
+        numbers.update(
+            {
+                "network": "8 Mbit/s, 100 ms",
+                "first_paint_ms": dict(paint),
+                "mountain_ms": map_ms,
+                "sent_bytes": {names[k].replace(self.at, ""): v for k, v in sizes.items()},
+                "sent_total": sum(sizes.values()),
+                "canvas": canvas,
+                "heap_mb": round((heap or 0) / 1e6, 1),
+            }
+        )
+        print(json.dumps(numbers, indent=1))
+        self.assertLess(numbers["sent_total"], 900_000)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

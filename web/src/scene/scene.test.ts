@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Camera, fit, startYaw, type View } from "./camera.ts";
+import { areas, inside, liftPath, plant, runPath } from "./land.ts";
+import { type About, decode, heightAt, type Mountain } from "./pack.ts";
+import { firstDetail, Watch } from "./quality.ts";
+
+const about: About = {
+  schema: 1,
+  id: "test",
+  half_x: 100,
+  half_y: 200,
+  heights: { cell: 10, nx: 21, ny: 41, low_m: 1000, step_m: 0.1 },
+  trees: { cell: 5, nx: 41, ny: 81, photo_year: "2023" },
+  runs: [
+    { id: "way/1", name: "Bowl", level: "expert", area: true, points: [-50, -50, 50, -50, 50, 50, -50, 50, -50, -50] },
+    { id: "way/2", level: "easy", area: false, points: [90, 0, 0, 0, -90, 50] },
+  ],
+  lifts: [{ id: "way/3", name: "Chair", kind: "chair_lift", seats: 4, points: [-90, 0, 90, 0] }],
+  map_date: "2026-12-31",
+};
+// A plane that rises to the west, packed in the same way as mountains.py does.
+const plane = (i: number, _j: number) => (20 - i) * 50;
+function packed(): ArrayBuffer {
+  const { nx, ny } = about.heights;
+  const size = nx * ny;
+  const out = new Uint8Array(size * 2 + Math.ceil((41 * 81) / 4)).fill(255, size * 2);
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const left = i ? plane(i - 1, j) : 0;
+      const under = j ? plane(i, j - 1) : 0;
+      const corner = i && j ? plane(i - 1, j - 1) : 0;
+      const rest = plane(i, j) - left - under + corner;
+      const zigzag = rest >= 0 ? rest * 2 : -rest * 2 - 1;
+      out[j * nx + i] = zigzag & 255;
+      out[size + j * nx + i] = zigzag >> 8;
+    }
+  return out.buffer;
+}
+const land: Mountain = decode(about, packed());
+
+test("the heights come back from the file", () => {
+  assert.equal(land.heights[0], 100);
+  assert.ok(Math.abs(heightAt(land, 0, 0) - 50) < 1e-3);
+  assert.ok(heightAt(land, -100, 0) > heightAt(land, 100, 0));
+  assert.throws(() => decode(about, new ArrayBuffer(8)));
+});
+
+test("chairs go up, also when the map has the line from the top", () => {
+  const { points, low, high } = liftPath(land, about.lifts[0]);
+  assert.equal(points[0][0], 90);
+  assert.ok(points[0][2] < (points.at(-1)?.[2] ?? 0));
+  assert.ok(high > low);
+  assert.equal(Math.round(runPath(land, about.runs[1]).high - runPath(land, about.runs[1]).low), 90);
+});
+
+test("the eye stands at the base, and the matrix agrees with the projection", () => {
+  const yaw = startYaw(about.lifts, (x, y) => heightAt(land, x, y));
+  assert.ok(Math.abs(yaw) < 1e-9, "the land rises to the west, so the eye is in the east");
+  const camera = new Camera(land, 40);
+  const view: View = { yaw: 0.4, pitch: 0.7, far: 2, x: 10, y: -20 };
+  camera.look(view, 400, 300);
+  const m = camera.matrix();
+  const p = [...camera.place(30, 60, 55), 1];
+  const clip = [0, 1, 2, 3].map((r) => p.reduce((sum, v, c) => sum + v * m[c * 4 + r], 0));
+  const [x, y, z] = camera.project(30, 60, 55);
+  assert.ok(Math.abs((clip[0] / clip[3] / 2 + 0.5) * 400 - x) < 1e-3);
+  assert.ok(Math.abs((0.5 - clip[1] / clip[3] / 2) * 300 - y) < 1e-3);
+  assert.ok(Math.abs(clip[3] - z) < 1e-5);
+  const spot = camera.ground(...(camera.project(30, 60, heightAt(land, 30, 60)).slice(0, 2) as [number, number]));
+  assert.ok(spot && Math.hypot(spot[0] - 30, spot[1] - 60) < 45);
+});
+
+test("the first view holds each place", () => {
+  const camera = new Camera(land, 40);
+  const places: [number, number, number][] = [[-90, -150, 90], [90, 150, 5]];
+  const room = { side: 20, top: 60, bottom: 40 };
+  const far = fit(camera, { yaw: 0, pitch: 0.7, far: 1, x: 0, y: 0 }, places, 390, 440, room);
+  camera.look({ yaw: 0, pitch: 0.7, far, x: 0, y: 0 }, 390, 440);
+  for (const p of places) {
+    const [x, y] = camera.project(...p);
+    assert.ok(x >= 19 && x <= 371 && y >= 59 && y <= 401);
+  }
+});
+
+test("an open bowl fills its cells, and trees stand only in the forest", () => {
+  const mask = areas(land, 5, 41, 81);
+  assert.equal(mask[(40 * 41 + 20) * 4 + 3], 255);
+  assert.equal(mask[(2 * 41 + 2) * 4 + 3], 0);
+  assert.ok(inside(about.runs[0].points, 0, 0) && !inside(about.runs[0].points, 60, 0));
+  assert.ok(plant(land, null, 10).length > 0);
+  assert.equal(plant({ ...land, trees: new Uint8Array(41 * 81) }, null, 10).length, 0);
+  assert.equal(plant({ ...land, trees: null }, null, 10).length, 0);
+});
+
+test("a slow device gets less detail", () => {
+  assert.equal(firstDetail("Google SwiftShader"), 2);
+  assert.equal(firstDetail("Apple GPU"), 0);
+  assert.equal(firstDetail("Adreno", 8, 4), 1);
+  const watch = new Watch();
+  let slow = false;
+  for (let k = 1; k < 25; k++) slow ||= watch.frame(k * 60);
+  assert.ok(slow);
+});

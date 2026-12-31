@@ -1,0 +1,192 @@
+import { Clock, CloudOff, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Credits } from "@/components/credits";
+import { DayPicker } from "@/components/day-picker";
+import { MountainView } from "@/components/mountain-view";
+import { PickPanel } from "@/components/pick-panel";
+import { RunList } from "@/components/run-list";
+import { Starts } from "@/components/starts";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useMountain } from "@/components/use-mountain";
+import type { Call, Row } from "@/lib/api";
+import { usePlanner } from "@/lib/planner";
+import { ageOf, ago, known, NO_PICK } from "@/lib/words";
+import type { Choice } from "@/scene/scene";
+
+// With no start there is no pick, and the page shows a mountain that has a map.
+const FIRST_MAP = "crystal-mountain";
+
+/** The resort of the page: the pick, or else the one with the most new snow. */
+function shownResort(call: Call | null, rows: Row[] | undefined): string | null {
+  if (!rows) return null;
+  if (call?.pick) return call.pick;
+  if (!call) return rows.some((r) => r.id === FIRST_MAP) ? FIRST_MAP : (rows[0]?.id ?? null);
+  const fits = call.ranking.filter((r) => !r.removed).map((r) => r.id);
+  const best = (list: Row[]) =>
+    list.filter((r) => known(r.median_in)).sort((a, b) => (b.median_in ?? 0) - (a.median_in ?? 0))[0];
+  return (best(rows.filter((r) => fits.includes(r.id))) ?? best(rows) ?? rows[0])?.id ?? null;
+}
+
+export function App() {
+  const plan = usePlanner();
+  const { data, day, call, now } = plan;
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const age = data ? ageOf(data, now) : "new";
+  const rows = data?.days.find((d) => d.date === day)?.resorts;
+  const names = useMemo(
+    () => Object.fromEntries((data?.resorts ?? []).map((r) => [r.id, r.name])),
+    [data],
+  );
+  const waits = plan.busy && !call;
+  const id = waits ? null : shownResort(age === "too_old" ? null : call, rows);
+  // The mountain of before stays while the next answer is on its way.
+  const last = useRef<string | null>(null);
+  if (id) last.current = id;
+  const shown = id ?? last.current;
+  const map = useMountain(shown);
+  const land = map.state === "ready" ? map.land : null;
+  const resort = data?.resorts.find((r) => r.id === shown);
+  const row = rows?.find((r) => r.id === shown);
+
+  useEffect(() => setChoice(null), [shown]);
+  useEffect(() => {
+    document.title = call?.pick ? names[call.pick] + " | Ski planner" : "Ski planner";
+  }, [call, names]);
+
+  return (
+    <div className="lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27.5rem]">
+      <div ref={top} className="relative lg:h-dvh">
+        <MountainView
+          name={resort?.name ?? null}
+          map={map}
+          choice={choice}
+          onChoose={setChoice}
+        />
+        {data && day && age !== "too_old" && (
+          <DayPicker days={data.days} day={day} onDay={plan.setDay} />
+        )}
+      </div>
+      <main className="relative z-10 -mt-6 grid content-start gap-5 rounded-t-[1.75rem] bg-background px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] lg:mt-0 lg:h-dvh lg:overflow-y-auto lg:rounded-none lg:border-l lg:px-7 lg:pt-7">
+        {data && age === "old" && (
+          <Alert className="border-amber-600/30 bg-amber-50 text-amber-950">
+            <Clock />
+            <AlertTitle>These forecasts are old</AlertTitle>
+            <AlertDescription className="text-amber-950/85">
+              We read them {ago(data.run_at, now)}. The next read is late, so look again later.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {plan.failed ? (
+          <Message
+            icon={<CloudOff />}
+            head="No forecast yet"
+            text="Our server gave no forecast. The first read may still run, or you have no connection."
+            onRetry={plan.retry}
+          />
+        ) : !data || !day ? (
+          <Loading />
+        ) : age === "too_old" ? (
+          <Message
+            icon={<Clock />}
+            head={NO_PICK.forecasts_too_old[0]}
+            text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
+            onRetry={plan.retry}
+          />
+        ) : (
+          <>
+            {!plan.starts.length ? (
+              <header>
+                <h1 className="text-[2.15rem] leading-[1.03] font-extrabold tracking-[-0.03em]">
+                  Where do you start?
+                </h1>
+                <p className="mt-2 text-[15px] text-muted-foreground">
+                  We compare the new snow at {data.resorts.length} resorts with your drive.
+                </p>
+              </header>
+            ) : plan.noAnswer ? (
+              <Message
+                icon={<CloudOff />}
+                head="No answer"
+                text="The server could not compare the resorts. Your day and your start are still here."
+                onRetry={plan.retry}
+              />
+            ) : call && resort && row ? (
+              <PickPanel
+                data={data}
+                day={day}
+                resort={resort}
+                row={row}
+                call={call}
+                busy={plan.busy}
+                now={now}
+                names={names}
+              />
+            ) : (
+              <Loading />
+            )}
+            <section aria-label="Your drive" className={plan.starts.length ? "border-t pt-4" : ""}>
+              <Starts starts={plan.starts} onStarts={plan.setStarts} />
+            </section>
+          </>
+        )}
+
+        {land && (
+          <>
+            <RunList
+              land={land}
+              choice={choice}
+              onChoose={(c) => {
+                setChoice(c);
+                top.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+              }}
+            />
+            <Credits about={land.about} />
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Message(props: { icon: React.ReactNode; head: string; text: string; onRetry(): void }) {
+  return (
+    <div role="alert" className="grid justify-items-start gap-3 py-2">
+      <span className="grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground [&_svg]:size-6">
+        {props.icon}
+      </span>
+      <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-[-0.02em]">
+        {props.head}
+      </h1>
+      <p className="text-[15px] text-muted-foreground">{props.text}</p>
+      <Button className="h-11 rounded-xl px-5" onClick={props.onRetry}>
+        <RefreshCw />
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div role="status" className="grid gap-4">
+      <span className="sr-only">Reading the forecasts</span>
+      <Skeleton className="h-4 w-44" />
+      <Skeleton className="h-9 w-64" />
+      <Skeleton className="h-10 w-full" />
+      <div className="grid grid-cols-3 gap-3">
+        <Skeleton className="h-14" />
+        <Skeleton className="h-14" />
+        <Skeleton className="h-14" />
+      </div>
+      <div className="grid h-25 grid-cols-5 items-end gap-2">
+        {[60, 92, 48, 34, 70].map((h) => (
+          <Skeleton key={h} style={{ height: h + "%" }} />
+        ))}
+      </div>
+    </div>
+  );
+}

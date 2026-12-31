@@ -1,0 +1,161 @@
+import { CircleHelp, ExternalLink, Snowflake, Thermometer, TriangleAlert, Wind } from "lucide-react";
+import { Forecasts } from "@/components/forecasts";
+import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import type { Call, Resort, Results, Row } from "@/lib/api";
+import {
+  confidenceText,
+  duration,
+  feet,
+  inches,
+  known,
+  liftsOpen,
+  longDay,
+  NO_PICK,
+  noneOpen,
+  spokenDuration,
+} from "@/lib/words";
+import { cn } from "@/lib/utils";
+
+function Fact(props: { value: string | null; spoken?: string; label: string }) {
+  return (
+    <div>
+      <dt className="sr-only">{props.label}</dt>
+      <dd>
+        <span
+          className={cn(
+            "block text-[1.6rem] leading-tight font-bold tracking-tight",
+            props.value === null && "text-muted-foreground",
+          )}
+        >
+          <span aria-hidden={props.spoken ? "true" : undefined}>{props.value ?? "?"}</span>
+          {props.spoken && <span className="sr-only">{props.spoken}</span>}
+        </span>
+        <span aria-hidden="true" className="text-[13px] text-muted-foreground">
+          {props.label}
+        </span>
+      </dd>
+    </div>
+  );
+}
+
+export function PickPanel(props: {
+  data: Results;
+  day: string;
+  resort: Resort;
+  row: Row;
+  call: Call;
+  busy: boolean;
+  now: number;
+  names: Record<string, string>;
+}) {
+  const { call, row, resort, data, now } = props;
+  const picked = call.pick === resort.id;
+  const [head, why] = call.reason === "pick" ? ["", ""] : NO_PICK[call.reason];
+  const minutes = call.drives[0]?.minutes?.[resort.id] ?? null;
+  const none = noneOpen(row.report, data.report_old_after_hours, now);
+  const open = liftsOpen(row.report, data.report_old_after_hours, now);
+  const host = new URL(row.report.url).hostname.replace(/^www\./, "");
+  return (
+    <div
+      aria-busy={props.busy}
+      className={cn("grid gap-5 transition-opacity", props.busy && "opacity-55")}
+    >
+      <header>
+        <p className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
+          {picked ? "Best pick for " : ""}
+          {longDay(props.day)}
+          <Badge variant="outline" className="ml-auto text-muted-foreground">
+            Test version
+          </Badge>
+        </p>
+        <h1 className="mt-1 text-[2.15rem] leading-[1.03] font-extrabold tracking-[-0.03em] text-balance">
+          {picked ? resort.name : head}
+        </h1>
+        <p className="mt-2 text-[15px] leading-snug text-muted-foreground">
+          {picked ? (
+            <>
+              <strong className="font-bold text-foreground capitalize">{call.confidence}</strong>{" "}
+              confidence. {confidenceText(call)}
+            </>
+          ) : (
+            why
+          )}
+          {call.reason === "no_resort_in_limits" && call.nearest && (
+            <> The nearest is {props.names[call.nearest]}.</>
+          )}
+        </p>
+      </header>
+
+      {none && (
+        <Alert className="border-destructive/30 bg-destructive/5 text-destructive">
+          <TriangleAlert />
+          <AlertDescription className="font-medium text-destructive">{none}</AlertDescription>
+        </Alert>
+      )}
+
+      {!picked && (
+        <h2 className="-mb-2 border-t pt-4 text-base font-bold">
+          Most new snow: {resort.name}
+        </h2>
+      )}
+      <dl className="grid grid-cols-[1.2fr_1.1fr_1fr] gap-3 border-b pb-4">
+        <Fact
+          value={known(row.median_in) ? inches(row.median_in) + " in" : null}
+          spoken={known(row.median_in) ? inches(row.median_in) + " inches" : "not known"}
+          label="new snow by 7 AM"
+        />
+        <Fact
+          value={known(minutes) ? duration(minutes) : null}
+          spoken={known(minutes) ? spokenDuration(minutes) : "not known"}
+          label="your drive"
+        />
+        <Fact
+          value={
+            picked
+              ? call.backers.length + " of " + call.votes_arrived
+              : row.votes_arrived + " of 5"
+          }
+          label={picked ? "forecasts agree" : "forecasts here"}
+        />
+      </dl>
+
+      <Forecasts row={row} backers={picked ? call.backers : null} />
+
+      <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground [&_svg]:size-4 [&>li]:flex [&>li]:items-center [&>li]:gap-1.5">
+        {known(row.temp_f) && (
+          <li>
+            <Thermometer aria-hidden="true" />
+            {Math.round(row.temp_f)} °F
+          </li>
+        )}
+        {known(row.wind_mph) && (
+          <li>
+            <Wind aria-hidden="true" />
+            Wind to {Math.round(row.wind_mph)} mph
+          </li>
+        )}
+        {known(row.snow_line_ft) && (
+          <li>
+            <Snowflake aria-hidden="true" />
+            Snow above {feet(row.snow_line_ft)}
+          </li>
+        )}
+      </ul>
+
+      <a
+        href={row.report.url}
+        target="_blank"
+        rel="noreferrer"
+        className="flex min-h-11 items-center gap-2.5 rounded-xl bg-muted px-3.5 py-2.5 text-sm outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <CircleHelp aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+        <span>
+          <strong className="font-bold">{open ?? "Open lifts not known."}</strong>{" "}
+          <span className="text-muted-foreground">See {host}</span>
+        </span>
+        <ExternalLink aria-label="Opens the page of the resort" className="ml-auto size-4 shrink-0 text-muted-foreground" />
+      </a>
+    </div>
+  );
+}
