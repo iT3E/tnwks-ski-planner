@@ -39,11 +39,18 @@ REASONS = {
     ),
     "level_starts_too_late": "The official danger level is missing: it does not cover all of the ski day",
     "level_expired": "The official danger level is missing: the last one is past its end time",
+    "level_issued_too_long_ago": (
+        "The official danger level is missing: the forecast is more than 72 hours old"
+    ),
+    "level_name_not_known": (
+        "The official danger level is missing: the name of a zone or elevation band is not known"
+    ),
     "level_without_credit": "The official danger level is missing: the credit of the center is missing",
     "terrain_no_data": "No data for the terrain of this place",
     "weather_not_known": "Weather not known",
     "day_is_over": "No rank: this ski day is over",
     "rank_held_back": "No rank: this app can not place the rating of another place",
+    "rank_check_failed": "No rank: a check of the result of another place failed",
     "place_unreadable": "No data: the values of this place could not be read",
     "check_failed": "No data: a check of the result failed",
 }

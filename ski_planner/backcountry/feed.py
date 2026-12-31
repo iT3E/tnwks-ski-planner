@@ -14,10 +14,20 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
-from ski_planner.backcountry.danger import DAY_START, HIGH, NO_RATING, WORDS, Level
+from ski_planner.backcountry import shared
+from ski_planner.backcountry.danger import (
+    DAY_START,
+    HIGH,
+    ISSUE_MAX_AGE,
+    NO_RATING,
+    WORDS,
+    Level,
+)
 from ski_planner.skiday import MOUNTAIN_TIME
 
 BANDS = ("lower", "middle", "upper")
+# The names of the rules for them, in the same order.
+BAND_NAMES = dict(zip(BANDS, shared.BANDS, strict=True))
 NO_RATING_WORD = "No rating"
 NO_RATING_CODES = (-1, 0)
 
@@ -147,12 +157,19 @@ def last_ski_day(issued: datetime) -> date:
 
 
 def has_high(item: Mapping, now: datetime) -> bool:
-    """A reading with a High or Extreme that is not over."""
+    """A reading with a High or Extreme that is not over, and that is not older
+    than the rules let it count."""
     try:
         numbers = [item["map_danger"], *(item["ratings"][band]["danger"] for band in BANDS)]
+        if shared.age(time_of(item["issued"]), now) > ISSUE_MAX_AGE:
+            return False
         return time_of(item["expires"]) > now and max(n or 0 for n in numbers) >= HIGH
     except (FeedError, KeyError, TypeError, AttributeError):
         return False
+
+
+def read_age(item: Mapping, now: datetime) -> timedelta:
+    return shared.age(time_of(item["read_at"]), now)
 
 
 def is_complete(item: Mapping) -> bool:
@@ -170,7 +187,7 @@ def _of_item(item: Mapping, ski_day: date) -> list[Level]:
         level = Level(
             center=item["center"],
             zone=item["zone"],
-            band=band,
+            band=BAND_NAMES[band],
             danger=rating["danger"],
             issued=issued,
             valid_from=issued,

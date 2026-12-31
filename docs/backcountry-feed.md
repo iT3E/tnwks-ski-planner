@@ -40,7 +40,7 @@ The page and its visitors never cause a request. The reader names itself
 | Case | Result |
 | --- | --- |
 | No answer | The old reading stays with its old read time. After 6 hours the rules drop it |
-| An answer that gives no level, or one we cannot read | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call today", and the page says that the newest forecast could not be read |
+| An answer that gives no level, or one we cannot read | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call today", and the page says that the newest forecast could not be read. It ends at its end time, or 72 hours after its issue time when that is earlier, because an end time can be wrong |
 | A band with no rating | No level for a place that touches it |
 | The map of the center is higher than each band | No level, because one of the two is not up to date. A High on the map still gives "No call today" |
 | A High that is not over, for an earlier ski day | No level. It still gives "No call today" |
@@ -59,7 +59,7 @@ with invented values, written by `python3 tests/test_center_feed.py --write`.
 | --- | --- |
 | `tried_at` | The time of the last update, good or not |
 | `readings[]` | One for each zone: `center`, `center_name`, `zone`, `link`, `issued`, `expires`, `read_at` |
-| `readings[].ratings` | `lower`, `middle` and `upper`: `danger` from 1 to 5 and its word. 0 is "No rating", and null is unreadable |
+| `readings[].ratings` | `lower`, `middle` and `upper`: `danger` from 1 to 5 and its word. 0 is "No rating", and null is unreadable. For the rules, `lower` is `below_treeline`, `middle` is `near_treeline` and `upper` is `above_treeline`. To check with the first real answer |
 | `readings[].map_danger` | Null, or the level on the map of the center when it is higher than each band |
-| `held[]` | Old readings with a High that is not over, while the newest forecast cannot be read. A readable answer or the end time removes them, and not `AVALANCHE_KEEP_HOURS` |
+| `held[]` | Old readings with a High that is not over, while the newest forecast cannot be read. A readable answer, the end time, or 72 hours after the issue time removes them, and not `AVALANCHE_KEEP_HOURS` |
 | `faults` | A short code for each zone with no new reading |

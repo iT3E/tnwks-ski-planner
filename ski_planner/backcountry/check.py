@@ -1,48 +1,71 @@
 """The second check on each result, before it goes out (ADR-106).
 
-It reads the inputs again and does not use the functions of the rules. Each
-fault has a name. One fault holds back every level, class and rank. A High
-rating still stops the call, see view.py.
+It reads the inputs again and does not use the functions of the rules, only what
+is in shared.py. Each fault has a name. A fault of one place holds back the level
+and the class of that place, and each rank. A fault of the whole list holds back
+every level, class and rank. A High rating still stops the call, see view.py.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from ski_planner.backcountry import shared
 from ski_planner.backcountry.place import Inputs, Row
-from ski_planner.rules import CENTERS
+from ski_planner.backcountry.shared import age, steepness, utc
+from ski_planner.backcountry.terrain import Terrain
 from ski_planner.skiday import MOUNTAIN_TIME
 
 
+@dataclass(frozen=True)
+class Faults:
+    places: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # by id
+    whole: tuple[str, ...] = ()  # of the list, not of one place
+
+    def names(self) -> list[str]:
+        return sorted({*self.whole, *(x for found in self.places.values() for x in found)})
+
+
 def _at(day: date, hour: int) -> datetime:
-    return datetime(day.year, day.month, day.day, hour, tzinfo=MOUNTAIN_TIME)
+    return utc(datetime(day.year, day.month, day.day, hour, tzinfo=MOUNTAIN_TIME))
 
 
 def _danger_is_the_published_one(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> bool:
     if row.place.bands_proven is not True:
         return False
     seen = []
+    # Without the readings that are over, or that start when the day is over.
+    zones = {touch.zone for touch in row.place.touches}
+    live = [
+        x
+        for x in inputs.levels
+        if x.zone in zones and utc(x.valid_to) > now and utc(x.valid_from) < _at(ski_day, 17)
+    ]
+    if any(x.band not in shared.BANDS for x in live):
+        return False
     for touch in row.place.touches:
-        here = [x for x in inputs.levels if x.zone == touch.zone and x.band == touch.band]
+        here = [x for x in live if x.zone == touch.zone and x.band == touch.band]
         if not here or not {x.center for x in here} >= set(touch.centers):
             return False
         seen += here
     for x in seen:
-        if x.valid_from > _at(ski_day, 7) or x.valid_to < _at(ski_day, 17):
+        if utc(x.valid_from) > _at(ski_day, 7) or utc(x.valid_to) < _at(ski_day, 17):
             return False
-        if x.valid_to - x.valid_from > timedelta(days=3):
+        if age(x.valid_from, x.valid_to) > timedelta(days=3):
             return False
-        if x.valid_to <= now or not timedelta(0) <= now - x.read_at <= timedelta(hours=6):
+        if not timedelta(0) <= age(x.read_at, now) <= timedelta(hours=6):
+            return False
+        if not timedelta(0) <= age(x.issued, now) <= timedelta(days=3):
             return False
         if not (x.center_name and x.rating and x.link and x.issued):
             return False
     return bool(seen) and row.line.danger == max(x.danger for x in seen)
 
 
-def _class_is_hard_enough(row: Row, inputs: Inputs) -> bool:
-    ground = inputs.terrain[row.place.id]
-    if ground.cell_m != 30:
-        return False
+def _hardest(ground: Terrain) -> tuple[int, bool] | None:
+    """The hardest cell of the place, and if a cell that is not simple, or has no
+    value, is less than 120 m away. None when a cell of the place has no value."""
     height, width = len(ground.inside), len(ground.inside[0])
 
     def hardest(r: int, c: int) -> int | None:
@@ -54,20 +77,36 @@ def _class_is_hard_enough(row: Row, inputs: Inputs) -> bool:
     cells = [(r, c) for r in range(height) for c in range(width) if ground.inside[r][c]]
     own = [hardest(r, c) for r, c in cells]
     if not own or None in own:
+        return None
+    # From edge to edge, a cell n steps away is (n - 1) x 30 m away.
+    steps = [(abs(n) - 1) * 30 if n else 0 for n in range(-4, 5)]
+    near = [
+        hardest(r + i - 4, c + j - 4)
+        for r, c in cells
+        for i, down in enumerate(steps)
+        for j, right in enumerate(steps)
+        if down * down + right * right < 120 * 120
+    ]
+    return min(max(own), 3), None in near or max(near) > 1
+
+
+def _class_is_hard_enough(row: Row, inputs: Inputs) -> bool:
+    ground = inputs.terrain[row.place.id]
+    found = _hardest(ground)
+    if ground.cell_m != 30 or found is None:
         return False
-    needed = min(max(own), 3)
-    if needed > 1 and not ground.max_slope_deg >= 25:
-        return False  # the class and the slope contradict each other
-    if needed == 1:
-        # From edge to edge, a cell n steps away is (n - 1) x 30 m away.
-        steps = [(abs(n) - 1) * 30 if n else 0 for n in range(-4, 5)]
-        for r, c in cells:
-            for i, down in enumerate(steps):
-                for j, right in enumerate(steps):
-                    if down * down + right * right < 120 * 120:
-                        near = hardest(r + i - 4, c + j - 4)
-                        if near is None or near > 1:
-                            needed = 2
+    model, is_near = found
+    runouts = (ground.runout_v2, ground.runout_v3)
+    if {type(x) for x in runouts} != {bool} or not 0 <= ground.max_slope_deg <= 90:
+        return False
+    # The class and the slope contradict each other, and no runout explains it.
+    if (
+        model > 1
+        and True not in runouts
+        and steepness(ground.max_slope_deg) < {2: 18, 3: 25}[model]
+    ):
+        return False
+    needed = 2 if model == 1 and is_near else model
     return row.line.terrain_class in (1, 2, 3) and row.line.terrain_class >= needed
 
 
@@ -84,15 +123,15 @@ def _weather_is_complete(votes: Sequence, ski_day: date, now: datetime) -> bool:
     for v in votes:
         if v.ski_day != ski_day or v.window != hours or v.read_at is None or v.run is None:
             return False
-        if not timedelta(0) <= now - v.read_at <= timedelta(hours=12):
+        if not timedelta(0) <= age(v.read_at, now) <= timedelta(hours=12):
             return False
-        if not timedelta(0) <= now - v.run <= timedelta(hours=24):
+        if not timedelta(0) <= age(v.run, now) <= timedelta(hours=24):
             return False
         if v.rain_mm > v.water_mm + 1:
             return False
         if v.water_mm - v.rain_mm > 1 and v.snow_cm <= 0:
             return False
-    return {v.center for v in votes} == set(CENTERS)
+    return shared.all_centers_voted(votes)
 
 
 def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> set[str]:
@@ -114,40 +153,59 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
     }
     if row.line is not None:
         ground = inputs.terrain[row.place.id]
-        needed["steep_ground"] = ground.max_slope_deg >= 25
-        needed["slope_above"] = ground.long_runout
+        slope = steepness(ground.max_slope_deg)
+        needed["steep_ground"] = slope >= 25
+        needed["slope_from_18"] = 18 <= slope < 25
+        needed["slope_above"] = ground.runout_v2 or ground.runout_v3
+        found = _hardest(ground)
+        needed["harder_terrain_near"] = shared.HARDER_NEAR_ADDS_A_CAUTION and (
+            found is None or found[1]
+        )
     return {code for code, is_needed in needed.items() if is_needed} - {
         c.code for c in row.cautions
     }
 
 
-def faults(rows: Sequence[Row], inputs: Inputs, ski_day: date, now: datetime) -> list[str]:
+def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[str]:
+    if "place_unreadable" in row.reasons and row.line is None and row.rank is None:
+        return []
     found = []
+    if _missing_cautions(row, inputs, ski_day, now):
+        found.append("caution_is_missing")
+    if row.line is not None:
+        if not _danger_is_the_published_one(row, inputs, ski_day, now):
+            found.append("danger_is_not_the_published_one")
+        if not _class_is_hard_enough(row, inputs):
+            found.append("class_is_too_easy")
+    if row.rank is None:
+        return found
+    if now >= _at(ski_day, 17):
+        found.append("rank_for_a_past_day")
+    if row.line is None or not 1 <= row.line.danger <= 3:
+        found.append("rank_without_a_level_below_high")
+    votes = inputs.votes.get(row.place.id, ())
+    if row.reasons or not _weather_is_complete(votes, ski_day, now):
+        found.append("rank_with_missing_data")
+    return found
+
+
+def faults(rows: Sequence[Row], inputs: Inputs, ski_day: date, now: datetime) -> Faults:
+    now = utc(now)
+    places = {}
     for row in rows:
-        if "place_unreadable" in row.reasons and row.line is None and row.rank is None:
-            continue
-        if _missing_cautions(row, inputs, ski_day, now):
-            found.append("caution_is_missing")
-        if row.line is not None:
-            if not _danger_is_the_published_one(row, inputs, ski_day, now):
-                found.append("danger_is_not_the_published_one")
-            if not _class_is_hard_enough(row, inputs):
-                found.append("class_is_too_easy")
-        if row.rank is None:
-            continue
-        if now >= _at(ski_day, 17):
-            found.append("rank_for_a_past_day")
-        if row.line is None or not 1 <= row.line.danger <= 3:
-            found.append("rank_without_a_level_below_high")
-        votes = inputs.votes.get(row.place.id, ())
-        if row.reasons or not _weather_is_complete(votes, ski_day, now):
-            found.append("rank_with_missing_data")
+        try:
+            found = _of_place(row, inputs, ski_day, now)
+        except Exception:  # noqa: BLE001  the text of the error can hold a value
+            found = ["check_not_finished"]
+        if found:
+            places[row.place.id] = tuple(found)
+    whole = set()
     ranked = [row for row in rows if row.rank is not None and row.line is not None]
     if ranked and any(row.high_not_placed for row in rows):
-        found.append("rank_beside_a_high_that_has_no_place")
+        whole.add("rank_beside_a_high_that_has_no_place")
     for a in ranked:
         for b in ranked:
             worse = (a.line.danger, len(a.cautions)) > (b.line.danger, len(b.cautions))
             if worse and a.rank <= b.rank:
-                found.append("rank_order")
-    return sorted(set(found))
+                whole.add("rank_order")
+    return Faults(places, tuple(sorted(whole)))

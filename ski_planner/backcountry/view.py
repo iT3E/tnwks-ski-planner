@@ -6,7 +6,7 @@ loaded, so no danger, class, caution or rank exists that could leak.
 
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from ski_planner.backcountry import check, danger, terrain, words
@@ -14,6 +14,7 @@ from ski_planner.backcountry import place as places_
 from ski_planner.backcountry.cautions import Caution
 from ski_planner.backcountry.danger import Level
 from ski_planner.backcountry.place import Inputs, Place, Row
+from ski_planner.backcountry.shared import utc
 
 SCHEMA = 1
 
@@ -65,6 +66,7 @@ def view(
     failed: list[str] = []
     try:
         inputs = load()
+        inputs = replace(inputs, levels=places_.levels_of(inputs))
     except Exception:  # noqa: BLE001  any fault of a source is "No data"
         inputs = Inputs()
         failed.append("inputs_not_loaded")
@@ -73,21 +75,19 @@ def view(
         try:
             rows.append(places_.look_at(item, inputs, ski_day, now))
         except Exception:  # noqa: BLE001  the text of the error can hold a value
-            rows.append(places_.unreadable(item, high=places_.highs(item, inputs, now)))
+            high = places_.highs(item, inputs, ski_day, now)
+            rows.append(places_.unreadable(item, high=high))
             failed.append("place_unreadable")
     try:
         rows = places_.rank(rows, inputs.longest_drive_min)
         found = check.faults(rows, inputs, ski_day, now)
     except Exception:  # noqa: BLE001
-        found = ["check_not_finished"]
-    if found:
-        failed += found
-        # A High rating still stops the call, also the one of a place that failed.
-        rows = [
-            places_.unreadable(item, "check_failed", places_.highs(item, inputs, now))
-            for item in places
-        ]
-        rows.sort(key=lambda row: row.place.id)
+        found = check.Faults(whole=("check_not_finished",))
+    if found.whole or found.places:
+        failed += found.names()
+        # A fault of the whole list holds back each line.
+        held = [item.id for item in places] if found.whole else list(found.places)
+        rows = places_.hold_back(rows, held, inputs, ski_day, now)
     return _json(rows, ski_day, now, sorted(set(failed)))
 
 
@@ -102,6 +102,7 @@ def _json(rows: Sequence[Row], ski_day: date, now: datetime, failed: list[str]) 
     ends = [x.valid_to for x in not_placed]
     if behind:
         ends += [_until(row) for row in rows if row.line]
+        ends += [_rank_until(row, ski_day) for row in rows if row.rank is not None]
     return {
         "schema": SCHEMA,
         "state": "on",
@@ -112,7 +113,7 @@ def _json(rows: Sequence[Row], ski_day: date, now: datetime, failed: list[str]) 
             "credits": [_credit(x) for x in behind],
             "not_placed": [_source(x) for x in not_placed],
             "ours": _ours([*behind, *not_placed]),
-            "remove_after": _time(min(ends)) if ends else None,
+            "remove_after": _time(min(ends, key=utc)) if ends else None,
         },
         "late": words.LATE,
         "failed_checks": failed,
@@ -166,7 +167,11 @@ def _not_placed(row: Row, now: datetime) -> dict | None:
 
 def _until(row: Row) -> datetime:
     published = row.line.published
-    return min(published.read_at + danger.LEVEL_MAX_AGE, published.valid_to)
+    return min(utc(published.read_at) + danger.LEVEL_MAX_AGE, utc(published.valid_to))
+
+
+def _rank_until(row: Row, ski_day: date) -> datetime:
+    return min(_until(row), row.weather_until, utc(danger.ski_hours(ski_day)[1]))
 
 
 def _ours(levels: Sequence[Level]) -> str | None:
@@ -196,9 +201,7 @@ def _place(row: Row, ski_day: date, now: datetime) -> dict:
 def _line(row: Row, ski_day: date) -> dict:
     line, published = row.line, row.line.published
     until = _until(row)
-    rank_until = None
-    if row.rank is not None:
-        rank_until = _time(min(until, row.weather_until, danger.ski_hours(ski_day)[1]))
+    rank_until = None if row.rank is None else _time(_rank_until(row, ski_day))
     conflicts: list[dict] = [
         {"kind": "published_danger", "zone": zone, "band": band, "danger": list(values)}
         for zone, band, values in published.conflicts

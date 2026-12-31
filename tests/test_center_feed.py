@@ -12,7 +12,7 @@ import backcountry_sample as make
 from backcountry_sample import DAY, NOW, ON, ROOT
 
 from ski_planner import center_feed
-from ski_planner.backcountry import danger, feed, view
+from ski_planner.backcountry import danger, feed, shared, view
 from ski_planner.backcountry.danger import Touch
 from ski_planner.backcountry.feed import Center, FeedError
 from ski_planner.backcountry.place import Inputs, Place
@@ -93,9 +93,9 @@ class Reading(unittest.TestCase):
         self.assertEqual(
             [(x.zone, x.band, x.danger, x.rating) for x in found],
             [
-                ("zone-p", "lower", 1, "Low"),
-                ("zone-p", "middle", 2, "Moderate"),
-                ("zone-p", "upper", 3, "Considerable"),
+                ("zone-p", "below_treeline", 1, "Low"),
+                ("zone-p", "near_treeline", 2, "Moderate"),
+                ("zone-p", "above_treeline", 3, "Considerable"),
             ],
         )
         for x in found:
@@ -155,7 +155,7 @@ class Reading(unittest.TestCase):
             self.assertEqual(copy["readings"][0]["map_danger"], number)
             found = feed.levels(copy, DAY)
             self.assertEqual({x.danger for x in found}, {None})
-            self.assertTrue(all(danger.may_be_high(x, NOW) for x in found))
+            self.assertTrue(all(danger.may_be_high(x, DAY, NOW) for x in found))
             self.assertFalse(any(danger.may_be_shown(x, NOW) for x in found))
         for lower in (None, -1, 0, 2, 3):
             self.assertIsNone(feed.reading(product(), zone(lower), SAMPLE, NOW)["map_danger"])
@@ -165,7 +165,9 @@ class Reading(unittest.TestCase):
     def test_a_high_of_the_day_before_has_no_level_and_still_counts(self):
         long = product(upper=4, expires_time=(NOW + 72 * HOUR).isoformat())
         found = feed.levels(update(Fake(layer(p=4), long)), DAY + timedelta(days=1))
-        self.assertEqual([(x.band, x.danger, x.rating) for x in found], [("upper", None, "High")])
+        self.assertEqual(
+            [(x.band, x.danger, x.rating) for x in found], [("above_treeline", None, "High")]
+        )
 
     def test_a_rating_counts_for_one_ski_day(self):
         """The end time is three days later, and the second day has no level."""
@@ -247,7 +249,7 @@ class Update(unittest.TestCase):
             self.assertEqual([x["ratings"]["upper"]["danger"] for x in copy["held"]], [4])
             levels = feed.levels(copy, DAY)
             self.assertIn("newest_forecast_not_read", {danger.fault(x, DAY, later) for x in levels})
-            self.assertTrue(any(danger.may_be_high(x, later) for x in levels))
+            self.assertTrue(any(danger.may_be_high(x, DAY, later) for x in levels))
             # It stays through the next failures, and also when it is not yet time.
             again = update(Fake(SourceError("timeout")), copy, now=later + 3 * HOUR)
             self.assertEqual(again["held"], copy["held"])
@@ -262,6 +264,31 @@ class Update(unittest.TestCase):
         fake = Fake(SourceError("timeout"))
         copy = update(fake, old, now=NOW + 7 * HOUR, keep=6 * HOUR)
         self.assertEqual((copy["readings"], len(copy["held"])), ([], 1))
+
+    def test_a_held_high_with_a_wrong_end_time_ends_after_72_hours(self):
+        """Its end time is years away. It counts until 72 hours after its issue
+        time, in the copy and on a page that reads an old copy."""
+        far = (NOW + 9000 * HOUR).isoformat()
+        issued, second = NOW - 2 * HOUR, timedelta(seconds=1)
+        old = update(Fake(layer(p=4), product(upper=4, expires_time=far)))
+        broken = Fake(SourceError("timeout"))
+        held = update(broken, old, now=NOW + 60 * HOUR)
+        self.assertEqual(len(held["held"]), 1)
+        last = issued + 72 * HOUR
+        for now, counts in ((last, True), (last + second, False)):
+            day = now.astimezone(MOUNTAIN_TIME).date()
+            levels = feed.levels(held, day)
+            self.assertEqual(any(danger.may_be_high(x, day, now) for x in levels), counts)
+            self.assertEqual(len(update(broken, held, now=now)["held"]), int(counts))
+            # Its place has no level in both cases: it never becomes better.
+            self.assertNotIn(None, {danger.fault(x, day, now) for x in levels})
+
+    def test_a_high_of_the_newest_answer_counts_until_its_own_end(self):
+        far = (NOW + 9000 * HOUR).isoformat()
+        copy = update(Fake(layer(p=4), product(upper=4, expires_time=far)))
+        now = NOW + 80 * HOUR
+        day = now.astimezone(MOUNTAIN_TIME).date()
+        self.assertTrue(any(danger.may_be_high(x, day, now) for x in feed.levels(copy, day)))
 
     def test_an_old_reading_leaves_the_copy(self):
         copy = update(Fake(layer(p=3), product()))
@@ -308,7 +335,7 @@ class Update(unittest.TestCase):
 
 class ToThePage(unittest.TestCase):
     def page(self, copy, now=NOW):
-        touches = tuple(Touch("zone-p", band, ("SAMPLE",)) for band in feed.BANDS)
+        touches = tuple(Touch("zone-p", band, ("SAMPLE",)) for band in shared.BANDS)
         place = Place("p", touches, "https://example.org/sample", bands_proven=True)
         inputs = Inputs(
             feed.levels(copy, DAY), {"p": make.ground()}, {"p": make.votes(read_at=now)}
@@ -320,7 +347,11 @@ class ToThePage(unittest.TestCase):
         self.assertEqual((item["line"]["published"]["danger"], item["rank"]), (3, 1))
         self.assertEqual(
             [(c["band"], c["rating"]) for c in item["line"]["published"]["credits"]],
-            [("lower", "Low"), ("middle", "Moderate"), ("upper", "Considerable")],
+            [
+                ("below_treeline", "Low"),
+                ("near_treeline", "Moderate"),
+                ("above_treeline", "Considerable"),
+            ],
         )
 
     def test_a_high_on_the_map_stops_the_call(self):
@@ -330,7 +361,7 @@ class ToThePage(unittest.TestCase):
         places = [
             Place(
                 n,
-                tuple(Touch("zone-" + n, band, ("SAMPLE",)) for band in feed.BANDS),
+                tuple(Touch("zone-" + n, band, ("SAMPLE",)) for band in shared.BANDS),
                 "https://example.org/sample",
                 bands_proven=True,
             )
@@ -352,7 +383,7 @@ class ToThePage(unittest.TestCase):
         copy = update(Fake(layer(p=3), product(status="draft")), old, now=later)
         place = Place(
             "p",
-            tuple(Touch("zone-p", band, ("SAMPLE",)) for band in feed.BANDS),
+            tuple(Touch("zone-p", band, ("SAMPLE",)) for band in shared.BANDS),
             "https://example.org/sample",
             bands_proven=True,
         )
@@ -363,7 +394,7 @@ class ToThePage(unittest.TestCase):
         item = found["places"][0]
         self.assertEqual((item["line"], item["rank"]), (None, None))
         self.assertIn("newest forecast could not be read", item["reasons"][0]["text"])
-        self.assertEqual(item["not_placed"]["sources"][0]["band"], "upper")
+        self.assertEqual(item["not_placed"]["sources"][0]["band"], "above_treeline")
         self.assertNotIn('"High"', json.dumps(found))
 
     def test_no_data_is_never_a_low_level(self):

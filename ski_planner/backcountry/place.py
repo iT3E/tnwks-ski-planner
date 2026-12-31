@@ -1,6 +1,6 @@
 """One line for a place, and the rank (section 4.1.3, rules 1, 3 and 7)."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 
@@ -13,6 +13,8 @@ TERRAIN_NO_DATA = "terrain_no_data"
 WEATHER_NOT_KNOWN = "weather_not_known"
 DAY_IS_OVER = "day_is_over"
 RANK_HELD_BACK = "rank_held_back"
+CHECK_FAILED = "check_failed"
+RANK_CHECK_FAILED = "rank_check_failed"  # the check of another place failed
 PLACE_UNREADABLE = "place_unreadable"
 
 # Where a place stands on the page.
@@ -39,6 +41,14 @@ class Inputs:
     terrain: Mapping[str, Terrain] = field(default_factory=dict)
     votes: Mapping[str, Sequence[Vote]] = field(default_factory=dict)
     longest_drive_min: Mapping[str, float] = field(default_factory=dict, repr=False)
+
+
+def levels_of(inputs: Inputs) -> tuple[Level, ...]:
+    """No list of levels is a list with nothing in it, so it is "No data"."""
+    try:
+        return tuple(inputs.levels)
+    except TypeError:
+        return ()
 
 
 @dataclass(frozen=True)
@@ -74,24 +84,19 @@ def line_of(published: Published, found: Found) -> Line | None:
 def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     """A place without its rank number."""
     published = danger.published(
-        place.touches, inputs.levels, ski_day, now, proven=place.bands_proven
+        place.touches, levels_of(inputs), ski_day, now, proven=place.bands_proven
     )
     ground = inputs.terrain.get(place.id)
     found = terrain.place_class(ground)
-    if (
-        ground is None
-        or not cautions.slope_is_known(ground.max_slope_deg)
-        or type(ground.long_runout) is not bool
-        or cautions.contradicts(found.model, ground.max_slope_deg)
-    ):
+    runout = terrain.runout(ground) if ground else None
+    if not ground or not cautions.terrain_fits(found.model, ground.max_slope_deg, runout):
         found = terrain.NOTHING
     votes = tuple(inputs.votes.get(place.id, ()))
     listed = cautions.of_weather(votes, ski_day, now)
-    # Without a published danger, nothing of ours on the terrain shows.
-    if ground is not None and published.danger is not None:
-        listed += cautions.of_terrain(ground.max_slope_deg, ground.long_runout)
-
     line = line_of(published, found)
+    # Without a line, nothing of ours on the terrain shows.
+    if line:
+        listed += cautions.of_terrain(ground.max_slope_deg, runout, found.harder_near)
     reasons = list(published.faults)
     if found.value is None:
         reasons.append(TERRAIN_NO_DATA)
@@ -111,20 +116,20 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         reasons=tuple(reasons),
         where=where,
         rank=None,
-        high_not_placed=() if line else highs(place, inputs, now),
+        high_not_placed=() if line else highs(place, inputs, ski_day, now),
         weather_until=cautions.known_until(votes) if known else None,
     )
 
 
-def highs(place: Place, inputs: Inputs, now: datetime) -> tuple[Level, ...]:
-    """Each High or Extreme for the zones of the place. One reading that cannot
+def highs(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> tuple[Level, ...]:
+    """Each High or Extreme that can be about the place. One reading that cannot
     be read does not hide the others."""
     found = []
-    for level in inputs.levels:
+    for level in levels_of(inputs):
         try:
-            if danger.of_touches(
-                place.touches, [level], place.bands_proven is True
-            ) and danger.may_be_high(level, now):
+            if danger.may_be_high(level, ski_day, now) and danger.concerns(
+                place.touches, level, proven=place.bands_proven
+            ):
                 found.append(level)
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
             continue
@@ -149,12 +154,7 @@ def rank(rows: Iterable[Row], longest_drive_min: Mapping[str, float]) -> list[Ro
     """
     rows = list(rows)
     if any(row.high_not_placed for row in rows):
-        rows = [
-            replace(row, where=NOT_RANKED, reasons=(*row.reasons, RANK_HELD_BACK))
-            if row.where == RANKED
-            else row
-            for row in rows
-        ]
+        rows = [_without_rank(row, RANK_HELD_BACK) for row in rows]
 
     def drive(row: Row) -> float:
         minutes = longest_drive_min.get(row.place.id)
@@ -167,12 +167,31 @@ def rank(rows: Iterable[Row], longest_drive_min: Mapping[str, float]) -> list[Ro
         replace(row, rank=1 + sum(1 for other in ranked if order(other) < order(row)))
         for row in ranked
     ]
+    return [*numbered, *_no_number(rows)]
+
+
+def _without_rank(row: Row, reason: str) -> Row:
+    if row.where != RANKED:
+        return row
+    return replace(row, where=NOT_RANKED, rank=None, reasons=(*row.reasons, reason))
+
+
+def _no_number(rows: Iterable[Row]) -> list[Row]:
     by_id = sorted(rows, key=lambda row: row.place.id)
-    return [
-        *numbered,
-        *(row for row in by_id if row.where == AT_THE_END),
-        *(row for row in by_id if row.where == NOT_RANKED),
-    ]
+    return [row for where in (AT_THE_END, NOT_RANKED) for row in by_id if row.where == where]
+
+
+def hold_back(
+    rows: Iterable[Row], failed: Collection[str], inputs: Inputs, ski_day: date, now: datetime
+) -> list[Row]:
+    """After a failed check: no line for these places, and no rank for any. A
+    High of a failed place still stops the call."""
+    return _no_number(
+        unreadable(row.place, CHECK_FAILED, highs(row.place, inputs, ski_day, now))
+        if row.place.id in failed
+        else _without_rank(row, RANK_CHECK_FAILED)
+        for row in rows
+    )
 
 
 def call(rows: Sequence[Row]) -> str:

@@ -16,6 +16,7 @@ from ski_planner.backcountry.feed import (
     FeedError,
     has_high,
     is_complete,
+    read_age,
     reading,
     time_of,
     zones,
@@ -50,7 +51,7 @@ def _fresh(copy: Mapping | None, now: datetime, keep: timedelta) -> list[dict]:
     found = []
     for item in (copy or {}).get("readings", ()):
         try:
-            if timedelta(0) <= now - time_of(item["read_at"]) <= keep:
+            if timedelta(0) <= read_age(item, now) <= keep:
                 found.append(item)
         except (FeedError, KeyError, TypeError):
             continue

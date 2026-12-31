@@ -24,9 +24,15 @@ only the link to the official forecast and the fixed texts.
 | The credit is required | `danger.credit_is_complete` | `Credit` |
 | Off by default | `view.settings`, `view.view` | `Off` |
 | A High with no place stops the call | `danger.may_be_high`, `place.highs`, `place.rank` | `HighWithNoPlace` |
+| No name, list or kind of number hides a High | `danger.concerns`, `danger.may_be_high`, `shared.BANDS` | `EachHighIsFound` |
+| Yesterday and tomorrow say nothing | `danger.is_apart` | `OtherDays` |
+| Ages are true hours | `shared.age` | `AgesAreTrueHours` |
 | The zones and bands are proven | `Place.bands_proven`, `danger.published` | `ZonesAreProven` |
-| Values that contradict each other | `cautions.fits`, `cautions.counts`, `cautions.contradicts` | `Contradictions` |
-| The second check | `check.faults` | `SecondCheckLooksAgain` |
+| Values that contradict each other | `cautions.fits`, `cautions.counts`, `cautions.terrain_fits` | `Contradictions` |
+| Harder terrain within 120 m | `terrain.place_class`, `cautions.of_terrain` | `HarderTerrainNear` |
+| The second check | `check.faults` | `SecondCheckLooksAgain`, `SecondCheckOnItsOwn` |
+| The rules and the check round and count alike | `shared.steepness`, `shared.all_centers_voted`, `place.hold_back` | `OneRoundingAndOneVoteRule` |
+| The call ends with its ranks | `view._rank_until` | `TheCallEndsWithItsRanks` |
 | Past days and equal ids | `place.look_at`, `view.view` | `DaysAndIds` |
 | One list of refused words | `ski_planner/forbidden_words.py` | `SayWhatWeCannotKnow` |
 
@@ -44,7 +50,9 @@ limit always gives the caution, and a value just below it can give it too.
 | `strong_wind` | 40 km/h or more | 24.8 mph | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
 | `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 (WEB-031) | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
 | `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements | medium: the abstract is read. 205 slab avalanches |
+| `slope_from_18` | not in the design | 18.0 degrees | Our own rule | none: our own choice |
 | `slope_above` | a cell in the long runout |  | Terrain model, long runout | none: our own choice |
+| `harder_terrain_near` | less than 120 m away |  | Our own rule | none: our own choice |
 | `rain_on_snow` | any rain | 0.0 in | SLF avalanche leaflet, 2022 (WEB-030) | none: our own choice |
 | `weather_not_known` | older than 12 hours | 12 hours | Our own rule | none: our own choice |
 
@@ -60,7 +68,8 @@ Two limits are more careful than Appendix B of the design:
   move. The 7.7 m/s of the design is the average.
 
 These numbers are our own, and need a check with real data before the view goes
-on: a level is valid for 72 hours at most, a model run is 24 hours old at most,
+on: a level is valid for 72 hours at most, its issue time is 72 hours old at
+most, a model run is 24 hours old at most,
 and 1 mm of frozen water is 0.2 to 5 cm of snow, with 1 mm of slack for rounding.
 
 ## The JSON
@@ -75,10 +84,10 @@ them again, and a test compares them with the code.
 | `state` | `off` or `on`. With `off`, only `call.text` and the `id`, `official_forecast` and `notes` of each place exist |
 | `call.text` | The sentence above the list |
 | `call.not_placed` | Where a High stands that the app cannot place: center, zone, band, times and link. It has no rating, because the class is missing |
-| `call.remove_after` | At this time, an open page shows "No call. Read the official forecast" instead of the sentence. Null: no such time |
+| `call.remove_after` | The first end of a line, of a rank or of a High behind the sentence. At this time, an open page shows "No call. Read the official forecast" instead of the sentence. Null: no such time |
 | `call.credits`, `call.ours` | The ratings behind the sentence, and the text that it is our own result |
 | `late` | The text on the age of a level. It stands beside the link to the official forecast |
-| `failed_checks` | Names of failed checks. When a check of the result failed, no place has a level, class or rank. A High still gives "No call today" |
+| `failed_checks` | Names of failed checks. A fault of one place takes the line of that place, and the rank of all. A fault of the whole list takes each line. A High still gives "No call today" |
 | `places[].where` | `ranked`, then `high_or_extreme` (no number), then `not_ranked` (its own list, with no order) |
 | `places[].rank` | The rank number, or null. Places can share a number |
 | `places[].not_placed` | Null, or a fixed text that the center has a newer or higher rating, the link to the official forecast, and where the rating stands |
@@ -91,6 +100,9 @@ them again, and a test compares them with the code.
 | `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit |
 | `places[].no_caution` | The text for a place with a line and no caution. Null: do not write that there is none |
 | `places[].notes` | Two fixed texts for each place, on each screen |
+
+The name of a band (`band`) is one of `below_treeline`, `near_treeline` and
+`above_treeline`. A page shows it in words.
 
 What a page must do:
 
@@ -108,24 +120,56 @@ Each one takes the careful side.
   terrain for the margin.
 - The margin is measured between the edges of the cells, which gives the four
   cells of 30 m that the design names.
-- A second reading that does not count makes its band missing.
+- A second reading that does not count makes its band missing. A reading that is
+  over, or that starts at 17:00 on the ski day or later, is left out.
+- A reading of a touched zone with a band name that is not known gives no level.
+  When it is High or Extreme, it stops the call.
+- Names of zones and centers that differ only in spaces or capitals are not the
+  same name, and not another place. They count as not known.
 - All five votes must be there with each value. Else the weather is not known.
 - "Three days" runs from 07:00 three days before the ski day to 17:00 on it.
 - "Colder than -5 C" includes -5 C.
 - A shared rank number counts its places: 1, 1, 3.
 - A High or Extreme that the app cannot place gives "No call today" and removes
   each rank. That is a High with no terrain data, with an old read, from noon on,
-  or in a band that the list of the place may miss. Only a High past its end
-  time does not count.
+  or in a zone or band that the list of the place may miss. When the list is not
+  proven, each High of the centers of the place counts. When no center of the
+  place is known, each High of all centers counts. Only a High past its end
+  time, or for after the ski day, does not count.
+- A danger that is not a whole number, for example `"4"` or `4.0`, never counts as
+  a level, and it does count as High.
 - A High with a line stands after the ranked places, and the others keep their
   rank, as in the table of the design.
 - The zones and bands of a place count only when they come from its area and the
   published zone map. That calculation is not built, so no real place has a
   class or a rank yet.
 - The grid must have the 30 m cells of the coarser map. Another size is no data.
-- Challenging or complex terrain with a steepest slope below 25 degrees is no
-  data. Simple terrain that only the margin made challenging is not meant.
+- The class before the margin, the steepest slope and the runout must fit. The
+  first match counts: (1) one of them is missing: no data. (2) Simple terrain:
+  accepted. (3) A cell in the runout of one of the two versions: accepted.
+  (4) 25 degrees or more: accepted. (5) Challenging, and 18 degrees or more:
+  accepted. (6) All else: no data. So harder terrain always has a caution that
+  says why.
+- The terrain tool does not give the slope and the runouts yet. So each real
+  place is no data.
+- A vote more than the five is no fault. It must be complete, it can add a
+  caution, and it never stands in for one of the five.
 - Each vote names its ski day, its hours and its model run.
-- With no published danger, a place shows its weather cautions and none on its
-  terrain.
+- With no line, a place shows its weather cautions and none on its terrain.
 - From 17:00 on the ski day, no place has a rank.
+
+## The caution for harder terrain within 120 m
+
+The caution `harder_terrain_near` comes from the distance to the nearest cell that
+is challenging, complex or without a value. The distance is 0 when that cell is in
+the place.
+
+Three wishes do not fit together: this caution, "the terrain class is never part of
+the order", and "harder terrain never makes a rank better". If ground in the place
+did not count, a place with harder ground beside it would stand after a place with
+the same harder ground in it. So it counts here. The price: each place that is not
+simple has one caution more, and the number of cautions is part of the order.
+
+`shared.HARDER_NEAR_ADDS_A_CAUTION = False` takes it out of the rules and the check.
+Then the class has no part in the order again, and flat ground close to complex
+terrain can have no caution.
