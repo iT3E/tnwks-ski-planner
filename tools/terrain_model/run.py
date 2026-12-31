@@ -194,3 +194,4 @@ def write(path: Path, values, cell_m: int, buffer_m: int) -> Path:
     west, north, side = grid(FROZEN["square"], cell_m, buffer_m)
     with rasterio.open(
         path,
+        "w",
