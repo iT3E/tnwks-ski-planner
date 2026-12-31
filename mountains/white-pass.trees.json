@@ -1,0 +1,12 @@
+{
+ "nx": 761,
+ "ny": 961,
+ "cell_m": 5,
+ "photo_year": "2023",
+ "source": "NAIP aerial photos of the USDA Farm Production and Conservation Business Center",
+ "service": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+ "license": "Public domain",
+ "credit": "USDA NAIP",
+ "read_on": "2026-12-31",
+ "share_under_trees": 0.654
+}

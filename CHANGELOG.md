@@ -3,6 +3,24 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.18.0 - 2026-12-31
+
+### Changed
+
+* The rules for backcountry places are more careful: a High rating with a name that is not known stops the call, forecasts of other days are left out, and slopes from 18 degrees and harder terrain within 400 feet add a caution. The rules stay off
+
+## v0.17.0 - 2026-12-31
+
+### Added
+
+* The page has plain words for the height of a published avalanche rating.
+
+## v0.16.0 - 2026-12-31
+
+### Added
+
+* 3D maps of 14 more resorts on the new page.
+
 ## v0.15.0 - 2026-12-31
 
 ### Added

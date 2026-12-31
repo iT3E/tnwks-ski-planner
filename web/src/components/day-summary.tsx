@@ -1,7 +1,7 @@
 import { ChevronDown, Split } from "lucide-react";
 import { useState } from "react";
 import type { Summary } from "@/lib/api";
-import { type Rating, summaryItems, summaryRatings } from "@/lib/words";
+import { type Rating, ratingWhere, summaryItems, summaryRatings } from "@/lib/words";
 import { cn } from "@/lib/utils";
 
 type Item = Summary["items"][number];
@@ -89,7 +89,7 @@ function CreditLine({ credit }: { credit: Rating["credit"] }) {
 
 function OtherRating({ rating, names }: { rating: Rating; names: Record<string, string> }) {
   const places = rating.places.flatMap((id) => names[id] ?? []);
-  const where = [rating.zone, rating.band, ...places].filter(Boolean).join(", ");
+  const where = ratingWhere(rating, places);
   return (
     <li className="rounded-xl bg-muted px-3.5 pt-2.5">
       <p className="text-[15px] font-semibold">
