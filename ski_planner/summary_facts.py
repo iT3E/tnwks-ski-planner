@@ -245,7 +245,8 @@ def _now(row: Mapping, page: str, now: datetime) -> list[Fact]:
     place, out = row["id"], []
 
     def missing(what: str, link: str) -> Fact:
-        return Fact(MISSING, place, what, "", what, link, None, facts.NOT_GIVEN)
+        # The link is the page of the resort, for a missing station value too.
+        return Fact(MISSING, place, what, "", "report", link, None, facts.NOT_GIVEN)
 
     station = row.get("station")
     inches = _inches(station["cm"]) if station else None

@@ -26,6 +26,8 @@ LABEL = {
     RULES: "Automatic summary",
     MODEL: "Summary: a local model selected the facts, and code wrote the text",
 }
+# The sentence gives the lowest and the highest center, not our middle.
+NAMES_CENTERS = ("centers_agree", "centers_conflict")
 TOO_OLD, NO_DAY, NOTHING = "forecasts_too_old", "no_such_day", "no_facts"
 
 
@@ -33,11 +35,23 @@ def _iso(at: datetime | None) -> str | None:
     return None if at is None else at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _behind(fact: sf.Fact, kind: str, world: sr.World) -> list[sf.Fact]:
+    """The facts to show for one fact, the ones that the sentence names first.
+    The page shows only the first source before a tap."""
+    votes = [world.by_id[i] for i in fact.of if i in world.by_id]
+    if not votes:
+        return [fact]
+    if kind not in NAMES_CENTERS:
+        return [fact, *votes]  # the sentence gives our computed value
+    named = [fact.detail.get("low_center"), fact.detail.get("high_center")]
+    return sorted(votes, key=lambda v: named.index(v.source) if v.source in named else len(named))
+
+
 def _sources(item: sr.Item, world: sr.World) -> list[dict]:
-    """Each link one time. A computed fact shows the facts that it comes from."""
+    """Each link one time, and a computed value one time for each place."""
     out: dict[tuple, dict] = {}
     for fact in world.get(item):
-        for f in [world.by_id[i] for i in fact.of if i in world.by_id] or [fact]:
+        for f in _behind(fact, item.kind, world):
             name = f.credit.center if f.credit else sr.SOURCE.get(f.source, "Source")
             row = {
                 "name": name,
@@ -46,7 +60,7 @@ def _sources(item: sr.Item, world: sr.World) -> list[dict]:
                 "time": _iso(f.time),
                 "time_basis": f.time_basis,
             }
-            out.setdefault((name, f.link), row)
+            out.setdefault((name, f.link, f.place_id if f.of else None), row)
     return list(out.values())
 
 
