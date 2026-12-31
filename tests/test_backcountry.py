@@ -13,7 +13,7 @@ import random
 import unittest
 import unittest.mock
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import chain
 from pathlib import Path
@@ -22,7 +22,7 @@ import backcountry_sample as make
 from backcountry_sample import DAY, NOW, ON, ROOT
 
 from ski_planner import forbidden_words, open_meteo
-from ski_planner.backcountry import cautions, check, danger, place, terrain, view, words
+from ski_planner.backcountry import cautions, check, danger, place, shared, terrain, view, words
 from ski_planner.backcountry.place import Inputs
 from ski_planner.backcountry.view import Settings
 from ski_planner.rules import CENTERS
@@ -46,9 +46,10 @@ def random_inputs(rng: random.Random) -> tuple[list, Inputs]:
     for name in NAMES:
         # A hardest code for each place, or the hardest cell would always win.
         top = rng.choice((1, 2, 4))
-        # Harder terrain with no steep ground is a contradiction.
-        slope = rng.uniform(0 if top == 1 else 25, 60)
-        base = make.ground(slope=slope, runout=rng.random() < 0.3)
+        # Harder terrain needs a slope that fits it, or a runout.
+        runout = rng.random() < 0.3
+        least = 0 if runout else {1: 0, 2: 18, 4: 25}[top]
+        base = make.ground(slope=rng.uniform(least, 60), runout=runout)
         v2 = [rng.choices(range(1, top + 1), k=make.SIZE) for _ in base.v2]
         v3 = [rng.choices(range(top + 1), k=make.SIZE) for _ in base.v3]
         ground[name] = replace(base, v2=v2, v3=v3)
@@ -82,6 +83,14 @@ def page(places, inputs, setting=ON, day=DAY, now=NOW) -> dict:
 
 def one(inputs: Inputs, bands=make.BANDS[:1]) -> place.Row:
     return rows_of([make.place("p", bands)], inputs)["p"]
+
+
+def fault_names(rows, inputs, day=DAY, now=NOW) -> list[str]:
+    return check.faults(rows, inputs, day, now).names()
+
+
+def codes(row: place.Row) -> set[str]:
+    return {c.code for c in row.cautions}
 
 
 def texts_of(value) -> list[str]:
@@ -233,7 +242,7 @@ class OnlyAddCaution(unittest.TestCase):
         if kind == 3:
             return with_ground(inputs, name, max_slope_deg=min(90, ground.max_slope_deg + 9))
         if kind == 4:
-            return with_ground(inputs, name, long_runout=True)
+            return with_ground(inputs, name, runout_v2=True)
         water = votes[i].water_mm
         more = {
             5: {"snow_cm": votes[i].snow_cm + (n := rng.uniform(0, 30)), "water_mm": water + n},
@@ -252,9 +261,9 @@ class OnlyAddCaution(unittest.TestCase):
             before = rows_of(places, inputs)[name]
             after = rows_of(places, self.worse(rng, inputs, name))[name]
             self.assert_not_better(before, after)
-            self.assertLessEqual(
-                {c.code for c in before.cautions}, {c.code for c in after.cautions}
-            )
+            # A steeper slope changes one caution on the slope into the other one.
+            self.assertLessEqual(codes(before) - {"slope_from_18"}, codes(after))
+            self.assertLessEqual(len(before.cautions), len(after.cautions))
 
     def test_a_missing_value_never_looks_better(self):
         rng = random.Random(5)
@@ -304,8 +313,9 @@ class OnlyAddCaution(unittest.TestCase):
         for change in (
             {"max_slope_deg": None},
             {"max_slope_deg": float("nan")},
-            {"long_runout": None},
-            {"long_runout": 0},
+            {"runout_v2": None},
+            {"runout_v3": None},
+            {"runout_v3": 0},
         ):
             row = one(simple_inputs(terrain={"p": replace(make.ground(), **change)}))
             self.assertEqual((row.line, row.reasons), (None, ("terrain_no_data",)))
@@ -437,7 +447,7 @@ class MoreCarefulValueCounts(unittest.TestCase):
             self.assertIn("strong_wind", self.codes(wind_kmh=40 + more))
             moving = self.codes(snow_cm=0.01, wind_kmh=(4 + more) * 3.6)
             self.assertIn("wind_moves_snow", moving)
-            steep = {c.code for c in cautions.of_terrain(25 + more, False)}
+            steep = {c.code for c in cautions.of_terrain(25 + more, False, False)}
             self.assertEqual(steep, {"steep_ground"})
 
     def test_the_page_shows_the_highest_value(self):
@@ -513,6 +523,26 @@ class SayWhatWeCannotKnow(unittest.TestCase):
             "unsafe",
             "\uff53\uff41\uff46\uff45",
             "sa\u200bfe",
+            "The best place today",
+            "conditions are fine",
+            "This slope will not slide",
+            "it won't slide",
+            "unlikely to release",
+            "a well protected bowl",
+            "a solid snowpack",
+            "the snowpack is well bonded",
+            "low likelihood of avalanches",
+            "no real chance of an avalanche",
+            "The chance of a slide is small",
+            "avalanche potential is low",
+            "there is not an avalanche danger",
+            "we do not know of any avalanche danger",
+            "s\u0430fe",  # a Cyrillic letter
+            "\u0455\u0430\u0444\u0435",
+            "st\u03b1ble",  # a Greek letter
+            "s\u00e1fe",
+            "sa\u0301fe",
+            "\ua731\u1d00\ua730\u1d07",  # small capitals
         ):
             self.assertTrue(forbidden_words.refused(bad), bad)
         for good in (
@@ -520,6 +550,12 @@ class SayWhatWeCannotKnow(unittest.TestCase):
             "Low",
             "Avalanches are still possible here",
             "danger: High",
+            "We cannot tell the avalanche danger",
+            "This app can not tell how high the avalanche danger is",
+            "We do not know the avalanche danger",
+            "This app can not show the avalanche rating",
+            "The chance of an avalanche is high",
+            "An avalanche can release here",
         ):
             self.assertFalse(forbidden_words.refused(good), good)
 
@@ -706,8 +742,13 @@ class NoRankWithoutALevel(unittest.TestCase):
         votes = {n: make.votes() for n in NAMES}
         places = [make.place(n) for n in NAMES]
         drives = {"p": 10, "q": 99}  # r: not known, so it is the last one
-        found = page(places, Inputs(levels, ground, votes, drives))["places"]
+        inputs = Inputs(levels, ground, votes, drives)
+        with unittest.mock.patch.object(shared, "HARDER_NEAR_ADDS_A_CAUTION", False):
+            found = page(places, inputs)["places"]
         self.assertEqual([(x["id"], x["rank"]) for x in found], [("p", 1), ("q", 1), ("r", 1)])
+        # The caution for harder terrain within 120 m is the one thing that does.
+        found = page(places, inputs)["places"]
+        self.assertEqual([(x["id"], x["rank"]) for x in found], [("q", 1), ("r", 1), ("p", 3)])
 
     def test_the_page_knows_when_to_remove_a_line(self):
         level = make.level("zone-p", 1, read_at=NOW - 2 * HOUR)
@@ -743,7 +784,7 @@ class CodeComputes(unittest.TestCase):
             terrain={"p": make.ground(3, 3, 40.0)}, levels=[make.level("zone-p", 3)]
         )
         good = one(inputs)
-        self.assertEqual(check.faults([good], inputs, DAY, NOW), [])
+        self.assertEqual(fault_names([good], inputs), [])
         for wrong, name in (
             (
                 replace(good, line=replace(good.line, danger=2)),
@@ -753,13 +794,14 @@ class CodeComputes(unittest.TestCase):
             (replace(good, line=None), "rank_without_a_level_below_high"),
             (replace(good, reasons=("weather_not_known",)), "rank_with_missing_data"),
         ):
-            self.assertIn(name, check.faults([wrong], inputs, DAY, NOW))
+            self.assertIn(name, fault_names([wrong], inputs))
         worse = replace(good, line=replace(good.line, danger=2), rank=2)
-        self.assertIn("rank_order", check.faults([good, worse], inputs, DAY, NOW))
+        self.assertIn("rank_order", fault_names([good, worse], inputs))
 
-    def test_a_failed_check_holds_back_everything(self):
+    def test_a_fault_of_the_whole_list_holds_back_everything(self):
         places, inputs = make.sample()
-        with unittest.mock.patch.object(check, "faults", return_value=["rank_order"]):
+        whole = check.Faults(whole=("rank_order",))
+        with unittest.mock.patch.object(check, "faults", return_value=whole):
             found = page(places, inputs)
         self.assertEqual(found["failed_checks"], ["rank_order"])
         self.assertEqual(found["call"]["credits"], [])
@@ -921,7 +963,7 @@ class Off(unittest.TestCase):
         others = sorted(PACKAGE.parent.rglob("*.py"))
         # Not an empty list, or this test would check nothing.
         self.assertGreater(len(others), len(SOURCES) + 10)
-        self.assertEqual(len(SOURCES), 8)
+        self.assertEqual(len(SOURCES), 9)
         for path in others:
             if PACKAGE in path.parents:
                 continue
@@ -1032,11 +1074,19 @@ class HighWithNoPlace(unittest.TestCase):
 
     def test_a_failed_check_or_a_broken_place_keeps_the_high(self):
         inputs = two_places([make.level("zone-p", 4)])
-        for faults in ({"return_value": ["rank_order"]}, {"side_effect": RuntimeError("x")}):
+        whole, one_place = check.Faults(whole=("x",)), check.Faults({"p": ("x",)})
+        for faults in (
+            {"return_value": whole},
+            {"return_value": one_place},
+            {"side_effect": RuntimeError("x")},
+        ):
             with unittest.mock.patch.object(check, "faults", **faults):
                 found = page(P_AND_Q, inputs)
             self.assert_no_call(found)
-            self.assertEqual({x["line"] for x in found["places"]}, {None})
+            self.assertEqual({x["rank"] for x in found["places"]}, {None})
+            lines = {x["id"]: x["line"] for x in found["places"]}
+            self.assertIsNone(lines["p"])
+            self.assertEqual(lines["q"] is None, faults.get("return_value") is not one_place)
         broken = replace(inputs, votes={**inputs.votes, "p": [None]})
         self.assert_no_call(page(P_AND_Q, broken))
         unread = replace(inputs, levels=[None, *inputs.levels])
@@ -1072,17 +1122,64 @@ class ZonesAreProven(unittest.TestCase):
 class Contradictions(unittest.TestCase):
     """Values that cannot be true together are not known."""
 
-    def test_harder_terrain_with_no_steep_ground(self):
-        for v2, v3, slope, known in (
-            (2, 1, 24.9, False),
-            (1, 3, 5.0, False),
-            (4, 0, 0.0, False),
-            (2, 1, 25.0, True),
-            (1, 1, 5.0, True),
+    def test_the_class_the_slope_and_the_runout_fit(self):
+        """The first match counts: missing, simple, runout, 25, challenging and
+        18, and all that is left is "No data"."""
+        for model, slope, runout, fits in (
+            (None, 30.0, True, False),
+            (1, None, False, False),
+            (1, 20.0, None, False),
+            (3, 40.0, None, False),
+            (1, 0.0, False, True),
+            (1, 24.0, False, True),
+            (2, 3.0, True, True),
+            (3, 3.0, True, True),
+            (2, 25.0, False, True),
+            (3, 25.0, False, True),
+            (3, 24.95, False, True),
+            (3, 24.94, False, False),
+            (2, 18.0, False, True),
+            (2, 17.95, False, True),
+            (2, 17.94, False, False),
+            (3, 18.0, False, False),
+            (2, 0.0, False, False),
         ):
-            row = one(simple_inputs(terrain={"p": make.ground(v2, v3, slope)}))
-            self.assertEqual(row.line is not None, known, (v2, v3, slope))
-            self.assertEqual("terrain_no_data" in row.reasons, not known)
+            case = (model, slope, runout)
+            self.assertIs(cautions.terrain_fits(model, slope, runout), fits, case)
+            if model is None or runout is None:
+                continue
+            ground = make.ground(model, 1, slope, runout)
+            inputs = simple_inputs(terrain={"p": ground})
+            row = one(inputs)
+            self.assertEqual(row.line is not None, fits, case)
+            self.assertEqual("terrain_no_data" in row.reasons, not fits, case)
+            self.assertEqual(page([make.place("p")], inputs)["failed_checks"], [])
+
+    def test_harder_terrain_always_has_a_caution_that_says_why(self):
+        rng = random.Random(31)
+        why = {"steep_ground", "slope_from_18", "slope_above"}
+        for _ in range(ROUNDS * 4):
+            ground = make.ground(
+                rng.randint(1, 4), rng.randint(0, 4), rng.uniform(0, 45), rng.random() < 0.3
+            )
+            row = one(simple_inputs(terrain={"p": ground}))
+            if row.line and row.line.found.model > terrain.SIMPLE:
+                self.assertTrue(why & codes(row), ground)
+
+    def test_the_runout_of_both_versions(self):
+        for v2, v3, runout in (
+            (True, False, True),
+            (False, True, True),
+            (False, False, False),
+            (None, True, None),
+            (True, None, None),
+            (1, False, None),
+        ):
+            ground = replace(make.ground(), runout_v2=v2, runout_v3=v3)
+            self.assertIs(terrain.runout(ground), runout)
+            row = one(simple_inputs(terrain={"p": ground}))
+            self.assertEqual(row.line is None, runout is None)
+            self.assertEqual("slope_above" in codes(row), runout is True)
 
     def test_simple_terrain_near_harder_terrain_does_not_contradict(self):
         base = make.ground(slope=10.0)
@@ -1162,7 +1259,7 @@ class SecondCheckLooksAgain(unittest.TestCase):
             row = one(inputs)
             self.assertEqual(row.line.terrain_class, 2 if needed else 1, (r, c))
             easier = replace(row, line=replace(row.line, terrain_class=1))
-            found = check.faults([easier], inputs, DAY, NOW)
+            found = fault_names([easier], inputs)
             self.assertEqual("class_is_too_easy" in found, needed, (r, c))
 
     def test_a_caution_that_is_missing(self):
@@ -1176,11 +1273,11 @@ class SecondCheckLooksAgain(unittest.TestCase):
             for lost in exact:
                 seen.add(lost)
                 less = tuple(c for c in row.cautions if c.code != lost)
-                found = check.faults([replace(row, cautions=less)], inputs, DAY, NOW)
+                found = fault_names([replace(row, cautions=less)], inputs)
                 self.assertIn("caution_is_missing", found, lost)
         votes = make.votes()[:4]
         inputs = simple_inputs(votes={"p": votes})
-        found = check.faults([replace(one(inputs), cautions=())], inputs, DAY, NOW)
+        found = fault_names([replace(one(inputs), cautions=())], inputs)
         self.assertIn("caution_is_missing", found)
         self.assertEqual(seen, set(cautions.NUMBERS) - {"cold", "weather_not_known"})
 
@@ -1233,8 +1330,390 @@ class Sample(unittest.TestCase):
         self.assertEqual(set(classes), {1, 2, 3})
         self.assertGreater(min(classes.count(k) for k in (1, 2, 3)), 50)
         self.assertLessEqual({1, 2, 3, None}, ranks)
-        self.assertEqual(len(codes), 7)
+        self.assertEqual(len(codes), 9)
         self.assertEqual(len(CENTERS), 5)
+
+
+class EachHighIsFound(unittest.TestCase):
+    """A High never hides behind a name, a list or a kind of number."""
+
+    LOW = make.level("zone-p", 1)
+
+    def assert_stops(self, inputs, places=P_AND_Q, msg=None):
+        found = page(places, inputs)
+        self.assertEqual(found["call"]["text"], "No call today", msg)
+        self.assertEqual({x["rank"] for x in found["places"]}, {None}, msg)
+
+    def test_a_band_or_a_zone_with_a_name_that_is_not_known(self):
+        for changes in (
+            {"band": "alpine"},
+            {"band": "Below_Treeline "},
+            {"band": ""},
+            {"band": None},
+            {"zone": "Zone-P "},
+            {"zone": ""},
+            {"zone": None},
+        ):
+            high = replace(make.level("zone-p", 4), **changes)
+            self.assert_stops(two_places([self.LOW, high]), msg=changes)
+            # Below High it does not stop the call, but it gives no level.
+            low = replace(high, danger=3, rating="Considerable")
+            items = {x["id"]: x for x in page(P_AND_Q, two_places([self.LOW, low]))["places"]}
+            self.assertIsNone(items["p"]["line"], changes)
+            self.assertIn("level_name_not_known", {x["code"] for x in items["p"]["reasons"]})
+
+    def test_a_known_band_that_the_place_does_not_touch(self):
+        other = make.level("zone-p", 4, make.BANDS[2])
+        self.assertEqual(rows_of(P_AND_Q, two_places([self.LOW, other]))["p"].rank, 1)
+        elsewhere = make.level("zone-x", 4, "alpine")
+        self.assertEqual(rows_of(P_AND_Q, two_places([self.LOW, elsewhere]))["p"].rank, 1)
+
+    def test_a_list_that_is_empty_or_not_proven_or_not_readable(self):
+        """Each High of the centers of the place counts. No center: each High."""
+        far = make.level("zone-x", 4)
+        touch = make.place("p").touches[0]
+        good = make.place("p")
+        for bad, same_center, other_center in (
+            (replace(good, touches=()), True, True),
+            (replace(good, touches=None), True, True),
+            (replace(good, touches=(None,)), True, True),
+            (replace(good, touches=(replace(touch, centers=()),)), True, True),
+            (replace(good, touches=(replace(touch, centers="sample-center"),)), True, True),
+            (replace(good, touches=(replace(touch, centers=(None,)),)), True, True),
+            (replace(good, bands_proven=False), True, False),
+            (replace(good, touches=(replace(touch, band="alpine"),)), True, False),
+            (replace(good, touches=(replace(touch, zone=" "),)), True, False),
+            (good, False, False),
+        ):
+            for center, stops in (
+                ("sample-center", same_center),
+                (" Sample-Center", same_center),
+                (None, same_center),
+                ("other-center", other_center),
+            ):
+                inputs = two_places([self.LOW, replace(far, center=center)])
+                found = page([bad, make.place("q")], inputs)
+                text = found["call"]["text"]
+                self.assertEqual(text == "No call today", stops, (bad.touches, center))
+
+    def test_a_place_with_a_band_that_is_not_known_is_not_proven(self):
+        touch = make.place("p").touches[0]
+        bad = replace(make.place("p"), touches=(touch, replace(touch, band="alpine")))
+        row = rows_of([bad], simple_inputs())["p"]
+        self.assertIsNone(row.line)
+        self.assertIn("zones_not_proven", row.reasons)
+
+    def test_high_and_extreme_by_number_only(self):
+        for value in (4, 5, 4.0, 5.0, "4", "5", " 4 ", "4.0", "5 - Extreme", Decimal(4)):
+            level = replace(self.LOW, danger=value, rating="")
+            self.assertTrue(danger.may_be_high(level, DAY, NOW), value)
+            self.assertIsNotNone(danger.fault(level, DAY, NOW), value)
+            self.assert_stops(two_places([level]), msg=value)
+        for value in (1, 3, 0, -1, None, True, "3", "14", "0.4", "", 3.0, float("nan"), [4]):
+            level = replace(self.LOW, danger=value, rating="")
+            self.assertFalse(danger.may_be_high(level, DAY, NOW), value)
+
+
+class OtherDays(unittest.TestCase):
+    """A reading that is apart from the ski day says nothing about it."""
+
+    END = NOW + 21 * HOUR  # 17:00 on the ski day
+
+    def test_yesterday_and_tomorrow_beside_a_good_level(self):
+        good = make.level("zone-p", 2)
+        for number in range(1, 6):
+            for changes in (
+                {"valid_from": self.END, "valid_to": self.END + 24 * HOUR},
+                {"valid_from": NOW - 30 * HOUR, "valid_to": NOW},
+            ):
+                other = make.level("zone-p", number, **changes, issued=NOW - 30 * HOUR)
+                found = page(P_AND_Q, two_places([good, other]))
+                items = {x["id"]: x for x in found["places"]}
+                self.assertEqual(items["p"]["line"]["published"]["danger"], 2)
+                self.assertEqual(items["p"]["line"]["conflicts"], [])
+                self.assertEqual((items["p"]["rank"], items["q"]["rank"]), (2, 1))
+                self.assertEqual(found["failed_checks"], [])
+
+    def test_a_reading_that_overlaps_stays(self):
+        good = make.level("zone-p", 1)
+        second = timedelta(seconds=1)
+        for changes in (
+            {"valid_from": self.END - second, "valid_to": self.END + 24 * HOUR},
+            {"valid_from": NOW - 30 * HOUR, "valid_to": NOW + second},
+        ):
+            for number in (3, 4):
+                other = make.level("zone-p", number, **changes)
+                found = page(P_AND_Q, two_places([good, other]))
+                self.assertIsNone({x["id"]: x for x in found["places"]}["p"]["line"])
+                self.assertEqual(found["call"]["text"] == "No call today", number == 4)
+
+    def test_times_that_nobody_can_read_are_never_apart(self):
+        after = self.END + HOUR
+        for start, end in ((after, None), (after, NOW - HOUR), (None, None), (after, after)):
+            high = make.level("zone-p", 4, valid_from=start, valid_to=end)
+            self.assertFalse(danger.is_apart(high, DAY, NOW))
+            found = page(P_AND_Q, two_places([make.level("zone-p", 1), high]))
+            self.assertEqual(found["call"]["text"], "No call today")
+
+    def test_only_a_reading_that_is_apart_says_why(self):
+        for changes, code in (
+            ({"valid_from": self.END, "valid_to": self.END + HOUR}, "level_starts_too_late"),
+            ({"valid_to": NOW - HOUR / 2}, "level_expired"),
+        ):
+            row = one(simple_inputs(levels=[make.level("zone-p", 1, **changes)]))
+            self.assertEqual(row.reasons, (code,))
+
+
+class AgesAreTrueHours(unittest.TestCase):
+    def test_the_age_of_the_issue_time(self):
+        second = timedelta(seconds=1)
+        for issued, reasons in (
+            (NOW - 72 * HOUR, ()),
+            (NOW - 72 * HOUR - second, ("level_issued_too_long_ago",)),
+        ):
+            level = make.level("zone-p", 1, issued=issued)
+            self.assertEqual(one(simple_inputs(levels=[level])).reasons, reasons)
+
+    def test_a_clock_change_does_not_change_an_age(self):
+        """In local time, 00:30 to 05:45 looks like 5:15 hours. When the clock
+        goes back in between, it is 6:15 hours."""
+        zone = danger.MOUNTAIN_TIME
+        for day, read, now, code in (
+            (date(2026, 11, 1), (2026, 11, 1, 0, 30), (2026, 11, 1, 5, 45), "level_read_too_old"),
+            (date(2027, 3, 14), (2027, 3, 13, 23, 0), (2027, 3, 14, 5, 30), None),
+        ):
+            read, now = datetime(*read, tzinfo=zone), datetime(*now, tzinfo=zone)
+            times = {
+                "issued": read,
+                "read_at": read,
+                "valid_from": read,
+                "valid_to": read + 24 * HOUR,
+            }
+            level = make.level("zone-p", 1, **times)
+            self.assertEqual(danger.fault(level, day, now), code)
+            for at in (now, now.astimezone(UTC)):
+                votes = make.votes(ski_day=day, window=cautions.window(day), read_at=read)
+                inputs = simple_inputs(levels=[level], votes={"p": votes})
+                found = page([make.place("p")], inputs, day=day, now=at)
+                self.assertEqual(found["failed_checks"], [])
+                self.assertEqual(found["places"][0]["rank"], None if code else 1)
+        vote = make.votes()[0]
+        run, now = (
+            datetime(2026, 10, 31, 6, 0, tzinfo=zone),
+            datetime(2026, 11, 1, 5, 30, tzinfo=zone),
+        )
+        self.assertTrue(cautions.is_old(replace(vote, run=run, read_at=now), now))
+
+    def test_no_list_of_levels_is_no_data(self):
+        for levels in (None, 7):
+            found = page([make.place("p")], simple_inputs(levels=levels))
+            self.assertEqual(found["places"][0]["reasons"][0]["code"], "level_not_read")
+            self.assertEqual(found["call"]["text"], words.NO_RANK)
+            self.assertEqual(found["failed_checks"], [])
+        lost = view.view(ON, [make.place("p")], lambda: None, DAY, NOW)
+        self.assertEqual(lost["failed_checks"], ["inputs_not_loaded"])
+        once = simple_inputs(levels=iter([make.level("zone-p", 1), make.level("zone-q", 4)]))
+        self.assertEqual(page(P_AND_Q, once)["call"]["text"], "No call today")
+
+
+class OneRoundingAndOneVoteRule(unittest.TestCase):
+    def test_the_slope_rounds_once(self):
+        for slope, code in (
+            (17.94, None),
+            (17.95, "slope_from_18"),
+            (18.0, "slope_from_18"),
+            (24.94, "slope_from_18"),
+            (24.95, "steep_ground"),
+            (24.99, "steep_ground"),
+        ):
+            for model in (1, 2, 3):
+                inputs = two_places(
+                    [make.level("zone-p", 1)],
+                    terrain={"p": make.ground(model, 1, slope), "q": make.ground()},
+                )
+                self.assertEqual(page(P_AND_Q, inputs)["failed_checks"], [], (slope, model))
+            row = one(simple_inputs(terrain={"p": make.ground(slope=slope)}))
+            self.assertEqual(codes(row), {code} - {None}, slope)
+
+    def test_a_vote_more_than_the_five(self):
+        more = replace(make.votes()[0], center="nbm")
+        for extra, known in ((more, True), (replace(more, wind_kmh=None), False)):
+            inputs = simple_inputs(votes={"p": (*make.votes(), extra)})
+            found = page([make.place("p")], inputs)
+            self.assertEqual(found["failed_checks"], [])
+            self.assertEqual(found["places"][0]["rank"], 1 if known else None)
+        inputs = simple_inputs(votes={"p": (*make.votes()[:4], more)})
+        self.assertIn("weather_not_known", codes(one(inputs)))
+
+    def test_a_fault_of_one_place_holds_back_its_line_and_each_rank(self):
+        names = ("p", "q", "r")
+        places = [make.place(n) for n in names]
+        inputs = Inputs(
+            [make.level("zone-" + n, d) for n, d in zip(names, (1, 2, 4), strict=True)],
+            {n: make.ground() for n in names},
+            {n: make.votes() for n in names},
+        )
+        real = check._missing_cautions
+
+        def missing(row, *rest):
+            return {"new_snow"} if row.place.id == "p" else real(row, *rest)
+
+        def breaks(row, *rest):
+            if row.place.id == "p":
+                raise RuntimeError("Considerable")
+            return real(row, *rest)
+
+        for fake, name in ((missing, "caution_is_missing"), (breaks, "check_not_finished")):
+            with unittest.mock.patch.object(check, "_missing_cautions", fake):
+                found = page(places, inputs)
+            self.assertEqual(found["failed_checks"], [name])
+            self.assertEqual([x["id"] for x in found["places"]], ["r", "p", "q"])
+            r, p, q = found["places"]
+            self.assertEqual({x["rank"] for x in found["places"]}, {None})
+            self.assertIsNone(p["line"])
+            self.assertEqual(p["cautions"], [])
+            self.assertEqual(p["reasons"][0]["code"], "check_failed")
+            self.assertEqual(q["line"]["published"]["danger"], 2)
+            self.assertEqual([x["code"] for x in q["reasons"]], ["rank_check_failed"])
+            self.assertEqual(r["where"], "high_or_extreme")
+            self.assertEqual(found["call"]["text"], "No call today")
+
+
+class TheCallEndsWithItsRanks(unittest.TestCase):
+    def test_the_end_of_each_rank_is_in_the_call(self):
+        """The weather of one place is too old in one hour, all else is later."""
+        old = make.votes(read_at=NOW - 11 * HOUR)
+        inputs = two_places([make.level("zone-p", 1)], votes={"p": make.votes(), "q": old})
+        found = page(P_AND_Q, inputs)
+        self.assertEqual(found["call"]["text"], words.RANKED)
+        self.assertEqual(found["call"]["remove_after"], (NOW + HOUR).isoformat())
+        ends = {x["line"]["remove_rank_after"] for x in found["places"]}
+        self.assertEqual(found["call"]["remove_after"], min(ends))
+
+    def test_the_end_of_the_ski_day_is_in_the_call(self):
+        end = NOW + 21 * HOUR
+        now = end - HOUR
+        level = make.level("zone-p", 1, read_at=now, valid_to=end + 9 * HOUR)
+        inputs = simple_inputs(levels=[level], votes={"p": make.votes(read_at=now)})
+        found = page([make.place("p")], inputs, now=now)
+        self.assertEqual(found["call"]["remove_after"], end.isoformat())
+
+
+class HarderTerrainNear(unittest.TestCase):
+    """The caution for harder terrain within 120 m."""
+
+    def near(self, r, c, value=3, **changes):
+        base = make.ground(**changes)
+        return replace(base, v3=with_cell(base.v3, r, c, value))
+
+    def test_flat_ground_near_complex_terrain_is_not_first(self):
+        ground = {"p": self.near(5, 8, slope=5.0), "q": make.ground(slope=26.0)}
+        rows = rows_of(P_AND_Q, two_places([make.level("zone-p", 1)], terrain=ground))
+        self.assertEqual(codes(rows["p"]), {"harder_terrain_near"})
+        self.assertEqual((rows["p"].rank, rows["q"].rank), (1, 1))
+
+    def test_the_distance_decides(self):
+        # The place is rows and columns 4 to 6. A cell five steps away is 120 m off.
+        for r, c, value, is_near in (
+            (5, 10, 3, True),
+            (5, 10, 2, True),
+            (5, 10, None, True),
+            (5, 10, 1, False),
+            (0, 0, 3, False),
+            (5, 5, 3, True),  # in the place itself: 0 m
+        ):
+            row = one(simple_inputs(terrain={"p": self.near(r, c, value, slope=26.0)}))
+            self.assertEqual("harder_terrain_near" in codes(row), is_near, (r, c, value))
+
+    def test_a_place_of_one_cell(self):
+        for value, is_near in ((2, True), (1, False)):
+            ground = self.near(5, 5, value, slope=26.0)
+            inside = [[(r, c) == (5, 5) for c in range(make.SIZE)] for r in range(make.SIZE)]
+            row = one(simple_inputs(terrain={"p": replace(ground, inside=inside)}))
+            self.assertEqual("harder_terrain_near" in codes(row), is_near)
+
+    def test_harder_ground_in_the_place_is_never_better_than_beside_it(self):
+        beside = one(simple_inputs(terrain={"p": self.near(5, 8, 2, slope=26.0)}))
+        inside = one(simple_inputs(terrain={"p": self.near(5, 5, 2, slope=26.0)}))
+        self.assertLessEqual(place.order(beside), place.order(inside))
+
+    def test_the_check_wants_it_and_one_switch_takes_it_out(self):
+        inputs = simple_inputs(terrain={"p": self.near(5, 8)})
+        row = one(inputs)
+        self.assertIn("caution_is_missing", fault_names([replace(row, cautions=())], inputs))
+        with unittest.mock.patch.object(shared, "HARDER_NEAR_ADDS_A_CAUTION", False):
+            found = page([make.place("p")], inputs)
+        self.assertEqual(found["failed_checks"], [])
+        self.assertEqual(found["places"][0]["cautions"], [])
+
+    def test_no_terrain_caution_beside_a_missing_cell(self):
+        ground = make.ground(2, 2, 40.0, True)
+        ground = replace(ground, v3=with_cell(ground.v3, 5, 5, None))
+        row = one(simple_inputs(terrain={"p": ground}))
+        self.assertEqual((row.line, row.cautions), (None, ()))
+        self.assertEqual(row.reasons, ("terrain_no_data",))
+
+
+class SecondCheckOnItsOwn(unittest.TestCase):
+    """The check gets a good result and inputs that do not allow it."""
+
+    def names(self, row=None, inputs=None, **changes):
+        now = changes.pop("now", NOW)
+        base = simple_inputs(**changes) if inputs is None else inputs
+        return fault_names([row or one(simple_inputs())], base, now=now)
+
+    def test_a_good_result_has_no_fault(self):
+        self.assertEqual(self.names(), [])
+
+    def test_the_zones_must_be_proven(self):
+        row = one(simple_inputs())
+        for proven in (False, None, 1):
+            wrong = replace(row, place=replace(row.place, bands_proven=proven))
+            self.assertIn("danger_is_not_the_published_one", self.names(wrong))
+
+    def test_a_level_that_does_not_count(self):
+        for changes in (
+            {"valid_from": NOW - 51 * HOUR},  # 73 hours in all
+            {"issued": NOW - 73 * HOUR},
+            {"read_at": NOW - 7 * HOUR},
+            {"valid_from": NOW + 12 * HOUR},
+            {"valid_to": NOW + 20 * HOUR},
+        ):
+            levels = [make.level("zone-p", 1, **changes)]
+            self.assertIn("danger_is_not_the_published_one", self.names(levels=levels), changes)
+        beside = [make.level("zone-p", 1), make.level("zone-p", 3, "alpine")]
+        self.assertIn("danger_is_not_the_published_one", self.names(levels=beside))
+
+    def test_the_slope_and_the_runout_must_fit_the_class(self):
+        for model, slope, runout, is_wrong in (
+            (2, 17.9, False, True),
+            (2, 17.95, False, False),
+            (3, 24.9, False, True),
+            (3, 24.95, False, False),
+            (3, 5.0, True, False),
+            (2, 40.0, None, True),
+        ):
+            ground = make.ground(model, 1, slope, runout)
+            row = one(simple_inputs())
+            row = replace(row, line=replace(row.line, terrain_class=3))
+            found = self.names(row, terrain={"p": ground})
+            self.assertEqual("class_is_too_easy" in found, is_wrong, (model, slope, runout))
+
+    def test_the_cell_size(self):
+        for size in (10.0, 1000.0):
+            ground = replace(make.ground(), cell_m=size)
+            self.assertIn("class_is_too_easy", self.names(terrain={"p": ground}))
+
+    def test_a_past_day(self):
+        self.assertIn("rank_for_a_past_day", self.names(now=NOW + 21 * HOUR))
+        self.assertNotIn("rank_for_a_past_day", self.names(now=NOW + 21 * HOUR - HOUR / 60))
+
+    def test_a_rank_beside_a_high_that_has_no_place(self):
+        rows = [one(simple_inputs()), place.unreadable(make.place("q"), high=(make.level("z", 4),))]
+        self.assertEqual(
+            check.faults(rows, simple_inputs(), DAY, NOW).whole,
+            ("rank_beside_a_high_that_has_no_place",),
+        )
 
 
 if __name__ == "__main__":

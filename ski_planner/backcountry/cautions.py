@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from ski_planner.backcountry.terrain import SIMPLE, is_number
-from ski_planner.rules import CENTERS
+from ski_planner.backcountry import shared
+from ski_planner.backcountry.shared import age, steepness, utc
+from ski_planner.backcountry.terrain import CHALLENGING, SIMPLE, is_number
 from ski_planner.skiday import MOUNTAIN_TIME
 from ski_planner.units import CM_PER_INCH, MILES_PER_KM, snow_in, tenth
 
@@ -64,7 +65,9 @@ NUMBERS = {
         Number("strong_wind", "40 km/h or more", Decimal("24.8"), "mph", SLF, EXTRACT),
         Number("wind_moves_snow", "4 m/s or more", Decimal("8.9"), "mph", LI_POMEROY, READ),
         Number("steep_ground", "25 degrees or more", Decimal("25.0"), "degrees", PERLA, ABSTRACT),
+        Number("slope_from_18", "not in the design", Decimal("18.0"), "degrees", OURS, OWN),
         Number("slope_above", "a cell in the long runout", None, "", MODEL, OWN),
+        Number("harder_terrain_near", "less than 120 m away", None, "", OURS, OWN),
         Number("rain_on_snow", "any rain", Decimal("0.0"), "in", SLF, OWN),
         Number("weather_not_known", "older than 12 hours", Decimal(12), "hours", OURS, OWN),
     )
@@ -140,9 +143,9 @@ def is_old(vote: Vote, now: datetime) -> bool:
     for at, limit in ((vote.read_at, WEATHER_MAX_AGE), (vote.run, RUN_MAX_AGE)):
         if not isinstance(at, datetime) or at.utcoffset() is None:
             return True
-        if at > now or now - at > limit:
+        if not timedelta(0) <= age(at, now) <= limit:
             return True
-    return vote.run > vote.read_at
+    return utc(vote.run) > utc(vote.read_at)
 
 
 def _values(vote: Vote) -> tuple[float | None, ...]:
@@ -181,14 +184,12 @@ def counts(vote: Vote, ski_day: date, now: datetime) -> bool:
 
 def weather_known(votes: Sequence[Vote], ski_day: date, now: datetime) -> bool:
     """All five votes are here, and each one counts."""
-    return set(CENTERS) <= {vote.center for vote in votes} and all(
-        counts(vote, ski_day, now) for vote in votes
-    )
+    return shared.all_centers_voted(votes) and all(counts(vote, ski_day, now) for vote in votes)
 
 
 def known_until(votes: Sequence[Vote]) -> datetime:
     """The time when the first of these votes is too old."""
-    return min(min(v.read_at + WEATHER_MAX_AGE, v.run + RUN_MAX_AGE) for v in votes)
+    return min(min(utc(v.read_at) + WEATHER_MAX_AGE, utc(v.run) + RUN_MAX_AGE) for v in votes)
 
 
 def _make(code: str, name: str, reason: str, value=None, votes=None) -> Caution:
@@ -248,17 +249,24 @@ def of_weather(votes: Sequence[Vote], ski_day: date, now: datetime) -> list[Caut
     return found
 
 
-def of_terrain(max_slope_deg: float | None, long_runout: bool | None) -> list[Caution]:
-    """A missing value gives no caution here. It gives the place "No data"."""
+def of_terrain(max_slope_deg: float, runout: bool, harder_near: bool) -> list[Caution]:
+    """Only for a place that has a line. Without one, nothing of ours on the
+    terrain shows."""
     found = []
-    if slope_is_known(max_slope_deg):
-        steepest = tenth(max_slope_deg)
-        if steepest >= NUMBERS["steep_ground"].limit:
-            reason = "Slab avalanches can start on ground this steep"
-            found.append(_make("steep_ground", "Steep ground", reason, steepest))
-    if long_runout is True:
+    steepest = steepness(max_slope_deg)
+    if steepest >= NUMBERS["steep_ground"].limit:
+        reason = "Slab avalanches can start on ground this steep"
+        found.append(_make("steep_ground", "Steep ground", reason, steepest))
+    elif steepest >= NUMBERS["slope_from_18"].limit:
+        reason = "The terrain data can miss a short part that is steeper"
+        found.append(_make("slope_from_18", "Slope of 18 degrees or more", reason, steepest))
+    if runout:
         reason = "An avalanche from a slope above can reach this place"
         found.append(_make("slope_above", "Slope above", reason))
+    if harder_near and shared.HARDER_NEAR_ADDS_A_CAUTION:
+        name = "Challenging or complex terrain within 120 m"
+        reason = "It is in this place or less than 120 m away, or the ground there has no data"
+        found.append(_make("harder_terrain_near", name, reason))
     return found
 
 
@@ -266,11 +274,21 @@ def slope_is_known(value: object) -> bool:
     return is_number(value) and 0 <= value <= 90
 
 
-def contradicts(model_class: int | None, max_slope_deg: float) -> bool:
-    """Challenging or complex terrain with no steep ground in it. One of the two
-    values is wrong, or the model means something that this app cannot check."""
-    return (
-        model_class is not None
-        and model_class > SIMPLE
-        and tenth(max_slope_deg) < NUMBERS["steep_ground"].limit
-    )
+def terrain_fits(model: int | None, max_slope_deg: float | None, runout: bool | None) -> bool:
+    """Can the class, the slope and the runout be true together? If not, the
+    terrain of the place is "No data". The first match counts.
+
+    `model` is the hardest class before the margin. Each harder class that passes
+    has a caution that says why: a slope above, steep ground, or 18 degrees.
+    """
+    if model is None or not slope_is_known(max_slope_deg) or type(runout) is not bool:
+        return False  # 1. an input is missing
+    slope = steepness(max_slope_deg)
+    if model == SIMPLE:
+        return True  # 2.
+    if runout:
+        return True  # 3. it has "Slope above"
+    if slope >= NUMBERS["steep_ground"].limit:
+        return True  # 4. it has "Steep ground"
+    # 5. it has "Slope of 18 degrees or more", and 6. all other cases
+    return model == CHALLENGING and slope >= NUMBERS["slope_from_18"].limit

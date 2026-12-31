@@ -9,6 +9,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
+from ski_planner.backcountry.shared import BANDS, age, utc
 from ski_planner.skiday import MOUNTAIN_TIME
 
 # Rule 7: the valid time covers all of the ski day.
@@ -19,6 +20,8 @@ LEVEL_MAX_AGE = timedelta(hours=6)
 # Our own number, not from the design. To check against real forecasts: a level
 # for a day or two is normal, and a level for a season is not a level of a day.
 MAX_VALID = timedelta(hours=72)
+# Also our own number, to check in the same way: how old the issue time can be.
+ISSUE_MAX_AGE = timedelta(hours=72)
 
 NO_RATING = 0  # the center published "No rating"
 WORDS = {1: "Low", 2: "Moderate", 3: "Considerable", 4: "High", 5: "Extreme"}
@@ -36,6 +39,8 @@ ENDS_EARLY = "level_ends_too_early"  # it ends during the ski day
 TOO_LONG = "level_valid_too_long"
 NOT_ALL_DAY = "level_starts_too_late"
 NO_CREDIT = "level_without_credit"
+OLD_ISSUE = "level_issued_too_long_ago"
+NAME_NOT_KNOWN = "level_name_not_known"  # the name of its zone or band
 EXPIRED = "level_expired"
 
 
@@ -128,7 +133,8 @@ def _broken(level: Level, now: datetime) -> str | None:
     if not credit_is_complete(level):
         return NO_CREDIT
     # A time that is not here yet, or an end before the start, is a bad read.
-    if level.read_at > now or level.issued > now or level.valid_to <= level.valid_from:
+    issued, start, end, read_at = (utc(at) for at in times)
+    if read_at > utc(now) or issued > utc(now) or end <= start:
         return UNREADABLE
     return None
 
@@ -136,48 +142,108 @@ def _broken(level: Level, now: datetime) -> str | None:
 def may_be_shown(level: Level, now: datetime) -> bool:
     """A rating that a reader can see as it is: readable, with its credit, and
     not past its end. It says nothing about the rank, which needs fault()."""
-    return _broken(level, now) is None and level.valid_to > now
+    return _broken(level, now) is None and utc(level.valid_to) > utc(now)
 
 
-def may_be_high(level: Level, now: datetime) -> bool:
+def is_apart(level: Level, ski_day: date, now: datetime) -> bool:
+    """This reading says nothing about the ski day: it is past its end, or it
+    starts when the ski day is over. A reading with times that nobody can read
+    is never apart."""
+    if not _is_time(level.valid_to):
+        return False
+    end = utc(level.valid_to)
+    if not _is_time(level.valid_from):
+        return end <= utc(now)
+    start = utc(level.valid_from)
+    return start < end and (end <= utc(now) or start >= utc(ski_hours(ski_day)[1]))
+
+
+def _is_4_or_5(value: object) -> bool:
+    """Also as text or with a decimal point. Only for "it may be High": a level
+    that counts must be a whole number."""
+    if isinstance(value, str):
+        return re.search(r"(?<![\d.])[45](?:\.0+)?(?![\d.])", value) is not None
+    try:
+        return type(value) is not bool and HIGH <= value <= max(WORDS)
+    except TypeError:
+        return False
+
+
+def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
     """High or Extreme, by its number or by its words, and not proven to be
-    over. It counts for "No call today" also when the level itself does not
-    count: a rating from noon on, an old read, or a part that is missing."""
-    by_number = type(level.danger) is int and level.danger in (HIGH, 5)
-    rating = level.rating if isinstance(level.rating, str) else ""
-    by_word = bool({"high", "extreme"} & set(re.findall("[a-z]+", rating.lower())))
-    is_over = _is_time(level.valid_to) and level.valid_to <= now
-    return (by_number or by_word) and not is_over
+    apart from the ski day. It counts for "No call today" also when the level
+    itself does not count: a rating from noon on, an old read, or a part that is
+    missing."""
+    text = " ".join(x for x in (level.rating, level.danger) if isinstance(x, str))
+    by_word = bool({"high", "extreme"} & set(re.findall("[a-z]+", text.lower())))
+    return (_is_4_or_5(level.danger) or by_word) and not is_apart(level, ski_day, now)
 
 
 def fault(level: Level, ski_day: date, now: datetime) -> str | None:
     """Why this level does not count for a line and a rank, or None."""
     if code := _broken(level, now):
         return code
-    if now - level.read_at > LEVEL_MAX_AGE:
+    if age(level.read_at, now) > LEVEL_MAX_AGE:
         return OLD_READ
-    if level.valid_to <= now:
+    valid_from, valid_to = utc(level.valid_from), utc(level.valid_to)
+    if valid_to <= utc(now):
         return EXPIRED
-    if level.valid_to - level.valid_from > MAX_VALID:
+    if age(level.issued, now) > ISSUE_MAX_AGE:
+        return OLD_ISSUE
+    if valid_to - valid_from > MAX_VALID:
         return TOO_LONG
-    start, end = ski_hours(ski_day)
-    if level.valid_to <= start:
+    start, end = (utc(at) for at in ski_hours(ski_day))
+    if valid_to <= start:
         return NOT_OUT
-    if level.valid_to < end:
+    if valid_to < end:
         return ENDS_EARLY
-    if level.valid_from > start:
+    if valid_from > start:
         return NOT_ALL_DAY
     return None
 
 
-def of_touches(touches: Sequence[Touch], levels: Iterable[Level], proven: bool) -> list[Level]:
-    """The readings of these zones and bands. When the list is not proven, a
-    band of the zone can be missing in it, so all bands of the zone count."""
-    if proven:
-        named = {(touch.zone, touch.band) for touch in touches}
-        return [x for x in levels if (x.zone, x.band) in named]
-    zones = {touch.zone for touch in touches}
-    return [x for x in levels if x.zone in zones]
+def _name(value: object) -> str:
+    """To see that two names differ only in spaces and capitals. Empty when
+    nobody can read it."""
+    return " ".join(value.split()).casefold() if isinstance(value, str) else ""
+
+
+def _is_unclear(level: Level, zones: Sequence[str]) -> bool:
+    """In one of these zones, or in a zone that nobody can read, and its zone or
+    band has a name that is not known. So nobody can say where it belongs."""
+    if _name(level.zone) not in {"", *map(_name, zones)}:
+        return False
+    return level.zone not in zones or level.band not in BANDS
+
+
+def _centers(touches: Sequence[Touch]) -> set[str]:
+    """The centers of the place. Empty when the list, or a part of it, has no
+    center that can be read."""
+    try:
+        lists = [touch.centers for touch in touches]
+    except (TypeError, AttributeError):
+        return set()
+    if not all(isinstance(centers, tuple) and centers for centers in lists):
+        return set()
+    names = {_name(center) for centers in lists for center in centers}
+    return set() if "" in names else names
+
+
+def concerns(touches: Sequence[Touch], level: Level, *, proven: bool) -> bool:
+    """Can this reading be about the place?
+
+    No center is known: each reading. A list that is not proven: each reading of
+    the centers of the place. A proven list: its zones and bands, and the
+    readings of its zones that nobody can say where they belong.
+    """
+    centers = _centers(touches)
+    if not centers:
+        return True
+    if proven is not True or not all(_name(t.zone) and t.band in BANDS for t in touches):
+        return _name(level.center) in {"", *centers}
+    if _is_unclear(level, [touch.zone for touch in touches]):
+        return True
+    return any((level.zone, level.band) == (t.zone, t.band) for t in touches)
 
 
 def published(
@@ -192,19 +258,29 @@ def published(
 
     Each touched band needs a level that counts from each of its centers. A
     second reading that does not count makes the band missing too: an old "High"
-    beside a new "Low" must not turn into "Low". The list of touched bands must
-    be proven: a list by hand can miss the zone or the band that is higher.
+    beside a new "Low" must not turn into "Low". A reading that is apart from the
+    ski day says nothing, so it is left out: tomorrow's, or yesterday's. The list
+    of touched bands must be proven: a list by hand can miss the zone or the band
+    that is higher.
     """
     levels = tuple(levels)
     if not touches:
         return Published(None, (NO_BAND,))
-    faults: list[str] = [] if proven is True else [NOT_PROVEN]
+    proven = proven is True and all(touch.band in BANDS for touch in touches)
+    faults: list[str] = [] if proven else [NOT_PROVEN]
+    live = [x for x in levels if not is_apart(x, ski_day, now)]
+    if any(_is_unclear(x, [touch.zone for touch in touches]) for x in live):
+        faults.append(NAME_NOT_KNOWN)
     used: list[Level] = []
     conflicts = []
     for touch in touches:
-        here = [x for x in levels if (x.zone, x.band) == (touch.zone, touch.band)]
-        if not touch.centers or set(touch.centers) - {x.center for x in here}:
-            faults.append(NOT_READ)
+        read = [x for x in levels if (x.zone, x.band) == (touch.zone, touch.band)]
+        here = [x for x in live if x in read]
+        missing = set(touch.centers) - {x.center for x in here}
+        if missing or not touch.centers:
+            # What is wrong with a reading that was left out, or no reading at all.
+            left_out = [fault(x, ski_day, now) for x in read if x.center in missing]
+            faults += [code for code in left_out if code] or [NOT_READ]
         bad = [fault(x, ski_day, now) for x in here]
         faults += [code for code in bad if code]
         good = [x for x, code in zip(here, bad, strict=True) if not code]
@@ -217,9 +293,9 @@ def published(
     return Published(
         danger=max(x.danger for x in used),
         faults=(),
-        valid_from=max(x.valid_from for x in used),
-        valid_to=min(x.valid_to for x in used),
-        read_at=min(x.read_at for x in used),
+        valid_from=max((x.valid_from for x in used), key=utc),
+        valid_to=min((x.valid_to for x in used), key=utc),
+        read_at=min((x.read_at for x in used), key=utc),
         sources=tuple(sorted({x.center for x in used})),
         used=tuple(used),
         conflicts=tuple(conflicts),
