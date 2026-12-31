@@ -380,7 +380,7 @@ def _turn(
         kept = needed(None, now, keep, center, wanted)
         log.warning("forecast: there is no copy")
     if kept.too_old:
-        log.warning("forecast: %d possible High ended by age, with no new answer", kept.too_old)
+        log.warning("forecast: %d entries ended by age", kept.too_old)
     if row is not None and row.open_since is not None:
         log.warning("forecast: the last update was not stored")
     if kept.copy is None:

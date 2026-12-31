@@ -63,7 +63,7 @@ after its read. **So these times are our proposal:**
   counts the same too, because a clock was wrong when it was written. Up to a minute
   (our own number) counts as now: two clocks are never quite the same.
 - **A High that ends by its age**, with no new answer, gives one warning in the log with
-  the number, and no zone. At that time no level is left either, so there is no rank.
+  the number of entries. It names no level and no zone. At that time no level is left either, so there is no rank.
 
 ## What the database needs
 
@@ -90,4 +90,6 @@ CREATE TABLE forecast_copy (
 - **Backups.** A deleted row is gone for each query. The backups and the write-ahead log
   still hold it until their own retention ends.
 - **The results of the page.** `page_results` keeps each result, and no row is deleted.
-  A rating that gets into such a result would stay there. That is not decided here.
+  So **a rating of a center, and anything that comes from one, never goes into a stored
+  result**: no level, no "No call today" and no avalanche rank. The page adds this part
+  at view time, with `for_page`. The test for this comes with the wiring.

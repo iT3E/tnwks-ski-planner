@@ -589,8 +589,8 @@ class NoCopyTakesAHigh(unittest.TestCase):
             self.assertNotIn("ended by age", " ".join(self.logs.output), hours)
         turn(self.rows, Fake(TIMEOUT), NOW + 73 * HOUR)
         (line,) = [x for x in self.logs.output if "ended by age" in x]
-        self.assertIn("1 possible High", line)
-        for word in ("zone-p", "zone-q", SAMPLE.name):
+        self.assertIn("1 entries ended by age", line)
+        for word in ("High", "zone-p", "zone-q", SAMPLE.name):
             self.assertNotIn(word, " ".join(self.logs.output))
         # No level is left, so there is no rank without the High.
         found = self.look.page(page(self.rows, NOW + 73 * HOUR), NOW + 73 * HOUR)
