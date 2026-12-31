@@ -1,0 +1,21 @@
+Snow reports are manually written by employee's of Mt. Bachelor on a daily basis.
+The following text includes all of the data from Mt. Bachelor's most recent snow report.
+
+Report title: Snow Report 2026-12-30 07:30:00
+Published Date: 2026-12-30 07:30:00
+
+**Snow Report Measurements:**
+Reported snow amount: 3
+Overnight snow amount: 0
+Base Depth: 44
+
+**Mt. Bachelor's Snow Totals:**
+24 Hour Total: 3 inches
+48 Hour Total: 5 inches
+72 Hour Total: 7 inches
+7 Day Total: 20 inches
+30 Day Total: 69 inches
+Season Total: 69 inches
+
+Written Report Information:
+(The text of the report is left out here. It once said 24 Hour Total: 99 inches.)

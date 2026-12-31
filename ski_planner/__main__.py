@@ -1,6 +1,6 @@
 """The commands of the image:
 
-poc   read the forecasts and the stations, and write results.json, one time
+poc   read the forecasts, stations and reports, and write results.json, one time
       or each INTERVAL_MINUTES
 serve the pages, and the call for the starts of a group, on PORT
 """
@@ -14,7 +14,7 @@ import sys
 import threading
 from datetime import UTC, datetime
 
-from . import config, open_meteo, poc, register, snotel
+from . import config, poc, register, reports
 from .fetch import Fetcher
 from .router import Router
 from .web import api, server
@@ -55,13 +55,11 @@ def run_poc(settings: config.Config) -> int:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    places = register.load()
+    places, newest = register.load(), reports.Newest()
     while True:
         started = datetime.now(UTC)
-        fetcher = Fetcher(
-            {open_meteo.HOST, snotel.HOST}, settings.version, settings.contact, {open_meteo.HOST}
-        )
-        result = poc.run(fetcher, places, settings.results_dir, started)
+        fetcher = Fetcher(poc.HOSTS, settings.version, settings.contact, poc.API_HOSTS)
+        result = poc.run(fetcher, places, settings.results_dir, started, newest)
         now = datetime.now(UTC)
         used = resource.getrusage(resource.RUSAGE_SELF)
         numbers = {

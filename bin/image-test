@@ -49,6 +49,6 @@ echo "::endgroup::"
 
 echo "::group::Unit tests, inside the image"
 run --network none --tmpfs /tmp:rw,size=64m \
-  -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -w /tests \
+  -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -v "${PWD}/docs:/docs:ro" -w /tests \
   --entrypoint python3 "${image}" -m unittest discover -s /tests -t /tests
 echo "::endgroup::"

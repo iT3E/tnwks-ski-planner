@@ -8,20 +8,35 @@ import json
 import logging
 import os
 import tempfile
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import median
+from types import MappingProxyType
 
-from . import open_meteo, rules, skiday, snotel, snow
+from . import facts, open_meteo, reports, rules, skiday, snotel, snow
 from .facts import Fact
 from .fetch import Fetcher, SourceError
-from .register import Register
+from .register import Register, ResortEntry
 
 log = logging.getLogger(__name__)
 
 SCHEMA = 1
 DAYS = 7
 FILE = "results.json"
+
+# Each outside host, and the ones whose terms count and not the robots file.
+HOSTS = frozenset({open_meteo.HOST, snotel.HOST}) | reports.HOSTS
+API_HOSTS = frozenset({open_meteo.HOST}) | reports.API_HOSTS
+
+AMOUNTS = {
+    "new_24h_cm": facts.REPORT_NEW_24H,
+    "new_48h_cm": facts.REPORT_NEW_48H,
+    "new_72h_cm": facts.REPORT_NEW_72H,
+    "base_cm": facts.REPORT_DEPTH_BASE,
+    "top_cm": facts.REPORT_DEPTH_TOP,
+}
+COUNTS = {"lifts_open": facts.REPORT_LIFTS_OPEN, "trails_open": facts.REPORT_TRAILS_OPEN}
 
 
 def _time(at: datetime) -> str:
@@ -73,7 +88,40 @@ def read_stations(fetcher: Fetcher, register: Register, now: datetime) -> dict[s
     return out
 
 
-def results(register: Register, votes: dict, stations: dict[str, dict], now: datetime) -> dict:
+def report_fields(found: Mapping[str, Fact], day: date, now: datetime) -> dict:
+    """What a resort says, for one ski day. A report tells about today, so its
+    open status counts for the next ski day only. Of an old report only the
+    time stays: its numbers and its status are not known any more."""
+    if not found:
+        return {}
+    first = next(iter(found.values()))
+    old = rules.report_is_old(first.source_time, now)
+    status = rules.NOT_KNOWN if old else reports.open_status(found)
+
+    def value(kind: str) -> float | None:
+        return None if old or kind not in found else round(found[kind].value, 1)
+
+    # Zero at night says that the lifts stand still, and nothing on the day.
+    counts = {
+        name: None if (n := value(kind)) is None or (n == 0 and status != rules.CLOSED) else int(n)
+        for name, kind in COUNTS.items()
+    }
+    return {
+        "open_status": status if day == skiday.days_to_call(now)[0] else rules.NOT_KNOWN,
+        "time": None if first.source_time is None else _time(first.source_time),
+        "read_at": _time(first.read_at),
+        **{name: value(kind) for name, kind in AMOUNTS.items()},
+        **counts,
+    }
+
+
+def results(
+    register: Register,
+    votes: dict,
+    stations: dict[str, dict],
+    now: datetime,
+    said: Mapping[str, Mapping[str, Fact]] = MappingProxyType({}),
+) -> dict:
     days = [d for d in skiday.days_to_call(now)[:DAYS] if any(k[0] == d for k in votes)]
     return {
         "schema": SCHEMA,
@@ -95,14 +143,19 @@ def results(register: Register, votes: dict, stations: dict[str, dict], now: dat
         "days": [
             {
                 "date": day.isoformat(),
-                "resorts": [_resort(r, day, votes, stations) for r in register.resorts],
+                "resorts": [
+                    _resort(r, day, votes, stations, report_fields(said.get(r.id, {}), day, now))
+                    for r in register.resorts
+                ],
             }
             for day in days
         ],
     }
 
 
-def _resort(resort, day: date, votes: dict, stations: dict[str, dict]) -> dict:
+def _resort(
+    resort: ResortEntry, day: date, votes: dict, stations: dict[str, dict], fields: dict
+) -> dict:
     found = {c: votes.get((day, resort.id, c)) for c in rules.CENTERS}
     given = [f for f in found.values() if f is not None]
     # The median takes the values with one decimal, as rules.decide does.
@@ -131,7 +184,7 @@ def _resort(resort, day: date, votes: dict, stations: dict[str, dict]) -> dict:
         if temperature is None
         else snow.snow_line_m(temperature, resort.middle_m),
         "station": stations.get(resort.station) if resort.station else None,
-        "report": {"state": resort.report, "url": resort.link, "fields": {}},
+        "report": {"state": resort.report, "url": resort.link, "fields": fields},
     }
 
 
@@ -154,13 +207,22 @@ def write(folder: Path, data: dict) -> Path:
     return folder / FILE
 
 
-def run(fetcher: Fetcher, register: Register, folder: Path, now: datetime) -> dict:
+def run(
+    fetcher: Fetcher,
+    register: Register,
+    folder: Path,
+    now: datetime,
+    newest: reports.Newest | None = None,
+) -> dict:
     votes = read_votes(fetcher, register, now)
-    data = results(register, votes, read_stations(fetcher, register, now), now)
+    stations = read_stations(fetcher, register, now)
+    said = (newest or reports.Newest()).get(fetcher, register.resorts, now)
+    data = results(register, votes, stations, now, said)
     write(folder, data)
     return {
         "days": len(data["days"]),
         "votes": sorted({center for _, _, center in votes}),
+        "reports": sorted(said),
         "requests": dict(fetcher.requests),
     }
 

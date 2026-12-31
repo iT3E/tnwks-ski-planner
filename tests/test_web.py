@@ -179,6 +179,46 @@ class Call(unittest.TestCase):
         del fields["time"], fields["new_24h_cm"]
         self.assertTrue(api.rule_input(row, [], NOW).report_doubtful)
 
+    def test_an_old_report_gives_no_status(self):
+        row = data()["days"][0]["resorts"][0]
+        for status in ("open", "closed"):
+            fields = {"open_status": status, "time": "2026-12-30T14:00:00Z"}
+            row["report"] = {"state": "read", "url": "https://x", "fields": fields}
+            at = datetime(2026, 12, 31, 14, tzinfo=UTC)
+            self.assertEqual(api.rule_input(row, [], at).open_status, status)
+            made = api.rule_input(row, [], at + timedelta(seconds=1))
+            self.assertEqual((made.open_status, made.report_doubtful), ("not_known", True))
+
+    def test_the_open_status_takes_one_step_away(self):
+        file = data()
+        rows = {r["id"]: r for r in file["days"][0]["resorts"]}
+        day = file["days"][0]["date"]
+        pick = call(day=day, results=file)["pick"]
+        self.assertIn(rules.STEP_OPEN, call(day=day, results=file)["confidence_steps"])
+        fields = {"open_status": "open", "time": "2026-12-30T15:30:00Z"}
+        rows[pick]["report"] = {"state": "read", "url": "https://x", "fields": fields}
+        answer = call(day=day, results=file)
+        self.assertEqual((answer["pick"], answer["confidence_steps"]), (pick, [rules.STEP_PASS]))
+        fields["open_status"] = "closed"
+        self.assertNotEqual(call(day=day, results=file)["pick"], pick)
+
+    def test_only_the_expected_fields_of_a_report_get_to_the_page(self):
+        bad = "<img src=x onerror=alert(1)>"
+        given = {"open_status": bad, "time": bad, "new_24h_cm": bad, "text": bad, "base_cm": 84}
+        given |= {"new_48h_cm": -1, "new_72h_cm": 1e9, "top_cm": True, "lifts_open": float("nan")}
+        report = {"state": "read", "url": "https://x", "fields": given, "more": bad}
+        clean = api.clean_report(report)
+        self.assertNotIn(bad, json.dumps(clean))
+        self.assertEqual(set(clean), {"state", "url", "fields"})
+        self.assertEqual(clean["fields"]["open_status"], "not_known")
+        known = {k: v for k, v in clean["fields"].items() if v is not None}
+        self.assertEqual(known, {"open_status": "not_known", "base_cm": 84})
+        for state in ("link_only", bad):
+            report["state"] = state
+            self.assertEqual(api.clean_report(report)["fields"], {})
+        with self.assertRaises(ValueError):
+            api.clean_report(report | {"url": "javascript:alert(1)"})
+
 
 class Layer(unittest.TestCase):
     RESORT = {"base_m": 1000, "mid_m": 1500, "top_m": 2000}

@@ -16,8 +16,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from .. import rules, snow
-from ..poc import FILE, SCHEMA
-from ..register import Closure
+from ..poc import AMOUNTS, COUNTS, FILE, SCHEMA
+from ..register import LINK_ONLY, READ, Closure
 from ..router import Router, RouterError
 
 # Washington and Oregon, with a small edge.
@@ -42,6 +42,9 @@ LAYER_EDGE_M = 600
 OLD_AFTER = timedelta(hours=12)
 TOO_OLD_AFTER = timedelta(hours=24)
 TOO_OLD = "forecasts_too_old"
+
+# No number of a report is higher: 400 inches of snow, or 300 trails.
+REPORT_MAX = 1100.0
 
 
 class BadRequest(Exception):
@@ -92,10 +95,43 @@ def with_layers(data: dict) -> dict:
     for day in data["days"]:
         for row in day["resorts"]:
             row["snow_by_elevation"] = snow_by_elevation(places[row["id"]], row)
+            row["report"] = clean_report(row["report"])
     age(data, datetime.now(UTC))  # a file with no good time is no result
     data["old_after_hours"] = OLD_AFTER / timedelta(hours=1)
     data["too_old_after_hours"] = TOO_OLD_AFTER / timedelta(hours=1)
+    data["report_old_after_hours"] = rules.REPORT_MAX_AGE / timedelta(hours=1)
     return data
+
+
+def clean_report(report: Mapping) -> dict:
+    """The fields that we expect, and nothing else: numbers in a range, known
+    words, and times. A report comes from outside, so no text of it can get to
+    the page."""
+
+    def amount(value) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        return value if 0 <= value <= REPORT_MAX else None
+
+    def time(value) -> str | None:
+        try:
+            at = datetime.fromisoformat(value)
+            return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if at.tzinfo else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    if not report["url"].startswith("https://"):
+        raise ValueError("wrong_link")
+    given, fields = report.get("fields"), {}
+    state = READ if report["state"] == READ else LINK_ONLY
+    if state == READ and isinstance(given, Mapping) and given:
+        status = given.get("open_status")
+        fields = {
+            "open_status": status if status in (rules.OPEN, rules.CLOSED) else rules.NOT_KNOWN,
+            **{k: time(given.get(k)) for k in ("time", "read_at")},
+            **{k: amount(given.get(k)) for k in (*AMOUNTS, *COUNTS)},
+        }
+    return {"state": state, "url": report["url"], "fields": fields}
 
 
 def snow_by_elevation(resort: Mapping, row: Mapping) -> list[list[float]] | None:
@@ -213,6 +249,8 @@ def rule_input(row: Mapping, minutes: Sequence[Mapping[str, int | None]], now: d
             old = rules.report_is_old(at, now)
         except (KeyError, TypeError, ValueError):
             old = True
+        if old:
+            status = rules.NOT_KNOWN
         amounts = (fields.get(k) for k in ("new_24h_cm", "new_48h_cm", "new_72h_cm"))
         doubtful = old or rules.report_contradicts_itself(*amounts)
     return rules.Resort(

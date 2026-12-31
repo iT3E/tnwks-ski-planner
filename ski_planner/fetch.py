@@ -4,6 +4,7 @@ It calls only the hosts it knows, names itself, follows the robots file,
 waits between two requests to one host, and stops after a few tries.
 """
 
+import http.client
 import json
 import logging
 import time
@@ -127,6 +128,8 @@ class Fetcher:
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 reason = getattr(e, "reason", e)
                 code = "timeout" if isinstance(reason, TimeoutError) else "no_connection"
+            except http.client.HTTPException:
+                code = "broken_answer"
             if attempt + 1 < TRIES and wait <= MAX_WAIT_S:
                 log.info("host %s: %s, trying again in %s s", host, code, wait)
                 self._sleep(wait)

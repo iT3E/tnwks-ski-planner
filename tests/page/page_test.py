@@ -38,15 +38,22 @@ SHEETS = {
     "others": [("phone-mountain",), ("phone-starts",), ("phone-no-pick",), ("phone-old",)],
     "full": [("phone-call-full", n) for n in range(4)],
     "factors": [("factor-weather",), ("factor-station",), ("factor-drive",), ("phone-source",)],
+    "reports": [("report-factor",), ("report-source",), ("report-link-only",)],
 }
 SOFTWARE_GL = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 
 
 def example(hours: float = 1) -> str:
     """The example, as if the read was some hours ago."""
-    text = EXAMPLE.read_text()
-    read = (datetime.now(UTC) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return text.replace(json.loads(text)["run_at"], read)
+    file, stamp = json.loads(EXAMPLE.read_text()), "%Y-%m-%dT%H:%M:%SZ"
+    read = datetime.now(UTC) - timedelta(hours=hours)
+    later = read - datetime.fromisoformat(file["run_at"])
+    for day in file["days"]:
+        for row in day["resorts"]:
+            fields = row["report"]["fields"]
+            for k in {"time", "read_at"} & set(fields):
+                fields[k] = (datetime.fromisoformat(fields[k]) + later).strftime(stamp)
+    return json.dumps(file).replace(file["run_at"], read.strftime(stamp))
 
 
 class Pages(unittest.TestCase):
@@ -201,6 +208,48 @@ class Pages(unittest.TestCase):
             page.evaluate("w => { location.hash = w }", f"#/factor/crystal-mountain/{key}")
             page.wait_for_selector(".levels .here")
             self.shot(page, f"factor-{key}")
+
+    def test_the_reports_of_the_resorts(self):
+        first = json.loads(EXAMPLE.read_text())["days"][0]["date"]
+        page = self.open("#/factor/mt-spokane/station", day=first)
+        deep = page.locator(".deep")
+        expect(deep).to_contain_text("The resort reports 7.6 cm of new snow in 24 hours")
+        expect(deep).to_contain_text("The resort is open.")
+        self.check(page)
+        self.shot(page, "report-factor")
+        page.evaluate("location.hash = '#/source/mt-spokane/station'")
+        expect(deep).to_contain_text("Open trails")
+        expect(deep.locator("a", has_text="www.mtspokane.com")).to_have_count(1)
+        self.check(page)
+        self.shot(page, "report-source")
+        page.evaluate("location.hash = '#/factor/mt-bachelor/station'")
+        expect(deep).to_contain_text("Open status not known.")
+        page.evaluate("location.hash = '#/factor/white-pass/station'")
+        expect(deep).to_contain_text("Report: link only")
+        expect(deep).to_contain_text("We do not read the report of this resort")
+        self.check(page)
+        self.shot(page, "report-link-only")
+
+    def test_a_report_with_hostile_text_and_an_old_one(self):
+        file = json.loads(example())
+        rows = {r["id"]: r for r in file["days"][0]["resorts"]}
+        bad = "<img src=x onerror=alert(1)>"
+        rows["mt-spokane"]["report"]["fields"] |= {
+            "new_24h_cm": bad,
+            "open_status": bad,
+            "text": bad,
+        }
+        rows["mt-bachelor"]["report"]["fields"]["time"] = "2026-01-01T00:00:00Z"
+        self.addCleanup(self.file.write_text, example())
+        self.file.write_text(json.dumps(file))
+        page = self.open("#/factor/mt-spokane/station", day=file["days"][0]["date"])
+        deep = page.locator(".deep")
+        expect(deep).to_contain_text("The resort reports no number for new snow")
+        expect(deep).to_contain_text("Open status not known.")
+        self.assertNotIn("onerror", page.content())
+        page.evaluate("location.hash = '#/source/mt-bachelor/station'")
+        expect(deep).to_contain_text("so we do not use it")
+        self.check(page)
 
     def test_what_flips_it(self):
         page = self.open()

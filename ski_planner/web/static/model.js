@@ -100,6 +100,16 @@ export const REMOVED = {
 };
 
 // How old the file is: "new", "old" or "too_old". The limits are the server's.
+// What the page can say about the report of a resort. A report with no time is
+// old, because nobody can tell that it is new.
+export function reportOf(report, oldAfterHours, now = Date.now()) {
+  if (report.state !== "read") return { kind: "link_only" };
+  const f = report.fields ?? {};
+  if (!Object.keys(f).length) return { kind: "missing" };
+  if (none(f.time) || now - Date.parse(f.time) > oldAfterHours * 3600000) return { kind: "old", time: f.time };
+  return { ...f, kind: "read" };
+}
+
 export function freshness(data, now = Date.now()) {
   const hours = (now - Date.parse(data.run_at)) / 3600000;
   if (hours > data.too_old_after_hours) return "too_old";

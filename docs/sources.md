@@ -4,6 +4,8 @@
 | --- | --- | --- | --- |
 | Open-Meteo | `api.open-meteo.com` | Seven models, one request each for all resorts, and the time of each run | Free for non-commercial use, below 10,000 calls a day, with credit (CC BY 4.0). [Terms](https://open-meteo.com/en/terms) |
 | USDA SNOTEL | `wcc.sc.egov.usda.gov` | Water in the snow at 14 stations, one request | Public data of the United States. The host has no robots file |
+| Mt. Bachelor | `api.mtbachelor.com` | The snow report and the status of the lifts, two requests | [Allowed](resort-terms/mt-bachelor.md) |
+| Mt. Spokane | `www.mtspokane.com` | The page with the conditions, one request and the robots file | [Allowed](resort-terms/mt-spokane.md) |
 
 Each request names `tnwks-ski-planner`. The reader waits one second between two
 requests to a host, waits 30 seconds for an answer, tries three times at most,
@@ -13,8 +15,17 @@ and follows `Retry-After`. It calls no other host, also after a redirect.
 
 - **The robots file of Open-Meteo.** On 2026-12-30 the file of the API host said
   `Disallow: /` for each reader. The terms of the same service offer the API for
-  our use. A robots file speaks to crawlers of pages, so for this one host the
-  terms decide. The setting is `api_hosts` in `ski_planner/__main__.py`.
+  our use. A robots file speaks to crawlers of pages, so for this host the
+  terms decide. The setting is `API_HOSTS` in `ski_planner/poc.py`.
+- **The robots file of Mt. Bachelor.** The host of its feed for agents has none:
+  the address leads to the home page of the resort. The resort asks agents to
+  use this feed, so `API_HOSTS` holds this host too.
+- **The reports.** We read them four times a day at most, also with a shorter
+  `INTERVAL_MINUTES`. We keep numbers and times only, and no text. A report that
+  we cannot read is missing, and the others go on.
+- **Open or closed.** One open lift or trail means open. The lifts of Mt.
+  Bachelor all show `closed` at night, so zero means closed only from 10:00 to
+  14:30. At other hours zero means that we do not know.
 - **The time of a run.** Open-Meteo has a file with the time of the last run of
   each model. On 2026-12-30 the file of GEM Global was from May, although the
   forecast was new. A file that ends before the forecast does not describe it.

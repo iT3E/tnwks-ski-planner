@@ -17,7 +17,13 @@ from ski_planner.fetch import SourceError
 
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
 REGISTER = register.load()
+DATA = Path(__file__).resolve().parent / "data"
 SNOW = {"white-pass": 9.0, "stevens-pass": 8.0}
+REPORTS = {
+    "agent-friendly/snow": "mt-bachelor-snow.txt",
+    "agent-friendly/lifts": "mt-bachelor-lifts-at-night.txt",
+    "mtspokane": "mt-spokane.html",
+}
 
 
 def sources(now=NOW, snow=SNOW, fail=(), wind=20.0, run=None, run_hours=400, reading="07:00"):
@@ -62,6 +68,10 @@ def sources(now=NOW, snow=SNOW, fail=(), wind=20.0, run=None, run_hours=400, rea
             }
         if urlsplit(url).hostname == open_meteo.HOST:
             return [place(r) for r in REGISTER.resorts]
+        for part, name in REPORTS.items():
+            if part in url:
+                text = (DATA / name).read_text("utf-8")
+                return text.replace("| closed |", "| open |", 1)
         return station()
 
     return FakeFetcher(answer)
@@ -175,6 +185,18 @@ class Poc(unittest.TestCase):
         self.assertEqual(r["median_cm"], 9.0)
         self.assertEqual(r["votes"]["dwd"]["read_at"], "2026-12-31T03:37:00Z")
 
+    def test_a_report_goes_to_the_file_and_a_failed_one_stops_nothing(self):
+        data = self.run_poc(fail=["mtbachelor"])
+        self.assertEqual(self.result["reports"], ["mt-spokane"])
+        self.assertEqual(
+            self.resort(data, "mt-bachelor")["report"],
+            {"state": "read", "url": REGISTER.resorts[0].link, "fields": {}},
+        )
+        fields = self.resort(data, "mt-spokane")["report"]["fields"]
+        self.assertEqual((fields["open_status"], fields["new_24h_cm"]), ("open", 7.6))
+        self.assertEqual(self.resort(data)["votes"]["ecmwf"]["cm"], 9.0)
+        self.assertEqual(self.resort(data)["report"]["state"], "link_only")
+
     def test_with_no_source_at_all(self):
         self.run_poc()
         data = self.run_poc(fail=["https://"])
@@ -207,7 +229,7 @@ class Poc(unittest.TestCase):
         self.run_poc()
         known = {(str(r.lat), str(r.lon)) for r in REGISTER.resorts}
         hosts = {urlsplit(u).hostname for u in self.fetcher.urls}
-        self.assertEqual(hosts, {"api.open-meteo.com", "wcc.sc.egov.usda.gov"})
+        self.assertEqual(hosts, poc.HOSTS)
         for url in self.fetcher.urls:
             query = parse_qs(urlsplit(url).query)
             if "latitude" in query:

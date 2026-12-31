@@ -23,7 +23,12 @@ A missing value is `null`. It is never 0, and never a value of an earlier read.
 | `wind_kmh` | The median of the votes: strongest wind of one hour, 10 m above the ground of the model |
 | `snow_line_m` | Our estimate from `temp_c`: the height where half of the water falls as snow |
 | `station` | New snow at the station in the last 24 hours that are complete. `time` is the time of the last reading, which is at 07:00 or less than 3 hours before it. It is a measured value of the past, and the same for each day |
-| `report` | `state` is `link_only` or `read`. `fields` is empty for `link_only` |
+| `report` | `state` is `link_only` or `read`, and `url` is the page of the resort. `fields` is empty for `link_only`, and when we could not read the report |
+| `report.fields.open_status` | `open`, `closed` or `not_known`, for this ski day. A report tells about today, so it counts for the next ski day only. Later days are `not_known` |
+| `report.fields.time`, `read_at` | Time of the report as the resort states it, and time of our read, in UTC |
+| `report.fields.new_24h_cm`, `new_48h_cm`, `new_72h_cm` | New snow that the resort reports. It states inches |
+| `report.fields.base_cm`, `top_cm` | Depth of the snow at the base and at the top |
+| `report.fields.lifts_open`, `trails_open` | Open lifts or trails. Zero is only there when the resort counts as closed |
 
 The file has no pick, no backers and no confidence. They depend on the drives,
 so the server computes them with `ski_planner/rules.py` for each request:
@@ -39,3 +44,11 @@ the router for them and rounds them.
 
 `examples/results.json` is a file that `poc` made from real answers of the
 sources of 2026-12-30. The page can use it with no cluster and no network.
+Its two reports are real too. We recorded them four hours after the forecasts,
+in the evening, so Mt. Bachelor has no open status in it.
+
+## An old report
+
+A report that is older than 24 hours, or that gives no time, keeps only its
+`time` and `read_at`. The numbers are `null` and the status is `not_known`. The
+server and the page check the age again when a person looks.

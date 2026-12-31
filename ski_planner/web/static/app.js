@@ -473,6 +473,24 @@ function whyPage(id) {
   );
 }
 
+const newestReport = (id) => say.reportOf(rowOf(id).report, state.data.report_old_after_hours);
+
+// The words on the report: the name of the row, and one line below it.
+function reportWords(r) {
+  if (r.kind === "link_only") return ["Report: link only", "We do not read the report of this resort. Open its page"];
+  if (r.kind === "missing") return ["No report now", "We could not read the report of this resort. Open its page"];
+  if (r.kind === "old")
+    return ["The report is old", (r.time ? "It is from " + say.clock(r.time) : "It gives no time") + ", so we do not use it. Open its page"];
+  const snow = Number.isFinite(r.new_24h_cm) ? say.cm(r.new_24h_cm) + " of new snow in 24 hours" : "no number for new snow";
+  return ["The resort reports " + snow, "Report of " + say.clock(r.time) + ". Open its page"];
+}
+
+const OPEN_WORDS = {
+  open: ["The resort is open. ", "Its own report says so, and it counts for the next ski day."],
+  closed: ["The resort is closed. ", "Its own report says so, so it cannot be the pick for the next ski day."],
+  not_known: ["Open status not known. ", "We have no report that tells it for this day, so the confidence is one step lower."],
+};
+
 const FACTORS = {
   votes: {
     title: "The spread of the votes",
@@ -522,6 +540,9 @@ const FACTORS = {
     title: "Station against report",
     body(id) {
       const { station, report } = rowOf(id);
+      const said = newestReport(id);
+      const [title, line] = reportWords(said);
+      const [status, reason] = OPEN_WORDS[said.open_status] ?? OPEN_WORDS.not_known;
       return [
         h(
           "ul",
@@ -533,11 +554,11 @@ const FACTORS = {
             h(
               "a",
               { href: report.url, target: "_blank", rel: "noopener noreferrer" },
-              h("span", null, h("span", { className: "sign" }, report.state === "read" ? "Report of the resort" : "Report: link only"), h("p", null, "The app does not read it yet. Open the page of the resort")),
+              h("span", null, h("span", { className: "sign" }, title), h("p", null, line)),
             ),
           ),
         ),
-        h("p", null, h("b", null, "Open status not known. "), "No pick has high confidence before the app can read if a resort is open."),
+        h("p", null, h("b", null, status), reason),
         h("p", { className: "soft" }, "The station tells about the past day, and not about the forecast."),
       ];
     },
@@ -638,12 +659,28 @@ const SOURCES = {
   },
   station: (id) => {
     const { station, report } = rowOf(id);
+    const said = newestReport(id);
     return [
       station
         ? facts([["Value", raw(station.cm, "cm")], ["Measured to", say.clock(station.time)], ["Age", say.ago(station.time)], ["Link", out(station.url)]])
         : h("p", null, "No station value. A missing value is never 0."),
       h("h3", null, "Report of the resort"),
-      facts([["State", report.state === "read" ? "read" : "link only"], ["Link", out(report.url)]]),
+      said.kind === "read"
+        ? facts([
+            ["New snow, 24 hours", raw(said.new_24h_cm, "cm")],
+            ["New snow, 48 hours", raw(said.new_48h_cm, "cm")],
+            ["New snow, 72 hours", raw(said.new_72h_cm, "cm")],
+            ["Base", raw(said.base_cm, "cm")],
+            ["Snow at the top", raw(said.top_cm, "cm")],
+            ["Open lifts", raw(said.lifts_open, "")],
+            ["Open trails", raw(said.trails_open, "")],
+            ["Open on this ski day", { open: "yes", closed: "no" }[said.open_status] ?? "not known"],
+            ["Report of", say.clock(said.time)],
+            ["Age", say.ago(said.time)],
+            ["Read", said.read_at ? say.clock(said.read_at) : "not known"],
+            ["Link", out(report.url)],
+          ])
+        : [h("p", null, reportWords(said)[1] + "."), facts([["Link", out(report.url)]])],
     ];
   },
   drive: (id) => [
