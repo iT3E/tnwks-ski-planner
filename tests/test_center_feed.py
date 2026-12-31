@@ -790,6 +790,32 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         self.assertEqual(copy["faults"], {})
         self.assertEqual(self.item(copy)["rank"], 1)
 
+    def test_more_fields_beside_the_bands(self):
+        def answer(**more):
+            days = product(1, 2, 3, 3)["danger"]
+            return product(danger=[{**days[0], **more}, days[1]])
+
+        layer_3 = layer(p=3, q=1)
+        plain = (None, "", "  ", [], {}, True, False, "2027-01-16", "2027-01-16T12:00:00Z")
+        for value in (*plain, "published", "Above treeline", "text " * 20):
+            copy = update(Fake(layer_3, answer(alpine=value), LOW_Q), None, PQ, NOW)
+            self.assertEqual(copy["faults"], {}, value)
+            self.assertEqual(self.item(copy, now=NOW)["line"]["published"]["word"], "Considerable")
+        refused = (1, 0, 2.5, float("nan"), [1], ["x"], {"a": None}, "1", "2027", "16 January")
+        scale = ("Low", "moderate", "CONSIDERABLE", "very high", "low-angle", "x Extreme x")
+        odd = ("2027-13-45", "2027-01-16 High", "\u0663")
+        for value in (*refused, *scale, *odd):
+            copy = update(Fake(layer_3, answer(alpine=value), LOW_Q), None, PQ, NOW)
+            self.assertEqual(copy["faults"], {"zone-p": "band_not_known"}, value)
+            self.assertIsNone(self.item(copy, now=NOW)["line"], value)
+        for value in (4, "4", "High", ["Extreme"], {"rating": 5}):
+            self.assert_stops(self.after(self.old, answer(alpine=value)), value)
+        # A day with another name is never left out, also when it has no level.
+        for day in ({"valid_day": "today"}, {"valid_day": True}, {}):
+            days = product(1, 2, 3, 3)["danger"]
+            copy = update(Fake(layer_3, product(danger=[*days, day]), LOW_Q), None, PQ, NOW)
+            self.assertEqual(copy["faults"], {"zone-p": "day_not_known"}, day)
+
     def test_an_answer_with_very_many_levels_of_brackets(self):
         deep = "High"
         for _ in range(200_000):

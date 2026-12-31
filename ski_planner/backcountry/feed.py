@@ -13,6 +13,7 @@ An answer that nobody can read gives no level. When it may hold a High, that
 High is kept: see possible_high in center_feed.py.
 """
 
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -191,6 +192,25 @@ def highs_on_map(layer: object, center: Center) -> set[str]:
     return found
 
 
+def says_nothing_on_danger(value: object) -> bool:
+    """A field that we do not know may stay beside the bands only when its value
+    can not be a level: it is empty, true or false, a full date, or a text with no
+    digit and no word of the scale. All else can be a band with a new name."""
+    if value is None or type(value) is bool or value in ("", [], {}):
+        return True
+    if not isinstance(value, str):
+        return False
+    if re.match(r"\d{4}-\d\d-\d\d", value):
+        try:
+            datetime.fromisoformat(value)
+        except ValueError:
+            return False
+        return True
+    scale = {word.lower() for word in WORDS.values()}
+    has_digit = any(sign.isdigit() for sign in value)
+    return not has_digit and not scale & set(re.findall("[a-z]+", value.lower()))
+
+
 def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> dict:
     """One forecast as plain JSON (docs/backcountry-feed.md), or a FeedError."""
     product = _map(product)
@@ -213,7 +233,9 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
     if len(current) != 1:
         raise FeedError("no_single_current_rating")
     for key, value in current[0].items():
-        if value is not None and key not in (*BANDS, "valid_day") and not _is_about_the_row(key):
+        if key in (*BANDS, "valid_day") or _is_about_the_row(key):
+            continue
+        if not says_nothing_on_danger(value):
             raise FeedError("band_not_known")
     issued, expires = time_of(product.get("published_time")), time_of(product.get("expires_time"))
     if expires <= issued:
