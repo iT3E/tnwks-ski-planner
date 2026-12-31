@@ -40,6 +40,9 @@ def scripts_can_run() -> bool:
             return False
 
 
+COUNTS = {"release_cells": 8000, "least_release_cells": 8000, "chunks": 160, "processes": 4}
+
+
 class Compare(unittest.TestCase):
     def test_the_legend(self):
         self.assertEqual(compare.code_of((0x2E, 0x9E, 0x3E, 255)), 1)
@@ -146,11 +149,50 @@ class Trial(unittest.TestCase):
         counts = [trial.chunks(n) for n in (0, 3, 100, 8000, 10**6)]
         self.assertEqual(counts, [1, 3, 4, 160, 500])
 
-    def test_the_log_gives_two_counts_and_nothing_else(self):
+    def test_the_log_gives_the_counts_and_nothing_else(self):
         said = "12:00 Number of release cells: 900\nused Cores/Processes/Chunks: 4/4/18\n"
-        said += "Number of release cells: 1200\nused Cores/Processes/Chunks: 4/4/24\nclass 3: 50\n"
-        self.assertEqual(trial.flow_counts(said), {"release_cells": 1200, "chunks": 24})
+        said += "Number of release cells: 1200\nCores/Processes/Chunks: 4/4/24\nclass 4 at 45.1"
+        expected = {"release_cells": 1200, "least_release_cells": 900}
+        expected |= {"chunks": 24, "processes": 4}
+        self.assertEqual(trial.flow_counts(said), expected)
         self.assertEqual(trial.flow_counts("nothing"), {})
+        trial.fault_v3(expected, 4)
+
+    def test_version_3_uses_all_cores_and_has_start_cells(self):
+        zero = {**COUNTS, "release_cells": 0}
+        for counts, words in (
+            ({}, "no counts"),
+            (zero, "no start cell"),
+            ({**COUNTS, "processes": 2}, "all cores"),
+        ):
+            with self.subTest(words), self.assertRaisesRegex(SystemExit, words):
+                trial.fault_v3(counts, run.CORES)
+
+    def test_the_pinned_program_gets_a_process_for_each_core(self):
+        """AvaFrame: floor(multiprocessing.cpu_count() * 0.5), at most the cores."""
+        say = "print(multiprocessing.cpu_count(), os.cpu_count(), psutil.cpu_count(logical=False))"
+        head = run.RUN_V3.split("sys.path.insert")[0]
+        empty = "import sys, types\nsys.modules['psutil'] = types.ModuleType('psutil')\n"
+        words = [sys.executable, "-c", empty + head + say]
+        said = subprocess.run(words, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(said.split(), ["8", "4", "4"])
+        self.assertEqual(math.floor(8 * 0.5), run.CORES)
+        # Version 2.0 starts as many as it is told.
+        self.assertNotIn("8", run.CORES_SET)
+        self.assertNotIn("cpu_count = lambda: 8", run.FLOW_V2)
+
+    def test_more_processes_do_not_change_the_chunks(self):
+        """calculateMultiProcessingOptions at the frozen version."""
+
+        def chunks(cells, processes):
+            if cells <= processes:
+                return max(cells, 1)
+            return min(max(processes, int(cells / 50)), 500)
+
+        for cells in [*range(trial.SAME_CHUNKS_FROM, 3000), 10**4, 10**5, 10**6]:
+            self.assertEqual(chunks(cells, 2), chunks(cells, 4))
+            self.assertEqual(chunks(cells, 4), trial.chunks(cells))
+        self.assertNotEqual(chunks(150, 2), chunks(150, 4))
 
     def test_a_small_need_passes_and_each_limit_stops(self):
         self.assertTrue(trial.verdict(self.SMALL, self.SIDES, 8192)["pass"])
@@ -215,22 +257,19 @@ class Trial(unittest.TestCase):
             self.assertEqual(kept, list(range(side)))
             self.assertEqual(len(starts) ** 2, len(trial.flow_tiles(side)))
 
-    def test_which_estimate_decides(self):
+    def test_the_new_estimate_decides(self):
         limits = trial.MOST_MINUTES, trial.MOST_MEMORY_MIB, run.FROZEN["pass"]["min_share_equal"]
         self.assertEqual(limits, (300, 12288, 0.95))
         slow = self.changed("v3", minutes=19.2)
         found = trial.verdict(slow, self.SIDES, 8192)
         need = found["full_square"]
-        self.assertIs(need["new_estimate_decides"], True)
         self.assertEqual(need["minutes"], need["minutes_new_estimate"])
         self.assertLess(need["minutes_new_estimate"], need["minutes_old_estimate"])
         report.rows({"finished": True, "frozen_version": "1", "stage": 2, **found})
-        # Without the minutes of the classes, the old one stands.
+        # The old one never stands in for it.
         del slow["v2"]["classes_minutes"]
-        need = trial.verdict(slow, self.SIDES, 8192)["full_square"]
-        self.assertIs(need["new_estimate_decides"], False)
-        self.assertNotIn("minutes_new_estimate", need)
-        self.assertEqual(need["minutes"], need["minutes_old_estimate"])
+        with self.assertRaisesRegex(SystemExit, "version 2.0"):
+            trial.verdict(slow, self.SIDES, 8192)
         # The new one also decides when it is the higher one.
         patches = self.changed("v2", minutes=10.0, classes_minutes=5.0)
         found = trial.verdict(patches, self.SIDES, 8192)
@@ -240,7 +279,11 @@ class Trial(unittest.TestCase):
 
     def test_the_trial_reads_no_public_map(self):
         def version_3(code, work):
-            run.FLOW.update(release_cells=8000, chunks=160)
+            run.FLOW.update(COUNTS)
+            return work
+
+        def version_2(code, work):
+            run.FLOW.update(release_cells=9000, classes_minutes=0.1)
             return work
 
         before = copy.deepcopy(run.FROZEN)
@@ -248,7 +291,7 @@ class Trial(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(run, "classes"),
             mock.patch.object(run, "run_v3", version_3),
-            mock.patch.object(run, "run_v2", lambda code, work: work),
+            mock.patch.object(run, "run_v2", version_2),
             mock.patch.object(run, "say"),
             mock.patch.object(run, "public", side_effect=AssertionError),
             mock.patch.object(run, "check", side_effect=AssertionError),
@@ -351,7 +394,7 @@ class WhatTheModelsLeave(unittest.TestCase):
     def test_version_3_gives_its_classes(self):
         found = self.version_3(record()["outputs"])
         self.assertEqual(found, Path("/w/ATES/ATES_classification.tif"))
-        self.assertEqual(run.FLOW, {"release_cells": 8000, "chunks": 160})
+        self.assertEqual(run.FLOW, COUNTS)
 
     def test_version_3_goes_on_when_one_runout_breaks_and_we_do_not(self):
         runout = record()["outputs"]["runout"]
@@ -393,18 +436,174 @@ class WhatTheModelsLeave(unittest.TestCase):
     SAID = (
         "DEM and Release Layer ok!\nForest Layer ok!\nThere are 9 Bytes of Memory avaiable"
         " and 9 Bytes needed per process. \nMax. Nr. of Processes = 900\n"
-        "16 Processes started.\n\rCalculating Startcell: 1 of 9\rCalculation finished\n...\n"
+        "Number of release pixels:  9\n16 Processes started.\n\rCalculating Startcell: 1 of 9\rCalculation finished\n...\n"
     )
 
+    def counts_2(self, said):
+        counts = trial.counts_v2(said, 4)
+        trial.fault_v2(said, counts)
+        return counts
+
     def test_the_flow_of_version_2_ends_as_if_all_was_well(self):
-        self.assertEqual(trial.parts_v2(self.SAID, 4), {"parts": 16, "parts_expected": 16})
-        left_out = trial.parts_v2(self.SAID.replace("16 Pro", "15 Pro"), 4)
-        self.assertEqual(left_out, {"parts": 15, "parts_expected": 16})
+        whole = {"release_cells": 9, "parts": 16, "parts_expected": 16}
+        self.assertEqual(self.counts_2(self.SAID), whole)
+        left_out = self.counts_2(self.SAID.replace("16 Pro", "15 Pro"))
+        self.assertEqual(left_out, {**whole, "parts": 15})
         little = self.SAID.replace("= 900", "= 3").replace("16 Pro", "3 Pro")
-        self.assertEqual(trial.parts_v2(little, 4)["parts_expected"], 3)
-        for gone in ("Calculation finished", "Forest Layer ok!", "Processes started"):
-            with self.subTest(gone), self.assertRaisesRegex(SystemExit, "version 2.0"):
-                trial.parts_v2(self.SAID.replace(gone, ""), 4)
+        self.assertEqual(self.counts_2(little)["parts_expected"], 3)
+        gone = ("Calculation finished", "Forest Layer ok!", "Processes started", "pixels:  9")
+        for words in gone:
+            with self.subTest(words), self.assertRaisesRegex(SystemExit, "version 2.0"):
+                self.counts_2(self.SAID.replace(words, ""))
+
+    def test_version_2_without_a_start_cell(self):
+        with self.assertRaisesRegex(SystemExit, "no start cell"):
+            self.counts_2(self.SAID.replace("pixels:  9", "pixels:  0"))
+
+
+class Cells:
+    """As much of an array as run.classes needs."""
+
+    def __init__(self, *values, shape=None):
+        self.values, self.shape = values, shape or (len(values), len(values))
+
+    def __ne__(self, other):
+        return Cells(*(x != other for x in self.values), shape=self.shape)
+
+    def __and__(self, other):
+        return Cells(*(a and b for a, b in zip(self.values, other.values, strict=True)))
+
+    def any(self):
+        return any(self.values)
+
+
+class FaultsOfARun(unittest.TestCase):
+    """What stops a run, without the programs of others."""
+
+    def setUp(self):
+        run.FLOW.clear()
+        self.addCleanup(run.FLOW.clear)
+        self.enterContext(mock.patch.object(run, "say"))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def test_the_start_zones_of_another_place_go_away(self):
+        """The commit has a file of start zones. When ours are not made, the flow
+        would run with it."""
+        code = self.folder / "code"
+        (code / "PRA").mkdir(parents=True)
+        (code / "PRA" / "PRA_binary.tif").write_text("of another place")
+        with (
+            mock.patch.dict(sys.modules, numpy=mock.MagicMock(), rasterio=mock.MagicMock()),
+            mock.patch.multiple(run, elevation=mock.DEFAULT, canopy=mock.DEFAULT),
+            mock.patch.object(run, "write"),
+            mock.patch.object(run, "child") as child,
+            self.assertRaisesRegex(SystemExit, "no start zones were made"),
+        ):
+            run.run_v2(code, self.folder / "work")
+        self.assertEqual(child.call_count, 1)
+
+    def classes(self, version="v3", away=0.0, side=0, values=(1, 2, -9999), empty=-9999):
+        asked = run.FROZEN[version]
+        expected = run.grid(run.FROZEN["square"], asked["cell_m"], asked["buffer_m"])[2]
+        place = dict.fromkeys("abcdef", 0.0)
+        rasterio, transform = mock.MagicMock(), mock.MagicMock()
+        transform.from_origin.return_value = mock.Mock(**place)
+        file = rasterio.open.return_value.__enter__.return_value
+        file.read.return_value = Cells(*values, shape=(expected + side, expected))
+        file.nodata, file.transform = empty, mock.Mock(**{**place, "c": away})
+        modules = {"rasterio": rasterio, "rasterio.transform": transform}
+        with mock.patch.dict(sys.modules, modules):
+            return run.classes(version, Path("x"))
+
+    def test_a_result_on_another_grid(self):
+        for version in ("v2", "v3"):
+            self.classes(version)
+            for wrong in ({"away": 10.0}, {"away": -0.01}, {"side": 1}):
+                with self.subTest(wrong), self.assertRaisesRegex(SystemExit, "another grid"):
+                    self.classes(version, **wrong)
+
+    def test_a_result_with_no_class_at_all(self):
+        for values, empty in (((-9999, -9999), -9999), ((0, 0), 0), ((0, -9999), 0)):
+            with self.subTest(values), self.assertRaisesRegex(SystemExit, "no class"):
+                self.classes(values=values, empty=empty)
+
+    def test_the_counts_of_version_3_in_the_tile(self):
+        with mock.patch.object(run, "classes") as classes:
+            for few in ({}, {**COUNTS, "least_release_cells": 199}):
+                run.FLOW.clear()
+                run.FLOW.update(few)
+                with self.subTest(few), self.assertRaisesRegex(SystemExit, "too few"):
+                    run.counts_of_tile("v3", Path("x"))
+            run.FLOW.update(COUNTS)
+            self.assertEqual(run.counts_of_tile("v3", Path("x")), {})
+            run.FLOW.clear()
+            self.assertEqual(run.counts_of_tile("v2", Path("x")), {})
+            self.assertEqual(classes.call_count, 4)
+
+    def test_each_version_looks_at_its_counts(self):
+        """Without start cells, both stop also when all else went well."""
+        done = mock.Mock(stdout=WhatTheModelsLeave.SAID.replace("pixels:  9", "pixels:  0"))
+        done.stderr = ""
+        code = self.folder / "code"
+        (code / "PRA").mkdir(parents=True)
+
+        def child(text, *_):
+            if text == run.ZONES_V2:
+                (self.folder / "w2" / "model" / "PRA" / "PRA_binary.tif").touch()
+            return done
+
+        settings = run.FROZEN["v3"]["settings"].split()[0]
+        (code / settings).parent.mkdir(parents=True)
+        (code / settings).touch()
+        with (
+            mock.patch.dict(sys.modules, numpy=mock.MagicMock(), rasterio=mock.MagicMock()),
+            mock.patch.multiple(run, elevation=mock.DEFAULT, canopy=mock.DEFAULT),
+            mock.patch.multiple(run, write=mock.DEFAULT, settings_v3=mock.DEFAULT),
+            mock.patch.object(run, "child", child),
+        ):
+            with self.assertRaisesRegex(SystemExit, "version 2.0: no start cell"):
+                run.run_v2(code, self.folder / "w2")
+            self.assertEqual(run.FLOW["release_cells"], 0)
+            run.FLOW.update({**COUNTS, "release_cells": 0})
+            with self.assertRaisesRegex(SystemExit, "version 3.0: no start cell"):
+                run.run_v3(code, self.folder / "w3")
+
+    def test_the_counts_stay_when_a_program_breaks_after_its_flow(self):
+        said = "Number of release cells: 900\\nCores/Processes/Chunks: 4/4/18"
+        with self.assertRaises(SystemExit):
+            run.child(f"import sys; print('{said}'); sys.exit(3)", self.folder)
+        self.assertEqual(run.FLOW["release_cells"], 900)
+
+        def breaks(code, work):
+            run.FLOW.update(COUNTS)
+            raise SystemExit("exit code 1")
+
+        result = self.folder / "r.json"
+        with (
+            mock.patch.multiple(run, run_v2=breaks, run_v3=breaks),
+            mock.patch.object(run, "Memory") as memory,
+        ):
+            memory.return_value.peak_mib = 9.0
+            run.both(self.folder, self.folder / "w", 2, result, lambda *_: {})
+        for one in json.loads(result.read_text())["versions"].values():
+            self.assertEqual({**one, **COUNTS}, one)
+            self.assertIs(one["finished"], False)
+
+    def test_the_public_map_of_the_hill_must_be_read(self):
+        good = {"cells": 9, "public_unreadable": 0}
+        with mock.patch.object(run, "counts_of_tile") as counts:
+            for found in ({**good, "cells": 0}, {**good, "public_unreadable": 1}):
+                with (
+                    self.subTest(found),
+                    mock.patch.object(run, "check", return_value=found),
+                    self.assertRaisesRegex(SystemExit, "made-up public map"),
+                ):
+                    run.counts_of_hill("v2", Path("x"))
+            with mock.patch.object(run, "check", return_value=good):
+                self.assertEqual(run.counts_of_hill("v2", Path("x")), {})
+            self.assertEqual(counts.call_count, 3)
 
 
 class OneVersionBreaks(unittest.TestCase):
@@ -412,7 +611,7 @@ class OneVersionBreaks(unittest.TestCase):
         """main() with one version that breaks: exit code, result and what it says."""
 
         def works(code, work):
-            run.FLOW.update(release_cells=8000, chunks=160)
+            run.FLOW.update(COUNTS)
             return work
 
         def breaks(code, work):
@@ -464,6 +663,7 @@ class OneVersionBreaks(unittest.TestCase):
 
         class Memory:
             peak_mib = 1500.0
+            is_whole = True
             over = mock.Mock()
             join = mock.Mock()
 
@@ -477,7 +677,7 @@ class OneVersionBreaks(unittest.TestCase):
             result, counts = Path(folder, "r.json"), Path(folder, "c.json")
 
             def version(code, work):
-                run.FLOW.update(release_cells=8000, chunks=160)
+                run.FLOW.update(COUNTS)
                 seen.append(json.loads(result.read_text()))
                 return work
 
@@ -512,8 +712,60 @@ class OneVersionBreaks(unittest.TestCase):
             run.measured(lambda code, work: work, Path("a"), Path(folder, "w"), {}, seen.append)
         self.assertEqual(seen, [{"more_than_minutes": 0}])
 
+    def test_a_memory_that_nobody_measured_is_no_pass(self):
+        """A dead thread, a thread that died in the middle, and a peak of 0."""
+
+        def psutil(rss, children=lambda **_: []):
+            found = mock.Mock(Error=OSError)
+            found.Process.return_value.children.side_effect = children
+            found.Process.return_value.memory_info.return_value.rss = rss
+            return found
+
+        def dies(**_):
+            raise RuntimeError("x")
+
+        def works(code, work):
+            run.FLOW.update(COUNTS)
+            return work
+
+        self.addCleanup(run.FLOW.clear)
+        for name, fake, is_good in (
+            ("good", psutil(2**20), True),
+            ("dead", None, False),
+            ("dies", psutil(2**20, dies), False),
+            ("zero", psutil(0), False),
+        ):
+            with (
+                self.subTest(name),
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.dict(sys.modules, psutil=fake),
+                mock.patch.multiple(run, run_v2=works, run_v3=works, say=mock.DEFAULT),
+                mock.patch.object(run, "EVENTS", Path("/no/such/file")),
+                mock.patch.object(run.threading, "excepthook"),
+            ):
+                found, finished = run.both(Path(folder), Path(folder, "w"), 2, None, lambda *_: {})
+                self.assertIs(finished, is_good)
+                self.assertIs(found["v2"]["finished"], is_good)
+
+    def test_the_memory_has_all_processes_of_a_pool(self):
+        """The child, and the four that it starts, at the same time."""
+        psutil = mock.Mock(Error=OSError)
+        me = psutil.Process.return_value
+        me.memory_info.return_value.rss = 2**20
+        one = mock.Mock()
+        one.memory_info.return_value.rss = 100 * 2**20
+        me.children.side_effect = lambda recursive=False: [one] * (5 if recursive else 1)
+        memory = run.Memory()
+        memory.over.set()
+        with (
+            mock.patch.dict(sys.modules, psutil=psutil),
+            mock.patch.object(run, "EVENTS", Path("/no/such/file")),
+        ):
+            memory.run()
+        self.assertEqual(memory.peak_mib, 501.0)
+
     def test_the_memory_thread_tells_each_minute(self):
-        times = iter([0, 30, 61, 90, 130, 131])
+        times = iter([0, 30, 61, 90, 130, 131, 132])
         told, psutil = [], mock.Mock()
         psutil.Process.return_value.children.return_value = []
         psutil.Process.return_value.memory_info.return_value.rss = 2**20
@@ -559,7 +811,6 @@ class MadeUpHill(unittest.TestCase):
 
         def both(code, work, stage, result, then):
             self.assertTrue(run.NOW["made_up"])
-            self.assertIsNone(result)
             seen.append(copy.deepcopy(run.FROZEN))
             raise RuntimeError
 
@@ -583,6 +834,29 @@ class MadeUpHill(unittest.TestCase):
                 for finished, code in ((True, 0), (False, 1)):
                     hill.return_value = finished
                     self.assertEqual(run.quick_check(Path("a"), Path("b")), code)
+
+    def test_a_check_that_is_cut_leaves_a_file(self):
+        """In the hill, and before it. A person then sees where it ended."""
+        seen = []
+        with tempfile.TemporaryDirectory() as folder:
+            result, counts = Path(folder, "r.json"), Path(folder, "c.json")
+            read = lambda *_: seen.append(json.loads(result.read_text())) or Path(folder)
+            with (
+                mock.patch.multiple(run, say=mock.DEFAULT, Memory=mock.DEFAULT) as fakes,
+                mock.patch.multiple(run, sources=read, run_v2=read, run_v3=read),
+                mock.patch.object(run, "counts_of_hill", return_value={}),
+            ):
+                fakes["Memory"].return_value.peak_mib = 9.0
+                self.assertEqual(run.quick_check(Path(folder), Path(folder, "w"), result), 0)
+            # Also after a check that has passed, the file is no pass of the tile.
+            for found in (*seen, json.loads(result.read_text())):
+                self.assertIs(found["finished"], False)
+                self.assertIs(found["made_up_hill"], True)
+                self.assertNotIn("pass", found)
+            self.assertEqual([len(x["versions"]) for x in seen], [0, 1, 2])
+            words = [sys.executable, str(TOOL / "report.py"), str(result), str(counts)]
+            said = subprocess.run(words, capture_output=True, text=True, check=True).stdout
+            self.assertIn("in the quick check", said)
 
 
 class Report(unittest.TestCase):

@@ -54,10 +54,13 @@ Stage 3 needs `stage_2_run`: the number of a run of stage 2 that a person has
 read. That run must have passed, with the same files. A run that breaks, or that
 reaches a limit, is no pass and no fail.
 
-**The quick check** takes some minutes. It looks if each source answers. Then both
-versions run from start to end on a made-up hill (`made_up.py`), with their own
+**The quick check** takes some minutes. It looks if the two elevation sources
+and the public map answer. It does not ask the service of the tree canopy: when that one
+fails, it shows in the tile. Then both versions run from start to end on a made-up hill (`made_up.py`), with their own
 settings and the same way to compare as the full square, but with a made-up public
 map. So a fault of a program shows before the long part.
+When this check breaks or is cut, the file with the counts stays. It has the mark
+`made_up_hill` and says "not finished", also when the check itself went well.
 
 When one version breaks, the other one still runs. The minutes and the memory of both
 stay in the result, which says that it is not finished. That is no pass and no fail.
@@ -69,15 +72,41 @@ Some faults of the two programs are silent. The check looks for them:
   classes from the other one. We take this as a fault.
 - The flow of v2.0 ends as if all was well when it has no result, and goes on with no
   forest when it cannot read it. We take both as a fault.
+- A run without a start cell ends as if all was well, with a map that is too easy. Each
+  version must have more than 0 (`release_cells`), also on the hill.
+- A memory that nobody measured to the end, or a peak of 0, is a fault.
 - The flow of v2.0 can leave out the start zones at the east edge. Then `parts` is less
   than `parts_expected` in the result.
 
+### The cores
+
+The flow of version 2.0 starts one process for each core by itself: 4, with up to 16
+parts of the start cells (v2.0 `main.py` 547-552). AvaFrame takes only half of the cores
+that it sees (`CPUPercent = 50`, `cfgUtils.py` 919-928), so version 3.0 had 2 processes.
+`run.py` tells it 8 cores, for this one program only, and it starts 4. No setting of the
+model changes, and neither does the result:
+
+- The start cells are cut by the number of chunks alone (AvaFrame `flowCore.py`,
+  `split_release`). That number is the start cells divided by 50, and at least the
+  number of processes (787-802). So from 200 start cells on, 2 and 4 processes give the
+  same chunks.
+- Each start cell begins with its own empty list of cells (501-510), and knows nothing
+  of another one.
+- `pool.map` gives the chunks back in their order, and they are merged in that order.
+
+The check stops when the log does not say 4 processes, or when the trial has a flow tile
+with less than 200 start cells. For the full square, `least_release_cells` shows it.
+More processes need more memory. The measured peak is the sum of all processes, so it has
+the four too, and the limits stay.
+
 ### The minutes of the full square
 
-Stage 2 gives two estimates (`trial.py`), and `new_estimate_decides` says which one
-counts. They tell if stage 3 can end in time. They say nothing about the terrain. The
-limits did not change. The new estimate was written after version 3.0 had needed about
-19 minutes for the tile, and **before anybody knew the minutes of version 2.0**.
+Stage 2 gives two estimates (`trial.py`). They tell if stage 3 can end in time, and say
+nothing about the terrain. **The new one alone decides.** The old one is only shown: the
+frozen programs disprove it in both directions, too high for version 3.0 and too low
+for the classes of version 2.0. The limits did not change. The new estimate was written
+after version 3.0 had needed about 19 minutes for the tile. That it decides alone was
+fixed **before anybody knew any minutes of version 2.0**.
 
 - **Old:** version 3.0 cuts the full square into 9 flow tiles that overlap, so all their
   cells are 13.4 times those of the trial. For version 2.0, the area is 5.4 times as large.
@@ -102,8 +131,8 @@ part for version 2.0.
 With this, version 3.0 counts about 7 to 8 times its minutes on the tile, plus 16. With more
 than 25,000 start cells in the trial it is more, up to 14 times: the trial has 500 chunks
 at most, and the code does not tell how much of the time the merging takes. Version 2.0
-counts 9.9 times, and its classes 54 times. Without `classes_minutes` there is no new
-estimate, and the old one counts.
+counts 9.9 times, and its classes 54 times. Without `classes_minutes` the
+stage is not finished.
 
 When the time limit ends a version, the result says "not finished, more than N minutes".
 That is no pass.
@@ -120,3 +149,17 @@ That is no pass.
 - His map is on the grid of web maps. We read the pixel at the center of a cell.
 
 A result below 95% is a fail. The settings do not change to reach the bar.
+
+## Before a use without the public map
+
+In the check, the public map would show these two. Without it, nobody would see them, and
+both can make a map too easy. So each one must be solved first:
+
+- **Missing parts.** The flow of version 2.0 can end with fewer parts of the start zones
+  than expected, such as 13 of 16. Today this is a count for the reader (`parts`). It must
+  become a fault.
+- **Patches with the numbers 256, 512 and so on.** The classes of version 2.0 number the
+  patches of the map, and the numbers go to `fillnodata` of rasterio 1.4.3 as a mask
+  (v2.0 `AutoATES_classifier.py` 324-341). That mask has 8 bits, so each 256th number
+  becomes 0. The patch then counts as a hole and gets the class of the ground around it.
+  Read in the code, not tried.

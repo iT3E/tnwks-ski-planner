@@ -21,6 +21,8 @@ FLOW_OVERLAP_CELLS = 6000 // 30
 CHUNK_CELLS = 50
 MOST_CHUNKS = 500
 PROCESSES = 4
+# From here on, the chunks of a flow tile are the same with 2 and with 4 processes.
+SAME_CHUNKS_FROM = CHUNK_CELLS * PROCESSES
 KEPT_BYTES = 13 * 4  # for each cell of a chunk
 # The arrays that one process works on, for each cell. Our own number, on the
 # high side: version 2.0 itself counts with 10 arrays for one process.
@@ -81,10 +83,28 @@ def chunks(release_cells: float) -> int:
 
 
 def flow_counts(said: str) -> dict:
-    """Two numbers from the log of the flow of version 3.0, and nothing else."""
+    """The counts in the log of the flow of version 3.0, and nothing else. It has one
+    line of each kind for each flow tile and scenario."""
     cells = [int(x) for x in re.findall(r"Number of release cells: (\d+)", said)]
-    parts = [int(x) for x in re.findall(r"Cores/Processes/Chunks: \d+/\d+/(\d+)", said)]
-    return {"release_cells": max(cells), "chunks": max(parts)} if cells and parts else {}
+    used = re.findall(r"Cores/Processes/Chunks: \d+/(\d+)/(\d+)", said)
+    if not cells or not used:
+        return {}
+    return {
+        "release_cells": max(cells),
+        "least_release_cells": min(cells),
+        "chunks": max(int(x) for _, x in used),
+        "processes": min(int(x) for x, _ in used),
+    }
+
+
+def fault_v3(counts: dict, cores: int) -> None:
+    """Version 3.0 without a start cell, or with less than all cores."""
+    if "release_cells" not in counts:
+        raise SystemExit("version 3.0: its log has no counts of the flow")
+    if counts["release_cells"] < 1:
+        raise SystemExit("version 3.0: no start cell")
+    if counts["processes"] != cores:
+        raise SystemExit("version 3.0: the flow did not use all cores")
 
 
 def old_minutes(trial: dict, sides: dict) -> float:
@@ -101,12 +121,11 @@ def more_work(small: int, large: int) -> float:
     return 1 + DENSER * (large**2 / small**2 - 1)
 
 
-def new_minutes(trial: dict, sides: dict) -> float | None:
-    """The estimate from what the code does. docs/terrain-model.md has the lines.
-    None without the minutes of the classes of version 2.0."""
+def new_minutes(trial: dict, sides: dict) -> float:
+    """The estimate from what the code does. docs/terrain-model.md has the lines."""
     v2, v3 = trial["v2"], trial["v3"]
     if "classes_minutes" not in v2:
-        return None
+        raise SystemExit("version 2.0: the minutes of its classes are missing")
     # Version 2.0 compares the whole grid once for each patch of its map. All else
     # grows with the cells or the start cells.
     small, large = sides["v2"]
@@ -128,14 +147,13 @@ def full_square(trial: dict, sides: dict) -> dict:
     """Minutes and memory of the full square, from the trial.
 
     sides has the cells of one side, as (tile, full), for each version. The new
-    estimate decides, and the old one if the new one has no numbers. A missing
-    number of the memory is a fault."""
+    estimate decides. The old one is only shown. A missing number is a fault."""
     old, new = old_minutes(trial, sides), new_minutes(trial, sides)
-    minutes = {"minutes_old_estimate": math.ceil(old)}
-    if new is not None:
-        minutes["minutes_new_estimate"] = math.ceil(new)
-    minutes["new_estimate_decides"] = new is not None
-    minutes["minutes"] = math.ceil(old if new is None else new)
+    minutes = {
+        "minutes_old_estimate": math.ceil(old),
+        "minutes_new_estimate": math.ceil(new),
+        "minutes": math.ceil(new),
+    }
     small, large = sides["v2"]
     memory = {
         "v2": trial["v2"]["peak_memory_mib"]
@@ -204,23 +222,32 @@ def raster_v3(record: dict) -> str:
     return outputs["ates_raster"]
 
 
-def parts_v2(said: str, processes: int) -> dict:
-    """The parts of the start zones in the flow of version 2.0: made and expected.
-
-    The program only prints a fault, and ends as if all was well. Without a forest
-    that it can read, it goes on with no forest. Both are a fault here.
+def counts_v2(said: str, processes: int) -> dict:
+    """The start cells of version 2.0, and the parts of them: made and expected.
 
     With fewer parts than expected, it has left out the start zones at the east
     edge. That is how the program is, so it is a count for the reader."""
+    cells = re.search(r"Number of release pixels: +(\d+)", said)
+    made = re.search(r"(\d+) Processes started", said)
+    most = re.search(r"Max\. Nr\. of Processes = (\d+)", said)
+    found = {"release_cells": int(cells[1])} if cells else {}
+    if made and most:
+        found |= {"parts": int(made[1]), "parts_expected": min(4 * processes, int(most[1]))}
+    return found
+
+
+def fault_v2(said: str, counts: dict) -> None:
+    """The program only prints a fault, and ends as if all was well. Without a forest
+    that it can read, it goes on with no forest. Both are a fault here, and so is a
+    run without a start cell."""
     if "Calculation finished" not in said:
         raise SystemExit("version 2.0: the flow ended with no result")
     if "Forest Layer ok!" not in said:
         raise SystemExit("version 2.0: the flow did not read the forest")
-    made = re.search(r"(\d+) Processes started", said)
-    most = re.search(r"Max\. Nr\. of Processes = (\d+)", said)
-    if not made or not most:
-        raise SystemExit("version 2.0: the flow does not say its parts")
-    return {"parts": int(made[1]), "parts_expected": min(4 * processes, int(most[1]))}
+    if "parts" not in counts or "release_cells" not in counts:
+        raise SystemExit("version 2.0: the flow does not say its parts and start cells")
+    if counts["release_cells"] < 1:
+        raise SystemExit("version 2.0: no start cell")
 
 
 def fault(said: str) -> str:

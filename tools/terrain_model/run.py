@@ -90,8 +90,14 @@ given = json.loads(sys.argv[1])
 model.SZ = given.pop("SZ")
 model.AutoATES(**given)
 """
+# AvaFrame takes half of the cores that this function names (CPUPercent = 50). With
+# twice the number it starts one process for each core of the job. From 200 start
+# cells on, the chunks and so the result are the same (docs/terrain-model.md).
 RUN_V3 = (
     CORES_SET
+    + f"""
+multiprocessing.cpu_count = lambda: {2 * CORES}
+"""
     + """
 sys.path.insert(0, os.getcwd())
 from autoates.comAutoATES.comAutoATES import load_config, runAutoATES
@@ -182,10 +188,11 @@ def child(code: str, folder: Path, *words: str) -> subprocess.CompletedProcess:
         text=True,
         check=False,
     )
+    # Before the fault, so that the counts of a flow stay when a later part breaks.
+    FLOW.update(trial.flow_counts(done.stderr + done.stdout))
     if done.returncode:
         where = [trial.step_v3(done.stderr), trial.fault(done.stderr)]
         raise SystemExit("\n".join([f"exit code {done.returncode}", *filter(None, where)]))
-    FLOW.update(trial.flow_counts(done.stderr + done.stdout))
     return done
 
 
@@ -313,7 +320,8 @@ def run_v2(code: Path, work: Path) -> Path:
     words = [str(x) for x in (f["alpha"], f["exponent"], flow, dem, zones)]
     words += [f"forest={forest}", f"flux={f['flux']}", f"max_z={f['max_z']}"]
     done = child(FLOW_V2, model / "FlowPy_detrainment", *words)
-    FLOW.update(trial.parts_v2(done.stdout, CORES))
+    FLOW.update(trial.counts_v2(done.stdout, CORES))
+    trial.fault_v2(done.stdout, FLOW)
     with rasterio.open(one(flow, "res_*/cell_counts.tif")) as file:
         counts = np.minimum(file.read(1), MOST_COUNTED).astype("int16")
     with rasterio.open(one(flow, "res_*/FP_travel_angle.tif")) as file:
@@ -347,6 +355,7 @@ def run_v3(code: Path, work: Path) -> Path:
     text = (code / asked["settings"].split()[0]).read_text()
     step("version 3.0: all steps")
     done = child(RUN_V3, code, settings_v3(text, work, dem, percent))
+    trial.fault_v3(FLOW, CORES)
     step("version 3.0: its record of the run")
     try:
         return Path(trial.raster_v3(json.loads(one(work, "run_*_manifest.json").read_text())))
@@ -451,6 +460,7 @@ class Memory(threading.Thread):
     def __init__(self, each_minute=lambda minutes: None):
         super().__init__(daemon=True)
         self.peak_mib = 0.0
+        self.is_whole = False  # it measured from the start to the end
         self.each_minute = each_minute
         self.over = threading.Event()
 
@@ -458,8 +468,9 @@ class Memory(threading.Thread):
         import psutil
 
         me = psutil.Process()
-        started, told = time.monotonic(), 0
-        while not self.over.wait(1):
+        started, told, is_over = time.monotonic(), 0, False
+        while not is_over:
+            is_over = self.over.wait(1)
             minutes = int((time.monotonic() - started) / 60)
             if minutes > told:
                 told = minutes
@@ -474,6 +485,7 @@ class Memory(threading.Thread):
             if EVENTS.exists() and killed(EVENTS.read_text()):
                 say("The kernel ended a process for memory. No pass and no fail.")
                 os._exit(3)
+        self.is_whole = True
 
 
 def measured(run, code: Path, work: Path, needed: dict, save) -> Path:
@@ -489,12 +501,15 @@ def measured(run, code: Path, work: Path, needed: dict, save) -> Path:
     memory.start()
     started = time.monotonic()
     try:
-        return run(code, work)
+        raster = run(code, work)
     finally:
         memory.over.set()
         memory.join()  # it must not save after this
         needed["minutes"] = round((time.monotonic() - started) / 60, 1)
         needed["peak_memory_mib"] = round(memory.peak_mib)
+    if not memory.is_whole or needed["peak_memory_mib"] <= 0:
+        raise SystemExit("the memory was not measured to the end")
+    return raster
 
 
 def keep(path: Path | None, result: dict) -> None:
@@ -512,6 +527,12 @@ def words_of(error: BaseException) -> str:
     return trial.fault("".join(traceback.format_exception(error)))
 
 
+def not_finished(stage: int, versions: dict) -> dict:
+    """A result that is no pass and no fail."""
+    where = {"made_up_hill": True} if NOW["made_up"] else {}
+    return {"stage": stage, **where, "finished": False, "versions": versions}
+
+
 def both(code: Path, work: Path, stage: int, result: Path | None, then) -> tuple[dict, bool]:
     """Both versions, and if both came to the end. then gets the raster of each and
     gives back its counts. What is there is printed and kept after each version: a
@@ -521,8 +542,7 @@ def both(code: Path, work: Path, stage: int, result: Path | None, then) -> tuple
         one = found[version] = {"finished": False}
 
         def save(now: dict, version=version) -> None:
-            versions = {**found, version: now}
-            keep(result, {"stage": stage, "finished": False, "versions": versions})
+            keep(result, not_finished(stage, {**found, version: now}))
 
         FLOW.clear()
         NOW["step"] = "start"
@@ -533,6 +553,7 @@ def both(code: Path, work: Path, stage: int, result: Path | None, then) -> tuple
             one.update(then(version, raster))
             one["finished"] = True
         except (Exception, SystemExit) as error:  # noqa: BLE001  the other one still runs
+            one.update(FLOW)
             say(f"{version} BROKE. Step: {NOW['step']}\n{words_of(error)}")
         say(f"{version}: {json.dumps(one)}")
         save(one)
@@ -542,8 +563,9 @@ def both(code: Path, work: Path, stage: int, result: Path | None, then) -> tuple
 def counts_of_tile(version: str, raster: Path) -> dict:
     """No comparison, and nothing of the classes. Only that they are there."""
     classes(version, raster)
-    if version == "v3" and "release_cells" not in FLOW:
-        raise SystemExit("version 3.0: its log has no counts of the flow")
+    few = FLOW.get("least_release_cells", 0) < trial.SAME_CHUNKS_FROM
+    if version == "v3" and few and not NOW["made_up"]:
+        raise SystemExit("version 3.0: too few start cells for the same chunks")
     return {}
 
 
@@ -556,7 +578,7 @@ def small_tile(code: Path, work: Path, result: Path | None = None) -> dict:
     finally:
         FROZEN["square"] = full
     if not finished:
-        return {"stage": 2, "finished": False, "versions": found}
+        return not_finished(2, found)
     sides = {
         version: tuple(
             grid(square, FROZEN[version]["cell_m"], FROZEN[version]["buffer_m"])[2]
@@ -570,7 +592,7 @@ def small_tile(code: Path, work: Path, result: Path | None = None) -> dict:
 def full_square(code: Path, work: Path, result: Path | None) -> dict:
     found, finished = both(code, work, 3, result, check)
     if not finished:
-        return {"stage": 3, "finished": False, "versions": found}
+        return not_finished(3, found)
     peak = max(x["peak_memory_mib"] for x in found.values())
     return {"stage": 3, **compare.verdict(found, peak, FROZEN["pass"]["memory_limit_mib"])}
 
@@ -620,27 +642,29 @@ def counts_of_hill(version: str, raster: Path) -> dict:
     return {}
 
 
-def made_up_hill(code: Path, work: Path) -> bool:
-    """Both versions from start to end, with their own settings."""
+def made_up_hill(code: Path, work: Path, result: Path | None = None) -> bool:
+    """Both versions from start to end, with their own settings. The file that it
+    leaves always says "not finished": the hill is no trial of the tile."""
     kept = copy.deepcopy(FROZEN)
     FROZEN["square"] = made_up.square(FROZEN["square"])
     for version in ("v2", "v3"):
         FROZEN[version] = {**FROZEN[version], "buffer_m": made_up.BUFFER_M}
     NOW["made_up"] = True
     try:
-        return both(code, work, 2, None, counts_of_hill)[1]
+        return both(code, work, 2, result, counts_of_hill)[1]
     finally:
         NOW["made_up"] = False
         FROZEN.update(kept)
 
 
-def quick_check(code: Path, work: Path) -> int:
+def quick_check(code: Path, work: Path, result: Path | None = None) -> int:
+    keep(result, {**not_finished(2, {}), "made_up_hill": True})
     try:
         sources()
     except (Exception, SystemExit) as error:  # noqa: BLE001  the log is public
         say(f"BROKE. Step: {NOW['step']}\n{words_of(error)}")
         return 1
-    finished = made_up_hill(code, work)
+    finished = made_up_hill(code, work, result)
     say("The quick check has passed." if finished else "The quick check has failed.")
     return 0 if finished else 1
 
@@ -654,7 +678,7 @@ def main() -> int:
     given = parser.parse_args()
     code, work = given.code.resolve(), given.work.resolve()
     if given.stage == "check":
-        return quick_check(code, work)
+        return quick_check(code, work, given.result)
     if given.stage == "tile":
         found = small_tile(code, work, given.result)
     else:

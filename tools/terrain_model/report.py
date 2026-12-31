@@ -18,8 +18,8 @@ NAMES = {
     *("limit_memory_mib", "may_miss_memory_bar", "cells", "equal", "ours_easier"),
     *("ours_harder", "public_unreadable", "share_equal", "no_value_of_ours"),
     *("public_tiles_missing", "parts", "parts_expected", "more_than_minutes"),
+    *("made_up_hill", "processes", "least_release_cells"),
     *("classes_minutes", "minutes_old_estimate", "minutes_new_estimate"),
-    "new_estimate_decides",
 }
 
 
@@ -50,6 +50,8 @@ def main() -> int:
     target.write_text(json.dumps(result, indent=1) + "\n")
     if not result.get("finished"):
         print("**The run did not finish.** This is no pass and no fail.\n")
+        if result.get("made_up_hill"):
+            print("It ended in the quick check, before the tile.\n")
         for version, one in result.get("versions", {}).items():
             if "more_than_minutes" in one:
                 print(f"{version}: not finished, more than {one['more_than_minutes']} minutes.\n")
