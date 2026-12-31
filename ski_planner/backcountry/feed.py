@@ -334,6 +334,22 @@ def is_answer(item: Mapping, now: datetime) -> bool:
     )
 
 
+def is_calm(item: Mapping, seen_at: object, now: datetime) -> bool:
+    """A forecast that came out after a High was last seen, and that has no High:
+    each band and the map have a level below it. The map and the bands may differ,
+    so this can give no level. It only says that the old High is over. A band with
+    no rating, or one that nobody can read, could still hold it."""
+    try:
+        levels = [item["ratings"][band]["danger"] for band in BANDS]
+        if item["map_danger"] is not None:
+            levels.append(item["map_danger"])
+        is_low = all(x is not None and NO_RATING < x < HIGH for x in levels)
+        issued = time_of(item["issued"])
+        return is_low and time_of(seen_at) < issued <= now < time_of(item["expires"])
+    except BAD_ITEM:
+        return False
+
+
 def is_newer(item: Mapping, old: Mapping) -> bool:
     """Issued at the same time as the old one, or later."""
     return time_of(item["issued"]) >= time_of(old["issued"])

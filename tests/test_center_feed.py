@@ -536,6 +536,42 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         fake = Fake(layer(p=3, q=1), product(1, 1, 1, 1), LOW_Q)
         self.assertEqual(len(update(fake, old, PQ, self.LATER)["held"]), 1)
 
+    # J2
+    def test_a_newer_forecast_with_no_high_ends_the_old_high(self):
+        """The map says 3 and the new forecast 2. They differ, so the place has no
+        level. But both are below High, and the forecast came out after the High."""
+        high = Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
+        silent = Fake(layer(p=4, q=1), SourceError("timeout"), LOW_Q)
+        after = {"published_time": (NOW + HOUR).isoformat()}
+        for first, part in ((high, "held"), (silent, "possible_high")):
+            old = update(first, None, PQ, NOW)
+
+            def then(on_map, *bands, now=self.LATER, old=old, **times):
+                answer = product(1, *bands, **{**after, **times})
+                return update(Fake(layer(p=on_map, q=1), answer, LOW_Q), old, PQ, now)
+
+            copy = then(3, 2, 2, 2)
+            self.assertEqual((copy["held"], copy["possible_high"]), ([], []), part)
+            self.assert_no_level_and_no_stop(copy, part)
+            for name, copy in {
+                "a band is empty": then(3, 2, 2, None),
+                "a band has no rating": then(3, 2, 2, 0),
+                "nobody can read a band": then(3, 2, 2, "2"),
+                "the map is High": then(4, 2, 2, 2),
+                "it came out before": then(3, 2, 2, 2, published_time=(NOW - HOUR).isoformat()),
+                "it came out at that time": then(3, 2, 2, 2, published_time=NOW.isoformat()),
+                "it is over": then(3, 2, 2, 2, expires_time=self.LATER.isoformat()),
+                "it is not out": then(3, 2, 2, 2, published_time=(NOW + 4 * HOUR).isoformat()),
+            }.items():
+                self.assert_stops(copy, (part, name))
+            # A High in the new forecast shows as its own line.
+            item = self.item(then(3, 2, 2, 4))
+            self.assertEqual((item["line"]["published"]["word"], item["rank"]), ("High", None))
+            # Seen again after that forecast came out: it stays.
+            again = update(first, old, PQ, NOW + 3 * HOUR)
+            copy = then(3, 2, 2, 2, old=again, now=NOW + 6 * HOUR)
+            self.assert_stops(copy, part, NOW + 6 * HOUR)
+
     # F3
     def test_a_level_of_the_map_that_is_not_a_whole_number(self):
         for number in ("4", 4.0, "5", "High", "4 - High", [4]):
@@ -1057,7 +1093,9 @@ class NoAnswerLosesAHigh(unittest.TestCase):
 class RandomAnswers(unittest.TestCase):
     """Good, late, failed, odd and renamed answers in any order. Beside the code, a
     list of each High that an answer has shown is kept here. A High leaves this
-    list only by its end time, or by a good answer for its zone that is not older.
+    list only by its end time, or by a good answer for its zone that is not older,
+    or when a forecast came out after the High was last seen and the map and all of
+    its bands are below High.
     While it is there, the page has no rank, or the place has a line with it. Each
     page is made for the next ski day and for the one after it."""
 
@@ -1182,7 +1220,7 @@ class RandomAnswers(unittest.TestCase):
             if map_kind == "renamed" and n == "p":
                 good.pop(n, None)
                 if level >= 4:
-                    seen[n].append({"from": "new name"})
+                    seen[n].append({"from": "new name", "at": now})
                 else:
                     seen[n] = [x for x in seen[n] if x["from"] != "new name"]
                 continue
@@ -1198,14 +1236,16 @@ class RandomAnswers(unittest.TestCase):
                 if level >= 4:
                     # The old answer has a High too, and the map can already have
                     # the one of the next forecast. They look the same.
-                    seen[n].append({"from": "map", "until": item["ends"]})
+                    seen[n].append({"from": "map", "at": now, "until": item["ends"]})
             elif level >= 4:
-                seen[n].append({"from": "map"})
+                seen[n].append({"from": "map", "at": now})
+            elif is_read and is_now and max(bands) < 4:
+                seen[n] = [x for x in seen[n] if x["at"] >= item["issued"]]
             if is_read and max(bands) >= 4:
-                seen[n].append({"from": "bands", **item})
+                seen[n].append({"from": "bands", "at": now, **item})
             if answers[n][1] or (map_kind == "odd" and n == "p" and max(bands) >= 4):
                 is_answer = kind[n] not in ("timeout", "not_json", "shape")
-                seen[n] += [{"from": "unreadable"}] if is_answer else []
+                seen[n] += [{"from": "unreadable", "at": now}] if is_answer else []
             on_map[n] = level
             # With one band that nobody can read, the other bands still count.
             if is_read or (kind[n] == "words" and not (map_kind == "odd" and n == "p")):

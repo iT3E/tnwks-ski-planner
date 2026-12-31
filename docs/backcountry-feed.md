@@ -61,6 +61,10 @@ day.
 - **An old High** goes away only at its end time, 72 hours after its issue time, or
   with an answer for its zone that is as new or newer, is not over, has each band
   and agrees with the map. It is in `held`, also when no place needs its zone.
+- **A forecast that does not agree with the map** can also end an old High, when it
+  came out after the High was last seen, is not over, and the map and all of its
+  bands have a level below High. The place still has no level. A band that is empty,
+  has no rating or can not be read keeps the High.
 - **A High that has no reading** is in `possible_high`: each zone of the map that may
   be High and has no reading with that High, and each answer that nobody can read
   and that may hold a 4, a 5, "high" or "extreme". It has no number, no times and
@@ -68,7 +72,8 @@ day.
   rules of [backcountry.md](backcountry.md), so mostly when one of the zones of
   that place was not read.
 - It goes away with a readable map that is lower, and for a zone that we want also
-  with an answer. After 72 hours it goes away in each case.
+  with an answer. Or with a newer forecast that has no High,
+  as above. After 72 hours it goes away in each case.
 - An answer that nobody can read can be read as too high. That is on purpose. When
   each High of a place is only possible in this way (`is_guess`), the page does not say
   that the center has a higher rating. It says that the newest forecast could not be

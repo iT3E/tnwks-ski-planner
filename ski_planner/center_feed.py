@@ -26,6 +26,7 @@ from ski_planner.backcountry.feed import (
     highest,
     highs_on_map,
     is_answer,
+    is_calm,
     is_complete,
     is_newer,
     may_hold_high,
@@ -73,20 +74,28 @@ def _fresh(copy: Mapping | None, now: datetime, keep: timedelta) -> list[dict]:
 
 
 def _held(
-    copy: Mapping | None, answers: Mapping[str, dict], readings: list[dict], now: datetime
+    copy: Mapping | None,
+    answers: Mapping[str, dict],
+    newest: Mapping[str, dict],
+    readings: list[dict],
+    now: datetime,
 ) -> list[dict]:
     """The old readings with a High that is not over. A High does not go away
     because nobody can read the newest forecast, or because no place needs its
     zone just now. Only its own end time removes it, or an answer for its zone
-    that is not older than it, and not the keep time."""
+    that is not older than it, or a forecast with no High that came out after we
+    last saw it (is_calm), and not the keep time."""
     found: list[dict] = []
     for part in ("readings", "held"):
         for item in (copy or {}).get(part) or ():
             if item in readings or item in found or not has_high(item, now):
                 continue
-            answer = answers.get(item.get("zone"))
-            if answer is None or not is_newer(answer, item):
-                found.append(item)
+            zone = item.get("zone")
+            if zone in answers and is_newer(answers[zone], item):
+                continue
+            if zone in newest and is_calm(newest[zone], item.get("read_at"), now):
+                continue
+            found.append(item)
     return found
 
 
@@ -121,10 +130,12 @@ def _still_possible(
     copy: Mapping | None,
     known: Mapping[str, Zone] | None,
     unanswered: Collection[str],
+    newest: Mapping[str, dict],
     now: datetime,
 ) -> list[dict]:
     """The old ones that nothing has cleared: the map could not be read, or it
-    does not have the zone, or a zone that we want has no answer yet."""
+    does not have the zone, or a zone that we want has no answer yet, and no
+    forecast without a High that came out after it."""
     found = []
     for item in (copy or {}).get("possible_high") or ():
         try:
@@ -132,6 +143,8 @@ def _still_possible(
             is_clear = zone is not None and zone.has_level and zone.name not in unanswered
             # The map can be read, so a zone with no name is not on it now.
             is_clear = is_clear or (known is not None and not item["zone"])
+            newer = newest.get(item["zone"])
+            is_clear = is_clear or (newer is not None and is_calm(newer, item["read_at"], now))
             is_new = time_of(item["read_at"]) <= now <= possible_ends(item)
             if is_new and sounds_high(item["word"]) and not is_clear:
                 found.append(item)
@@ -180,8 +193,8 @@ def update(
             "schema": SCHEMA,
             "tried_at": (copy or {}).get("tried_at"),
             "readings": readings,
-            "held": _held(copy, {}, readings, now),
-            "possible_high": _still_possible(copy, None, (), now),
+            "held": _held(copy, {}, {}, readings, now),
+            "possible_high": _still_possible(copy, None, (), {}, now),
             "zones_on_map": (copy or {}).get("zones_on_map", []) if wanted else [],
             "faults": (copy or {}).get("faults", {}) if wanted else {},
         }
@@ -223,7 +236,8 @@ def update(
             faults[name], is_read = str(error), False
         if not is_read and may_hold_high(product):
             words[name] = WORDS[HIGH]
-    answers = {x["zone"]: x for x in readings if x["zone"] not in faults and is_answer(x, now)}
+    newest = {x["zone"]: x for x in readings if x["zone"] not in faults}
+    answers = {name: x for name, x in newest.items() if is_answer(x, now)}
     # Only an answer of now can stand for the High of the map. An old forecast can
     # end before the next update, and the High of the map would end with it.
     shown = {name for name, x in answers.items() if has_high(x, now)}
@@ -250,7 +264,8 @@ def update(
     unanswered = set(wanted) - set(answers)
     # A new High takes the place of the old one of its zone. A lower level does not.
     new = {name for name, word in words.items() if sounds_high(word)}
-    possible += [x for x in _still_possible(copy, known, unanswered, now) if x["zone"] not in new]
+    still = _still_possible(copy, known, unanswered, newest, now)
+    possible += [x for x in still if x["zone"] not in new]
     # Counts and codes only: no level, no zone.
     log.info("forecast: %d of %d zones read", len(wanted) - len(faults), len(wanted))
     for code in sorted(set(faults.values())):
@@ -262,7 +277,7 @@ def update(
         "schema": SCHEMA,
         "tried_at": now.isoformat(),
         "readings": readings,
-        "held": _held(copy, answers, readings, now),
+        "held": _held(copy, answers, newest, readings, now),
         "possible_high": possible,
         "zones_on_map": [
             {"center": center.id, "zone": name, "danger": level, "read_at": now.isoformat()}
