@@ -102,8 +102,11 @@ valid to, and link. The details `zone` and `band` are optional.
 - A fact with no credit, with a part missing, or with a rating that is not the published
   one is dropped. So is one whose valid time does not cover the day from 7 AM to 5 PM.
 - Such data is off by default: `avalanche=True` turns it on.
-- A fact that is computed from it is dropped. Say it in our words only when the rules for
-  that exist.
+- A fact that is computed from it is dropped, over any number of steps. Say it in our words
+  only when the rules for that exist.
+- `of` of a fact names the facts that it is computed from. All of them must be in the list,
+  or the fact is dropped, because nobody can tell where it comes from. This holds for weather
+  too.
 - The item has a `credit` with `center`, `rating`, `issued_at`, `valid_from`, `valid_to`,
   `url`, `line` and `ours`. The page must show `line` with the link, and `ours`, which
   says that the sentence is ours.

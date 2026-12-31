@@ -246,6 +246,43 @@ class Avalanche(unittest.TestCase):
         )
         self.assertEqual(sf.usable([base, made], self.day, avalanche=True), [base])
 
+    def chain(self, first, steps):
+        """Facts that are each computed from the one before. They hide the origin."""
+        out = [first]
+        for n in range(steps):
+            fact = replace(samples.weather("p-1")[0], value=41 + n, of=(out[-1].id,))
+            self.assertFalse(sf.is_avalanche(fact))
+            out.append(fact)
+        return out
+
+    def test_it_is_followed_over_each_step(self):
+        for steps in (2, 3, 6):
+            for turn in (list, lambda x: x[::-1]):  # the order of the list is no help
+                with self.subTest(steps=steps, turn=turn):
+                    found = turn(self.chain(self.fact(), steps))
+                    self.assertEqual(sf.usable(found, self.day), [])
+                    self.assertEqual(sf.usable(found, self.day, avalanche=True), [self.fact()])
+
+    def test_one_bad_origin_of_two_is_enough(self):
+        good = samples.weather("p-1")[1]
+        middle = self.chain(self.fact(), 1)[1]
+        both = replace(samples.weather("p-1")[0], value=60, of=(good.id, middle.id))
+        self.assertEqual(sf.usable([good, self.fact(), middle, both], self.day), [good])
+
+    def test_an_origin_that_is_not_in_the_list(self):
+        chain = self.chain(self.fact(), 3)
+        self.assertEqual(sf.usable(chain[1:], self.day, avalanche=True), [])
+        self.assertEqual(sf.usable(chain[2:], self.day, avalanche=True), [])
+        # Not even a full credit helps a rating that is computed from something.
+        computed = replace(self.fact(), of=("s_unknown",))
+        self.assertEqual(sf.usable([computed], self.day, avalanche=True), [])
+
+    def test_a_chain_of_weather_stays(self):
+        chain = self.chain(samples.weather("p-1")[1], 4)
+        self.assertEqual(sf.usable(chain, self.day), chain)
+        found = sf.from_results(EXAMPLE, DAY, RUN_AT)
+        self.assertEqual(sf.usable(found, DAY), found)
+
     def test_other_kinds_take_no_avalanche_fact(self):
         fact = replace(self.fact(), kind=sf.WIND, value=60, unit="mph")
         fact = replace(fact, credit=replace(fact.credit, rating="60"))
