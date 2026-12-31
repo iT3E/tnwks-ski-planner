@@ -51,6 +51,11 @@ BAD_ITEM = (FeedError, KeyError, TypeError, AttributeError, ValueError, Overflow
 LONGEST_RATING = 40
 NO_RATING_KEYS = ("id", "name", "url", "link", "author")
 DAYS = ("current", "tomorrow")
+# Only the digits 0 to 9, and nothing after the date but a time.
+FULL_DATE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"([T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?"
+)
 
 
 @dataclass(frozen=True)
@@ -196,21 +201,24 @@ def highs_on_map(layer: object, center: Center) -> set[str]:
 
 def says_nothing_on_danger(value: object) -> bool:
     """A field that we do not know may stay beside the bands only when its value
-    can not be a level: it is empty, true or false, a full date, or a text with no
-    digit and no word of the scale. All else can be a band with a new name."""
+    can not be a level: it is empty, true or false, or a full date. This is the
+    whole list. Any other text is refused, because a level has too many spellings:
+    "four", "IV", "red", or "High" with a letter that only looks like one."""
     if value is None or type(value) is bool or value in ("", [], {}):
         return True
     if not isinstance(value, str):
         return False
-    if re.match(r"\d{4}-\d\d-\d\d", value):
-        try:
-            datetime.fromisoformat(value)
-        except ValueError:
-            return False
-        return True
-    scale = {word.lower() for word in WORDS.values()}
-    has_digit = any(sign.isdigit() for sign in value)
-    return not has_digit and not scale & set(re.findall("[a-z]+", value.lower()))
+    return not value.strip() or _is_full_date(value)
+
+
+def _is_full_date(text: str) -> bool:
+    if not FULL_DATE.fullmatch(text):
+        return False
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:  # month 13
+        return False
+    return True
 
 
 def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> dict:

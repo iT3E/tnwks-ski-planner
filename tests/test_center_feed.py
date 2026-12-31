@@ -744,7 +744,9 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         seen = issued + 71 * HOUR
         silent = SourceError("timeout")
         for level in (2, 4):
-            copy = update(Fake(layer(p=4, q=1), product(1, 1, 1, 4, **times), LOW_Q), None, PQ, seen)
+            copy = update(
+                Fake(layer(p=4, q=1), product(1, 1, 1, 4, **times), LOW_Q), None, PQ, seen
+            )
             (item,) = copy["possible_high"]
             self.assertEqual(item["until"], (issued + 72 * HOUR).isoformat())
             for hours in range(3, 70, 3):
@@ -821,19 +823,29 @@ class NoAnswerLosesAHigh(unittest.TestCase):
 
         layer_3 = layer(p=3, q=1)
         plain = (None, "", "  ", [], {}, True, False, "2027-01-16", "2027-01-16T12:00:00Z")
-        for value in (*plain, "published", "Above treeline", "text " * 20):
+        for value in (*plain, "2027-01-16 12:00", "2027-01-16T12:00:00.5+00:00"):
             copy = update(Fake(layer_3, answer(alpine=value), LOW_Q), None, PQ, NOW)
             self.assertEqual(copy["faults"], {}, value)
             self.assertEqual(self.item(copy, now=NOW)["line"]["published"]["word"], "Considerable")
         refused = (1, 0, 2.5, float("nan"), [1], ["x"], {"a": None}, "1", "2027", "16 January")
         scale = ("Low", "moderate", "CONSIDERABLE", "very high", "low-angle", "x Extreme x")
         odd = ("2027-13-45", "2027-01-16 High", "\u0663")
-        for value in (*refused, *scale, *odd):
+        # J3: the list says what is allowed. No other text is, also a harmless one.
+        words = ("four", "IV", "red", "highest", "HighDanger", "severe", "published")
+        # A Greek or a Cyrillic letter, one with no width, and one of full width.
+        words += ("\u0397igh", "H\u0456gh", "Hi\u200bgh", "\u200b", "\uff28igh")
+        words += ("\u0662\u0660\u0662\u0667-01-16", "2027-01-16T04", "2027-01-16x12:00")
+        for value in (*refused, *scale, *odd, *words):
             copy = update(Fake(layer_3, answer(alpine=value), LOW_Q), None, PQ, NOW)
             self.assertEqual(copy["faults"], {"zone-p": "band_not_known"}, value)
             self.assertIsNone(self.item(copy, now=NOW)["line"], value)
         for value in (4, "4", "High", ["Extreme"], {"rating": 5}):
             self.assert_stops(self.after(self.old, answer(alpine=value)), value)
+        # The case of the review: all else is Low, and so was the map.
+        for value in words:
+            days = product(1, 1, 1, 1)["danger"]
+            odd = product(danger=[{**days[0], "alpine": value}, days[1]])
+            self.assert_no_level_and_no_stop(self.after(self.old, odd), value)
         # A day with another name is never left out, also when it has no level.
         for day in ({"valid_day": "today"}, {"valid_day": True}, {}):
             days = product(1, 2, 3, 3)["danger"]
