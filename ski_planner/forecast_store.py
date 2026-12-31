@@ -46,6 +46,7 @@ KEEP = timedelta(hours=center_feed.KEEP_HOURS)
 # collector stopped in it, and nobody knows what the center said.
 OPEN_MAX = timedelta(minutes=15)
 NEVER = timedelta(microseconds=-1)
+CLOCKS = timedelta(minutes=1)  # our own number: how far two clocks may differ
 LONGEST_TEXT = 300
 RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
 
@@ -177,6 +178,13 @@ def lost(center: Center, at: datetime, zones: Collection[str] = ()) -> list[dict
     ]
 
 
+def _is_ahead(at: object, now: datetime) -> bool:
+    try:
+        return time_of(at) > now + CLOCKS
+    except BAD_ITEM:
+        return False
+
+
 def _items(copy: Mapping, part: str) -> Iterable:
     items = copy.get(part)
     if items is None:
@@ -210,6 +218,9 @@ def needed(
     too_old = 0
     is_lost = not isinstance(copy, Mapping) or copy.get("schema") != center_feed.SCHEMA
     copy = {} if is_lost else copy
+    # A request that is still to come: a clock was wrong, and what that turn has
+    # deleted is not known.
+    is_lost = is_lost or _is_ahead(copy.get("tried_at"), now)
 
     for part in ("readings", "held"):
         try:
@@ -357,6 +368,10 @@ def _turn(
         return None
     # Only one collector runs at a time, so an open update is one that broke off.
     kept = _of_row(row, now, keep, center, NEVER, wanted)
+    if row is None and wanted:
+        # The first start, or somebody has deleted the row. It can have held a High.
+        kept = needed(None, now, keep, center, wanted)
+        log.warning("forecast: there is no copy")
     if kept.too_old:
         log.warning("forecast: %d possible High ended by age, with no new answer", kept.too_old)
     if row is not None and row.open_since is not None:

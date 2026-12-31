@@ -75,7 +75,8 @@ class MemoryRows:
         return self.row and Row(json.loads(self.row[0]), *self.row[1:], str(self.changes))
 
     def put(self, old, new):
-        self._do("open" if new.open_since else "write")
+        is_open = self.row is not None and self.row[2] is not None
+        self._do("open" if new.open_since else "store" if is_open else "write")
         self._is_known(old)
         self.row = (json.dumps(new.data), new.delete_after, new.open_since)
         return replace(new, version=str(self.changes))
@@ -398,7 +399,7 @@ class NoCopyTakesAHigh(unittest.TestCase):
         self.low()
         now = NOW + 3 * HOUR
         high = Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
-        self.rows.breaks = {"write"}
+        self.rows.breaks = {"store"}
         with self.assertRaises(Broken):
             turn(self.rows, high, now)
         self.rows.breaks = set()
@@ -499,6 +500,42 @@ class NoCopyTakesAHigh(unittest.TestCase):
         turn(self.rows, Fake(None), NOW + HOUR)
         self.assertLessEqual(self.rows.row[1], NOW + 73 * HOUR)
 
+    # K4
+    def test_a_row_that_is_gone_can_have_held_a_high(self):
+        now = NOW + 3 * HOUR
+        silent = Fake(layer(p=1, q=1), TIMEOUT, LOW_Q)
+
+        def emptied():
+            self.rows.row = None
+
+        def off_and_on():
+            turn(self.rows, None, NOW + HOUR, setting=Settings())
+
+        def clock_jumps_with_no_answer():
+            turn(self.rows, Fake(TIMEOUT), NOW + 120 * HOUR)
+
+        def clock_jumps():
+            turn(self.rows, silent, NOW + 120 * HOUR)
+
+        for goes in (emptied, off_and_on, clock_jumps_with_no_answer, clock_jumps):
+            self.rows = MemoryRows()
+            turn(self.rows, Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q))
+            goes()
+            silent.asked.clear()
+            turn(self.rows, silent, now)
+            self.assertTrue(silent.asked, goes.__name__)
+            self.assert_stops(now, goes.__name__)
+            self.low(now + 3 * HOUR)
+
+    def test_the_first_start_waits_for_each_zone(self):
+        turn(self.rows, Fake(layer(p=1, q=1), TIMEOUT, LOW_Q))
+        self.assert_stops(NOW)
+        self.low(NOW + 3 * HOUR)
+        # With no place there is nothing to wait for, and nothing to store.
+        rows = MemoryRows()
+        turn(rows, None, wanted=())
+        self.assertIsNone(rows.row)
+
     def test_a_high_that_ends_by_its_age_gets_a_line_in_the_log(self):
         turn(self.rows, Fake(layer(p=4, q=1), TIMEOUT, LOW_Q))
         for hours in (24, 48, 72):
@@ -518,7 +555,7 @@ class RandomWithTheStore(base.RandomAnswers):
     """The random answers of the reader, but each update goes through the storage
     with a restart after it. One in ten is not stored."""
 
-    SEEDS = (5, 6)
+    SEEDS = (5, 6, 7)
 
     def test_no_high_is_lost_and_no_level_is_lower(self):
         self.pages = self.stops = self.ranks = self.broken = 0
@@ -537,7 +574,7 @@ class RandomWithTheStore(base.RandomAnswers):
     def through_the_store(self, fake, copy=None, wanted=PQ, now=NOW):
         if copy is None:
             self.rows = MemoryRows()
-        self.rows.breaks = {"write"} if self.chance.random() < 0.1 else set()
+        self.rows.breaks = {"store"} if self.chance.random() < 0.1 else set()
         self.rows.done.clear()
         try:
             turn(self.rows, fake, now, wanted=wanted)
