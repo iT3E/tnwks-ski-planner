@@ -245,7 +245,7 @@ class InPostgres(Contract, unittest.TestCase):
     def test_what_a_call_keeps(self):
         self.store.publish(self.call("a", NOW))
         vote = self.one("SELECT * FROM call_votes")
-        self.assertEqual((vote["counts"], vote["backs"], vote["cm"]), (True, True, D("9.0")))
+        self.assertEqual((vote["counts"], vote["backs"], vote["snow_in"]), (True, True, D("3.5")))
         states = self.store.db.execute(
             "SELECT resort_id, state, minutes FROM call_drives ORDER BY resort_id, person_id"
         ).fetchall()
