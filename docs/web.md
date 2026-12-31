@@ -166,7 +166,7 @@ old, or has no time, shows no numbers.
 With a list of backcountry places, the page has the entry "Backcountry weather" at
 `#places`. It is weather only, in the order of the list, with the link of the
 avalanche center on each place. With no list there is no entry. The places come from
-the file `places.json` in `RESULTS_DIR`, also when the results come from the database.
+the same source as the results: the database, or `places.json` in `RESULTS_DIR`.
 
 The list "All resorts" has one row for each resort, in the order of `ranking[]`. A
 tap opens the resort: its map, its five forecasts and what the rule says about it.

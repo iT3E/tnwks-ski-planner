@@ -19,8 +19,9 @@ from pathlib import Path
 
 from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, example
 from playwright.sync_api import expect, sync_playwright
-from test_web import CLOSURES, DRY, SNOWY
+from test_web import CLOSURES, DRY, PLACES, SNOWY
 
+from ski_planner import place_page
 from ski_planner.web import api, server
 
 PHONE = {
@@ -83,7 +84,7 @@ class NextPage(unittest.TestCase):
             StubRouter(),
             CLOSURES,
             ASSETS,
-            places=Path(folder.name),
+            places=place_page.PlacesFile(Path(folder.name)),
         )
         cls.at = f"http://127.0.0.1:{cls.server.server_address[1]}"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -338,7 +339,7 @@ class NextPage(unittest.TestCase):
         expect(page.get_by_role("region", name="All resorts")).to_be_visible()
         expect(entry).to_have_count(0)
         self.clean()
-        sample = json.loads((ROOT / "examples/places.sample.json").read_text())
+        sample = json.loads(PLACES.read_text())
         sample["run_at"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         file = self.file.with_name("places.json")
         self.addCleanup(file.unlink)

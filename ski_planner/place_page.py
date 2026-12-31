@@ -26,13 +26,22 @@ DRIVE_NOTICE = (
 )
 
 
+class PlacesFile:
+    """places.json of the collector, when it runs in the same pod as the page."""
+
+    def __init__(self, folder: Path):
+        self.path = folder / FILE
+
+    def get(self) -> dict:
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise api.NoResults("no_places") from None
+
+
 def load(folder: Path, now: datetime) -> dict:
     """places.json with the limits of its age. api.NoResults when there is none."""
-    try:
-        data = json.loads((folder / FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise api.NoResults("no_places") from None
-    return with_age(data, now)
+    return with_age(PlacesFile(folder).get(), now)
 
 
 def with_age(data: Mapping, now: datetime) -> dict:

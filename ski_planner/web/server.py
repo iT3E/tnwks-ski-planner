@@ -16,6 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import urlsplit
 
 from .. import place_page
@@ -99,6 +100,11 @@ def load_files(static: Path, assets: Path) -> dict[str, File]:
     return files
 
 
+class Places(Protocol):
+    def get(self) -> dict:
+        """The places, or api.NoResults when no list is set."""
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
@@ -113,7 +119,7 @@ class Server(ThreadingHTTPServer):
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         static: Path = STATIC,
         mark: Callable[[bytes], bytes] | None = None,
-        places: Path | None = None,
+        places: Places | None = None,
     ):
         self.results = results
         self.router = router
@@ -210,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
     def _places(self) -> dict:
         if self.server.places is None:
             raise api.NoResults("no_places")
-        return place_page.load(self.server.places, self.server.now())
+        return place_page.with_age(self.server.places.get(), self.server.now())
 
     def _place_drives(self, day: date, starts: list[api.Start]) -> dict:
         data = self._places()
