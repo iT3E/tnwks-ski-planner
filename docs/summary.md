@@ -46,9 +46,9 @@ The wrapper with `sample` and `note` is in the samples only.
 | `items[].sources` | One or more links, each with `name`, `place`, `url`, `time` and `time_basis`. The words of `time_basis` are in results-json.md. The first one is always one that the sentence names: for two centers the lowest and then the highest, and for our middle of the forecasts that middle, with the forecasts behind it |
 | `items[].credit` | `null`, or the credit of an avalanche center. See below |
 | `more_conflicts` | How many conflicts are not in the list. The page can say "and 3 more" |
-| `places_not_shown` | Places with at least one rating in one of the next two lists |
+| `places_not_shown` | Places in one of the next two lists |
 | `ratings_not_shown` | Each published rating that counts and that no sentence shows, the highest danger first: `places`, `zone`, `band`, `conflict` and `credit`. The page must show each one with the line and the link of its credit, also when `items` is empty |
-| `ratings_not_usable` | Each rating that may not show, those with `may_be_high` first. See below |
+| `ratings_not_usable` | Each rating that may not show, and each backcountry place with no call and no reading, those with `may_be_high` first. See below |
 | `after_good_until` | `null`, or what to show in place of the ratings after `good_until`: `text`, and `official_forecasts` with one link or more |
 
 The fields of a row in `ratings_not_usable`. The page never shows a rating for such a row,
@@ -56,7 +56,7 @@ and no field names it.
 
 | Field | Meaning |
 | --- | --- |
-| `places`, `zone`, `band` | Where. `places` is empty, and the others are `null`, when nobody can tell |
+| `places`, `zone`, `band` | Where. `places` is empty, and the others are `null`, when nobody can tell. A place with no reading has one row, with `zone` and `band` `null` when the rules do not know of a High there |
 | `may_be_high` | `true` when the center may have published High or Extreme |
 | `text` | The warning to show first when `may_be_high` is `true`, or else `null` |
 | `call` | "No call today", for the place |
@@ -124,8 +124,12 @@ valid to, link, and the time of the last good read. The details `zone` and `band
   line for that place and day. Give that answer to `summary.build` as `answer`. With no line,
   or no answer, the rating is in `ratings_not_usable` with the reasons of the place.
   `result_of` in `backcountry/view.py` is the only code that decides this.
+- Each place of that answer that has no line is in `ratings_not_usable`, also when the summary
+  has no fact about it. So a place stays named when its reading is over and gone. A place that
+  a fact names there gets no second row.
 - The summary asks the rules through `backcountry/view.py` only: `judge`, `number_of`,
-  `refused_words` and `result_of`. `judge` says nothing while the settings are off.
+  `refused_words`, `result_of` and `held_places`. `judge` and `held_places` say nothing
+  while the settings are off.
 - The name and the link of a center come from the fixed list in `places.py`. A rating of a
   center that is not in it has no credit, so it does not count.
 - A rating of another day never counts: one that is past its end, or that starts when the ski

@@ -143,6 +143,112 @@ class OnlyWithALine(unittest.TestCase):
         self.assertEqual([r["places"] for r in made["ratings_not_usable"]], [["q"]])
 
 
+class NamedWithNoFact(unittest.TestCase):
+    """The answer of the rules has each place. One with no line is always named."""
+
+    def two(self, levels, facts, now=NOW, day=DAY, setting=ON, ground="pq", **changes):
+        land = {n: make.ground() for n in ground}
+        inputs = Inputs(levels, land, {n: make.votes(read_at=now - HOUR) for n in "pq"})
+        page = view.view(ON, [make.place(n) for n in "pq"], lambda: inputs, DAY, now)
+        page = {**page, **changes}
+        made = summary.build(facts, NAMES, day, now, now, setting, answer=page, centers=CENTERS)
+        return page, made
+
+    def row_of(self, page, place):
+        return next(p for p in page["places"] if p["id"] == place)
+
+    def test_a_place_with_no_line_and_no_fact_is_named_with_the_reasons_of_the_rules(self):
+        """A High of q ended a minute ago, and the store dropped its reading."""
+        low = make.level("zone-p", 1)
+        page, made = self.two([low], [fact(low)])
+        self.assertEqual(self.row_of(page, "p")["rank"], 1)
+        self.assertEqual([i["places"] for i in made["items"]], [["p"]])
+        (row,) = made["ratings_not_usable"]
+        there = self.row_of(page, "q")
+        self.assertIsNone(there["line"])
+        self.assertTrue(there["reasons"])
+        self.assertEqual(
+            row,
+            {
+                "places": ["q"],
+                "zone": None,
+                "band": None,
+                "may_be_high": False,
+                "text": None,
+                "call": "No call today",
+                "reasons": there["reasons"],
+                "official_forecast": there["official_forecast"],
+                "source": None,
+            },
+        )
+        self.assertEqual(made["places_not_shown"], ["q"])
+
+    def test_with_no_fact_at_all_each_place_is_named(self):
+        _, made = self.two([], [])
+        self.assertEqual([r["places"] for r in made["ratings_not_usable"]], [["p"], ["q"]])
+        self.assertEqual(made["places_not_shown"], ["p", "q"])
+        self.assertIsNotNone(made["good_until"])
+        self.assertTrue(made["after_good_until"]["official_forecasts"])
+
+    def test_a_place_that_a_fact_names_has_no_second_row(self):
+        low = make.level("zone-p", 1)
+        old = make.level("zone-q", 4, read_at=NOW - 7 * HOUR, issued=NOW - 8 * HOUR)
+        _, made = self.two([low, old], [fact(low), fact(old, "q")])
+        (row,) = made["ratings_not_usable"]
+        self.assertEqual((row["places"], row["zone"]), (["q"], "zone-q"))
+        self.assertEqual([r["code"] for r in row["reasons"]], ["level_read_too_old"])
+
+    def test_a_high_that_only_the_rules_know_keeps_its_warning(self):
+        """And it comes first, and the summary ends with it."""
+        end = NOW + 2 * HOUR
+        old = make.level("zone-q", 4, read_at=NOW - 7 * HOUR, issued=NOW - 8 * HOUR, valid_to=end)
+        page, made = self.two([make.level("zone-p", 1), old], [], ground="q")
+        there = self.row_of(page, "q")["not_placed"]
+        first, second = made["ratings_not_usable"]
+        self.assertEqual((first["places"], first["may_be_high"]), (["q"], True))
+        self.assertEqual((second["places"], second["may_be_high"]), (["p"], False))
+        self.assertEqual(first["text"], there["text"])
+        self.assertEqual((first["zone"], first["band"]), ("zone-q", BANDS[0]))
+        self.assertEqual(
+            set(first["source"]),
+            {"center", "issued_at", "valid_from", "valid_to", "read_at", "url"},
+        )
+        self.assertEqual(datetime.fromisoformat(made["good_until"]), end)
+        self.assertNotRegex(json.dumps(made), r"\bExtreme\b|[Rr]ating: ")
+
+    def test_two_sources_or_an_unknown_center_give_no_source(self):
+        old = make.level("zone-q", 4, read_at=NOW - 7 * HOUR, issued=NOW - 8 * HOUR)
+        page, _ = self.two([old], [])
+        there = self.row_of(page, "q")
+        (source,) = there["not_placed"]["sources"]
+        for sources in ([source, source], [{**source, "center": "No problem"}], []):
+            with self.subTest(len(sources)):
+                changed = {**there, "not_placed": {**there["not_placed"], "sources": sources}}
+                _, made = self.two([old], [], places=[changed])
+                (row,) = made["ratings_not_usable"]
+                self.assertTrue(row["may_be_high"])
+                self.assertTrue(row["text"])
+                self.assertIsNone(row["source"])
+                self.assertTrue(row["official_forecast"])
+
+    def test_the_reasons_of_another_day_are_not_used(self):
+        other = (DAY + timedelta(days=1)).isoformat()
+        for changes in ({"ski_day": other}, {"state": "off"}):
+            with self.subTest(changes):
+                page, made = self.two([], [], **changes)
+                page["places"][0]["reasons"][:] = [{"code": "terrain_no_data", "text": "x"}]
+                made = summary.build([], NAMES, DAY, NOW, NOW, ON, answer=page, centers=CENTERS)
+                codes = [[r["code"] for r in x["reasons"]] for x in made["ratings_not_usable"]]
+                self.assertEqual(codes, [["level_not_read"], ["level_not_read"]])
+
+    def test_nothing_is_named_while_a_setting_is_off(self):
+        for setting in (view.Settings(), view.Settings(True, False), view.Settings(False, True)):
+            _, made = self.two([], [], setting=setting)
+            self.assertEqual(made["ratings_not_usable"], [])
+            self.assertEqual(made["places_not_shown"], [])
+            self.assertIsNone(made["after_good_until"])
+
+
 class TheLineEndsInTime(unittest.TestCase):
     def test_remove_after_is_the_time_when_the_rating_stops_to_count(self):
         """Also for the limit on the age of the issue."""

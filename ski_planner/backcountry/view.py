@@ -282,6 +282,7 @@ class Result:
     until: datetime | None  # a rating may show until then. None: no rating may show
     reasons: tuple[dict, ...]  # why no rating may show, each with code and text
     official_forecast: str | None
+    not_placed: Mapping | None = None  # a High that may be there, with text and sources
 
 
 def result_of(answer: Mapping | None, place_id: str | None, day: date, now: datetime) -> Result:
@@ -290,15 +291,28 @@ def result_of(answer: Mapping | None, place_id: str | None, day: date, now: date
     one of another day or for another place, nothing may show."""
     rows = answer.get("places", ()) if answer else ()
     place = next((p for p in rows if p["id"] == place_id), {})
-    line = place.get("line")
+    fits = bool(answer) and answer["state"] == "on" and answer["ski_day"] == day.isoformat()
+    line = place.get("line") if fits else None
     until = None
-    if line and answer["state"] == "on" and answer["ski_day"] == day.isoformat():
+    if line:
         end = datetime.fromisoformat(line["remove_after"])
         until = end if utc(end) > utc(now) else None
-    reasons = () if until else tuple(place.get("reasons") or ())
+    # The reasons of another day say nothing about this one.
+    reasons = tuple(place.get("reasons") or ()) if fits and not until else ()
     if not until and not reasons:
         reasons = ({"code": danger.NOT_READ, "text": words.REASONS[danger.NOT_READ]},)
-    return Result(until, reasons, place.get("official_forecast"))
+    not_placed = place.get("not_placed") if fits else None
+    return Result(until, reasons, place.get("official_forecast"), not_placed)
+
+
+def held_places(
+    setting: Settings, answer: Mapping | None, day: date, now: datetime
+) -> dict[str, Result]:
+    """Each place of the answer where no rating may show, also one with no reading.
+    Nothing while the settings are off."""
+    ids = [p["id"] for p in answer.get("places", ())] if setting.on and answer else []
+    results = {i: result_of(answer, i, day, now) for i in ids}
+    return {i: result for i, result in results.items() if not result.until}
 
 
 @dataclass(frozen=True)

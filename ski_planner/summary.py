@@ -13,7 +13,13 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from ski_planner.backcountry.view import HIGH_NOT_PLACED, NO_CALL_TODAY, Settings
+from ski_planner.backcountry.view import (
+    HIGH_NOT_PLACED,
+    NO_CALL_TODAY,
+    Result,
+    Settings,
+    held_places,
+)
 
 from . import places as places_
 from . import skiday
@@ -128,11 +134,41 @@ def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
     return out
 
 
+def _held(place_id: str, result: Result, centers: Mapping[str, places_.Center]) -> dict:
+    """The row of a place with no line and no reading in the facts. The rules can still
+    know of a High there."""
+    high = result.not_placed
+    # Two sources do not fit in one row. The link to the official forecast stays.
+    one = high["sources"][0] if high and len(high["sources"]) == 1 else None
+    if one and one["center"] not in {c.name for c in centers.values()}:
+        one = None
+    source = one and {
+        "center": one["center"],
+        "issued_at": one["issued"],
+        "valid_from": one["valid_from"],
+        "valid_to": one["valid_to"],
+        "read_at": one["read_at"],
+        "url": one["link"],
+    }
+    return {
+        "places": [place_id],
+        "zone": one["zone"] if one else None,
+        "band": one["band"] if one else None,
+        "may_be_high": bool(high),
+        "text": high["text"] if high else None,
+        "call": NO_CALL_TODAY,
+        "reasons": list(result.reasons),
+        "official_forecast": result.official_forecast,
+        "source": source,
+    }
+
+
 def _ratings_not_usable(
-    left: list[sf.LeftOut], centers: Mapping[str, places_.Center]
+    left: list[sf.LeftOut], held: Mapping[str, Result], centers: Mapping[str, places_.Center]
 ) -> list[dict]:
     """Each rating that may not show, with the reasons, and those that may be High
-    first. The rating is in no field. Only one that may be High has its source, as on
+    first. Then each place in held that no such rating names: it has no reading, and
+    it must not go without a word. The rating is in no field. Only one that may be High has its source, as on
     the page of the backcountry rules."""
     out = []
     for x in left:
@@ -153,6 +189,8 @@ def _ratings_not_usable(
             "source": source,
         }
         out.append(row)
+    named = {p for r in out for p in r["places"]}
+    out += [_held(i, result, centers) for i, result in held.items() if i not in named]
     return sorted(
         out,
         key=lambda r: (
@@ -236,13 +274,15 @@ def build(
                 log.warning("summary %s: fixed rules stand, word_check", day)
     rows = [row for i in items if (row := _row(i, world, names))]
     left = _ratings_not_shown(rows, world)
-    bad = _ratings_not_usable(refused, centers)
+    held = held_places(setting, answer, day, now)
+    bad = _ratings_not_usable(refused, held, centers)
     # When a rating of the answer must go.
     ends = []
     for f in world.of(sf.DANGER):
         ends.append(sf.judged(f, day, now, setting).until)
         ends.append(sf.result_of(answer, f.place_id, day, now).until)
     ends += [x.judged.until for x in refused if x.judged.may_be_high and x.judged.may_be_shown]
+    ends += [datetime.fromisoformat(r["source"]["valid_to"]) for r in bad if r["source"]]
     unnamed = {
         # The page must name these. A summary never drops a rating in silence.
         "places_not_shown": sorted({p for r in (*left, *bad) for p in r["places"]}),
