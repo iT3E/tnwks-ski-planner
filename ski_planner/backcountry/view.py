@@ -165,8 +165,9 @@ def _shown(row: Row, now: datetime) -> list[Level]:
 def _not_placed(row: Row, now: datetime) -> dict | None:
     if not row.high_not_placed:
         return None
+    only_guesses = all(x.is_guess is True for x in row.high_not_placed)
     return {
-        "text": words.HIGH_NOT_PLACED,
+        "text": words.HIGH_POSSIBLE if only_guesses else words.HIGH_NOT_PLACED,
         "official_forecast": row.place.link,
         "sources": [_source(x) for x in _shown(row, now)],
     }

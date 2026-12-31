@@ -15,6 +15,7 @@ from ski_planner.backcountry.feed import (
     BAD_ITEM,
     HIGH,
     ISSUE_MAX_AGE,
+    NO_RATING,
     NWAC,
     WORDS,
     Center,
@@ -87,12 +88,20 @@ def _held(
     return found
 
 
-def _possible(center: Center, zone: str, word: str, now: datetime) -> dict:
+def _get(fetcher, url: str) -> object:
+    try:
+        return fetcher.get_json(url)
+    except RecursionError:  # too many levels of brackets for json.loads
+        raise SourceError(CUT) from None
+
+
+def _possible(center: Center, zone: str, word: str, now: datetime, *, is_guess: bool) -> dict:
     return {
         "center": center.id,
         "center_name": center.name,
         "zone": zone,
         "word": word,
+        "is_guess": is_guess,  # the map does not say High, but it may be High
         "read_at": now.isoformat(),
     }
 
@@ -146,7 +155,8 @@ def update(
 
     No answer loses a High without a word. An old High that is not over moves to
     `held`. A High on the map, or in an answer that nobody can read, goes to
-    `possible_high`. Both give no level, and both stop the call.
+    `possible_high`. Both give no level, and both stop the call. When the map is higher
+    than the old reading and the zone does not answer, the old reading goes away.
     """
     if not setting.on:
         return None
@@ -161,13 +171,14 @@ def update(
             "readings": readings,
             "held": _held(copy, {}, readings, now),
             "possible_high": _still_possible(copy, None, (), now),
+            "zones_on_map": (copy or {}).get("zones_on_map", []) if wanted else [],
             "faults": (copy or {}).get("faults", {}) if wanted else {},
         }
 
     readings, faults, words = [], {}, {}
     layer = known = None
     try:
-        layer = fetcher.get_json(f"{BASE}/products/map-layer/{center.feed_id}")
+        layer = _get(fetcher, f"{BASE}/products/map-layer/{center.feed_id}")
         known = zones(layer, center)
     except SourceError as error:
         faults = dict.fromkeys(wanted, str(error))
@@ -183,35 +194,55 @@ def update(
         query = urlencode({"type": "forecast", "center_id": center.feed_id, "zone_id": zone.id})
         product = None
         try:
-            product = fetcher.get_json(f"{BASE}/product?{query}")
+            product = _get(fetcher, f"{BASE}/product?{query}")
             readings.append(found := reading(product, zone, center, now))
             is_read = is_complete(found)
+            if not is_read:
+                faults[name] = "band_unreadable"
         except SourceError as error:
             faults[name], is_read = str(error), False
             if name in old and zone.has_level and str(error) != CUT:
-                readings.append(old[name])
-                # The map is newer than the old reading. Higher counts.
+                # The map is newer than the old reading. When it is higher, the
+                # old reading must not come back in the next call.
                 if zone.highest > highest(old[name]):
                     words[name] = WORDS[zone.highest]
+                else:
+                    readings.append(old[name])
         except FeedError as error:
             faults[name], is_read = str(error), False
         if not is_read and may_hold_high(product):
             words[name] = WORDS[HIGH]
     answers = {x["zone"]: x for x in readings if x["zone"] not in faults and is_answer(x, now)}
-    shown = {x["zone"] for x in readings if has_high(x, now)}
+    # Only an answer of now can stand for the High of the map. An old forecast can
+    # end before the next update, and the High of the map would end with it.
+    shown = {name for name, x in answers.items() if has_high(x, now)}
     words |= dict.fromkeys(highs_on_map(layer, center) - shown, WORDS[HIGH])
-    possible = [_possible(center, name, words[name], now) for name in sorted(words)]
+    on_map = {name: zone.highest for name, zone in (known or {}).items() if zone.has_level}
+    possible = [
+        _possible(center, name, words[name], now, is_guess=on_map.get(name, 0) < HIGH)
+        for name in sorted(words)
+    ]
     unanswered = set(wanted) - set(answers)
-    possible += [x for x in _still_possible(copy, known, unanswered, now) if x["zone"] not in words]
+    # A new High takes the place of the old one of its zone. A lower level does not.
+    new = {name for name, word in words.items() if sounds_high(word)}
+    possible += [x for x in _still_possible(copy, known, unanswered, now) if x["zone"] not in new]
     # Counts and codes only: no level, no zone.
     log.info("forecast: %d of %d zones read", len(wanted) - len(faults), len(wanted))
     for code in sorted(set(faults.values())):
         log.warning("forecast: %s", code)
+    before = (copy or {}).get("faults") or {}
+    if again := sum(name in before for name in faults):
+        log.warning("forecast: %d zones could not be read in two updates in a row", again)
     return {
         "schema": SCHEMA,
         "tried_at": now.isoformat(),
         "readings": readings,
         "held": _held(copy, answers, readings, now),
         "possible_high": possible,
+        "zones_on_map": [
+            {"center": center.id, "zone": name, "danger": level, "read_at": now.isoformat()}
+            for name, level in sorted(on_map.items())
+            if name in wanted and NO_RATING < level < HIGH
+        ],
         "faults": faults,
     }

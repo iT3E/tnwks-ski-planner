@@ -72,6 +72,9 @@ class Level:
     # True for an old level when the newest forecast could not be read. It never
     # counts for a line, and a High still stops the call.
     newest_not_read: bool = False
+    # True when nobody could read a High, and an unreadable answer may hold one.
+    # Only the text on the page depends on it.
+    is_guess: bool = False
 
 
 @dataclass(frozen=True)
@@ -276,7 +279,8 @@ def zones_are_read(
     live = set()
     for level in levels:
         try:
-            if not is_apart(level, ski_day, now):
+            # An old one that stayed does not show that the zone was read.
+            if level.newest_not_read is False and not is_apart(level, ski_day, now):
                 live.add(level.zone)
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
             continue

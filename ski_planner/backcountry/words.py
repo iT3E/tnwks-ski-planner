@@ -20,6 +20,9 @@ HIGH_NOT_PLACED = (
     "The center has a newer or higher rating that this app can not place. "
     "Read the official forecast"
 )
+HIGH_POSSIBLE = (
+    "The newest forecast could not be read. It may hold a High rating. Read the official forecast"
+)
 NO_CENTER = (
     "No level and no rank: no center publishes a forecast for this place. "
     "This does not mean that the danger is less"

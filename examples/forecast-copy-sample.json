@@ -30,6 +30,20 @@
   ],
   "held": [],
   "possible_high": [],
+  "zones_on_map": [
+    {
+      "center": "sample",
+      "zone": "zone-p",
+      "danger": 3,
+      "read_at": "2027-01-16T04:00:00+00:00"
+    },
+    {
+      "center": "sample",
+      "zone": "zone-q",
+      "danger": 2,
+      "read_at": "2027-01-16T04:00:00+00:00"
+    }
+  ],
   "faults": {
     "zone-q": "timeout"
   }
