@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.17.0 - 2026-12-31
+
+### Added
+
+* The page has plain words for the height of a published avalanche rating.
+
 ## v0.16.0 - 2026-12-31
 
 ### Added
