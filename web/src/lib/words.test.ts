@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Call, Report, Results } from "./api.ts";
-import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, unnamedRuns } from "./words.ts";
+import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, removedText, standing, unnamedRuns } from "./words.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const report = (fields: Report["fields"]): Report => ({ state: "read", url: "https://example.org/", fields });
@@ -41,6 +41,26 @@ test("runs with no name are one line, and it says what they are", () => {
   assert.equal(unnamedRuns([bowl]), "1 open bowl with no name");
   assert.equal(unnamedRuns([line, bowl]), "2 runs with no name");
   assert.equal(unnamedRuns([{ area: false, points: [0, 0, 0, 900] }]), "1 run with no name");
+});
+
+test("a resort that is not the pick says where it stands", () => {
+  const call = {
+    pick: "a",
+    runner_up: "b",
+    ranking: [
+      { id: "a", removed: null },
+      { id: "b", removed: null },
+      { id: "c", removed: "over_limit" },
+    ],
+  } as unknown as Call;
+  const names = { a: "Alpha", b: "Beta", c: "Gamma" };
+  assert.equal(removedText(call, "a"), null);
+  assert.equal(removedText(null, "c"), null);
+  assert.equal(removedText(call, "c"), "over your limit");
+  assert.match(standing(call, "b", names), /pick is Alpha\. This one is next/);
+  assert.equal(standing(call, "c", names), "Not in the choice: over your limit. The pick is Alpha.");
+  assert.match(standing({ ...call, pick: null, runner_up: null }, "b", names), /no pick for this day/);
+  assert.match(standing(null, "a", names), /Add your start/);
 });
 
 test("the age of the forecasts", () => {

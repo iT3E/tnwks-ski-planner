@@ -149,13 +149,20 @@ of it.
 The page keeps the starts in the browser, under the same name as the old page.
 It computes no pick.
 
+The list "All resorts" has one row for each resort, in the order of `ranking[]`. A
+tap opens the resort: its map, its five forecasts and what the rule says about it.
+The open resort is in the address as `#resort=<id>`, so that the back button
+closes it. The map of a resort loads only when the resort is on the page.
+
 To change a version, change `web/package.json` and let npm write the lock file, in
 the image that the Dockerfile names. Nobody writes the lock file by hand.
 
 ## The map of a resort
 
 `src/scene/` draws the mountain in WebGL 2, with no map library. The heights are on
-a grid of 10 m, from the elevation tiles of zoom 14. The trees stand where an
+a grid of 10 m, from the elevation tiles of zoom 14. A resort on more land than
+Crystal Mountain gets a grid of 12.5 m and wider spaces between its trees, because
+that one is the largest that a person tried on a phone. The trees stand where an
 aerial photo shows trees, and the place of a tree inside its cell of 5 m is drawn.
 The heights are drawn 1.4 times as tall, and the page says so. The chairs move
 as a picture only, and the page says that too.

@@ -9,6 +9,8 @@ import { Starts } from "@/components/starts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ResortList } from "@/components/resort-list";
+import { useOpened } from "@/components/use-opened";
 import { useMountain } from "@/components/use-mountain";
 import type { Call, Row } from "@/lib/api";
 import { usePlanner } from "@/lib/planner";
@@ -41,6 +43,7 @@ export function App() {
   const { data, day, call, now } = plan;
   const [choice, setChoice] = useState<Choice | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const [asked, setOpened] = useOpened();
   const age = data ? ageOf(data, now) : "new";
   const rows = data?.days.find((d) => d.date === day)?.resorts;
   const names = useMemo(
@@ -52,7 +55,9 @@ export function App() {
   // The mountain of before stays while the next answer is on its way.
   const last = useRef<string | null>(null);
   if (id) last.current = id;
-  const shown = id ?? last.current;
+  // An address can hold a name that is no resort.
+  const opened = data?.resorts.some((r) => r.id === asked) ? asked : null;
+  const shown = opened ?? id ?? last.current;
   const map = useMountain(shown);
   const land = map.state === "ready" ? map.land : null;
   const resort = data?.resorts.find((r) => r.id === shown);
@@ -60,15 +65,24 @@ export function App() {
 
   useEffect(() => setChoice(null), [shown]);
   useEffect(() => {
-    document.title = call?.pick ? names[call.pick] + " | Ski planner" : "Ski planner";
-  }, [call, names]);
+    const name = names[opened ?? call?.pick ?? ""];
+    document.title = name ? name + " | Ski planner" : "Ski planner";
+  }, [call, names, opened]);
+  const up = () => {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+  };
+  const open = (next: string | null) => {
+    setOpened(next);
+    up();
+  };
 
   return (
     <div className="lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27.5rem]">
       <div ref={top} className="relative lg:h-dvh">
         <MountainView
           name={resort?.name ?? null}
-          named={call?.pick === shown && plan.starts.length > 0}
+          named={opened !== null || (call?.pick === shown && plan.starts.length > 0)}
           map={map}
           idle={plan.failed && !shown}
           choice={choice}
@@ -107,7 +121,20 @@ export function App() {
           />
         ) : (
           <>
-            {!plan.starts.length ? (
+            {opened && resort && row && (!plan.starts.length || plan.noAnswer) ? (
+              <PickPanel
+                data={data}
+                day={day}
+                resort={resort}
+                row={row}
+                call={null}
+                opened
+                onBack={() => open(null)}
+                busy={false}
+                now={now}
+                names={names}
+              />
+            ) : !plan.starts.length ? (
               <header>
                 <h1 className="text-[2.15rem] leading-[1.03] font-extrabold tracking-[-0.03em]">
                   Where do you start?
@@ -130,6 +157,8 @@ export function App() {
                 resort={resort}
                 row={row}
                 call={call}
+                opened={opened !== null}
+                onBack={() => open(null)}
                 busy={plan.busy}
                 now={now}
                 names={names}
@@ -140,6 +169,15 @@ export function App() {
             <section aria-label="Your drive" className={plan.starts.length ? "border-t pt-4" : ""}>
               <Starts starts={plan.starts} onStarts={plan.setStarts} />
             </section>
+            {rows && (
+              <ResortList
+                resorts={data.resorts}
+                rows={rows}
+                call={plan.starts.length ? call : null}
+                shown={shown}
+                onOpen={open}
+              />
+            )}
           </>
         )}
 
@@ -150,8 +188,7 @@ export function App() {
               choice={choice}
               onChoose={(c) => {
                 setChoice(c);
-                const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-                top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+                up();
               }}
             />
             <Credits about={land.about} />

@@ -2,15 +2,7 @@
 // the chairs and the names lie on a second canvas on top.
 import { Camera, fit, startYaw, type View } from "./camera.ts";
 import { buffer, type GL, Program, texture } from "./gl.ts";
-import {
-  areas,
-  corridors,
-  inside,
-  liftPath,
-  type Path,
-  plant,
-  runPath,
-} from "./land.ts";
+import { areas, corridors, inside, liftPath, type Path, plant, runPath, spread } from "./land.ts";
 import { LIFT_COLOR, Overlay } from "./overlay.ts";
 import { heightAt, LEVELS, type Level, type Mountain } from "./pack.ts";
 import { type Detail, DETAILS, firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
@@ -68,6 +60,7 @@ export class WebGLScene implements MapScene {
   private readonly lifts: Path[];
   private readonly watch = new Watch();
   private readonly steps = new Steps();
+  private readonly spread: number;
   /** There is no graphics chip behind this scene. */
   readonly software: boolean;
   private readonly stop = new AbortController();
@@ -110,6 +103,7 @@ export class WebGLScene implements MapScene {
     this.canvas = canvas;
     this.land = land;
     this.options = options;
+    this.spread = spread(land);
     const names = gl.getExtension("WEBGL_debug_renderer_info");
     const renderer = String(names ? gl.getParameter(names.UNMASKED_RENDERER_WEBGL) : "");
     const memory = (navigator as { deviceMemory?: number }).deviceMemory;
@@ -260,9 +254,14 @@ export class WebGLScene implements MapScene {
     });
   }
 
+  /** Meters between two trees. */
+  private get gap(): number {
+    return this.settings.gap * this.spread;
+  }
+
   private plant(tracks: Uint8Array): void {
     const { gl } = this;
-    const { gap } = this.settings;
+    const gap = this.gap;
     const trees = plant(this.land, tracks, gap);
     // Two cones, one on the other. From far away only the first is drawn.
     const cone: number[] = [];
@@ -573,10 +572,10 @@ export class WebGLScene implements MapScene {
 
     if (this.forest.count) {
       const tree = start(programs.tree);
-      const thin = Math.min(1, (this.forest.gap / this.settings.gap) ** 2);
+      const thin = Math.min(1, (this.forest.gap / this.gap) ** 2);
       const near = this.view.far < 4.5 && this.detail < 2;
       gl.uniform1f(tree.at("uTall"), this.tall);
-      gl.uniform1f(tree.at("uGrow"), Math.min(1.5, thin ** -0.35));
+      gl.uniform1f(tree.at("uGrow"), Math.min(1.5, thin ** -0.35 * this.spread ** 0.7));
       gl.bindVertexArray(this.forest.vao);
       const count = Math.round(this.forest.count * thin);
       gl.drawArraysInstanced(gl.TRIANGLES, near ? 15 : 0, near ? 42 : 15, count);
