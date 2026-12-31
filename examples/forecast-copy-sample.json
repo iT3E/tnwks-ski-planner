@@ -24,7 +24,8 @@
           "danger": 3,
           "rating": "Considerable"
         }
-      }
+      },
+      "map_danger": null
     }
   ],
   "faults": {

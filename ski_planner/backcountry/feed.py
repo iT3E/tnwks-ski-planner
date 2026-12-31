@@ -11,10 +11,10 @@ time. A forecast with a late end time says nothing on a second day.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
-from ski_planner.backcountry.danger import DAY_START, NO_RATING, WORDS, Level
+from ski_planner.backcountry.danger import DAY_START, HIGH, NO_RATING, WORDS, Level
 from ski_planner.skiday import MOUNTAIN_TIME
 
 BANDS = ("lower", "middle", "upper")
@@ -117,10 +117,14 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
         raise FeedError("credit_missing")
     ratings = {band: _rating(current[0].get(band)) for band in BANDS}
     # The map of the center shows one level for each zone. If it is higher than
-    # each band here, one of the two is not up to date, and we do not choose.
+    # each band here, one of the two is not up to date, and we do not choose: no
+    # band has a level then. The level of the map stays, so a High stops the call.
     highest = max((r["danger"] or 0 for r in ratings.values()), default=0)
+    map_danger = None
     if zone.highest is not None and zone.highest > highest:
-        raise FeedError("map_is_higher_than_forecast")
+        if zone.highest not in WORDS:
+            raise FeedError("other_shape")
+        map_danger = zone.highest
     return {
         "center": center.id,
         "center_name": center.name,
@@ -130,6 +134,7 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
         "expires": expires.isoformat(),
         "read_at": read_at.isoformat(),
         "ratings": ratings,
+        "map_danger": map_danger,  # only when it is higher than each band
     }
 
 
@@ -141,31 +146,46 @@ def last_ski_day(issued: datetime) -> date:
     return local.date() if local <= start else local.date() + timedelta(days=1)
 
 
+def _of_item(item: Mapping, ski_day: date) -> list[Level]:
+    issued = time_of(item["issued"])
+    other_day = ski_day > last_ski_day(issued)
+    on_map = item["map_danger"]
+    found = []
+    for band in BANDS:
+        rating = item["ratings"][band]
+        level = Level(
+            center=item["center"],
+            zone=item["zone"],
+            band=band,
+            danger=rating["danger"],
+            issued=issued,
+            valid_from=issued,
+            valid_to=time_of(item["expires"]),
+            read_at=time_of(item["read_at"]),
+            center_name=item["center_name"],
+            rating=rating["rating"],
+            link=item["link"],
+        )
+        # With no number, a level gives no line and no rank, and does not show.
+        # Its word still stops the call when it is High or Extreme.
+        if on_map is not None:
+            level = replace(level, danger=None, rating=WORDS[on_map])
+        if other_day:
+            number = rating["danger"] if on_map is None else on_map
+            if number is None or number < HIGH:
+                continue
+            level = replace(level, danger=None)
+        found.append(level)
+    return found
+
+
 def levels(copy: Mapping | None, ski_day: date) -> list[Level]:
     """The levels of the copy for the rules. A reading that cannot be read gives
     none, so its place has no level."""
     found: list[Level] = []
     for item in (copy or {}).get("readings", ()):
         try:
-            issued = time_of(item["issued"])
-            if ski_day > last_ski_day(issued):
-                continue
-            found += [
-                Level(
-                    center=item["center"],
-                    zone=item["zone"],
-                    band=band,
-                    danger=item["ratings"][band]["danger"],
-                    issued=issued,
-                    valid_from=issued,
-                    valid_to=time_of(item["expires"]),
-                    read_at=time_of(item["read_at"]),
-                    center_name=item["center_name"],
-                    rating=item["ratings"][band]["rating"],
-                    link=item["link"],
-                )
-                for band in BANDS
-            ]
+            found += _of_item(item, ski_day)
         except (FeedError, KeyError, TypeError):
             continue
     return found

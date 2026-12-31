@@ -73,7 +73,7 @@ def update(
     time, and the rules drop it after 6 hours. When the center answers and the
     answer gives no level, the old reading goes away at once.
     """
-    if setting.avalanche_consent is not True:
+    if setting.avalanche_data is not True:
         return None
     if now.utcoffset() is None:
         raise ValueError("now has no time zone")
