@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.8.0 - 2026-12-31
+
+### Added
+
+* Weather and drives for a private list of backcountry places, off until `PLACES_FILE` is set. It is weather only, with a link to the avalanche center
+
 ## v0.7.0 - 2026-12-31
 
 ### Added
