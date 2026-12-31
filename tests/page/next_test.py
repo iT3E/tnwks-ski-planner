@@ -56,6 +56,18 @@ SHEETS = {
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
 SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
 SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
+# Seen from behind and low, and from far away: no angle shows a cut side of the land.
+EDGES = (
+    "crystal-mountain",
+    "timberline",
+    "white-pass",
+    "willamette-pass",
+    "summit-at-snoqualmie",
+    "stevens-pass",
+)
+for view in ("turned", "out"):
+    SHEETS["next-moves"] += [f"map-{name}-{view}" for name in EDGES]
+    SHEETS["next-faults"] += [f"desk-{name}-{view}" for name in EDGES]
 NO_NAME = """const real = WebGL2RenderingContext.prototype.getParameter;
 WebGL2RenderingContext.prototype.getParameter = function (name) {
   return name === 0x9246 ? "Test chip" : real.call(this, name);
@@ -476,9 +488,28 @@ class NextPage(unittest.TestCase):
                                 if f"/mountains/{name}" in r.url
                             )
                         }
+                    if name in EDGES:
+                        self.edges(page, f"{kind}-{name}")
                     self.clean()
                     page.context.close()
         print(json.dumps(numbers["maps"], indent=1))
+
+    def edges(self, page, name):
+        """The other side of the mountain from the lowest angle, and all of it from far away."""
+        for view, keys in (
+            ("turned", ["0"] + ["ArrowRight"] * 18 + ["ArrowDown"] * 12),
+            ("out", ["0"] + ["ArrowRight"] * 5 + ["-"] * 4),
+        ):
+            page.evaluate(
+                """(keys) => {
+                  const map = [...document.querySelectorAll("[data-map] canvas")].at(-1);
+                  for (const key of keys)
+                    map.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+                }""",
+                keys,
+            )
+            page.wait_for_timeout(2500)
+            self.shot(page, f"{name}-{view}")
 
     def turn(self, page):
         """Turn the map a step in each frame and take the middle time of a frame.

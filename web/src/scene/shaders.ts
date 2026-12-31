@@ -44,6 +44,19 @@ float noise(vec2 p) {
 }
 `;
 
+/** How clear the land is: 0 at its edge, with round corners and no straight border, and
+ * 1 where the strip ends. uFade is the width of the strip, or 0 in the middle. */
+const FADE = `
+uniform float uFade;
+float clear(vec2 m) {
+  if (uFade <= 0.0) return 1.0;
+  vec2 left = max(uFade - (uLand.xy - abs(m)), 0.0) / uFade;
+  float t = clamp(1.0 - length(left), 0.0, 1.0);
+  t -= 1.3 * t * (1.0 - t) * noise(m / 240.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+`;
+
 /** One triangle over the whole target. */
 export const FULL_VS = `${HEAD}
 out vec2 vShare;
@@ -170,10 +183,9 @@ void main() {
   vM = vec2(at) * uLand.z - uLand.xy;
   gl_Position = uView * vec4(place(vM, cellAt(at)), 1.0);
 }`;
-export const TERRAIN_FS = `${HEAD}
+export const TERRAIN_FS = `${HEAD}uniform vec4 uLand;${NOISE}${FADE}
 in vec2 vM;
 out vec4 oColor;
-uniform vec4 uLand;
 uniform sampler2D uGround;
 uniform sampler2D uAreas;
 uniform vec4 uShow;
@@ -189,46 +201,38 @@ void main() {
     float a = k == 0 ? area.r : k == 1 ? area.g : k == 2 ? area.b : area.a;
     color = mix(color, uLevels[k], a * (0.09 + 0.34 * hatch));
   }
-  oColor = vec4(color, 1.0);
+  oColor = vec4(color, 1.0) * clear(vM);
 }`;
 
-/** The cut faces at the four edges of the land. */
-export const WALL_VS = `${HEAD}${LAND}
-layout(location = 0) in vec4 aWall; // x, y, 1 at the top, light
-uniform mat4 uView;
-out vec3 vColor;
-void main() {
-  float h = aWall.z > 0.5 ? heightAt(aWall.xy) : -45.0;
-  vColor = mix(vec3(0.33, 0.42, 0.52), vec3(0.60, 0.70, 0.80), aWall.z) * aWall.w;
-  gl_Position = uView * vec4(place(aWall.xy, h), 1.0);
-}`;
-export const PLAIN_FS = `${HEAD}
-in vec3 vColor;
-out vec4 oColor;
-void main() { oColor = vec4(vColor, 1.0); }`;
-
-export const TREE_VS = `${HEAD}${LAND}
+export const TREE_VS = `${HEAD}${LAND}${NOISE}${FADE}
 layout(location = 0) in vec4 iTree; // x, y, size, a random number
 layout(location = 1) in vec3 aCone; // angle, radius, height
 uniform mat4 uView;
 uniform float uTall;
 uniform float uGrow;
 uniform sampler2D uLight;
-out vec3 vColor;
+out vec4 vColor;
 void main() {
-  float a = aCone.x + iTree.w * 6.2832;
-  vec2 way = vec2(cos(a), sin(a));
+  float turn = aCone.x + iTree.w * 6.2832;
+  vec2 way = vec2(cos(turn), sin(turn));
   float size = uTall * iTree.z * uGrow;
   vec2 m = iTree.xy + way * aCone.y * size * 0.21;
   float sun = textureLod(uLight, share(iTree.xy), 0.0).r;
   float lit = 0.62 + 0.38 * max(0.0, dot(way, normalize(SUN.xz)) * 0.75 + 0.3) * (0.3 + 0.7 * sun);
   lit *= 0.88 + 0.2 * fract(iTree.w * 7.3);
   vec3 low = vec3(0.10, 0.215, 0.24), top = vec3(0.40, 0.53, 0.56);
-  vColor = mix(low, top, aCone.z * (0.65 + 0.35 * sun)) * lit + 0.03;
+  vec3 color = mix(low, top, aCone.z * (0.65 + 0.35 * sun)) * lit + 0.03;
   // Some snow lies on the branches.
-  vColor = mix(vColor, vec3(0.90, 0.94, 0.98) * (0.72 + 0.28 * sun), 0.24 * aCone.z * fract(iTree.w * 3.7));
+  color = mix(color, vec3(0.90, 0.94, 0.98) * (0.72 + 0.28 * sun), 0.24 * aCone.z * fract(iTree.w * 3.7));
+  // Many trees over each other hide more than one, so they go before the ground does.
+  float a = clear(iTree.xy);
+  vColor = vec4(color, 1.0) * a * a;
   gl_Position = uView * vec4(place(m, heightAt(iTree.xy) - 2.0 + size * aCone.z), 1.0);
 }`;
+export const TREE_FS = `${HEAD}
+in vec4 vColor;
+out vec4 oColor;
+void main() { oColor = vColor; }`;
 
 /** A piece of a line, with round ends and the same width at each distance. */
 export const LINE_VS = `${HEAD}${LAND}
