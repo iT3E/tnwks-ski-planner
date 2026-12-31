@@ -852,6 +852,47 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             copy = update(Fake(layer_3, product(danger=[*days, day]), LOW_Q), None, PQ, NOW)
             self.assertEqual(copy["faults"], {"zone-p": "day_not_known"}, day)
 
+    # J4
+    def test_a_level_at_a_place_that_we_do_not_know(self):
+        def beside(**more):
+            days = product(1, 1, 1, 1)["danger"]
+            return product(danger=[{**days[0], **more}, days[1]])
+
+        def outside(**more):
+            return {**product(1, 1, 1, 1), **more}
+
+        for high in (4, "4", "High", [5], {"upper": 4}):
+            for answer in (
+                beside(rating_id=high),
+                beside(danger_level_id=high),
+                outside(danger_upper=high),
+                outside(highestRating=high),
+                outside(Danger=high),
+                outside(more={"x": [{"danger_level": high}]}),
+                outside(rating_id=high),
+            ):
+                self.assert_stops(self.after(self.old, answer), answer)
+        # Below High the place has no level, and the call does not stop.
+        for answer, fault in (
+            (beside(rating_id=3), "band_not_known"),
+            (beside(other_id=1), "band_not_known"),
+            (outside(danger_upper=3), "level_not_known"),
+            (outside(danger_rating="three"), "level_not_known"),
+            (outside(more=[{"rating_id": 1}]), "level_not_known"),
+        ):
+            copy = self.after(self.old, answer)
+            self.assertEqual(copy["faults"], {"zone-p": fault}, answer)
+            self.assert_no_level_and_no_stop(copy, answer)
+        # An answer as we expect it, also with an empty field or a number of a row.
+        for answer in (
+            product(1, 1, 1, 1),
+            beside(id=4, zone_id=5, center_id=4),
+            outside(danger_note=None, rating_time="2027-01-16", id=4, x_id=4, x=4),
+        ):
+            copy = self.after(self.old, answer)
+            self.assertEqual(copy["faults"], {}, answer)
+            self.assertEqual(self.item(copy)["rank"], 1, answer)
+
     def test_an_answer_with_very_many_levels_of_brackets(self):
         deep = "High"
         for _ in range(200_000):

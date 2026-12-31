@@ -44,6 +44,7 @@ The page and its visitors never cause a request. The reader names itself
 | An answer that gives no level, or one we cannot read. Cut JSON is one of these | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call today", and the page says that the newest forecast could not be read. It ends at its end time, or 72 hours after its issue time when that is earlier, because an end time can be wrong |
 | A level of the map that is not a whole number | No level |
 | A day or an elevation band with a name that we do not know | The answer counts as one that we cannot read, because the higher rating can stand there. A field with an unknown name may stay only when it is empty, true or false, or a full date. Any other text is refused, because a level has too many spellings. To check with the first real answer |
+| A field with "danger" or "rating" in its name, at a place that we do not know | The same: the answer counts as one that we cannot read, except when the field is empty, true or false, or a full date. Only `id`, `zone_id`, `center_id`, `name`, `url`, `link` and `author` are never looked at |
 | Very many levels of brackets | The same as cut JSON when the JSON reader gives up. Else the answer is searched for a High like each other one |
 | A forecast issued between 07:00 and 17:00 | No level: it does not cover all of the day itself, and it says nothing on the day after. A High in it still gives "No call today" |
 | A band with no rating | No level for a place that touches it |

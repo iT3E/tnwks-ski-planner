@@ -49,7 +49,8 @@ MAP_MAX_AGE = LEVEL_MAX_AGE  # how long the rules use a level of the map
 BAD_ITEM = (FeedError, KeyError, TypeError, AttributeError, ValueError, OverflowError)
 # Longer texts are prose, and "high" in prose is no rating.
 LONGEST_RATING = 40
-NO_RATING_KEYS = ("id", "name", "url", "link", "author")
+# The whole list. Another name with "id" in it can hold a level: "rating_id".
+NO_RATING_KEYS = ("id", "zone_id", "center_id", "name", "url", "link", "author")
 DAYS = ("current", "tomorrow")
 # Only the digits 0 to 9, and nothing after the date but a time.
 FULL_DATE = re.compile(
@@ -156,8 +157,8 @@ def _is_on_danger(key: object) -> bool:
     return "danger" in str(key).lower()
 
 
-def _is_about_the_row(key: object) -> bool:
-    return key in NO_RATING_KEYS or str(key).endswith("_id")
+def _names_a_level(key: object) -> bool:
+    return _is_on_danger(key) or "rating" in str(key).lower()
 
 
 def _holds_high(value: object) -> bool:
@@ -167,7 +168,7 @@ def _holds_high(value: object) -> bool:
         if isinstance(part, Mapping):
             # A rating for the day after is not read, also not here.
             if part.get("valid_day") != "tomorrow":
-                to_do.extend(v for key, v in part.items() if not _is_about_the_row(key))
+                to_do.extend(v for key, v in part.items() if key not in NO_RATING_KEYS)
         elif isinstance(part, list):
             to_do.extend(part)
         elif isinstance(part, str) and len(part) > LONGEST_RATING:
@@ -179,10 +180,12 @@ def _holds_high(value: object) -> bool:
 
 def may_hold_high(answer: object) -> bool:
     """For an answer that nobody can read: is there a High or an Extreme in it?
-    All that stands under a name with "danger" counts. When no name has that
-    word, the danger has a new name, and then all values count."""
-    under = [v for d in _dicts(answer) for key, v in d.items() if _is_on_danger(key)]
-    return any(_holds_high(v) for v in under) if under else _holds_high(answer)
+    All that stands under a name with "danger" or "rating" counts. When no name
+    has "danger", it has a new name, and then all values count."""
+    fields = [(key, value) for part in _dicts(answer) for key, value in part.items()]
+    if not any(_is_on_danger(key) for key, _ in fields):
+        return _holds_high(answer)
+    return any(_holds_high(value) for key, value in fields if _names_a_level(key))
 
 
 def highs_on_map(layer: object, center: Center) -> set[str]:
@@ -243,10 +246,16 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
     if len(current) != 1:
         raise FeedError("no_single_current_rating")
     for key, value in current[0].items():
-        if key in (*BANDS, "valid_day") or _is_about_the_row(key):
+        if key in (*BANDS, "valid_day", *NO_RATING_KEYS):
             continue
         if not says_nothing_on_danger(value):
             raise FeedError("band_not_known")
+    # The same for a level at another place of the answer.
+    others = {key: value for key, value in product.items() if key != "danger"}
+    for part in _dicts(others):
+        for key, value in part.items():
+            if _names_a_level(key) and not says_nothing_on_danger(value):
+                raise FeedError("level_not_known")
     issued, expires = time_of(product.get("published_time")), time_of(product.get("expires_time"))
     if expires <= issued:
         raise FeedError("time_unreadable")
