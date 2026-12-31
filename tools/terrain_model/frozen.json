@@ -1,0 +1,109 @@
+{
+ "frozen_on": "2026-12-31",
+ "note": "Frozen before any comparison. Published defaults only. A change of any value is a new version and needs a new check.",
+ "version": "1",
+ "code": {
+  "v2": {
+   "repo": "AutoATES/AutoATES-v2.0",
+   "commit": "3afcb49ae8c8a2385666f6fb4b999c69c82b1e83",
+   "license": "GPL-3.0"
+  },
+  "v3": {
+   "repo": "AutoATES/autoATES-v3.0-issw",
+   "commit": "5558c16469173cd14725576c1a5a60b7a8e14628",
+   "license": "MIT"
+  },
+  "flow": {
+   "package": "avaframe",
+   "version": "1.13",
+   "license": "EUPL"
+  }
+ },
+ "data": {
+  "dem_v2": {
+   "name": "USGS 3DEP 1/3 arc-second",
+   "license": "Public domain",
+   "credit": "U.S. Geological Survey 3D Elevation Program",
+   "base": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical",
+   "files": {
+    "n46w122/USGS_13_n46w122_20261109.tif": 448648263
+   }
+  },
+  "dem_v3": {
+   "name": "ALOS World 3D 30 m (AW3D30)",
+   "license": "Free of charge, with credit",
+   "credit": "© JAXA",
+   "base": "https://opentopography.s3.sdsc.edu/raster/AW3D30/AW3D30_global",
+   "files": {
+    "ALPSMLC30_N045W122_DSM.tif": 23723957
+   }
+  },
+  "canopy": {
+   "name": "NLCD Tree Canopy Cover 2021, v2025-6",
+   "license": "No permission or fee needed, with citation",
+   "credit": "USDA Forest Service",
+   "service": "https://imagery.geoplatform.gov/iipp/rest/services/Vegetation/USFS_EDW_NLCD_TCC_CONUS/ImageServer",
+   "layer": "nlcd_tcc_conus_wgs84_v2025_6_20210101_20211231"
+  },
+  "public_map": {
+   "name": "NWAC AutoATES maps, v.2026.12",
+   "license": "CC BY 4.0",
+   "tiles": "https://jrosiene.github.io/nwac-autoates/tiles",
+   "zoom": {
+    "v2": 15,
+    "v3": 14
+   }
+  }
+ },
+ "v2": {
+  "cell_m": 10,
+  "buffer_m": 2000,
+  "start_zone": {
+   "forest_type": "pcc",
+   "radius_cells": 6,
+   "prob": 0.5,
+   "wind_dir": 0,
+   "wind_tolerance": 180,
+   "cutoff": 0.15,
+   "sieve_cells": 3
+  },
+  "flow": {
+   "alpha": 24,
+   "exponent": 8,
+   "flux": 0.003,
+   "max_z": 270
+  },
+  "classes": {
+   "SAT01": 15,
+   "SAT12": 18,
+   "SAT23": 28,
+   "SAT34": 39,
+   "AAT1": 18,
+   "AAT2": 24,
+   "AAT3": 33,
+   "TREE1": 10,
+   "TREE2": 50,
+   "TREE3": 65,
+   "CC1": 5,
+   "CC2": 40,
+   "ISL_SIZE": 30000,
+   "WIN_SIZE": 3
+  }
+ },
+ "v3": {
+  "cell_m": 30,
+  "buffer_m": 5000,
+  "settings": "autoates/comAutoATES/autoATESCfg.ini of the commit, unchanged but for the paths"
+ },
+ "square": {
+  "name": "10 km near Mt. Hood",
+  "crs": "EPSG:32610",
+  "west": 597000,
+  "south": 5020000,
+  "size_m": 10000
+ },
+ "pass": {
+  "min_share_equal": 0.95,
+  "memory_limit_mib": 8192
+ }
+}
