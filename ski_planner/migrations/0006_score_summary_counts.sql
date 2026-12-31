@@ -1,4 +1,12 @@
--- score_summary also counts the days that a method has no ratio for because the
+-- A new status in scores: results_too_old. The page showed no call on that evening,
+-- because its newest results were older than 24 hours, so no method is judged. An older
+-- release writes the other ones only, so it can still run.
+ALTER TABLE scores DROP CONSTRAINT scores_status_check;
+ALTER TABLE scores ADD CONSTRAINT scores_status_check CHECK (status IN (
+    'scored', 'no_pick', 'no_station', 'no_station_data', 'no_new_water',
+    'results_too_old'));
+
+-- score_summary counts these days, and it also counts the days that a method has no ratio for because the
 -- stations gave nothing: no data at the station of its pick, and no new water at any
 -- station. With them, the counts of days add up to each day in scores.
 --
@@ -22,6 +30,7 @@ CREATE OR REPLACE VIEW score_summary AS
            count(*) FILTER (WHERE s.status = 'no_pick' AND s.much_water) AS days_no_pick_much_water,
            count(*) FILTER (WHERE s.status = 'no_station')              AS days_no_station,
            count(*) FILTER (WHERE s.status = 'no_station_data')         AS days_no_station_data,
-           count(*) FILTER (WHERE s.status = 'no_new_water')            AS days_no_new_water
+           count(*) FILTER (WHERE s.status = 'no_new_water')            AS days_no_new_water,
+           count(*) FILTER (WHERE s.status = 'results_too_old')         AS days_results_too_old
     FROM scores s JOIN calls c ON c.id = s.call_id
     GROUP BY c.rules_version, s.reference, s.picker;

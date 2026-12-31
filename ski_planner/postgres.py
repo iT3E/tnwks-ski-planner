@@ -123,6 +123,11 @@ class PostgresStore:
             (data["run_at"], data["schema"], Jsonb(data)),
         )
 
+    def page_run_before(self, at: datetime) -> datetime | None:
+        return self.db.execute(
+            "SELECT max(run_at) AS at FROM page_results WHERE run_at < %s", (at,)
+        ).fetchone()["at"]
+
     def save_places(self, data: Mapping) -> None:
         """places.json as the only row, so a place that left the list is gone. An
         older file never takes the place of a newer row."""

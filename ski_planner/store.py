@@ -93,6 +93,9 @@ class Store(Protocol):
 
     def save_page(self, data: Mapping) -> None: ...
 
+    def page_run_before(self, at: datetime) -> datetime | None:
+        """The time of the newest results of the page before that time."""
+
     def save_places(self, data: Mapping) -> None: ...
 
     def remove_places(self) -> None: ...

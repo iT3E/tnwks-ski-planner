@@ -479,6 +479,22 @@ class InPostgres(Contract, unittest.TestCase):
             days = [row[k] for k in row if k.startswith("days_") and k != "days_no_pick_much_water"]
             self.assertEqual(sum(days), 3, row["picker"])
 
+    def test_a_day_with_results_that_were_too_old_is_counted(self):
+        self.store.publish(self.call("a", NOW))
+        old = self.store.call_before(DAY, LATER)
+        found = [rules.Score(p, rules.SCORE_TOO_OLD) for p in old.choices]
+        self.store.save_scores(old, found, 0, LATER)
+        row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
+        self.assertEqual((row["days_results_too_old"], row["days_scored"]), (1, 0))
+        self.assertIsNone(row["average_ratio"])
+
+    def test_the_time_of_the_page_before_a_time(self):
+        self.assertIsNone(self.store.page_run_before(LATER))
+        for at in (NOW, NOW + timedelta(hours=1)):
+            self.store.save_page({"run_at": at.isoformat(), "schema": 1})
+        self.assertEqual(self.store.page_run_before(NOW + timedelta(minutes=1)), NOW)
+        self.assertIsNone(self.store.page_run_before(NOW))
+
     def test_the_summary_of_the_score(self):
         self.store.publish(self.call("a", NOW))
         old = self.store.call_before(DAY, LATER)

@@ -42,7 +42,8 @@ newest call is of the reference (see below). `score_summary` has the averages of
 method, apart for each `rules_version` and for the reference. To compare two methods,
 use `average_on_pick_days`. It also counts the days with no ratio, each under its
 reason: no pick, no station near the pick, no data at that station
-(`days_no_station_data`), and no new water at any station (`days_no_new_water`).
+(`days_no_station_data`), and no new water at any station (`days_no_new_water`), and
+results that were too old for a call on that evening (`days_results_too_old`).
 
 ## A fact
 
@@ -90,8 +91,13 @@ nobody.
   status `no_pick`.
 - **From when the 24 hours count.** From the first publication of the complete call. A
   run with the same answer stores nothing new, so a call that did not change can be too
-  old to stand in, and that day has no score. A complete call that is itself the newest
-  one has no such limit: it was the answer of that evening.
+  old to stand in, and that day has no score.
+- **Only what the page still showed.** The page gives no call from results that are
+  older than 24 hours. So the score judges none either: when the newest `run_at` in
+  `page_results` before the evening is more than 24 hours older than it, each method
+  gets the status `results_too_old` and no ratio, and the log has a warning. This does
+  not use `published_at`, because a call that did not change while the collector ran was
+  still on the page. The forecasts of such a day do not go into `vote_errors`.
 - **No forecast.** When the newest call has the outcome `no_forecast`, no older pick
   stands in, and the day has no score.
 - **What the ratio says.** It is against the best of all measured stations, also those
@@ -114,7 +120,9 @@ again for that.
 
 When a migration fails, the run still tries to store the page: a migration is all or
 nothing, so the old tables are there. The run then ends as failed and stores no call
-and no score. The first start on an empty database has no table, so nothing is stored.
+and no score. The backcountry places get no new results until the migration works: the
+page calls them too old after 24 hours, and a list that was switched off stays stored.
+The first start on an empty database has no table, so nothing is stored.
 
 No row is deleted, because the rows are the record of what the page showed. One
 run is about 220 KB, so 180 days of runs each 6 hours are about 160 MB before

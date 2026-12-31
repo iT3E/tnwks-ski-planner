@@ -98,6 +98,11 @@ def sources(now=NOW, snow=SNOW, fail=(), water=None, page=None, bachelor=None):
     return FakeFetcher(answer)
 
 
+def page(at):
+    """The results of the page, as each run of the collector stores them first."""
+    return {"schema": 1, "run_at": at.isoformat(), "days": []}
+
+
 def station_answer(*inches):
     """The water at the station of White Pass at 07:00 of 30 and 31 December."""
     dates = ("2026-12-30 07:00", "2026-12-31 07:00")
@@ -163,6 +168,7 @@ class Flow(unittest.TestCase):
         self.store = MemoryStore(PEOPLE)
 
     def collect(self, now=NOW, **more):
+        self.store.save_page(page(now))
         return commands.collect(self.store, REGISTER, sources(now, **more), now)
 
     def decide(self, now=NOW, drives=None):
@@ -421,8 +427,10 @@ class ReferenceRuns:
     MORNING = datetime(2026, 12, 31, 18, 20, tzinfo=UTC)
 
     def run_at(self, at, way):
+        self.store.save_page(page(at))
         commands.collect(self.store, REGISTER, sources(at), at)
-        return commands.decide(self.store, REGISTER, way, at)[0]
+        calls = commands.decide(self.store, REGISTER, way, at)
+        return next(c for c in calls if c.ski_day == DAY)
 
     def rule_score(self):
         """The score of the rule for 31 December, or None when the day has none."""
@@ -438,6 +446,7 @@ class ReferenceRuns:
         self.assertIsNone(self.rule_score())
 
     def test_a_day_with_no_pick_is_not_a_day_with_no_complete_run(self):
+        self.store.save_page(page(NOW))
         commands.collect(self.store, REGISTER, sources(NOW, snow={}), NOW)
         new = commands.decide(self.store, REGISTER, FAR, NOW)[0]
         self.assertEqual(new.call.outcome, rules.NO_NEW_SNOW)
@@ -461,8 +470,7 @@ class ReferenceRuns:
     def test_a_complete_run_of_two_days_before_is_too_old(self):
         self.run_at(NOW - timedelta(days=1), FAR)
         self.forget_the_drives()
-        commands.collect(self.store, REGISTER, sources(NOW), NOW)
-        commands.decide(self.store, REGISTER, NoAnswerFor("white-pass"), NOW)
+        self.run_at(NOW, NoAnswerFor("white-pass"))
         self.assertIsNone(self.rule_score())
 
     def test_a_complete_run_can_stand_in_for_24_hours(self):
@@ -479,6 +487,46 @@ class ReferenceRuns:
         self.forget_the_drives()
         self.run_at(evening - timedelta(hours=1), NoAnswerFor("white-pass"))
         self.assertEqual(self.rule_score().resort_id, "white-pass")
+
+    EVENING = datetime(2026, 12, 31, 4, 0, tzinfo=UTC)  # 20:00 Pacific
+
+    def test_a_stop_of_25_hours_gives_no_score_and_is_counted(self):
+        """The page showed no call on that evening. The call itself was complete."""
+        new = self.run_at(self.EVENING - timedelta(hours=25), FAR)
+        self.assertEqual(new.call.pick, "white-pass")
+        score = self.rule_score()
+        self.assertEqual((score.status, score.ratio), (rules.SCORE_TOO_OLD, None))
+        found = commands.score(self.store, REGISTER, self.MORNING)[DAY]
+        self.assertEqual({s.status for s in found}, {rules.SCORE_TOO_OLD})
+        self.assertEqual({s.picker for s in found}, {"rule", *new.choices})
+        self.assertEqual(self.scored_call(), new.id)
+
+    def test_a_stop_after_a_missing_drive_is_counted_too(self):
+        self.run_at(self.EVENING - timedelta(hours=25), NoAnswerFor("white-pass"))
+        self.assertEqual(self.rule_score().status, rules.SCORE_TOO_OLD)
+
+    def test_the_score_has_the_edge_of_the_page(self):
+        """At just 24 hours both have a call, and one second later none has."""
+        for more, there in ((0, True), (1, False)):
+            with self.subTest(more):
+                self.start_again()
+                at = self.EVENING - timedelta(hours=24, seconds=more)
+                self.run_at(at, FAR)
+                self.assertEqual(self.rule_score().status == rules.SCORED, there)
+                data = {"run_at": at.isoformat(), "days": [{"date": str(DAY), "resorts": []}]}
+                data["resorts"] = []
+                start = [api.Start(47.04, -122.90, 240)]
+                shown = api.make_call(data, DAY, start, FAR, (), self.EVENING)
+                self.assertEqual(shown["reason"] != "forecasts_too_old", there)
+
+    def test_an_unchanged_call_of_a_running_collector_is_scored(self):
+        """Its one publication is 30 hours old, and the page had newer results. Today a
+        pick cannot stay the same for so long, because the rules refuse an old run of a
+        model. So this test sets the state itself: the later run stores the page only."""
+        self.run_at(self.EVENING - timedelta(hours=30), FAR)
+        self.store.save_page(page(self.EVENING - timedelta(hours=5)))
+        self.assertEqual(self.publications(), 1)
+        self.assertEqual(self.rule_score().status, rules.SCORED)
 
     def test_the_score_names_the_call_that_it_judged(self):
         """The complete one, and not the newer one that lacks a drive."""
@@ -522,6 +570,12 @@ class ReferenceInMemory(ReferenceRuns, unittest.TestCase):
 
     def forget_the_drives(self):
         self.store.the_drives.clear()
+
+    def start_again(self):
+        self.store = MemoryStore(REFERENCE)
+
+    def publications(self):
+        return sum(day == DAY for day, _, _ in self.store.publications)
 
     def scored_call(self):
         return self.store.scored_calls[DAY, "rule"]
@@ -577,6 +631,7 @@ class RunAll(unittest.TestCase):
         self.addCleanup(logging.disable, logging.NOTSET)
         self.store = MemoryStore(REFERENCE)
         at = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
+        self.store.save_page(page(at))
         commands.collect(self.store, REGISTER, sources(at), at)
         commands.decide(self.store, REGISTER, FAR, at)
         self.store.the_drives.clear()
@@ -919,6 +974,14 @@ class ReferenceInPostgres(ReferenceRuns, unittest.TestCase):
     def forget_the_drives(self):
         self.store.db.execute("DELETE FROM drives")
 
+    def start_again(self):
+        self.store.close()
+        _, self.store = empty_database(self)
+
+    def publications(self):
+        sql = "SELECT count(*) AS n FROM call_publications WHERE ski_day = %s"
+        return self.store.db.execute(sql, (DAY,)).fetchone()["n"]
+
     def scored_call(self):
         row = self.store.db.execute(
             "SELECT call_id FROM scores WHERE ski_day = %s AND picker = 'rule'", (DAY,)
@@ -973,6 +1036,7 @@ class FlowInPostgres(unittest.TestCase):
             evening, morning = [], []
             for n in range(2):
                 at = NOW + timedelta(minutes=n)
+                store.save_page(page(at))
                 commands.collect(store, REGISTER, sources(at), at)
                 calls = commands.decide(store, REGISTER, FakeRouter({"mt-spokane": 300}), at)
                 self.assertEqual(calls[0].call.pick, "white-pass")

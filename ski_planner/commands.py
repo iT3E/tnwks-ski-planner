@@ -35,6 +35,10 @@ DRIVES_MAX_TIME = timedelta(minutes=10)
 # the score, when the last runs before the evening did not know each drive.
 REFERENCE_MAX_AGE = timedelta(hours=24)
 
+# The page gives no call from results that are older (TOO_OLD_AFTER in web/api.py), so
+# the score judges none either. A test holds both to the same edge.
+PAGE_MAX_AGE = timedelta(hours=24)
+
 # So many resorts with no drive get their name in a warning. With a router that is
 # down it is each of them, for each day.
 NAMED = 3
@@ -375,6 +379,16 @@ def score(store: Store, register: Register, now: datetime) -> dict[date, list[ru
         call = store.call_before(day, cutoff)
         if call is None:
             log.info("day %s: no call from the evening before, so no score", day)
+            continue
+        run_at = store.page_run_before(cutoff)
+        if run_at is None or cutoff - run_at > PAGE_MAX_AGE:
+            # No run, so not by published_at: a call that did not change keeps its
+            # first time there, while the collector runs.
+            if call.outcome != rules.NO_PEOPLE:
+                pickers = ("rule", *rules.rivals((), ()))
+                out[day] = [rules.Score(p, rules.SCORE_TOO_OLD) for p in pickers]
+                store.save_scores(call, out[day], 0, now)
+            log.warning("day %s: the results of the evening before were too old, no score", day)
             continue
         judged = call
         # Only a missing drive lets an older pick stand in: the forecast was there. With

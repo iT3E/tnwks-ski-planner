@@ -3,6 +3,7 @@
 import json
 import sys
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,6 +38,10 @@ class MemoryStore:
 
     def save_page(self, data):
         self.pages.append(data)
+
+    def page_run_before(self, at):
+        runs = [datetime.fromisoformat(p["run_at"]) for p in self.pages]
+        return max((r for r in runs if r < at), default=None)
 
     def save_places(self, data):
         self.places = data
