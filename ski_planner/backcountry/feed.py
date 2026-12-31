@@ -146,6 +146,20 @@ def last_ski_day(issued: datetime) -> date:
     return local.date() if local <= start else local.date() + timedelta(days=1)
 
 
+def has_high(item: Mapping, now: datetime) -> bool:
+    """A reading with a High or Extreme that is not over."""
+    try:
+        numbers = [item["map_danger"], *(item["ratings"][band]["danger"] for band in BANDS)]
+        return time_of(item["expires"]) > now and max(n or 0 for n in numbers) >= HIGH
+    except (FeedError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def is_complete(item: Mapping) -> bool:
+    """Each band could be read. "No rating" is an answer too."""
+    return all(item["ratings"][band]["danger"] is not None for band in BANDS)
+
+
 def _of_item(item: Mapping, ski_day: date) -> list[Level]:
     issued = time_of(item["issued"])
     other_day = ski_day > last_ski_day(issued)
@@ -183,9 +197,14 @@ def levels(copy: Mapping | None, ski_day: date) -> list[Level]:
     """The levels of the copy for the rules. A reading that cannot be read gives
     none, so its place has no level."""
     found: list[Level] = []
-    for item in (copy or {}).get("readings", ()):
+    copy = copy or {}
+    # A held reading is old: the newest forecast could not be read.
+    items = [(item, False) for item in copy.get("readings", ())]
+    items += [(item, True) for item in copy.get("held", ())]
+    for item, is_held in items:
         try:
-            found += _of_item(item, ski_day)
+            of_item = _of_item(item, ski_day)
+            found += [replace(x, newest_not_read=True) for x in of_item] if is_held else of_item
         except (FeedError, KeyError, TypeError):
             continue
     return found

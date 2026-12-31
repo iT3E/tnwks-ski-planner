@@ -27,6 +27,9 @@ REASONS = {
     "level_not_read": "The official danger level is missing: no data",
     "level_unreadable": "The official danger level is missing: the data could not be read",
     "level_no_rating": "The official danger level is missing: the center gave no rating",
+    "newest_forecast_not_read": (
+        "The official danger level is missing: the newest forecast could not be read"
+    ),
     "level_read_too_old": "The official danger level is missing: the last read is more than 6 hours old",
     "forecast_not_out": NOT_OUT,
     "level_ends_too_early": "The official danger level is missing: it ends before the end of the ski day",

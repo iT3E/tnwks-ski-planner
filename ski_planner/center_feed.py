@@ -11,7 +11,15 @@ from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
-from ski_planner.backcountry.feed import Center, FeedError, reading, time_of, zones
+from ski_planner.backcountry.feed import (
+    Center,
+    FeedError,
+    has_high,
+    is_complete,
+    reading,
+    time_of,
+    zones,
+)
 from ski_planner.backcountry.view import Settings
 from ski_planner.fetch import SourceError
 
@@ -49,6 +57,21 @@ def _fresh(copy: Mapping | None, now: datetime, keep: timedelta) -> list[dict]:
     return found
 
 
+def _held(
+    copy: Mapping | None, zones_: Collection[str], readings: list[dict], now: datetime
+) -> list[dict]:
+    """The old readings with a High that is not over, for these zones. A High
+    does not go away because nobody can read the newest forecast. Only a
+    readable answer or its own end time removes it, and not the keep time."""
+    found: list[dict] = []
+    for part in ("readings", "held"):
+        for item in (copy or {}).get(part, ()):
+            is_new = item not in readings and item not in found
+            if is_new and has_high(item, now) and item.get("zone") in zones_:
+                found.append(item)
+    return found
+
+
 def _is_due(copy: Mapping | None, now: datetime) -> bool:
     try:
         tried = time_of((copy or {})["tried_at"])
@@ -71,7 +94,8 @@ def update(
     One read is one request for the map of the center and one for each wanted
     zone. When the center does not answer, the old reading stays with its old
     time, and the rules drop it after 6 hours. When the center answers and the
-    answer gives no level, the old reading goes away at once.
+    answer gives no level, the old reading goes away at once. An old High that is
+    not over moves to `held` instead: it gives no level, and it stops the call.
     """
     if setting.avalanche_data is not True:
         return None
@@ -79,9 +103,10 @@ def update(
         raise ValueError("now has no time zone")
     old = {item.get("zone"): item for item in _fresh(copy, now, keep)}
     if not wanted:
-        return {"schema": SCHEMA, "tried_at": None, "readings": [], "faults": {}}
+        return {"schema": SCHEMA, "tried_at": None, "readings": [], "held": [], "faults": {}}
     if not _is_due(copy, now):
-        return {**copy, "readings": list(old.values())}
+        readings = list(old.values())
+        return {**copy, "readings": readings, "held": _held(copy, wanted, readings, now)}
 
     readings, faults = [], {}
     try:
@@ -106,8 +131,17 @@ def update(
                 readings.append(old[name])
         except FeedError as error:
             faults[name] = str(error)
+    # A new reading with each band is an answer, so nothing old stays beside it.
+    answered = {x["zone"] for x in readings if x["zone"] not in faults and is_complete(x)}
+    held = _held(copy, set(wanted) - answered, readings, now)
     # Counts and codes only: no level, no zone.
     log.info("forecast: %d of %d zones read", len(wanted) - len(faults), len(wanted))
     for code in sorted(set(faults.values())):
         log.warning("forecast: %s", code)
-    return {"schema": SCHEMA, "tried_at": now.isoformat(), "readings": readings, "faults": faults}
+    return {
+        "schema": SCHEMA,
+        "tried_at": now.isoformat(),
+        "readings": readings,
+        "held": held,
+        "faults": faults,
+    }

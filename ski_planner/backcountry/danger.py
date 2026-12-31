@@ -36,6 +36,7 @@ ENDS_EARLY = "level_ends_too_early"  # it ends during the ski day
 TOO_LONG = "level_valid_too_long"
 NOT_ALL_DAY = "level_starts_too_late"
 NO_CREDIT = "level_without_credit"
+NEWEST_NOT_READ = "newest_forecast_not_read"  # an old level, and no readable new one
 EXPIRED = "level_expired"
 
 
@@ -62,6 +63,9 @@ class Level:
     center_name: str
     rating: str = field(repr=False)  # as published, for example "Moderate"
     link: str
+    # True for an old level when the newest forecast could not be read. It never
+    # counts for a line, and a High still stops the call.
+    newest_not_read: bool = False
 
 
 @dataclass(frozen=True)
@@ -152,6 +156,8 @@ def may_be_high(level: Level, now: datetime) -> bool:
 
 def fault(level: Level, ski_day: date, now: datetime) -> str | None:
     """Why this level does not count for a line and a rank, or None."""
+    if level.newest_not_read is not False:
+        return NEWEST_NOT_READ
     if code := _broken(level, now):
         return code
     if now - level.read_at > LEVEL_MAX_AGE:

@@ -28,6 +28,7 @@
       "map_danger": null
     }
   ],
+  "held": [],
   "faults": {
     "zone-q": "timeout"
   }

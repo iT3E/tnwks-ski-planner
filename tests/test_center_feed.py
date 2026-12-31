@@ -233,6 +233,36 @@ class Update(unittest.TestCase):
             self.assertEqual(after["readings"], [])
             self.assertEqual(set(after["faults"]), {"zone-p"})
 
+    def test_an_old_high_stays_when_the_new_answer_is_unreadable(self):
+        old = update(Fake(layer(p=4), product(upper=4)))
+        later = NOW + 3 * HOUR
+        for fake in (
+            Fake({"features": None}),
+            Fake(layer(q=3), product()),
+            Fake(layer(p=3), product(product_type="summary")),
+            Fake(layer(p=3), product(expires_time="soon")),
+            Fake(layer(p=3), product(upper=None)),
+        ):
+            copy = json.loads(json.dumps(update(fake, old, now=later)))
+            self.assertEqual([x["ratings"]["upper"]["danger"] for x in copy["held"]], [4])
+            levels = feed.levels(copy, DAY)
+            self.assertIn("newest_forecast_not_read", {danger.fault(x, DAY, later) for x in levels})
+            self.assertTrue(any(danger.may_be_high(x, later) for x in levels))
+            # It stays through the next failures, and also when it is not yet time.
+            again = update(Fake(SourceError("timeout")), copy, now=later + 3 * HOUR)
+            self.assertEqual(again["held"], copy["held"])
+            self.assertEqual(update(fake, copy, now=later + HOUR)["held"], copy["held"])
+            # A readable answer removes it, and so does its end time.
+            good = update(Fake(layer(p=2), product(upper=2)), copy, now=later + 3 * HOUR)
+            self.assertEqual((good["held"], len(good["readings"])), ([], 1))
+            self.assertEqual(update(fake, copy, now=NOW + 22 * HOUR)["held"], [])
+
+    def test_the_keep_time_does_not_remove_a_high_that_is_not_over(self):
+        old = update(Fake(layer(p=4), product(upper=4)))
+        fake = Fake(SourceError("timeout"))
+        copy = update(fake, old, now=NOW + 7 * HOUR, keep=6 * HOUR)
+        self.assertEqual((copy["readings"], len(copy["held"])), ([], 1))
+
     def test_an_old_reading_leaves_the_copy(self):
         copy = update(Fake(layer(p=3), product()))
         fake = Fake(SourceError("timeout"))
@@ -314,6 +344,26 @@ class ToThePage(unittest.TestCase):
         found = view.view(ON, places, lambda: inputs, DAY, NOW)
         self.assertEqual(found["call"]["text"], "No call today")
         self.assertEqual({x["rank"] for x in found["places"]}, {None})
+        self.assertNotIn('"High"', json.dumps(found))
+
+    def test_the_page_says_that_the_newest_forecast_could_not_be_read(self):
+        old = update(Fake(layer(p=4), product(upper=4)))
+        later = NOW + 3 * HOUR
+        copy = update(Fake(layer(p=3), product(status="draft")), old, now=later)
+        place = Place(
+            "p",
+            tuple(Touch("zone-p", band, ("SAMPLE",)) for band in feed.BANDS),
+            "https://example.org/sample",
+            bands_proven=True,
+        )
+        ground, votes = {"p": make.ground()}, {"p": make.votes(read_at=later)}
+        inputs = Inputs(feed.levels(copy, DAY), ground, votes)
+        found = view.view(ON, [place], lambda: inputs, DAY, later)
+        self.assertEqual(found["call"]["text"], "No call today")
+        item = found["places"][0]
+        self.assertEqual((item["line"], item["rank"]), (None, None))
+        self.assertIn("newest forecast could not be read", item["reasons"][0]["text"])
+        self.assertEqual(item["not_placed"]["sources"][0]["band"], "upper")
         self.assertNotIn('"High"', json.dumps(found))
 
     def test_no_data_is_never_a_low_level(self):
