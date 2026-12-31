@@ -61,10 +61,16 @@ HEIGHT_STEP_FT = 100  # no exact number for a height from a model
 NO_CALL = "No call. Read the official forecast."
 NOTICE = (
     "The numbers are weather only. They say nothing about avalanche danger.",
-    "Read the official forecast of the avalanche center before each trip.",
+    "Read the official avalanche forecast before each trip. Each place says if there is one.",
     "The places are in the order of their names. The order says nothing about where to go.",
     "The notes on a route are from its linked sources. No list of hazards is complete.",
 )
+FORECAST_TEXT = {
+    places.PUBLISHED: "Read the official forecast of the {}.",
+    places.NONE: "No avalanche center publishes a forecast for this place. "
+    "That does not mean less danger.",
+    places.NOT_KNOWN: "We do not know if an avalanche center publishes a forecast for this place.",
+}
 
 # For each hour: water in mm, temperature in C, wind at 10 m in km/h, and then
 # the freezing level in m and the wind at the height of the place in km/h.
@@ -388,7 +394,7 @@ def _route(route: Route) -> dict:
     return {
         "id": route.id,
         "name": route.name,
-        "trailhead": asdict(route.trailhead),
+        "trailhead": None if route.trailhead is None else asdict(route.trailhead),
         "winter_access": {
             "plowed": access.plowed,
             "text": access.text,
@@ -401,16 +407,15 @@ def _route(route: Route) -> dict:
         "elevation_bands": [asdict(b) for b in route.elevation_bands],
         "aspects": list(route.aspects),
         "hazards": list(route.hazards),
+        **{k: getattr(route, k) for k in places.DETAILS},
+        "sources_disagree": list(route.sources_disagree),
         "source_confidence": route.source_confidence,
-        "sources": [
-            {"title": s.title, "url": s.url, "read_on": s.read_on.isoformat()}
-            for s in route.sources
-        ],
+        "sources": [{**asdict(s), "read_on": s.read_on.isoformat()} for s in route.sources],
     }
 
 
 def _place(place: Place, found: Sequence[Series], stations: Mapping, now: datetime) -> dict:
-    station, asked = place.station, place.asked
+    station, asked, center = place.station, place.asked, place.center
     return {
         "id": place.id,
         "name": place.name,
@@ -419,7 +424,9 @@ def _place(place: Place, found: Sequence[Series], stations: Mapping, now: dateti
         "height_ft": place.height_ft,
         "forecast_height_ft": units.feet(asked.middle_m),
         "routes": [_route(r) for r in place.routes],
-        "avalanche_center": {"name": place.center.name, "url": place.center.url},
+        "avalanche_center": None if center is None else {"name": center.name, "url": center.url},
+        "avalanche_forecast": place.forecast,
+        "avalanche_text": FORECAST_TEXT[place.forecast].format(center and center.name),
         "station": None if station is None else {"name": station.name, "url": station.link},
         "model_urls": {s.model.name: open_meteo.link(s.model, asked) for s in found},
         "recent": recent(found, stations.get(station.id) if station else None, now),

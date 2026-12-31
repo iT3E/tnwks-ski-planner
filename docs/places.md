@@ -17,7 +17,7 @@ and never a value.
 well-known public places.
 
 The file is `{"schema": 1, "places": [...]}`, and can have a text `about` that
-nobody reads. It holds 20 places at most, with 8 routes each, in 500 kB.
+nobody reads. It holds 50 places at most, with 8 routes each, in 500 kB.
 
 A **place** is a mountain, with one point for the weather:
 
@@ -26,7 +26,7 @@ A **place** is a mountain, with one point for the weather:
 | `id` | yes | Small letters, digits and hyphens. Each one is there one time |
 | `name` | yes | 80 characters at most |
 | `lat`, `lon`, `height_ft` | yes | The point whose weather we show, in Washington or Oregon |
-| `center` | yes | `nwac`, `coaa` or `wac`. The names and links are in `ski_planner/places.py` |
+| `center` | yes | `nwac`, `coaa` or `wac`, only when that center covers the place. `none`: no center publishes a forecast there. `not_known`: we could not find out. The names and links are in `ski_planner/places.py` |
 | `station` | no | A SNOTEL station, as `909:WA:SNTL` |
 | `routes` | yes | 1 to 8 routes |
 
@@ -35,13 +35,15 @@ A **route**. Each list in it holds 12 items at most:
 | Field | Needed | Meaning |
 | --- | --- | --- |
 | `id`, `name` | yes | As for a place. The `id` is there one time in its place |
-| `trailhead` | yes | `name`, `lat` and `lon` of the end of the drive |
+| `trailhead` | yes | `name`, `lat` and `lon` of the end of the drive, or `null` when nobody knows the point. A point that is only near the parking has the text `stand_in`, which says what it is |
 | `source_confidence` | yes | `low`, `medium` or `high`: how well the sources support the route. It says nothing about danger |
-| `sources` | yes | One or more: `title`, `url` (https) and `read_on`, as `2026-12-31` |
+| `sources` | yes | One or more: `title`, `url` (https) and `read_on`, as `2026-12-31`. Can have `published` (`2024`, `2024-08` or a full date), and `opened`: `false` when we saw only the text of a search result |
 | `winter_access` | no | See below |
-| `elevation_bands` | no | `band` (`below_treeline`, `near_treeline` or `above_treeline`, each one time), `low_ft` and `high_ft` |
+| `elevation_bands` | no | `band` (`below_treeline`, `near_treeline` or `above_treeline`, each one time). `low_ft` and `high_ft` can be left out |
 | `aspects` | no | `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW` |
 | `hazards` | no | Texts of 400 characters at most, one line each |
+| `distance`, `gain`, `high_point`, `season`, `steepest`, `turn_around` | no | One text each, with its unit. `turn_around` is an easier way or where to turn around |
+| `sources_disagree` | no | Texts: where the sources differ |
 
 The **winter access** of a route. Each field can be left out:
 
@@ -53,10 +55,11 @@ The **winter access** of a route. Each field can be left out:
 | `parking` | `name`, `lat` and `lon` of the place where a car stops on such a day |
 
 On a closed day the drive ends at `parking`. With no `parking` there is no
-drive on that day. Only `closures` do this: `plowed` and `text` are for the
-reader. Closed mountain passes on the way are in `closures.toml` and not here.
+drive on that day. A road with `"plowed": false` and no `closures` gives no
+drive either, on any day: nobody knows when it opens, so the state is
+`not_known`. `text` is for the reader only. Closed mountain passes on the way are in `closures.toml` and not here.
 
-A hazard or an access text that sounds safe is refused (`word_sounds_safe`), as
+A text of a route that sounds safe is refused (`word_sounds_safe`), as
 rule 6 of the design asks: "safe", "stable", "low risk", "no danger" and the
 like. Write what the hazard is.
 
@@ -68,9 +71,12 @@ app reads the file again on each run, so a change needs no restart. When
 ## The read
 
 - **One request for each of seven models**, for all places together: ten values
-  for 15 days. Twenty places, the most that the list can hold, are about 160
-  calls. A read happens each 3 hours at most, so that is below 1,300 of the
-  10,000 calls a day that Open-Meteo permits for non-commercial use.
+  for 15 days. Open-Meteo counts each place, and permits 600 calls a minute and
+  10,000 a day for non-commercial use. Fifty places, the most that the list can
+  hold, are about 380 calls. The resorts add 170 in the same minute, so more
+  places need a pause between the two reads. With a read each 6 hours, both are
+  about 2,200 calls a day. With `INTERVAL_MINUTES` at its lowest, they are
+  about 7,100: the places are read each 3 hours at most.
 - **A rounded point.** A request carries the point with two decimals, about 1 km,
   and the height to 50 m. It carries no name. The exact point stays in the file.
 - **The votes** are those of the resorts: the same models, the same order in a
@@ -109,7 +115,9 @@ has:
 | Field | Meaning |
 | --- | --- |
 | `forecast_height_ft` | The height that the temperature is for |
-| `avalanche_center` | `name` and `url`. The page shows the link on each place |
+| `avalanche_center` | `name` and `url`, or `null`. The page shows the link on each place that has one |
+| `avalanche_forecast` | `published`, `none` or `not_known` |
+| `avalanche_text` | The sentence for that. The page shows it on each place, as it is |
 | `station` | `name` and `url`, or `null` |
 | `model_urls` | For each model that answered, its public page for the rounded point |
 | `days[]` | The next 7 ski days, the same as for the resorts |
@@ -139,7 +147,8 @@ A window has `from`, `to` and these spreads:
 - `drives(data, day, starts, router, closures)` gives the drives to the
   trailheads, from our router, without the passes that close in winter.
   `ends`, `minutes` and `state` are by place and then by route. `ends` has the
-  `name` where the car stops on that day, and `road_to_trailhead_closed`.
+  `name` where the car stops on that day, its `stand_in`, and
+  `road_to_trailhead_closed`. With no known start or road, all three are `null`.
   [place-drives.sample.json](../examples/place-drives.sample.json) is a sample.
   The first start is the person who asks. Only that one gets `minutes`. A
   `state` is `in_the_limit`, `close_to_the_limit`, `over_the_limit`,
@@ -148,6 +157,10 @@ A window has `from`, `to` and these spreads:
 Rules for the page:
 
 - Show `call` and `notice` with the list, and the link of the center on each place.
+- Show each `null` of a route as "not known", and never leave the line out. An
+  empty list of hazards is "not known" too, and never "none".
+- Show `stand_in` beside the drive: the minutes are to that point.
+- A source with `"opened": false` gets the words "seen in a search result only".
 - Show the hazards and the winter access of a route with its sources, their dates
   and `source_confidence`. Write "Sources: high confidence", and never only "High",
   which is also a word of the danger scale.

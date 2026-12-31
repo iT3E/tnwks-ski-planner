@@ -134,6 +134,13 @@ class List(unittest.TestCase):
             ("sources", [{**source, "url": "javascript:alert(1)"}], "wrong_source"),
             ("sources", [{**source, "url": "https://a@example.org"}], "wrong_source"),
             ("sources", [{**source, "read_on": "2026-13-01"}], "wrong_source"),
+            ("sources", [{**source, "published": "2024-13"}], "wrong_source"),
+            ("sources", [{**source, "opened": "no"}], "wrong_source"),
+            ("trailhead", {**head, "stand_in": ""}, "wrong_trailhead"),
+            ("distance", 12, "wrong_distance"),
+            ("season", "x" * 401, "wrong_season"),
+            ("sources_disagree", "Secret", "wrong_sources_disagree"),
+            ("ates_class", "secret", "wrong_route_fields"),
             ("rank", 1, "wrong_route_fields"),
         ):
             with self.subTest(name, value=value):
@@ -157,6 +164,36 @@ class List(unittest.TestCase):
         found = places.parse(listing())[0].routes[0]
         self.assertEqual((found.hazards, found.aspects, found.elevation_bands), ((), (), ()))
         self.assertIsNone(found.winter_access.plowed)
+
+    def test_a_route_can_have_no_known_start_but_never_leave_it_out(self):
+        self.assertIsNone(places.parse(listing(route(trailhead=None)))[0].routes[0].trailhead)
+        bare = {k: v for k, v in ONE["routes"][0].items() if k != "trailhead"}
+        self.refused({**ONE, "routes": [bare]}, "place 1: route 1: wrong_route_fields")
+        closure = {"name": "Road", "from": "11-01", "until": "06-15", "url": "https://example.org"}
+        row = route(trailhead=None, winter_access={"closures": [closure]})
+        self.refused(row, "place 1: route 1: wrong_closure")
+
+    def test_a_note_of_the_details_that_sounds_safe_is_refused(self):
+        for name in (*places.DETAILS, "sources_disagree"):
+            value = "Safe in fog" if name in places.DETAILS else ["Safe in fog"]
+            with self.subTest(name):
+                self.refused(route(**{name: value}), "place 1: route 1: word_sounds_safe")
+
+    def test_a_place_with_no_center_links_to_none(self):
+        for center, words in (
+            ("none", "No avalanche center publishes a forecast"),
+            ("not_known", "We do not know"),
+        ):
+            listed = places.parse(listing({**ONE, "center": center}))
+            found = place_weather.results(listed, {"a-place": []}, {}, NOW)["places"][0]
+            with self.subTest(center):
+                self.assertIsNone(found["avalanche_center"])
+                self.assertEqual(found["avalanche_forecast"], center)
+                self.assertTrue(found["avalanche_text"].startswith(words))
+        listed = places.parse(listing())
+        found = place_weather.results(listed, {"a-place": []}, {}, NOW)["places"][0]
+        self.assertEqual(found["avalanche_forecast"], "published")
+        self.assertIn(found["avalanche_center"]["name"], found["avalanche_text"])
 
     def test_a_list_that_is_no_list_is_refused(self):
         many = listing(*({**ONE, "id": f"p-{n}"} for n in range(places.MAX_PLACES + 1)))
@@ -217,14 +254,17 @@ class Requests(unittest.TestCase):
         self.assertEqual({urlsplit(u).hostname for u in self.fetcher.urls}, {open_meteo.HOST})
 
     def test_the_calls_stay_far_below_the_limit(self):
-        """Open-Meteo counts more than 10 values or 14 days as more calls."""
+        """Open-Meteo counts each place, and more than 10 values or 14 days as
+        more calls. It permits 600 a minute and 10,000 a day."""
         self.assertLessEqual(len(place_weather.HOURLY), 10)
         days = place_weather.FORECAST_DAYS + place_weather.PAST_DAYS
         voting = [m for m in open_meteo.MODELS if m.center in rules.CENTERS]
         a_read = len(voting) * (places.MAX_PLACES * max(1, days / 14) + 1)
         reads = timedelta(days=1) / place_weather.MIN_INTERVAL
-        resorts = 130 * (timedelta(days=1) / config.MIN_INTERVAL)
-        self.assertLess(a_read * reads + resorts, 5000)
+        # Each model for each resort, NBM and its days for the score too.
+        resorts = 170
+        self.assertLess(a_read + resorts, 600)
+        self.assertLess(a_read * reads + resorts * (timedelta(days=1) / config.MIN_INTERVAL), 7500)
 
 
 class Weather(unittest.TestCase):
@@ -238,7 +278,7 @@ class Weather(unittest.TestCase):
             if parts.hostname != open_meteo.HOST or parts.path.startswith("/data/"):
                 return sample.answers(url)
             name = parse_qs(parts.query)["models"][0]
-            return sample.forecast(name, 3, change if only in (None, name) else lambda p, h, r: r)
+            return sample.forecast(name, 4, change if only in (None, name) else lambda p, h, r: r)
 
         return sample.data(answers)
 
@@ -378,16 +418,33 @@ class WeatherOnly(unittest.TestCase):
         self.assertIn("nothing about avalanche danger", data["notice"][0])
         self.assertEqual(data["call"], "No call. Read the official forecast.")
         for place in data["places"]:
-            self.assertTrue(place["avalanche_center"]["url"].startswith("https://"))
+            linked = place["avalanche_center"] is not None
+            self.assertEqual(linked, place["avalanche_forecast"] == "published")
+            self.assertTrue(place["avalanche_text"])
+            if linked:
+                self.assertTrue(place["avalanche_center"]["url"].startswith("https://"))
 
     def test_the_file_repeats_each_route_of_the_list(self):
         given = {p["id"]: p for p in json.loads(EXAMPLE)["places"]}
         for place in self.files["weather"]["places"]:
             for found in place["routes"]:
                 want = next(r for r in given[place["id"]]["routes"] if r["id"] == found["id"])
+                lists = {key: [] for key in ("aspects", "hazards", "sources_disagree")}
+                want = {**lists, **dict.fromkeys(places.DETAILS), **want}
+                want["elevation_bands"] = [
+                    {"low_ft": None, "high_ft": None, **b} for b in want.get("elevation_bands", [])
+                ]
+                want["sources"] = [
+                    {"published": None, "opened": True, **s} for s in want["sources"]
+                ]
+
+                def stop(value):
+                    return None if value is None else {"stand_in": None, **value}
+
                 empty = {"plowed": None, "text": None, "closures": [], "parking": None}
-                want = {"elevation_bands": [], "aspects": [], "hazards": [], **want}
-                want["winter_access"] = {**empty, **want.get("winter_access", {})}
+                access = {**empty, **want.get("winter_access", {})}
+                want["winter_access"] = {**access, "parking": stop(access["parking"])}
+                want["trailhead"] = stop(want["trailhead"])
                 self.assertEqual(found, want)
 
     def test_there_is_no_rank_no_color_and_no_danger(self):
@@ -410,7 +467,7 @@ class WeatherOnly(unittest.TestCase):
             if parts.hostname != open_meteo.HOST or parts.path.startswith("/data/"):
                 return sample.answers(url)
             name = parse_qs(parts.query)["models"][0]
-            return sample.forecast(name, 3)[::-1]
+            return sample.forecast(name, 4)[::-1]
 
         want = [p["id"] for p in self.files["weather"]["places"]]
         self.assertEqual([p["id"] for p in sample.data(turned)["places"]], want)
@@ -519,6 +576,7 @@ class Page(unittest.TestCase):
                 "artist-point": {"from-heather-meadows": 160},
                 "mount-st-helens": {"monitor-ridge": 115, "worm-flows": 115},
                 "tumalo-mountain": {"from-dutchman-flat": None},
+                "union-peak": {"winter-route": None},
             },
         )
         self.assertIsNone(second["minutes"])
@@ -534,6 +592,30 @@ class Page(unittest.TestCase):
     def test_two_routes_from_one_parking_lot_are_one_question(self):
         self.ask(100, 100, 100)
         self.assertEqual(len(self.router.asked), len(self.starts) * 3)
+
+    def one_route(self, **change):
+        """End, minutes and state of the first person for one changed route."""
+        listed = places.parse(listing(route(**change)))
+        data = place_weather.results(listed, {"a-place": []}, {}, NOW)
+        self.router = sample.FakeRouter({(47.2, -121.7): 90})
+        found = place_page.drives(data, DAY, self.starts, self.router, self.closures)
+        first = found["drives"][0]
+        return [v["a-place"]["a-route"] for v in (found["ends"], first["minutes"], first["state"])]
+
+    def test_no_known_start_or_no_known_road_is_no_drive(self):
+        for change in ({"trailhead": None}, {"winter_access": {"plowed": False}}):
+            with self.subTest(change):
+                end, minutes, state = self.one_route(**change)
+                self.assertEqual(
+                    end, {"name": None, "stand_in": None, "road_to_trailhead_closed": None}
+                )
+                self.assertEqual((minutes, state), (None, rules.NOT_KNOWN))
+                self.assertEqual(self.router.asked, [])
+
+    def test_a_point_that_stands_in_for_the_parking_says_so(self):
+        head = {**ONE["routes"][0]["trailhead"], "stand_in": "The pass, near the parking"}
+        end, minutes, _ = self.one_route(trailhead=head)
+        self.assertEqual((end["stand_in"], minutes), ("The pass, near the parking", 90))
 
     def road(self, day, parking):
         """The answer for a route whose road is closed from November to May."""
@@ -551,15 +633,19 @@ class Page(unittest.TestCase):
     def test_a_closed_road_sends_the_drive_to_the_winter_parking(self):
         parking = {"name": "A Sno-Park", "lat": 47.1, "lon": -121.6}
         end, minutes, _ = self.road(DAY, parking)
-        self.assertEqual(end, {"name": "A Sno-Park", "road_to_trailhead_closed": True})
+        self.assertEqual(
+            end, {"name": "A Sno-Park", "stand_in": None, "road_to_trailhead_closed": True}
+        )
         self.assertEqual(minutes, 60)
         end, minutes, _ = self.road(DAY.replace(month=7), parking)
-        self.assertEqual(end, {"name": "A Trailhead", "road_to_trailhead_closed": False})
+        self.assertEqual(
+            end, {"name": "A Trailhead", "stand_in": None, "road_to_trailhead_closed": False}
+        )
         self.assertEqual(minutes, 90)
 
     def test_a_closed_road_with_no_parking_has_no_drive(self):
         end, minutes, state = self.road(DAY, None)
-        self.assertEqual(end, {"name": None, "road_to_trailhead_closed": True})
+        self.assertEqual(end, {"name": None, "stand_in": None, "road_to_trailhead_closed": True})
         self.assertEqual((minutes, state), (None, "road_closed"))
         self.assertEqual(self.router.asked, [])
 

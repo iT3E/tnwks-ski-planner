@@ -3,24 +3,29 @@
  "date": "2027-01-01",
  "depart_at": "06:00",
  "ends": {
-  "artist-point": {"from-heather-meadows": {"name": "Mt. Baker Ski Area", "road_to_trailhead_closed": false}},
+  "artist-point": {"from-heather-meadows": {"name": "Mt. Baker Ski Area", "stand_in": null, "road_to_trailhead_closed": false}},
   "mount-st-helens": {
-   "monitor-ridge": {"name": "Marble Mountain Sno-Park", "road_to_trailhead_closed": true},
-   "worm-flows": {"name": "Marble Mountain Sno-Park", "road_to_trailhead_closed": false}
+   "monitor-ridge": {"name": "Marble Mountain Sno-Park", "stand_in": null, "road_to_trailhead_closed": true},
+   "worm-flows": {"name": "Marble Mountain Sno-Park", "stand_in": null, "road_to_trailhead_closed": false}
   },
-  "tumalo-mountain": {"from-dutchman-flat": {"name": "Dutchman Flat Sno-Park", "road_to_trailhead_closed": false}}
+  "tumalo-mountain": {
+   "from-dutchman-flat": {"name": "Dutchman Flat Sno-Park", "stand_in": null, "road_to_trailhead_closed": false}
+  },
+  "union-peak": {"winter-route": {"name": null, "stand_in": null, "road_to_trailhead_closed": null}}
  },
  "drives": [
   {
    "minutes": {
     "artist-point": {"from-heather-meadows": 160},
     "mount-st-helens": {"monitor-ridge": 115, "worm-flows": 115},
-    "tumalo-mountain": {"from-dutchman-flat": null}
+    "tumalo-mountain": {"from-dutchman-flat": null},
+    "union-peak": {"winter-route": null}
    },
    "state": {
     "artist-point": {"from-heather-meadows": "close_to_the_limit"},
     "mount-st-helens": {"monitor-ridge": "in_the_limit", "worm-flows": "in_the_limit"},
-    "tumalo-mountain": {"from-dutchman-flat": "no_route"}
+    "tumalo-mountain": {"from-dutchman-flat": "no_route"},
+    "union-peak": {"winter-route": "not_known"}
    }
   },
   {
@@ -28,7 +33,8 @@
    "state": {
     "artist-point": {"from-heather-meadows": "over_the_limit"},
     "mount-st-helens": {"monitor-ridge": "close_to_the_limit", "worm-flows": "close_to_the_limit"},
-    "tumalo-mountain": {"from-dutchman-flat": "no_route"}
+    "tumalo-mountain": {"from-dutchman-flat": "no_route"},
+    "union-peak": {"winter-route": "not_known"}
    }
   }
  ],
