@@ -13,8 +13,7 @@
 /.betterleaks.toml @iT3E
 /bin/privacy-check @iT3E
 
-# optional_paths: the build of the image, and the prompt files in any folder.
-/Dockerfile @iT3E
+# optional_paths: the prompt files in any folder.
 **/CLAUDE.md @iT3E
 **/SOUL.md @iT3E
 **/USER.md @iT3E
