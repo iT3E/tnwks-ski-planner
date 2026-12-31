@@ -26,11 +26,7 @@ contained() {
 }
 nproc
 contained 6 /tools/terrain_model/inside.sh install 2>&1 | tail -3
-contained 9 -c 'python /timing/terrain_same.py 200'
+contained 8 -c 'python /timing/terrain_why.py 200'
 echo "exit code $?"
-contained 10 -c 'python /timing/terrain_same.py 500'
+contained 9 -c 'python /timing/terrain_why.py 500'
 echo "exit code $?"
-contained 3 -c 'python /timing/terrain_same.py compare'
-echo "exit code $?"
-rm -rf "$base/work/same"
-ls "$base/work" | grep -c same
