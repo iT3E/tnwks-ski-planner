@@ -72,7 +72,9 @@ class OnlyWithALine(unittest.TestCase):
         (row,) = made["ratings_not_usable"]
         self.assertEqual([r["code"] for r in row["reasons"]], codes)
         self.assertTrue(all(r["text"] for r in row["reasons"]))
-        self.assertEqual((row["call"], row["may_be_high"]), ("No call today", high))
+        # The call of the rules for the day, and never softer when a High is possible.
+        call = "No call today" if high else page["call"]["text"]
+        self.assertEqual((row["call"], row["may_be_high"]), (call, high))
         self.assertEqual(row["official_forecast"], LINK)
         self.assertNotRegex(json.dumps(made), r"\b(?:High|Low|Extreme|[Rr]ating: )\b")
         return row
@@ -116,8 +118,12 @@ class OnlyWithALine(unittest.TestCase):
         for name, answer in wrong.items():
             with self.subTest(name):
                 made = build(levels, answer)
-                self.assertEqual((made["items"], made["ratings_not_shown"]), ([], []))
+                # The line of q is the one of q: nothing of it speaks about p.
+                shown = [i["places"] for i in made["items"]]
+                self.assertEqual(shown, [["q"]] if name == "another place" else [])
+                self.assertEqual(made["ratings_not_shown"], [])
                 (row,) = made["ratings_not_usable"]
+                self.assertEqual(row["places"], ["p"])
                 self.assertEqual([r["code"] for r in row["reasons"]], ["level_not_read"])
 
     def test_the_line_ends_and_the_rating_with_it(self):
@@ -175,7 +181,8 @@ class NamedWithNoFact(unittest.TestCase):
                 "band": None,
                 "may_be_high": False,
                 "text": None,
-                "call": "No call today",
+                # Not the text over the ranked list: q is not in that list.
+                "call": "No rank. The data for a rank is missing. Read the official forecast",
                 "reasons": there["reasons"],
                 "official_forecast": there["official_forecast"],
                 "source": None,

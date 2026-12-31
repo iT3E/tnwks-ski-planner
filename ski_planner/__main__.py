@@ -20,7 +20,9 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from . import commands, config, place_page, place_weather, poc, register, reports
+from ski_planner.backcountry.view import settings as avalanche_settings
+
+from . import commands, config, place_page, place_weather, poc, register, reports, summary
 from .fetch import Fetcher, Once
 from .router import Router
 from .web import api, preview, server, stored
@@ -158,14 +160,14 @@ def store_until(stop: threading.Event, until: datetime, again: Callable[[], str]
     return outcome
 
 
-def stored_results(uri: str) -> stored.StoredResults:
+def stored_results(uri: str, ratings: summary.Ratings) -> stored.StoredResults:
     def read(after: str | None):
         # Only here: with no database the app does not even load the library.
         from .postgres import newest_page
 
         return newest_page(uri, poc.SCHEMA, after)
 
-    return stored.StoredResults(read)
+    return stored.StoredResults(read, ratings)
 
 
 def stored_places(uri: str) -> stored.StoredPlaces:
@@ -181,10 +183,13 @@ def stored_places(uri: str) -> stored.StoredPlaces:
 
 def make_server(settings: config.Config, address: tuple[str, int]) -> server.Server:
     places, samples = register.load(), settings.preview_dir
+    # Off by default. Nothing gives the answer of the rules yet, so with the part on the
+    # page says that the avalanche information is missing.
+    ratings = summary.Ratings(avalanche_settings())
     if samples:
         return server.Server(
             address,
-            preview.SampleResults(samples),
+            preview.SampleResults(samples, ratings=ratings),
             preview.SampleDrives(samples / preview.DRIVES, places.resorts),
             places.closures,
             settings.assets_dir,
@@ -192,9 +197,9 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
         )
     return server.Server(
         address,
-        stored_results(settings.database_uri)
+        stored_results(settings.database_uri, ratings)
         if settings.database_uri
-        else api.Results(settings.results_dir),
+        else api.Results(settings.results_dir, ratings),
         Router(settings.router_url, settings.depart),
         places.closures,
         settings.assets_dir,

@@ -273,6 +273,7 @@ def _caution(caution: Caution) -> dict:
 
 HIGH_NOT_PLACED = words.HIGH_NOT_PLACED
 NO_CALL_TODAY = words.NO_CALL_TODAY
+NOT_READ = danger.NOT_READ
 
 
 @dataclass(frozen=True)
@@ -283,6 +284,15 @@ class Result:
     reasons: tuple[dict, ...]  # why no rating may show, each with code and text
     official_forecast: str | None
     not_placed: Mapping | None = None  # a High that may be there, with text and sources
+    # The danger of the line, and the credits of the readings behind it. Not in the text
+    # of the object, so that a log cannot show them.
+    danger: int | None = field(default=None, repr=False)
+    credits: tuple[Mapping, ...] = field(default=(), repr=False)
+
+
+def fits(answer: Mapping | None, day: date) -> bool:
+    """A finished answer of view() for this ski day."""
+    return bool(answer) and answer["state"] == "on" and answer["ski_day"] == day.isoformat()
 
 
 def result_of(answer: Mapping | None, place_id: str | None, day: date, now: datetime) -> Result:
@@ -291,28 +301,53 @@ def result_of(answer: Mapping | None, place_id: str | None, day: date, now: date
     one of another day or for another place, nothing may show."""
     rows = answer.get("places", ()) if answer else ()
     place = next((p for p in rows if p["id"] == place_id), {})
-    fits = bool(answer) and answer["state"] == "on" and answer["ski_day"] == day.isoformat()
-    line = place.get("line") if fits else None
+    is_for_day = fits(answer, day)
+    line = place.get("line") if is_for_day else None
     until = None
     if line:
         end = datetime.fromisoformat(line["remove_after"])
         until = end if utc(end) > utc(now) else None
     # The reasons of another day say nothing about this one.
-    reasons = tuple(place.get("reasons") or ()) if fits and not until else ()
+    reasons = tuple(place.get("reasons") or ()) if is_for_day and not until else ()
     if not until and not reasons:
-        reasons = ({"code": danger.NOT_READ, "text": words.REASONS[danger.NOT_READ]},)
-    not_placed = place.get("not_placed") if fits else None
-    return Result(until, reasons, place.get("official_forecast"), not_placed)
+        reasons = (_reason(NOT_READ),)
+    not_placed = place.get("not_placed") if is_for_day else None
+    published = (line.get("published") or {}) if until else {}
+    return Result(
+        until,
+        reasons,
+        place.get("official_forecast"),
+        not_placed,
+        published.get("danger"),
+        tuple(published.get("credits") or ()),
+    )
 
 
-def held_places(
+def _reason(code: str) -> dict:
+    return {"code": code, "text": words.REASONS[code]}
+
+
+def results(
     setting: Settings, answer: Mapping | None, day: date, now: datetime
 ) -> dict[str, Result]:
-    """Each place of the answer where no rating may show, also one with no reading.
-    Nothing while the settings are off."""
+    """What the answer says about each of its places. Empty while the settings are off."""
     ids = [p["id"] for p in answer.get("places", ())] if setting.on and answer else []
-    results = {i: result_of(answer, i, day, now) for i in ids}
-    return {i: result for i, result in results.items() if not result.until}
+    return {i: result_of(answer, i, day, now) for i in ids}
+
+
+def without_credit(result: Result) -> Result:
+    """The place has a line, and its danger can not show with a complete credit. The
+    place is then held back like one with no line, and a High keeps its warning."""
+    is_high = result.danger is not None and result.danger >= danger.HIGH
+    high = {"text": words.HIGH_NOT_PLACED, "sources": []} if is_high else None
+    return Result(None, (_reason(danger.NO_CREDIT),), result.official_forecast, high)
+
+
+def call_beside(answer: Mapping | None, day: date) -> str:
+    """The call of the rules for this day, as it can stand beside a place with no line.
+    The text over a ranked list is no text for a place that is not in the list."""
+    text = (answer.get("call") or {}).get("text") if fits(answer, day) else None
+    return words.NO_RANK if text == words.RANKED else text or words.NO_CALL_TODAY
 
 
 @dataclass(frozen=True)

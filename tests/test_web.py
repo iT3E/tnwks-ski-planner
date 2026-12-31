@@ -498,7 +498,7 @@ class Http(unittest.TestCase):
         answer = api.Answer(json.loads(EXAMPLE.read_text()))
         with (
             mock.patch.object(summary, "for_day", side_effect=ValueError("words of a source")),
-            self.assertLogs("ski_planner.web", "WARNING") as said,
+            self.assertLogs("ski_planner.summary", "WARNING") as said,
         ):
             day = answer.get(datetime.now(UTC))["days"][0]
         self.assertIsNone(day["summary"])

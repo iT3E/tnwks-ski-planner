@@ -10,6 +10,7 @@ import threading
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 
+from .. import summary
 from . import api
 
 log = logging.getLogger("ski_planner.web")
@@ -20,10 +21,14 @@ EVERY_S = 60
 class StoredResults:
     what = "results"
 
-    def __init__(self, read: Callable[[str | None], Mapping | None]):
+    def __init__(
+        self,
+        read: Callable[[str | None], Mapping | None],
+        ratings: summary.Ratings = summary.NO_RATINGS,
+    ):
         """`read` gets the time of the results that we have, and gives newer ones
         or None."""
-        self._read = read
+        self._read, self._ratings = read, ratings
         self._data: api.Answer | None = None
         self._run_at: str | None = None
         self._failed = False
@@ -35,7 +40,7 @@ class StoredResults:
 
     def _take(self, data: Mapping | None) -> None:
         if data is not None:
-            self._data, self._run_at = api.Answer(data), data["run_at"]
+            self._data, self._run_at = api.Answer(data, self._ratings), data["run_at"]
 
     def refresh(self) -> None:
         try:

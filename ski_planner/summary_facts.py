@@ -17,6 +17,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 from ski_planner.backcountry.view import (
+    NOT_READ,
     Judged,
     Level,
     Result,
@@ -160,6 +161,64 @@ def with_the_name_of_the_center(fact: Fact, centers: Mapping[str, places.Center]
     return replace(fact, credit=replace(fact.credit, center=center.name if center else ""))
 
 
+def with_the_rules(
+    found: Iterable[Fact],
+    results: Mapping[str, Result],
+    day: date,
+    now: datetime,
+    setting: Settings,
+    centers: Mapping[str, places.Center],
+) -> list[Fact]:
+    """The facts, with the ratings of a place that has a line taken from that line. So
+    the summary and the rules speak about the same readings. Another rating of the place
+    that counts stays only when it is higher than the line."""
+    ids = {center.name: center_id for center_id, center in centers.items()}
+    lines = {i: r for i, r in results.items() if r.until and r.danger is not None}
+
+    def stays(f: Fact) -> bool:
+        if f.kind != DANGER or f.place_id not in lines:
+            return True
+        said = judged(f, day, now, setting)
+        if said is None or said.reason:
+            return True  # it does not count, and left_out() names it
+        return level(f).danger > lines[f.place_id].danger
+
+    return [f for f in found if stays(f)] + [
+        _of_line(place_id, credit, ids)
+        for place_id, result in lines.items()
+        for credit in result.credits
+    ]
+
+
+def _of_line(place_id: str, c: Mapping, ids: Mapping[str, str]) -> Fact:
+    """One reading behind a line. A center that is not in the fixed list has no ID here,
+    so its credit is not complete and the rating does not count."""
+    issued, start, end, read_at = (
+        datetime.fromisoformat(c[k]) for k in ("issued", "valid_from", "valid_to", "read_at")
+    )
+    return Fact(
+        kind=DANGER,
+        place_id=place_id,
+        value=c["rating"],
+        unit="",
+        source=AVALANCHE + ids.get(c["center"], ""),
+        link=c["link"],
+        time=issued,
+        place_kind=BACKCOUNTRY,
+        detail={"zone": c["zone"], "band": c["band"]},
+        credit=Credit(c["center"], c["rating"], issued, start, end, c["link"], read_at),
+    )
+
+
+def less_than_the_line(good: Iterable[Fact], results: Mapping[str, Result]) -> set[str]:
+    """The places whose line has a higher danger than each rating that may show."""
+    most: dict[str | None, int] = {}
+    for f in good:
+        if f.kind == DANGER:
+            most[f.place_id] = max(most.get(f.place_id, 0), level(f).danger)
+    return {i for i, r in results.items() if r.until and r.danger and most.get(i, 0) < r.danger}
+
+
 @dataclass(frozen=True)
 class LeftOut:
     """A rating that no sentence may show. The rating is not in the text of the object."""
@@ -220,8 +279,11 @@ def left_out(
         result = result_of(answer, f.place_id, day, now)
         if (said.apart and spot(f) in read) or (said.reason is None and result.until):
             continue
+        # Its own reason first, then the others of the place. "No data" is not one of
+        # them: there is a reading.
         own = ({"code": said.reason, "text": said.text},) if said.reason else ()
-        out.append(LeftOut(f, said, result, own or result.reasons))
+        rest = [r for r in result.reasons if r["code"] not in (said.reason, NOT_READ)]
+        out.append(LeftOut(f, said, result, (*own, *rest) if own else result.reasons))
     return out
 
 

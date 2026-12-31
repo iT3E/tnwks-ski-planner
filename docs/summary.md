@@ -59,14 +59,33 @@ and no field names it.
 | `places`, `zone`, `band` | Where. `places` is empty, and the others are `null`, when nobody can tell. A place with no reading has one row, with `zone` and `band` `null` when the rules do not know of a High there |
 | `may_be_high` | `true` when the center may have published High or Extreme |
 | `text` | The warning to show first when `may_be_high` is `true`, or else `null` |
-| `call` | "No call today", for the place |
-| `reasons` | One reason or more, each with `code` and `text`. For a backcountry place they are the reasons in the [answer of the backcountry rules](backcountry.md) |
+| `call` | The call for the place. "No call today" when `may_be_high` is `true`, or when there is no answer of the backcountry rules. Else the call of those rules for the day; in place of the text over their ranked list it says that there is no rank |
+| `reasons` | One reason or more, each with `code` and `text`. The reason of the reading itself is the first, then those in the [answer of the backcountry rules](backcountry.md) |
 | `official_forecast` | The link to the official forecast, or `null` when no center is known |
 | `source` | `null`, or for a rating that may be High and is not over: `center`, `issued_at`, `valid_from`, `valid_to`, `read_at` and `url` |
 
 The page shows `label` over the list, and at least one source beside each
 sentence. When `items` is empty, it shows no sentences, but it still shows the lists of the
 ratings. After `good_until` it shows `after_good_until` in the place of both.
+
+## Published High, possible High, and no data
+
+| What | Field |
+| --- | --- |
+| A published High or Extreme that counts for the day | `credit.rating` is `High` or `Extreme`, in `items[]` with the kind `published_danger` or in `ratings_not_shown[]` |
+| A High that is possible and may not show | `may_be_high` is `true` in `ratings_not_usable[]`. No field has its level |
+
+`avalanche_state` is a field of the results, beside `days`. The server always sends it.
+
+| Value | Meaning |
+| --- | --- |
+| `off` | One of the two settings of the [backcountry rules](backcountry.md) is not `on` |
+| `ok` | The summary of each day is whole, and one published rating or more shows on one of the days. The places and days with no rating are named in `ratings_not_usable` |
+| `missing` | The part is on, and there is no answer of the rules, no rating that may show, or a fault |
+
+A fault in the summary does not stop the results. The log has the class of the fault and
+nothing else. With the part on, the server then gives the ratings with no weather, or else
+the weather with no ratings, or else `null`.
 
 ## The kinds
 
@@ -124,12 +143,19 @@ valid to, link, and the time of the last good read. The details `zone` and `band
   line for that place and day. Give that answer to `summary.build` as `answer`. With no line,
   or no answer, the rating is in `ratings_not_usable` with the reasons of the place.
   `result_of` in `backcountry/view.py` is the only code that decides this.
+- The ratings of a place with a line come from the credits of that line, so the summary and
+  the rules speak about the same readings. Another rating of the place that counts stays only
+  when it is higher. When no complete credit has the danger of the line, the place has no
+  rating at all, with the reason `level_without_credit`.
 - Each place of that answer that has no line is in `ratings_not_usable`, also when the summary
   has no fact about it. So a place stays named when its reading is over and gone. A place that
-  a fact names there gets no second row.
-- The summary asks the rules through `backcountry/view.py` only: `judge`, `number_of`,
-  `refused_words`, `result_of` and `held_places`. `judge` and `held_places` say nothing
-  while the settings are off.
+  a fact names there gets no second row, but for a possible High that only the rules know.
+- The summary asks the rules through `backcountry/view.py` only. It is the only door, and it
+  says nothing while the settings are off.
+- Make the answer of the rules at the same time as the summary. `summary.Ratings` holds the
+  settings, the names, the centers and the function that makes that answer, and
+  `for_day` takes it as `ratings`. The server has no such function yet, so with the part on
+  it says `missing`.
 - The name and the link of a center come from the fixed list in `places.py`. A rating of a
   center that is not in it has no credit, so it does not count.
 - A rating of another day never counts: one that is past its end, or that starts when the ski

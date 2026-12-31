@@ -10,6 +10,7 @@ import json
 import logging
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -18,7 +19,10 @@ from ski_planner.backcountry.view import (
     NO_CALL_TODAY,
     Result,
     Settings,
-    held_places,
+    call_beside,
+    fits,
+    results,
+    without_credit,
 )
 
 from . import places as places_
@@ -41,6 +45,27 @@ LABEL = {
 # The sentence gives the lowest and the highest center, not our middle.
 NAMES_CENTERS = ("centers_agree", "centers_conflict")
 TOO_OLD, NO_DAY, NOTHING = "forecasts_too_old", "no_such_day", "no_facts"
+# avalanche_state of the results: is the avalanche part on, and does it have ratings?
+OFF, OK, MISSING = "off", "ok", "missing"
+
+
+@dataclass(frozen=True)
+class Ratings:
+    """Where the summary gets the avalanche part. It is off by default. "answer" makes
+    the finished answer of backcountry.view for a ski day, at the time that it gets: with
+    an older answer, a High that has ended since would end the whole summary."""
+
+    setting: Settings = sf.OFF
+    answer: Callable[[date, datetime], Mapping] | None = None
+    names: Mapping[str, str] = field(default_factory=dict)  # of the backcountry places
+    centers: Mapping[str, places_.Center] = field(default_factory=lambda: places_.AVALANCHE_CENTERS)
+
+    def of(self, day: date, now: datetime) -> Mapping | None:
+        """None while the settings are off: then nobody asks the rules."""
+        return self.answer(day, now) if self.setting.on and self.answer else None
+
+
+NO_RATINGS = Ratings()
 
 
 def _iso(at: datetime | None) -> str | None:
@@ -134,7 +159,7 @@ def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
     return out
 
 
-def _held(place_id: str, result: Result, centers: Mapping[str, places_.Center]) -> dict:
+def _held(place_id: str, result: Result, centers: Mapping[str, places_.Center], call: str) -> dict:
     """The row of a place with no line and no reading in the facts. The rules can still
     know of a High there."""
     high = result.not_placed
@@ -156,7 +181,7 @@ def _held(place_id: str, result: Result, centers: Mapping[str, places_.Center]) 
         "band": one["band"] if one else None,
         "may_be_high": bool(high),
         "text": high["text"] if high else None,
-        "call": NO_CALL_TODAY,
+        "call": NO_CALL_TODAY if high else call,
         "reasons": list(result.reasons),
         "official_forecast": result.official_forecast,
         "source": source,
@@ -164,11 +189,15 @@ def _held(place_id: str, result: Result, centers: Mapping[str, places_.Center]) 
 
 
 def _ratings_not_usable(
-    left: list[sf.LeftOut], held: Mapping[str, Result], centers: Mapping[str, places_.Center]
+    left: list[sf.LeftOut],
+    held: Mapping[str, Result],
+    centers: Mapping[str, places_.Center],
+    call: str,
 ) -> list[dict]:
     """Each rating that may not show, with the reasons, and those that may be High
     first. Then each place in held that no such rating names: it has no reading, and
-    it must not go without a word. The rating is in no field. Only one that may be High has its source, as on
+    it must not go without a word. When the rules know of a possible High there, only a
+    row with the warning names the place. The rating is in no field. Only one that may be High has its source, as on
     the page of the backcountry rules."""
     out = []
     for x in left:
@@ -183,14 +212,15 @@ def _ratings_not_usable(
             "band": f.detail.get("band"),
             "may_be_high": high,
             "text": HIGH_NOT_PLACED if high else None,
-            "call": NO_CALL_TODAY,
+            "call": NO_CALL_TODAY if high else call,
             "reasons": list(x.reasons),
             "official_forecast": center.url if center else x.result.official_forecast,
             "source": source,
         }
         out.append(row)
-    named = {p for r in out for p in r["places"]}
-    out += [_held(i, result, centers) for i, result in held.items() if i not in named]
+    warned = {i for i, result in held.items() if result.not_placed}
+    named = {p for r in out for p in r["places"] if r["may_be_high"] or p not in warned}
+    out += [_held(i, result, centers, call) for i, result in held.items() if i not in named]
     return sorted(
         out,
         key=lambda r: (
@@ -241,22 +271,29 @@ def build(
     found: Iterable[sf.Fact],
     names: Mapping[str, str],
     day: date,
-    run_at: datetime,
+    run_at: datetime | None,
     now: datetime,
     setting: Settings = sf.OFF,
     answer: Mapping | None = None,
     centers: Mapping[str, places_.Center] = places_.AVALANCHE_CENTERS,
     choose: Callable[[sr.World], model.Outcome] | None = None,
+    reason: str | None = None,
 ) -> dict:
     """The summary of any facts. Avalanche data is off by default: it needs both
     settings of the backcountry rules. answer is the finished answer of their view for
-    the same day: a rating shows only where its place has a line there. choose is the
-    model step; None is off."""
+    the same day: a rating shows only where its place has a line there, and the ratings of
+    that place come from the line. choose is the model step; None is off. With no run_at
+    there is no weather, and reason says why."""
+    said = results(setting, answer, day, now)
+    found = sf.with_the_rules(found, said, day, now, setting, centers)
     found = [sf.with_the_name_of_the_center(f, centers) for f in found]
     good = sf.usable(found, day, now, setting, answer)
+    # The summary never says less than the line of the rules.
+    less = sf.less_than_the_line(good, said)
+    good = [f for f in good if f.kind != sf.DANGER or f.place_id not in less]
     refused = sf.left_out(found, day, now, setting, answer)
     world = sr.World(good, day, [x.fact for x in refused if x.judged.may_be_high])
-    too_old = now - run_at > sf.FORECAST_LIFE
+    too_old = run_at is None or now - run_at > sf.FORECAST_LIFE
     # Old weather makes no sentence. The ratings have their own times.
     items, made_by = [] if too_old else sr.select(world), RULES
     if choose is not None and items:
@@ -274,15 +311,22 @@ def build(
                 log.warning("summary %s: fixed rules stand, word_check", day)
     rows = [row for i in items if (row := _row(i, world, names))]
     left = _ratings_not_shown(rows, world)
-    held = held_places(setting, answer, day, now)
-    bad = _ratings_not_usable(refused, held, centers)
+    held = {i: without_credit(r) if i in less else r for i, r in said.items()}
+    held = {i: r for i, r in held.items() if not r.until}
+    bad = _ratings_not_usable(refused, held, centers, call_beside(answer, day))
     # When a rating of the answer must go.
     ends = []
     for f in world.of(sf.DANGER):
         ends.append(sf.judged(f, day, now, setting).until)
         ends.append(sf.result_of(answer, f.place_id, day, now).until)
     ends += [x.judged.until for x in refused if x.judged.may_be_high and x.judged.may_be_shown]
-    ends += [datetime.fromisoformat(r["source"]["valid_to"]) for r in bad if r["source"]]
+    ends += [
+        datetime.fromisoformat(source["valid_to"])
+        for r in held.values()
+        for source in (r.not_placed or {}).get("sources", ())
+    ]
+    # One that has ended since the answer was made must not hide the others.
+    ends = [end for end in ends if end and end > now]
     unnamed = {
         # The page must name these. A summary never drops a rating in silence.
         "places_not_shown": sorted({p for r in (*left, *bad) for p in r["places"]}),
@@ -294,7 +338,7 @@ def build(
         if bad and not too_old:
             ends.append(run_at + sf.FORECAST_LIFE)
         until = _iso(min(ends)) if ends else None
-        reason = TOO_OLD if too_old else NOTHING
+        reason = reason or (TOO_OLD if too_old else NOTHING)
         return {**_empty(day, run_at, reason), "good_until": until, **unnamed}
     shown = {(r["kind"], tuple(r["fact_ids"])) for r in rows}
     return {
@@ -315,24 +359,94 @@ def for_day(
     now: datetime,
     places: Collection[str] | None = None,
     choose: Callable[[sr.World], model.Outcome] | None = None,
+    ratings: Ratings = NO_RATINGS,
 ) -> dict:
     """The summary of one day of results.json.
 
     places limits it to some resorts, for example the ones in the drive limits of
     a group. That list says something about the group, so the model never sees it:
-    with places, the fixed rules select."""
+    with places, the fixed rules select.
+
+    The ratings do not wait for the weather: with no run time, or for a day that is not in
+    the results, they and the places with no line are still there."""
     if places is not None and choose is not None:
         raise ValueError("the model step takes no list of places")
     run_at = sf.run_time(data)
-    if run_at is None:
-        return _empty(day, None, TOO_OLD)
-    found = sf.from_results(data, day, now)
-    if not found:
-        return _empty(day, run_at, NO_DAY)
+    found = sf.from_results(data, day, now) if run_at else []
+    reason = None if found else NO_DAY if run_at else TOO_OLD
+    if reason and not ratings.setting.on:
+        return _empty(day, run_at, reason)
     if places is not None:
         found = [f for f in found if f.place_id is None or f.place_id in places]
-    names = {r["id"]: r["name"] for r in data["resorts"]}
-    return build(found, names, day, run_at, now, choose=choose)
+    names = {r["id"]: r["name"] for r in data["resorts"]} if found else {}
+    return build(
+        found,
+        {**names, **ratings.names},
+        day,
+        run_at,
+        now,
+        ratings.setting,
+        ratings.of(day, now),
+        ratings.centers,
+        choose,
+        reason,
+    )
+
+
+def only_ratings(day: date, now: datetime, ratings: Ratings) -> dict:
+    """The avalanche part alone, for a day whose summary has a fault. It has no sentence:
+    each rating that counts is in ratings_not_shown."""
+    answer = ratings.of(day, now)
+    return build(
+        [], ratings.names, day, None, now, ratings.setting, answer, ratings.centers, None, NOTHING
+    )
+
+
+def has_rating(made: Mapping) -> bool:
+    """A published rating that a reader can see now."""
+    return bool(made["ratings_not_shown"]) or any(i["credit"] for i in made["items"])
+
+
+def for_page(
+    data: Mapping, days: Iterable[str], now: datetime, ratings: Ratings = NO_RATINGS
+) -> tuple[dict[str, dict | None], str]:
+    """The summary of each day, or None, and avalanche_state. The forecasts matter more
+    than the summary, so a fault in it does not stop the page. With the part on it is
+    never silent: "ok" needs each day whole, and one rating that shows."""
+    made: dict[str, dict | None] = {}
+    whole = True
+    for text in days:
+        try:
+            day = date.fromisoformat(text)
+            said = ratings.of(day, now)
+            part = replace(ratings, answer=lambda *_, said=said: said)
+            made[text] = for_day(data, day, now, ratings=part)
+            whole = whole and fits(said, day)
+        except Exception as e:  # noqa: BLE001
+            _log_fault("summary", e)
+            whole = False
+            made[text] = _half(data, text, now, ratings) if ratings.setting.on else None
+    if not ratings.setting.on:
+        return made, OFF
+    return made, OK if whole and any(m and has_rating(m) for m in made.values()) else MISSING
+
+
+def _log_fault(what: str, e: Exception) -> None:
+    """Its class only: the text can hold words of a source, a level or a place."""
+    log.warning("no %s: %s", what, type(e).__name__)
+
+
+def _half(data: Mapping, text: str, now: datetime, ratings: Ratings) -> dict | None:
+    """What is left after a fault: the ratings with no weather, or else the weather."""
+    try:
+        return only_ratings(date.fromisoformat(text), now, ratings)
+    except Exception as e:  # noqa: BLE001
+        _log_fault("avalanche ratings", e)
+    try:
+        return for_day(data, date.fromisoformat(text), now)
+    except Exception as e:  # noqa: BLE001
+        _log_fault("weather summary", e)
+    return None
 
 
 def for_all_days(data: Mapping, now: datetime) -> dict[str, dict]:
