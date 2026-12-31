@@ -23,6 +23,7 @@ class MemoryStore:
         self.the_drives, self.calls, self.publications = {}, {}, []
         self.scores, self.errors = {}, {}
         self.pages = []
+        self.places = None
 
     def __enter__(self):
         return self
@@ -35,6 +36,12 @@ class MemoryStore:
 
     def save_page(self, data):
         self.pages.append(data)
+
+    def save_places(self, data):
+        self.places = data
+
+    def remove_places(self):
+        self.places = None
 
     def begin_run(self, slot, started_at):
         self.runs[slot] = {"started_at": started_at, "finished_at": None}

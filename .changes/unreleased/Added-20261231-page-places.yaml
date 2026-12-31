@@ -1,0 +1,3 @@
+kind: Added
+body: "A page that runs apart from the collector can read the backcountry places from the database, and an empty PLACES_FILE removes them there"
+time: 2026-12-31T10:10:00.000000000Z

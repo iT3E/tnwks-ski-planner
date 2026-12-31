@@ -75,3 +75,19 @@ again for that.
 No row is deleted, because the rows are the record of what the page showed. One
 run is about 220 KB, so 180 days of runs each 6 hours are about 160 MB before
 PostgreSQL packs them. The volume has 5 GiB.
+
+## The backcountry places
+
+`page_places` holds `places.json` for a page that runs apart from the collector. The
+list is private, so the table has one row at most and no history:
+
+- Each run with newer places replaces the row. A place that left the list is gone
+  with the next good read.
+- When `PLACES_FILE` is empty, the next run of the collector **deletes** the row. The
+  page drops the places from its memory at its next read, one minute later at most.
+  While the page cannot reach the database, it keeps the last ones.
+- With no forecast, or with a list that the app refuses, the row stays, and its
+  `run_at` tells the age.
+
+A deleted row is gone for each query. The backups and the write-ahead log of
+PostgreSQL still hold it until their own retention ends.

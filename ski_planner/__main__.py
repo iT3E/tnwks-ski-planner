@@ -100,6 +100,17 @@ def run_stored(settings: config.Config, names: list[str]) -> int:
     return code
 
 
+def store_places(store, settings: config.Config) -> None:
+    if settings.places_file is None:
+        store.remove_places()
+        return
+    try:
+        text = (settings.results_dir / place_weather.FILE).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return  # No forecast yet. The stored places stay and tell their age.
+    store.save_places(json.loads(text))
+
+
 def store_run(settings, places, fetcher, newest, now: datetime) -> str:
     """The page file is there already, so a database that fails stops nothing."""
     try:
@@ -108,6 +119,7 @@ def store_run(settings, places, fetcher, newest, now: datetime) -> str:
             store.migrate()
             file = settings.results_dir / poc.FILE
             store.save_page(json.loads(file.read_text(encoding="utf-8")))
+            store_places(store, settings)
             way = Router(settings.router_url, settings.depart)
             commands.run_all(store, places, fetcher, newest, way, now)
         return "stored"
@@ -135,6 +147,17 @@ def stored_results(uri: str) -> stored.StoredResults:
         return newest_page(uri, poc.SCHEMA, after)
 
     return stored.StoredResults(read)
+
+
+def stored_places(uri: str) -> stored.StoredPlaces:
+    """For the route of the places, with place_page.with_age. No route yet."""
+
+    def read(have: str | None):
+        from . import postgres
+
+        return postgres.stored_places(uri, place_weather.SCHEMA, have)
+
+    return stored.StoredPlaces(read)
 
 
 def make_server(settings: config.Config, address: tuple[str, int]) -> server.Server:

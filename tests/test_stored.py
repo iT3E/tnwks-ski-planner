@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-import fakes  # noqa: F401
+from fakes import MemoryStore
 
 from ski_planner import __main__ as main
 from ski_planner import config
@@ -93,6 +93,58 @@ class Results(unittest.TestCase):
         self.assertEqual(self.results.get()["run_at"], OLD)
         go.set()
         thread.join()
+
+
+class Places(unittest.TestCase):
+    def setUp(self):
+        self.answer = None
+        self.asked = []
+        self.places = stored.StoredPlaces(self.read)
+
+    def read(self, have):
+        self.asked.append(have)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    def after(self, answer):
+        self.answer = answer
+        self.places.refresh()
+        return self.places.get()
+
+    def test_new_places_stay_until_there_are_newer_ones(self):
+        self.assertEqual(self.after({"run_at": OLD, "places": [1]})["places"], [1])
+        self.assertEqual(self.after(None)["places"], [1])
+        with self.assertLogs("ski_planner.web", "WARNING") as said:
+            self.assertEqual(self.after(OSError("host db.example"))["places"], [1])
+        self.assertNotIn("db.example", said.output[0])
+        self.assertEqual(self.after({"run_at": NEW, "places": [2]})["places"], [2])
+        self.assertEqual(self.asked, [None, OLD, OLD, OLD])
+
+    def test_a_list_that_is_off_leaves_the_memory(self):
+        self.after({"run_at": OLD, "places": ["A Place"]})
+        with self.assertRaises(api.NoResults) as none:
+            self.after({})
+        self.assertEqual(str(none.exception), "no_places")
+        self.assertNotIn("A Place", str(vars(self.places)))
+        # On again, with the same time: the reader asks for all of it.
+        self.after({"run_at": OLD, "places": [1]})
+        self.assertEqual(self.asked, [None, OLD, None])
+
+    def test_the_places_follow_their_setting(self):
+        with tempfile.TemporaryDirectory() as name:
+            file, store = Path(name) / "places.json", MemoryStore()
+            off = config.load({"RESULTS_DIR": name})
+            on = config.load({"RESULTS_DIR": name, "PLACES_FILE": "/private/list.json"})
+            file.write_text('{"run_at": "x"}', encoding="utf-8")
+            main.store_places(store, on)
+            self.assertEqual(store.places, {"run_at": "x"})
+            file.unlink()  # a new pod with no forecast yet
+            main.store_places(store, on)
+            self.assertEqual(store.places, {"run_at": "x"})
+            file.write_text('{"run_at": "x"}', encoding="utf-8")  # a file that stayed
+            main.store_places(store, off)
+            self.assertIsNone(store.places)
 
 
 class Site(unittest.TestCase):
