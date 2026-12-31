@@ -5,6 +5,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,20 @@ import gate
 import report
 import run
 import trial
+
+
+def scripts_can_run() -> bool:
+    """False in the container of bin/image-test: its /tmp runs no program."""
+    if not (shutil.which("bash") and shutil.which("timeout")):
+        return False
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder, "a")
+        path.write_text("#!/bin/sh\n")
+        path.chmod(0o755)
+        try:
+            return subprocess.run([str(path)], check=False).returncode == 0
+        except OSError:
+            return False
 
 
 class Compare(unittest.TestCase):
@@ -271,6 +286,7 @@ class Gate(unittest.TestCase):
         self.assertFalse(gate.same_files(None))
         self.assertFalse(gate.same_files("--output=x"))
 
+    @unittest.skipUnless((TOOL.parent.parent / gate.WORKFLOW).exists(), "no checkout here")
     def test_the_workflow(self):
         path = TOOL.parent.parent / gate.WORKFLOW
         text = path.read_text()
@@ -293,6 +309,7 @@ class Gate(unittest.TestCase):
         self.assertEqual(json.loads((TOOL / "frozen.json").read_text())["version"], "1")
 
 
+@unittest.skipUnless(scripts_can_run(), "no script can run here")
 class Runner(unittest.TestCase):
     """runner.sh with a stand-in for docker, which only writes down its words."""
 
