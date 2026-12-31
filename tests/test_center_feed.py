@@ -888,6 +888,45 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             copy = update(Fake(layer_3, product(danger=[*days, day]), LOW_Q), None, PQ, NOW)
             self.assertEqual(copy["faults"], {"zone-p": "day_not_known"}, day)
 
+    # K3
+    def test_an_unknown_text_with_no_level_on_the_map(self):
+        days = product(1, 1, 1, 1)["danger"]
+        unknown = (
+            product(danger=[{**days[0], "alpine": "four"}, days[1]]),
+            product(danger=[*days, {"valid_day": "today", "lower": 1}]),
+            product(danger="four"),
+            product(1, 1, 1, "two"),
+            {**product(1, 1, 1, 1), "danger_rating": "four"},
+            {"x": 1},
+            None,
+            SourceError("not_json"),
+        )
+        clear = (
+            product(1, 1, 1, 1),
+            product(1, None, None, None),
+            product(status="draft"),
+            product(danger=[{**days[0], "alpine": 3}, days[1]]),
+            product(danger=[days[0], {**days[1], "alpine": "four"}]),
+            {"product_type": "summary", "danger_level_text": "x"},
+            {"product_type": "summary"},
+            SourceError("timeout"),
+        )
+        for level in (None, -1, 0, "Low", "1", 2.5, True):
+            for answer in unknown:
+                fake = Fake(layer(p=level, q=1), answer, LOW_Q)
+                copy = update(fake, self.old, PQ, self.LATER)
+                self.assert_stops(copy, (level, answer))
+                item = self.item(copy)
+                self.assertIn("It may hold a High rating", item["not_placed"]["text"])
+            for answer in clear:
+                fake = Fake(layer(p=level, q=1), answer, LOW_Q)
+                copy = update(fake, self.old, PQ, self.LATER)
+                self.assertEqual(copy["possible_high"], [], (level, answer))
+        # The map says a level below High: only this place loses its level.
+        for answer in unknown:
+            copy = update(Fake(layer(p=2, q=1), answer, LOW_Q), self.old, PQ, self.LATER)
+            self.assert_no_level_and_no_stop(copy, answer)
+
     # J4
     def test_a_level_at_a_place_that_we_do_not_know(self):
         def beside(**more):

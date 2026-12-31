@@ -76,6 +76,9 @@ day.
 - It goes away with a readable map that is lower, and for a zone that we want also
   with an answer. Or with a newer forecast that has no High,
   as above. After 72 hours it goes away in each case.
+- **An answer with a text that we do not understand**, or cut JSON, counts as a
+  possible High when the map has no level from 1 to 3 for the zone. Nobody has said
+  then that the zone is below High. An empty band is not such a text.
 - An answer that nobody can read can be read as too high. That is on purpose. When
   each High of a place is only possible in this way (`is_guess`), the page does not say
   that the center has a higher rating. It says that the newest forecast could not be

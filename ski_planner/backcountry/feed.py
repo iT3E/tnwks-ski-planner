@@ -86,6 +86,10 @@ class Zone:
         """A whole number of the scale, or a number for "No rating"."""
         return type(self.highest) is int and self.highest in (*NO_RATING_CODES, *WORDS)
 
+    @property
+    def is_below_high(self) -> bool:
+        return type(self.highest) is int and NO_RATING < self.highest < HIGH
+
 
 def _map(value: object) -> Mapping:
     if not isinstance(value, Mapping):
@@ -203,6 +207,42 @@ def may_hold_high(answer: object) -> bool:
     if not any(_is_on_danger(key) for key, _ in fields):
         return _holds_high(answer)
     return any(_holds_high(value) for key, value in fields if _names_a_level(key))
+
+
+def _is_understood(value: object) -> bool:
+    is_level = type(value) is int and value in (*NO_RATING_CODES, *WORDS)
+    return is_level or says_nothing_on_danger(value)
+
+
+def has_unknown_level(answer: object) -> bool:
+    """For an answer that nobody can read: does a value that we do not understand
+    stand where a level can be? "four" is one, an empty band is not. An answer with
+    no danger at all is one too, but not a summary, which never has bands."""
+    if not isinstance(answer, Mapping):
+        return True
+    fields = [
+        (key, value)
+        for part in _dicts(answer, with_tomorrow=False)
+        for key, value in part.items()
+        if part is not answer or key != DANGER_TEXT or not isinstance(value, str)
+    ]
+    if "danger" not in answer and not any(_names_a_level(key) for key, _ in fields):
+        return answer.get("product_type") != "summary"
+    to_do = [value for key, value in fields if _names_a_level(key)]
+    while to_do:
+        part = to_do.pop()
+        if isinstance(part, Mapping):
+            if part.get("valid_day") == "tomorrow":
+                continue
+            for key, value in part.items():
+                is_day = key == "valid_day" and value in DAYS
+                if key not in NO_RATING_KEYS and not is_day:
+                    to_do.append(value)
+        elif isinstance(part, list):
+            to_do.extend(part)
+        elif not _is_understood(part):
+            return True
+    return False
 
 
 def highs_on_map(layer: object, center: Center) -> set[str]:

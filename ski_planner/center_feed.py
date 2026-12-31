@@ -22,6 +22,7 @@ from ski_planner.backcountry.feed import (
     Zone,
     age_of,
     has_high,
+    has_unknown_level,
     high_ends,
     highest,
     highs_on_map,
@@ -216,15 +217,15 @@ def update(
             faults[name] = "zone_not_found"
             continue
         query = urlencode({"type": "forecast", "center_id": center.feed_id, "zone_id": zone.id})
-        product = None
+        product, is_odd = None, False
         try:
             product = _get(fetcher, f"{BASE}/product?{query}")
             readings.append(found := reading(product, zone, center, now))
             is_read = is_complete(found)
             if not is_read:
-                faults[name] = "band_unreadable"
+                faults[name], is_odd = "band_unreadable", has_unknown_level(product)
         except SourceError as error:
-            faults[name], is_read = str(error), False
+            faults[name], is_read, is_odd = str(error), False, str(error) == CUT
             if name in old and zone.has_level and str(error) != CUT:
                 # The map is newer than the old reading. When it is higher, the
                 # old reading must not come back in the next call.
@@ -233,8 +234,10 @@ def update(
                 else:
                     readings.append(old[name])
         except FeedError as error:
-            faults[name], is_read = str(error), False
-        if not is_read and may_hold_high(product):
+            faults[name], is_read, is_odd = str(error), False, has_unknown_level(product)
+        # With a text that we do not understand, only the map can say that the zone
+        # is below High. When it does not, nobody has said so.
+        if not is_read and (may_hold_high(product) or (is_odd and not zone.is_below_high)):
             words[name] = WORDS[HIGH]
     newest = {x["zone"]: x for x in readings if x["zone"] not in faults}
     answers = {name: x for name, x in newest.items() if is_answer(x, now)}
