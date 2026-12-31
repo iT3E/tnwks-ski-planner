@@ -1,0 +1,92 @@
+{
+ "sample": true,
+ "note": "Sample data, made up. The center, the place, the rating and the numbers do not exist.",
+ "days": {
+  "2027-01-14": {
+   "schema": 1,
+   "date": "2027-01-14",
+   "run_at": "2027-01-14T02:00:00Z",
+   "made_by": "rules",
+   "label": "Automatic summary",
+   "version": "1",
+   "good_until": "2027-01-15T02:00:00Z",
+   "reason": null,
+   "items": [
+    {
+     "kind": "published_danger",
+     "text": "Example Avalanche Center published Considerable for Example Place (Example Zone, above the trees). Read the full forecast before you go.",
+     "conflict": false,
+     "places": [
+      "p-1"
+     ],
+     "fact_ids": [
+      "s_2c59286cb80ca26913a98161"
+     ],
+     "sources": [
+      {
+       "name": "Example Avalanche Center",
+       "place": "p-1",
+       "url": "https://example.org/forecast",
+       "time": "2027-01-14T01:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": {
+      "center": "Example Avalanche Center",
+      "rating": "Considerable",
+      "issued_at": "2027-01-14T01:00:00Z",
+      "valid_from": "2027-01-14T02:00:00Z",
+      "valid_to": "2027-01-15T02:00:00Z",
+      "url": "https://example.org/forecast",
+      "line": "Source: Example Avalanche Center. Published rating: Considerable. Issued 5:00 PM Wednesday, January 13. Valid 6:00 PM Wednesday, January 13 to 6:00 PM Thursday, January 14.",
+      "ours": "This sentence is ours. Example Avalanche Center did not write or check it."
+     }
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Example Place: the UK gives 3 in of new snow, and the US gives 13 in.",
+     "conflict": true,
+     "places": [
+      "p-1"
+     ],
+     "fact_ids": [
+      "s_4bafc68aa916539bdee6b114"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "p-1",
+       "url": "https://example.org/weather",
+       "time": "2027-01-14T02:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "strong_wind",
+     "text": "Strong wind in the forecast: up to 46 mph at Example Place.",
+     "conflict": false,
+     "places": [
+      "p-1"
+     ],
+     "fact_ids": [
+      "s_6363deec56f5b2311e85d34b"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "p-1",
+       "url": "https://example.org/weather",
+       "time": "2027-01-14T02:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    }
+   ],
+   "more_conflicts": 0,
+   "places_not_shown": []
+  }
+ }
+}
