@@ -40,6 +40,7 @@ ENDS_EARLY = "level_ends_too_early"  # it ends during the ski day
 TOO_LONG = "level_valid_too_long"
 NOT_ALL_DAY = "level_starts_too_late"
 NO_CREDIT = "level_without_credit"
+NEWEST_NOT_READ = "newest_forecast_not_read"  # an old level, and no readable new one
 OLD_ISSUE = "level_issued_too_long_ago"
 NAME_NOT_KNOWN = "level_name_not_known"  # the name of its zone or band
 EXPIRED = "level_expired"
@@ -68,6 +69,12 @@ class Level:
     center_name: str
     rating: str = field(repr=False)  # as published, for example "Moderate"
     link: str
+    # True for an old level when the newest forecast could not be read. It never
+    # counts for a line, and a High still stops the call.
+    newest_not_read: bool = False
+    # True when nobody could read a High, and an unreadable answer may hold one.
+    # Only the text on the page depends on it.
+    is_guess: bool = False
 
 
 @dataclass(frozen=True)
@@ -188,11 +195,24 @@ def _is_4_or_5(value: object) -> bool:
         return False
 
 
+def sounds_high(value: object) -> bool:
+    """High or Extreme as a number, as text or as a word."""
+    words = re.findall("[a-z]+", value.lower()) if isinstance(value, str) else ()
+    return _is_4_or_5(value) or bool({"high", "extreme"} & set(words))
+
+
 def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
     """High or Extreme, by its number or by its words, and not proven to be
     apart from the ski day. It counts for "No call today" also when the level
     itself does not count: a rating from noon on, an old read, or a part that is
-    missing."""
+    missing. An old level that only stays because the newest forecast could not
+    be read counts for 72 hours after its issue time, also when its end time is
+    later: that time can be wrong."""
+    if level.newest_not_read is True:
+        # A High that only the map showed has no issue time, only a read time.
+        since = level.issued if _is_time(level.issued) else level.read_at
+        if _is_time(since) and age(since, now) > ISSUE_MAX_AGE:
+            return False
     text = " ".join(x for x in (level.rating, level.danger) if isinstance(x, str))
     by_word = bool({"high", "extreme"} & set(re.findall("[a-z]+", text.lower())))
     by_number = _is_4_or_5(level.danger) or _is_4_or_5(text)
@@ -201,6 +221,8 @@ def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
 
 def fault(level: Level, ski_day: date, now: datetime) -> str | None:
     """Why this level does not count for a line and a rank, or None."""
+    if level.newest_not_read is not False:
+        return NEWEST_NOT_READ
     if code := _broken(level, now):
         return code
     if age(level.read_at, now) > LEVEL_MAX_AGE:
@@ -257,7 +279,8 @@ def zones_are_read(
     live = set()
     for level in levels:
         try:
-            if not is_apart(level, ski_day, now):
+            # An old one that stayed does not show that the zone was read.
+            if level.newest_not_read is False and not is_apart(level, ski_day, now):
                 live.add(level.zone)
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
             continue
@@ -318,8 +341,9 @@ def published(
     proven = proven is True and all(touch.band in BANDS for touch in touches)
     faults: list[str] = [] if proven else [NOT_PROVEN]
     live = [x for x in levels if not is_apart(x, ski_day, now)]
-    if any(_is_unclear(x, [touch.zone for touch in touches]) for x in live):
-        faults.append(NAME_NOT_KNOWN)
+    for level in live:
+        if _is_unclear(level, [touch.zone for touch in touches]):
+            faults.append(NEWEST_NOT_READ if level.newest_not_read else NAME_NOT_KNOWN)
     used: list[Level] = []
     conflicts = []
     for touch in touches:
