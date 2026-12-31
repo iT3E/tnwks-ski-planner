@@ -17,10 +17,9 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import backcountry_sample
-import test_summary_ratings as made_up_ratings
 from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, example
 from playwright.sync_api import expect, sync_playwright
+from test_summary_ratings import CENTERS, LINK, both, fact, make
 from test_web import CLOSURES, DRY, PLACES, SNOWY
 
 from ski_planner import place_page, summary
@@ -107,12 +106,12 @@ def zulu(at):
 def held_ratings():
     """What the server makes of made-up ratings that it may not show: two bands of one
     place and a rating with no place may be High, and one of another place is not."""
-    make, bands = backcountry_sample, backcountry_sample.BANDS
+    bands = make.BANDS
     levels = [make.level("Example Zone 1", 4, band) for band in bands[:2]]
-    page, _ = made_up_ratings.both(levels, bands[:2], ground=False)
-    facts = [made_up_ratings.fact(level) for level in levels]
-    facts.append(made_up_ratings.fact(make.level("Example Zone 2", 4), place=None))
-    facts.append(made_up_ratings.fact(make.level("Example Zone 3", 2), place="q"))
+    page, _ = both(levels, bands[:2], ground=False)
+    facts = [fact(level) for level in levels]
+    facts.append(fact(make.level("Example Zone 2", 4), place=None))
+    facts.append(fact(make.level("Example Zone 3", 2), place="q"))
     return summary.build(
         facts,
         {},
@@ -121,7 +120,7 @@ def held_ratings():
         make.NOW,
         make.ON,
         answer=page,
-        centers=made_up_ratings.CENTERS,
+        centers=CENTERS,
     )
 
 
@@ -634,7 +633,7 @@ class NextPage(unittest.TestCase):
                 ).to_be_visible()
                 links = part.get_by_role("link", name="Read the official forecast")
                 expect(links).to_have_count(2)
-                expect(links.first).to_have_attribute("href", backcountry_sample.LINK)
+                expect(links.first).to_have_attribute("href", LINK)
                 links.first.focus()
                 expect(links.first).to_be_focused()
                 links.first.blur()
