@@ -137,6 +137,33 @@ stage is not finished.
 When the time limit ends a version, the result says "not finished, more than N minutes".
 That is no pass.
 
+### What a sample says
+
+Written after the rules above, and it changes none of them. On 2026-12-31 a job on the
+same kind of machine (4 cores) made the real start zones, and then timed some start cells
+that were chosen by chance, with all cores busy. It made no classes.
+
+| | Tile of stage 2 | Full square |
+| --- | --- | --- |
+| v2.0: start cells | 142,353 | 309,869 |
+| v2.0: start cells that were timed | 2,459 | 5,156 |
+| v2.0: seconds for one, and the standard error | 0.189 (0.006) | 0.127 (0.003) |
+| v2.0: minutes of the flow | 112 to 117 | 164 to 170 |
+| v2.0: minutes of the start zones | 0.4 | 2 |
+| v3.0: minutes with 4 processes, from some chunks | about 14 | about 15 to 20 |
+
+- **The full square may fit:** about 3 hours and 15 minutes for both versions, with a limit
+  of 5 hours. Other machines of the same kind can be a quarter slower or faster.
+- **Stage 2 cannot pass as it is.** Its tile lies on the ground with the most start cells
+  and the longest paths. Version 2.0 needs about 115 minutes there, and the step ends
+  after 60. Without that limit, the new estimate would give more than 1,000 minutes: it
+  counts 9.9 times the tile, and the sample says 1.5 times.
+- 4 processes are not twice as fast as 2 for version 3.0. The flow of the tile needed
+  about 10 minutes and not 14, for the longer one of its two scenarios.
+- Not measured: the classes of version 2.0 on real ground. Its loop needs less than 1
+  minute for 10,000 patches of the full square. Also not measured: the memory of the full
+  square, and one of the 18 flow runs of version 3.0.
+
 ## What can lower the match
 
 - The tree canopy is a newer edition of the same year. The author of the public

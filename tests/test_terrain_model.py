@@ -729,18 +729,20 @@ class OneVersionBreaks(unittest.TestCase):
             return work
 
         self.addCleanup(run.FLOW.clear)
-        for name, fake, is_good in (
-            ("good", psutil(2**20), True),
-            ("dead", None, False),
-            ("dies", psutil(2**20, dies), False),
-            ("zero", psutil(0), False),
+        for name, fake, events, is_good in (
+            ("good", psutil(2**20), "/no/such/file", True),
+            ("dead", None, "/no/such/file", False),
+            ("dies", psutil(2**20, dies), "/no/such/file", False),
+            # It has a peak, and dies when it reads the events of the container.
+            ("dies later", psutil(2**20), "/", False),
+            ("zero", psutil(0), "/no/such/file", False),
         ):
             with (
                 self.subTest(name),
                 tempfile.TemporaryDirectory() as folder,
                 mock.patch.dict(sys.modules, psutil=fake),
                 mock.patch.multiple(run, run_v2=works, run_v3=works, say=mock.DEFAULT),
-                mock.patch.object(run, "EVENTS", Path("/no/such/file")),
+                mock.patch.object(run, "EVENTS", Path(events)),
                 mock.patch.object(run.threading, "excepthook"),
             ):
                 found, finished = run.both(Path(folder), Path(folder, "w"), 2, None, lambda *_: {})
