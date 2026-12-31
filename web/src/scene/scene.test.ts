@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Camera, fit, startYaw, type View } from "./camera.ts";
 import { areas, inside, liftPath, plant, runPath } from "./land.ts";
 import { type About, decode, heightAt, type Mountain } from "./pack.ts";
-import { firstDetail, Watch } from "./quality.ts";
+import { firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
 
 const about: About = {
   schema: 1,
@@ -98,7 +98,36 @@ test("a slow device gets less detail", () => {
   assert.equal(firstDetail("Apple GPU"), 0);
   assert.equal(firstDetail("Adreno", 8, 4), 1);
   const watch = new Watch();
-  let slow = false;
-  for (let k = 1; k < 25; k++) slow ||= watch.frame(k * 60);
-  assert.ok(slow);
+  const middles = [];
+  for (let k = 1; k < 25; k++) middles.push(watch.frame(k * 60));
+  assert.deepEqual(middles.filter((m) => m !== null), [60]);
+  assert.equal(new Steps().next(0, 60), "lower");
+  assert.equal(new Steps().next(0, 16), "keep");
+});
+
+test("a device that stays too slow at the lowest detail gets the flat map", () => {
+  assert.ok(isSoftware("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader)"));
+  assert.ok(isSoftware("llvmpipe (LLVM 19)"));
+  assert.ok(!isSoftware("Apple GPU"));
+  const steps = new Steps();
+  assert.equal(steps.next(2, 60), "keep", "slow, but a person can turn it");
+  assert.equal(steps.next(2, 400), "keep", "one slow moment is not enough");
+  assert.equal(steps.next(2, 60), "keep");
+  assert.equal(steps.next(2, 400), "keep");
+  assert.equal(steps.next(2, 400), "flat");
+});
+
+test("very slow frames count, and a hidden tab does not", () => {
+  const slow = new Watch();
+  const middles = [];
+  for (let k = 1; k < 9; k++) middles.push(slow.frame(k * 1200));
+  assert.ok(middles.includes(1200));
+  const hidden = new Watch();
+  let now = 1000;
+  hidden.frame(now);
+  now += 60_000;
+  assert.equal(hidden.frame(now), null);
+  let middle = null;
+  while (middle === null) middle = hidden.frame((now += 16));
+  assert.equal(middle, 16);
 });

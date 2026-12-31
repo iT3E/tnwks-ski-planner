@@ -6,6 +6,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { LEVELS, type Mountain } from "@/scene/pack";
 import type { Choice } from "@/scene/scene";
 import { cn } from "@/lib/utils";
+import { unnamedRuns } from "@/lib/words";
 
 /** All that the map shows, as text: for a screen reader, and to find a name. */
 export function RunList(props: {
@@ -25,16 +26,20 @@ export function RunList(props: {
       {
         head: "Lifts",
         mark: <CableCar aria-hidden="true" className="size-4 text-lift" />,
+        count: land.about.lifts.length,
+        unnamed: null,
         rows: land.about.lifts.map((_, index) => row({ kind: "lift", index })).sort(byName),
       },
       ...LEVELS.map((level) => ({
         head: LEVEL_NAMES[level] + " runs",
         mark: <LevelMark level={level} />,
+        count: land.about.runs.filter((r) => r.level === level).length,
+        unnamed: unnamedRuns(land.about.runs.filter((r) => r.level === level && !r.name)),
         rows: land.about.runs
-          .flatMap((r, index) => (r.level === level ? [row({ kind: "run", index })] : []))
+          .flatMap((r, index) => (r.level === level && r.name ? [row({ kind: "run", index })] : []))
           .sort(byName),
       })),
-    ].filter((g) => g.rows.length);
+    ].filter((g) => g.count);
   }, [land]);
 
   return (
@@ -49,7 +54,7 @@ export function RunList(props: {
             <h3 className="flex items-center gap-2 py-1 text-sm font-bold">
               {g.mark}
               {g.head}
-              <span className="font-normal text-muted-foreground">{g.rows.length}</span>
+              <span className="font-normal text-muted-foreground">{g.count}</span>
             </h3>
             <ul>
               {g.rows.map((r) => {
@@ -74,6 +79,11 @@ export function RunList(props: {
                   </li>
                 );
               })}
+              {g.unnamed && (
+                <li className="flex min-h-11 items-center text-sm text-muted-foreground">
+                  {g.unnamed}
+                </li>
+              )}
             </ul>
           </section>
         ))}

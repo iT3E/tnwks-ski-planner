@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Call, Report, Results } from "./api.ts";
-import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen } from "./words.ts";
+import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, unnamedRuns } from "./words.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const report = (fields: Report["fields"]): Report => ({ state: "read", url: "https://example.org/", fields });
@@ -30,6 +30,17 @@ test("a report of zero lifts is a warning, and an old one is not shown", () => {
   assert.equal(noneOpen(report({ ...fresh, none_open_time: "2027-01-01T14:00:00Z" }), 24, NOW), null);
   assert.equal(noneOpen(report({ ...fresh, read_at: "2027-01-01T14:00:00Z" }), 24, NOW), null);
   assert.equal(noneOpen(report({}), 24, NOW), null);
+});
+
+test("runs with no name are one line, and it says what they are", () => {
+  const line = { area: false, points: [0, 0, 30, 40] };
+  const bowl = { area: true, points: [0, 0, 100, 0, 100, 100, 0, 0] };
+  assert.equal(unnamedRuns([]), null);
+  assert.equal(unnamedRuns([line]), "1 short connector with no name");
+  assert.equal(unnamedRuns([line, line]), "2 short connectors with no name");
+  assert.equal(unnamedRuns([bowl]), "1 open bowl with no name");
+  assert.equal(unnamedRuns([line, bowl]), "2 runs with no name");
+  assert.equal(unnamedRuns([{ area: false, points: [0, 0, 0, 900] }]), "1 run with no name");
 });
 
 test("the age of the forecasts", () => {

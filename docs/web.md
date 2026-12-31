@@ -151,7 +151,9 @@ The heights are drawn 1.4 times as tall, and the page says so. The chairs move
 as a picture only, and the page says that too.
 
 The page starts with less detail on a slow device, and goes down when the frames
-take too long while a person turns the map. `?detail=high`, `medium`, `low` or
+take too long while a person turns the map. A device with no graphics chip, or
+with frames over 100 ms at the lowest detail, gets the map from above, with a
+button to open the 3D mountain anyway. `?detail=high`, `medium`, `low` or
 `flat` sets it for a test. A browser with no WebGL 2 gets the same map from above.
 
 [mountains/README.md](../mountains/README.md) has the sources and the licenses. A

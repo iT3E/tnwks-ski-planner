@@ -1,4 +1,4 @@
-import { Minus, Navigation2, Plus } from "lucide-react";
+import { Minus, Mountain as Peak, Navigation2, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LEVEL_NAMES, LevelMark } from "@/components/level-mark";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -57,6 +57,9 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
   const [levels, setLevels] = useState<Level[]>([...LEVELS]);
   const [view, setView] = useState({ yaw: -Math.PI / 2, home: true });
   const [attempt, setAttempt] = useState(0);
+  // A device that is too slow for 3D gets the flat map, until a person insists.
+  const [mode, setMode] = useState<"auto" | "slow" | "insist">("auto");
+  const takeFocus = useRef(false);
   const [hint, setHint] = useState(true);
   const land = map.state === "ready" ? map.land : null;
   const choose = useRef(onChoose);
@@ -87,6 +90,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
       onChoose: (c) => choose.current(c),
       onView: setView,
       onLost: () => setAttempt((n) => n + 1),
+      onSlow: () => mode === "auto" && setMode("slow"),
     };
     const flat = () => {
       box.replaceChildren();
@@ -99,21 +103,33 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
       }
     };
     // The graphics chip can fail again and again, so the third try is flat.
-    if (attempt > 1 || asked === "flat") flat();
+    if (attempt > 1 || asked === "flat" || mode === "slow") flat();
     else {
       try {
         const ground = make(false);
-        const made = new WebGLScene(ground, make(true), land, options);
-        scene.current = made;
-        made.build().then(
-          () => !gone && setDrawn("3d"),
-          (e: Error) => {
-            if (gone || e.name === "AbortError") return;
-            console.warn("no 3D map: " + e.message);
-            made.destroy();
-            flat();
-          },
-        );
+        const top = make(true);
+        const made = new WebGLScene(ground, top, land, options);
+        if (made.software && !options.detail && mode === "auto") {
+          made.destroy();
+          setMode("slow");
+        } else {
+          scene.current = made;
+          made.build().then(
+            () => {
+              if (gone) return;
+              setDrawn("3d");
+              // The button that asked for it is gone, so the map takes the focus.
+              if (takeFocus.current) top.focus({ preventScroll: true });
+              takeFocus.current = false;
+            },
+            (e: Error) => {
+              if (gone || e.name === "AbortError") return;
+              console.warn("no 3D map: " + e.message);
+              made.destroy();
+              flat();
+            },
+          );
+        }
       } catch {
         flat();
       }
@@ -124,7 +140,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
       scene.current = null;
       box.replaceChildren();
     };
-  }, [land, attempt]);
+  }, [land, attempt, mode]);
 
   useEffect(() => {
     if (drawn === "3d" || drawn === "flat") scene.current?.show(new Set(levels));
@@ -156,7 +172,12 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
     if (map.state === "failed") return [name, "The map did not load. Try again later."];
     if (drawn === "broken") return [name, "This browser cannot draw the map."];
     if (!ready) return [name, "Drawing the mountain"];
-    if (drawn === "flat") return [named ? null : name, "Seen from above. This browser draws no 3D."];
+    if (drawn === "flat")
+      return [
+        named ? null : name,
+        "Seen from above. " +
+          (mode === "slow" ? "3D is slow on this device." : "This browser draws no 3D."),
+      ];
     if (hint) return [named ? null : name, "Drag to turn. Tap a run or lift."];
     return [named ? null : name, null];
   })();
@@ -185,12 +206,27 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
         <Ridge className="absolute inset-x-0 bottom-0 h-3/5 w-full text-white/70" />
       )}
       {/* The box stays in the page, so that a screen reader hears each change. */}
-      <div aria-live="polite">
-        {(head || text) && (
-          <div className="glass absolute bottom-22 left-3 max-w-[calc(100%-5.5rem)] rounded-2xl px-3.5 py-2 text-[13px] leading-snug lg:bottom-19 lg:left-5">
-            {head && <strong className="block text-sm font-bold">{head}</strong>}
-            {text}
-          </div>
+      <div className="absolute bottom-22 left-3 grid max-w-[calc(100%-5.5rem)] justify-items-start gap-2 lg:bottom-19 lg:left-5">
+        <div aria-live="polite">
+          {(head || text) && (
+            <div className="glass rounded-2xl px-3.5 py-2 text-[13px] leading-snug">
+              {head && <strong className="block text-sm font-bold">{head}</strong>}
+              {text}
+            </div>
+          )}
+        </div>
+        {drawn === "flat" && mode === "slow" && (
+          <button
+            type="button"
+            onClick={() => {
+              takeFocus.current = true;
+              setMode("insist");
+            }}
+            className="flex min-h-11 items-center gap-2 rounded-2xl bg-foreground px-4 text-[13px] font-bold text-background outline-none hover:bg-foreground/90 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <Peak aria-hidden="true" className="size-4" />
+            Open the 3D mountain
+          </button>
         )}
       </div>
       {ready && (

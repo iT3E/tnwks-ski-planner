@@ -41,10 +41,14 @@ TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio
   .filter(([, w, h]) => w < 43.5 || h < 43.5)"""
 SHEETS = {
     "next-states": ["next-no-pick", "next-no-map", "next-first", "next-loading"],
-    "next-faults": ["next-error", "next-old", "next-zero", "next-flat"],
+    "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": ["next-near", "next-lift", "next-run", "next-turned"],
     "next-full": ["next-below", "next-list", "next-list-more", "next-end"],
 }
+NO_NAME = """const real = WebGL2RenderingContext.prototype.getParameter;
+WebGL2RenderingContext.prototype.getParameter = function (name) {
+  return name === 0x9246 ? "Test chip" : real.call(this, name);
+};"""
 numbers: dict = {}
 
 
@@ -78,6 +82,7 @@ class NextPage(unittest.TestCase):
             viewport={"width": 1590, "height": 844}, device_scale_factor=1.5
         )
         for name, parts in SHEETS.items():
+            page.set_viewport_size({"width": 400 * len(parts) - 10, "height": 844})
             files = [SHOTS / f"{part}.jpg" for part in parts]
             tags = "".join(
                 '<img style="width:390px;height:844px" src="data:image/jpeg;base64,'
@@ -152,6 +157,9 @@ class NextPage(unittest.TestCase):
         page.evaluate("scrollTo(0, 480)")
         self.shot(page, "next-below")
         page.get_by_role("button", name="138 runs and 11 lifts").click()
+        expect(page.get_by_text("5 short connectors with no name")).to_have_count(1)
+        expect(page.get_by_text("1 open bowl with no name")).to_have_count(1)
+        expect(page.get_by_text("Run with no name")).to_have_count(0)
         page.evaluate("scrollTo(0, 960)")
         self.shot(page, "next-list")
         page.evaluate("scrollTo(0, 1760)")
@@ -259,6 +267,38 @@ class NextPage(unittest.TestCase):
         self.shot(page, "next-flat")
         self.clean()
 
+    def test_6b_a_device_with_no_graphics_chip(self):
+        page = self.open(query="")
+        self.day(page, SNOWY)
+        page.wait_for_selector("[data-map='flat']", timeout=240_000)
+        expect(page.get_by_text("3D is slow on this device.")).to_be_visible()
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        self.shot(page, "next-slow")
+        page.get_by_role("button", name="Open the 3D mountain").click()
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        expect(page.get_by_role("button", name="Open the 3D mountain")).to_have_count(0)
+        self.assertEqual(
+            page.evaluate("document.activeElement.getAttribute('role')"), "application"
+        )
+        self.clean(["CONTEXT_LOST"])
+
+    def test_6c_frames_that_stay_too_slow(self):
+        """The renderer hides its name here, so only the frame time can tell."""
+        page = self.open(query="", before=lambda p: p.add_init_script(NO_NAME), still=False)
+        self.day(page, SNOWY)
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        box = page.locator("[data-map]").bounding_box()
+        x, y = box["x"] + 150, box["y"] + 200
+        page.mouse.move(x, y)
+        page.mouse.down()
+        flat, end, k = page.locator("[data-map='flat']"), time.monotonic() + 120, 0
+        while not flat.count() and time.monotonic() < end:
+            k += 1
+            page.mouse.move(x + 3 * (k % 30), y)
+        page.mouse.up()
+        expect(page.get_by_role("button", name="Open the 3D mountain")).to_be_visible()
+        self.clean(["CONTEXT_LOST"])
+
     def test_7_the_desk(self):
         page = self.open(size=DESK, query="?detail=high")
         self.day(page, SNOWY)
@@ -267,8 +307,8 @@ class NextPage(unittest.TestCase):
         self.clean()
 
     def test_8_numbers(self):
-        """A cold start with the detail that the page chooses by itself. With no
-        start the page asks for one and shows Crystal Mountain."""
+        """A cold start in 3D with the lowest detail. With no start the page asks
+        for one and shows Crystal Mountain."""
         context = self.browser.new_context(**PHONE)
         self.addCleanup(context.close)
         page = context.new_page()
@@ -288,7 +328,7 @@ class NextPage(unittest.TestCase):
             "Network.emulateNetworkConditions",
             {"offline": False, "latency": 100, "downloadThroughput": 1e6, "uploadThroughput": 4e5},
         )
-        page.goto(self.at + "/next/")
+        page.goto(self.at + "/next/?detail=low")
         page.wait_for_selector(DRAWN, timeout=240_000)
         page.wait_for_timeout(1500)
         paint = page.evaluate(

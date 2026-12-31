@@ -17,6 +17,22 @@ export const inches = (v: Maybe) => (known(v) ? v.toFixed(1) : null);
 export const feet = (v: number) => Math.round(v).toLocaleString("en-US") + " ft";
 export const metersToFeet = (m: number) => m * 3.28084;
 
+/** One line for the runs of a level with no name. The map still shows them all. */
+export function unnamedRuns(runs: { area: boolean; points: number[] }[]): string | null {
+  if (!runs.length) return null;
+  const long = (p: number[]) => {
+    let sum = 0;
+    for (let i = 2; i < p.length; i += 2) sum += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
+    return sum;
+  };
+  const what = runs.every((r) => r.area)
+    ? "open bowl"
+    : runs.every((r) => !r.area && long(r.points) < 300) // meters
+      ? "short connector"
+      : "run";
+  return runs.length + " " + what + (runs.length > 1 ? "s" : "") + " with no name";
+}
+
 export function duration(min: number): string {
   const h = Math.floor(min / 60);
   const m = min % 60;

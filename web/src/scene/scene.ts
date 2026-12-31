@@ -13,7 +13,7 @@ import {
 } from "./land.ts";
 import { LIFT_COLOR, Overlay } from "./overlay.ts";
 import { heightAt, LEVELS, type Level, type Mountain } from "./pack.ts";
-import { type Detail, DETAILS, firstDetail, Watch } from "./quality.ts";
+import { type Detail, DETAILS, firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
 import * as shaders from "./shaders.ts";
 
 export interface Choice {
@@ -27,6 +27,8 @@ export interface Options {
   onChoose(choice: Choice | null): void;
   onView(view: { yaw: number; home: boolean }): void;
   onLost(): void;
+  /** The frames stay too slow, also with the lowest detail. */
+  onSlow(): void;
 }
 /** What the page can do with a map, in 3D or flat. */
 export interface MapScene {
@@ -65,6 +67,9 @@ export class WebGLScene implements MapScene {
   private readonly runs: Path[];
   private readonly lifts: Path[];
   private readonly watch = new Watch();
+  private readonly steps = new Steps();
+  /** There is no graphics chip behind this scene. */
+  readonly software: boolean;
   private readonly stop = new AbortController();
   private readonly size: ResizeObserver;
   private readonly sight: IntersectionObserver;
@@ -111,6 +116,7 @@ export class WebGLScene implements MapScene {
     this.detail = options.detail
       ? DETAILS.findIndex((d) => d.name === options.detail)
       : firstDetail(renderer, navigator.hardwareConcurrency, memory);
+    this.software = isSoftware(renderer);
     canvas.dataset.renderer = renderer;
 
     let high = 0;
@@ -409,7 +415,8 @@ export class WebGLScene implements MapScene {
       this.draw();
       this.overlay.aim(this.camera, this.label());
       this.drawn = 0;
-      if (moving && this.watch.frame(now)) this.lower();
+      const middle = moving ? this.watch.frame(now) : null;
+      if (middle !== null) this.adapt(middle);
       if (this.watch.middle) this.canvas.dataset.frameMs = this.watch.middle.toFixed(1);
     } else this.watch.rest();
     // The chairs are slow, so 30 pictures in a second are enough for them.
@@ -521,8 +528,12 @@ export class WebGLScene implements MapScene {
     return Math.min(this.settings.pixels, window.devicePixelRatio || 1);
   }
 
-  private lower(): void {
-    if (this.detail < DETAILS.length - 1 && !this.options.detail) this.detail++;
+  private adapt(middle: number): void {
+    if (this.options.detail) return;
+    const next = this.steps.next(this.detail, middle);
+    if (next === "flat") this.options.onSlow();
+    if (next !== "lower") return;
+    this.detail++;
     this.dirty = true;
   }
 
