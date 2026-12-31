@@ -173,8 +173,9 @@ def _pairs(pairs):
 
 
 # A hosted model can put its JSON into one code fence. Only the fence comes off, and
-# only when it is all of the answer. What is in it gets each check below.
-FENCE = re.compile(r"```json\n(.*)\n```", re.DOTALL)
+# only when it is all of the answer, but for the white space that JSON allows too.
+# What is in it gets each check below.
+FENCE = re.compile(r"[ \t\r\n]*```json\n(.*)\n```[ \t\r\n]*", re.DOTALL)
 
 
 def check(text: str, q: Question, world: World) -> list[Item]:

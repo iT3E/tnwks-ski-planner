@@ -504,13 +504,28 @@ class ModelStep(unittest.TestCase):
         mark = "\x60" * 3
         fence = f"{mark}json\n{text}\n{mark}"
         plain = model.check(text, q, world)
-        self.assertEqual(model.check(fence, q, world), plain)
+        for before, after in (
+            ("", ""),
+            ("", "\n"),
+            ("\n", ""),
+            (" ", " "),
+            ("\r\n\t ", " \n\n"),
+        ):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(model.check(before + fence + after, q, world), plain)
+                self.assertEqual(model.check(before + text + after, q, world), plain)
         for name, given in {
             "two fences": fence + "\n" + fence,
             "two fences in one": f"{mark}json\n{fence}\n{mark}",
             "text before": "Here it is:\n" + fence,
             "text after": fence + "\nGood luck!",
-            "a line after": fence + "\n",
+            "a dot after a line": fence + "\n.",
+            "a letter before": "x" + fence,
+            "a mark before": "\ufeff" + fence,
+            "a space that JSON does not allow": fence + "\u00a0",
+            "two fences with lines around": f"\n{fence}\n\n{fence}\n",
+            "not closed, with lines around": f"\n{mark}json\n{text}\n\n",
+            "no language, with lines around": f"\n{mark}\n{text}\n{mark}\n",
             "not closed": f"{mark}json\n{text}",
             "not opened": f"{text}\n{mark}",
             "closed in the last line": f"{mark}json\n{text}{mark}",
