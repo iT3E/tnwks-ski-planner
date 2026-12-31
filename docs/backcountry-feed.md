@@ -6,7 +6,8 @@ answer into levels for the rules ([backcountry.md](backcountry.md)).
 
 **It is off, and nothing calls it yet.** It needs `AVALANCHE_DATA=on` and
 `TERRAIN_CLASS=on`. With one of them off it makes no request and gives back no
-copy, so the caller deletes the old one. No test makes a request.
+copy, so the caller deletes the old one
+([backcountry-copy.md](backcountry-copy.md)). No test makes a request.
 
 ## The feed
 
@@ -41,8 +42,11 @@ The page and its visitors never cause a request. The reader names itself
 | --- | --- |
 | No answer | The old reading stays with its old read time. After 6 hours the rules drop it. When the map is higher than this old reading, the old reading goes away at once, so it can not come back before the next update |
 | An answer that gives no level, or one we cannot read. Cut JSON is one of these | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call today", and the page says that the newest forecast could not be read. It ends at its end time, or 72 hours after its issue time when that is earlier, because an end time can be wrong |
+| A link that is longer than 300 characters or has a control character | No level, because the storage would refuse the whole copy |
 | A level of the map that is not a whole number | No level |
-| A day or an elevation band with a name that we do not know | The answer counts as one that we cannot read, because the higher rating can stand there. A field with an unknown name does no harm when it is empty, true or false, a full date, or a text with no digit and no word of the scale. To check with the first real answer |
+| A day or an elevation band with a name that we do not know | The answer counts as one that we cannot read, because the higher rating can stand there. A field with an unknown name may stay only when it is empty, true or false, or a full date. Any other text is refused, because a level has too many spellings. To check with the first real answer |
+| A field with "danger", "rating", "alpine", "treeline" or the name of a band in its name, at a place that we do not know ("operating" is no rating) | The same: the answer counts as one that we cannot read, except when the field is empty, true or false, or a full date. Only `id`, `zone_id`, `center_id`, `name`, `url`, `link` and `author` are never looked at |
+| `danger_level_text`, a normal field with words for people | A short text with "high" or "extreme", or a 4 or 5, beside bands that are all lower: the answer counts as one that we cannot read. Any other text is not looked at, and the map is the guard |
 | Very many levels of brackets | The same as cut JSON when the JSON reader gives up. Else the answer is searched for a High like each other one |
 | A forecast issued between 07:00 and 17:00 | No level: it does not cover all of the day itself, and it says nothing on the day after. A High in it still gives "No call today" |
 | A band with no rating | No level for a place that touches it |
@@ -59,6 +63,10 @@ day.
 - **An old High** goes away only at its end time, 72 hours after its issue time, or
   with an answer for its zone that is as new or newer, is not over, has each band
   and agrees with the map. It is in `held`, also when no place needs its zone.
+- **A forecast that does not agree with the map** can also end an old High, when it
+  came out after the High was last seen, is not over, and the map and all of its
+  bands have a level below High. The place still has no level. A band that is empty,
+  has no rating or can not be read keeps the High.
 - **A High that has no reading** is in `possible_high`: each zone of the map that may
   be High and has no reading with that High, and each answer that nobody can read
   and that may hold a 4, a 5, "high" or "extreme". It has no number, no times and
@@ -66,7 +74,11 @@ day.
   rules of [backcountry.md](backcountry.md), so mostly when one of the zones of
   that place was not read.
 - It goes away with a readable map that is lower, and for a zone that we want also
-  with an answer. After 72 hours it goes away in each case.
+  with an answer. Or with a newer forecast that has no High,
+  as above. After 72 hours it goes away in each case.
+- **An answer with a text that we do not understand**, or cut JSON, counts as a
+  possible High when the map has no level from 1 to 3 for the zone. Nobody has said
+  then that the zone is below High. An empty band is not such a text.
 - An answer that nobody can read can be read as too high. That is on purpose. When
   each High of a place is only possible in this way (`is_guess`), the page does not say
   that the center has a higher rating. It says that the newest forecast could not be
@@ -75,7 +87,8 @@ day.
 - Only an answer that counts now stands for the High of the map. An old forecast can
   end before the next update, and the High of the map must not end with it.
 - **When the forecast has the High too**, the High of the map stays as well, with the
-  end time of that forecast in `until`. It counts for each ski day that the forecast
+  end of the High of that forecast in `until`: its end time, or 72 hours after its
+  issue time when that is earlier. It counts for each ski day that the forecast
   does not cover to 17:00: the next day, and the day itself when the forecast ends
   during it. So another place gets no rank when the old High ends and the new
   forecast is not here yet.
@@ -95,6 +108,6 @@ with invented values, written by `python3 tests/test_center_feed.py --write`.
 | `readings[].ratings` | `lower`, `middle` and `upper`: `danger` from 1 to 5 and its word. 0 is "No rating", and null is unreadable. For the rules, `lower` is `below_treeline`, `middle` is `near_treeline` and `upper` is `above_treeline`. To check with the first real answer |
 | `readings[].map_danger` | Null, or the level on the map of the center when it is higher than each band |
 | `held[]` | Old readings with a High that is not over, while the newest forecast cannot be read. A newer answer, the end time, or 72 hours after the issue time removes them, and not `AVALANCHE_KEEP_HOURS` |
-| `possible_high[]` | `center`, `center_name`, `zone` (empty when it has no name), `word`, `is_guess`, `until` and `read_at`. `until` is null, or the end of a forecast that has the same High. Also a level of the map that is higher than an old reading. The word never shows on a page |
+| `possible_high[]` | `center`, `center_name`, `zone` (empty when it has no name), `word`, `is_guess`, `until` and `read_at`. `until` is null, or the end of the High of a forecast that has it too, at most 72 hours after its issue time. Also a level of the map that is higher than an old reading. The word never shows on a page |
 | `zones_on_map[]` | The zones that we want and that the last map has from Low to Considerable: `center`, `zone`, `danger` and `read_at`. Empty when the last map could not be read. `feed.zones_on_map(copy)` makes the value for `Inputs.zones_on_map`. It gives no level: it only keeps the stop small when one zone gives no answer ([backcountry.md](backcountry.md)) |
 | `faults` | A short code for each zone with no new reading, or with a band that could not be read |

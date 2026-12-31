@@ -462,6 +462,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             {n: make.ground() for n in "pq"},
             {n: make.votes(read_at=now) for n in "pq"},
             zones_on_map=feed.zones_on_map(json.loads(json.dumps(copy))),
+            ended=feed.ended(json.loads(json.dumps(copy))),
         )
         return view.view(ON, places, lambda: inputs, DAY, now)
 
@@ -535,6 +536,42 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         old = update(Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q), wanted=PQ)
         fake = Fake(layer(p=3, q=1), product(1, 1, 1, 1), LOW_Q)
         self.assertEqual(len(update(fake, old, PQ, self.LATER)["held"]), 1)
+
+    # J2
+    def test_a_newer_forecast_with_no_high_ends_the_old_high(self):
+        """The map says 3 and the new forecast 2. They differ, so the place has no
+        level. But both are below High, and the forecast came out after the High."""
+        high = Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
+        silent = Fake(layer(p=4, q=1), SourceError("timeout"), LOW_Q)
+        after = {"published_time": (NOW + HOUR).isoformat()}
+        for first, part in ((high, "held"), (silent, "possible_high")):
+            old = update(first, None, PQ, NOW)
+
+            def then(on_map, *bands, now=self.LATER, old=old, **times):
+                answer = product(1, *bands, **{**after, **times})
+                return update(Fake(layer(p=on_map, q=1), answer, LOW_Q), old, PQ, now)
+
+            copy = then(3, 2, 2, 2)
+            self.assertEqual((copy["held"], copy["possible_high"]), ([], []), part)
+            self.assert_no_level_and_no_stop(copy, part)
+            for name, copy in {
+                "a band is empty": then(3, 2, 2, None),
+                "a band has no rating": then(3, 2, 2, 0),
+                "nobody can read a band": then(3, 2, 2, "2"),
+                "the map is High": then(4, 2, 2, 2),
+                "it came out before": then(3, 2, 2, 2, published_time=(NOW - HOUR).isoformat()),
+                "it came out at that time": then(3, 2, 2, 2, published_time=NOW.isoformat()),
+                "it is over": then(3, 2, 2, 2, expires_time=self.LATER.isoformat()),
+                "it is not out": then(3, 2, 2, 2, published_time=(NOW + 4 * HOUR).isoformat()),
+            }.items():
+                self.assert_stops(copy, (part, name))
+            # A High in the new forecast shows as its own line.
+            item = self.item(then(3, 2, 2, 4))
+            self.assertEqual((item["line"]["published"]["word"], item["rank"]), ("High", None))
+            # Seen again after that forecast came out: it stays.
+            again = update(first, old, PQ, NOW + 3 * HOUR)
+            copy = then(3, 2, 2, 2, old=again, now=NOW + 6 * HOUR)
+            self.assert_stops(copy, part, NOW + 6 * HOUR)
 
     # F3
     def test_a_level_of_the_map_that_is_not_a_whole_number(self):
@@ -731,6 +768,32 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             for now in (at, noon - HOUR / 2, noon, noon + HOUR):
                 self.assert_stops(copy, (hours, now), now)
 
+    # J1
+    def test_a_late_end_time_does_not_hold_back_the_high_of_the_map(self):
+        """The High was issued at 17:00 for the next day and ends 6 days later. After
+        its last read the zone is silent, and the map says Moderate. Its own High
+        ends 72 hours after the issue time, and the High of the map takes over."""
+        issued = NOW - 3 * HOUR
+        times = {
+            "published_time": issued.isoformat(),
+            "expires_time": (issued + 145 * HOUR).isoformat(),
+        }
+        seen = issued + 71 * HOUR
+        silent = SourceError("timeout")
+        for level in (2, 4):
+            copy = update(
+                Fake(layer(p=4, q=1), product(1, 1, 1, 4, **times), LOW_Q), None, PQ, seen
+            )
+            (item,) = copy["possible_high"]
+            self.assertEqual(item["until"], (issued + 72 * HOUR).isoformat())
+            for hours in range(3, 70, 3):
+                now = seen + hours * HOUR
+                local = now.astimezone(MOUNTAIN_TIME)
+                ski_day = local.date() + timedelta(days=local.hour >= 17)
+                copy = update(Fake(layer(p=level, q=1), silent, LOW_Q), copy, PQ, now)
+                words = [x.rating for x in feed.levels(copy, ski_day) if x.newest_not_read]
+                self.assertIn("High", words, (level, hours))
+
     def test_a_high_that_covers_the_ski_day_keeps_its_line(self):
         copy = update(Fake(layer(p=4, q=1), product(1, 4, 4, 4), LOW_Q), None, PQ, NOW)
         (item,) = copy["possible_high"]
@@ -797,24 +860,159 @@ class NoAnswerLosesAHigh(unittest.TestCase):
 
         layer_3 = layer(p=3, q=1)
         plain = (None, "", "  ", [], {}, True, False, "2027-01-16", "2027-01-16T12:00:00Z")
-        for value in (*plain, "published", "Above treeline", "text " * 20):
+        for value in (*plain, "2027-01-16 12:00", "2027-01-16T12:00:00.5+00:00"):
             copy = update(Fake(layer_3, answer(alpine=value), LOW_Q), None, PQ, NOW)
             self.assertEqual(copy["faults"], {}, value)
             self.assertEqual(self.item(copy, now=NOW)["line"]["published"]["word"], "Considerable")
         refused = (1, 0, 2.5, float("nan"), [1], ["x"], {"a": None}, "1", "2027", "16 January")
         scale = ("Low", "moderate", "CONSIDERABLE", "very high", "low-angle", "x Extreme x")
         odd = ("2027-13-45", "2027-01-16 High", "\u0663")
-        for value in (*refused, *scale, *odd):
+        # J3: the list says what is allowed. No other text is, also a harmless one.
+        words = ("four", "IV", "red", "highest", "HighDanger", "severe", "published")
+        # A Greek or a Cyrillic letter, one with no width, and one of full width.
+        words += ("\u0397igh", "H\u0456gh", "Hi\u200bgh", "\u200b", "\uff28igh")
+        words += ("\u0662\u0660\u0662\u0667-01-16", "2027-01-16T04", "2027-01-16x12:00")
+        for value in (*refused, *scale, *odd, *words):
             copy = update(Fake(layer_3, answer(alpine=value), LOW_Q), None, PQ, NOW)
             self.assertEqual(copy["faults"], {"zone-p": "band_not_known"}, value)
             self.assertIsNone(self.item(copy, now=NOW)["line"], value)
         for value in (4, "4", "High", ["Extreme"], {"rating": 5}):
             self.assert_stops(self.after(self.old, answer(alpine=value)), value)
+        # The case of the review: all else is Low, and so was the map.
+        for value in words:
+            days = product(1, 1, 1, 1)["danger"]
+            odd = product(danger=[{**days[0], "alpine": value}, days[1]])
+            self.assert_no_level_and_no_stop(self.after(self.old, odd), value)
         # A day with another name is never left out, also when it has no level.
         for day in ({"valid_day": "today"}, {"valid_day": True}, {}):
             days = product(1, 2, 3, 3)["danger"]
             copy = update(Fake(layer_3, product(danger=[*days, day]), LOW_Q), None, PQ, NOW)
             self.assertEqual(copy["faults"], {"zone-p": "day_not_known"}, day)
+
+    # K3
+    def test_an_unknown_text_with_no_level_on_the_map(self):
+        days = product(1, 1, 1, 1)["danger"]
+        unknown = (
+            product(danger=[{**days[0], "alpine": "four"}, days[1]]),
+            product(danger=[*days, {"valid_day": "today", "lower": 1}]),
+            product(danger="four"),
+            product(1, 1, 1, "two"),
+            {**product(1, 1, 1, 1), "danger_rating": "four"},
+            {"x": 1},
+            None,
+            SourceError("not_json"),
+        )
+        clear = (
+            product(1, 1, 1, 1),
+            product(1, None, None, None),
+            product(status="draft"),
+            product(danger=[{**days[0], "alpine": 3}, days[1]]),
+            product(danger=[days[0], {**days[1], "alpine": "four"}]),
+            {"product_type": "summary", "danger_level_text": "x"},
+            {"product_type": "summary"},
+            SourceError("timeout"),
+        )
+        for level in (None, -1, 0, "Low", "1", 2.5, True):
+            for answer in unknown:
+                fake = Fake(layer(p=level, q=1), answer, LOW_Q)
+                copy = update(fake, self.old, PQ, self.LATER)
+                self.assert_stops(copy, (level, answer))
+                item = self.item(copy)
+                self.assertIn("It may hold a High rating", item["not_placed"]["text"])
+            for answer in clear:
+                fake = Fake(layer(p=level, q=1), answer, LOW_Q)
+                copy = update(fake, self.old, PQ, self.LATER)
+                self.assertEqual(copy["possible_high"], [], (level, answer))
+        # The map says a level below High: only this place loses its level.
+        for answer in unknown:
+            copy = update(Fake(layer(p=2, q=1), answer, LOW_Q), self.old, PQ, self.LATER)
+            self.assert_no_level_and_no_stop(copy, answer)
+
+    # J4
+    def test_a_level_at_a_place_that_we_do_not_know(self):
+        def beside(**more):
+            days = product(1, 1, 1, 1)["danger"]
+            return product(danger=[{**days[0], **more}, days[1]])
+
+        def outside(**more):
+            return {**product(1, 1, 1, 1), **more}
+
+        for high in (4, "4", "High", [5], {"upper": 4}):
+            for answer in (
+                beside(rating_id=high),
+                beside(danger_level_id=high),
+                outside(danger_upper=high),
+                outside(highestRating=high),
+                outside(Danger=high),
+                outside(more={"x": [{"danger_level": high}]}),
+                outside(rating_id=high),
+                outside(alpine_upper=high),
+                outside(danger_level_text=high),
+            ):
+                self.assert_stops(self.after(self.old, answer), answer)
+        # Below High the place has no level, and the call does not stop.
+        for answer, fault in (
+            (beside(rating_id=3), "band_not_known"),
+            (beside(other_id=1), "band_not_known"),
+            (outside(danger_upper=3), "level_not_known"),
+            (outside(danger_rating="three"), "level_not_known"),
+            (outside(more=[{"rating_id": 1}]), "level_not_known"),
+            (outside(alpine_upper=3), "level_not_known"),
+            (outside(above_treeline="two"), "level_not_known"),
+            (outside(operating_rating=1), "level_not_known"),
+            (outside(danger_level_text=3), "level_not_known"),
+            (outside(more={"danger_level_text": "x"}), "level_not_known"),
+        ):
+            copy = self.after(self.old, answer)
+            self.assertEqual(copy["faults"], {"zone-p": fault}, answer)
+            self.assert_no_level_and_no_stop(copy, answer)
+        # An answer as we expect it, also with an empty field or a number of a row.
+        for answer in (
+            product(1, 1, 1, 1),
+            beside(id=4, zone_id=5, center_id=4),
+            outside(danger_note=None, rating_time="2027-01-16", id=4, x_id=4, x=4),
+        ):
+            copy = self.after(self.old, answer)
+            self.assertEqual(copy["faults"], {}, answer)
+            self.assertEqual(self.item(copy)["rank"], 1, answer)
+
+    def test_a_forecast_with_each_field_that_the_app_of_the_center_names(self):
+        """The names are from the schema in docs/backcountry-feed.md, the values are
+        invented. A strict rule on names must not refuse a normal forecast."""
+        problem = {
+            "id": 4,
+            "forecast_id": 5,
+            "avalanche_problem_id": 4,
+            "rank": 4,
+            "name": "Sample problem",
+            "likelihood": "likely",
+            "location": ["north upper", "east lower"],
+            "size": ["1", "4"],
+            "discussion": "High on the slope",
+            "problem_description": "x",
+            "icon": "https://example.org/4",
+            "media": {"id": 4, "url": {}, "type": "image", "title": "x", "caption": "High"},
+        }
+        more = {
+            "id": 4,
+            "created_at": NOW.isoformat(),
+            "updated_at": None,
+            "announcement": "4 new things",
+            "hazard_discussion": "Extreme care above treeline",
+            "forecast_avalanche_problems": [problem],
+            "weather_discussion": None,
+            "weather_data": {"weather_product_id": 5},
+            "media": [],
+            "operating_zone": "x",
+        }
+        for text in (None, "", "Low", "Travel is as usual today", "high up " * 9):
+            answer = {**product(1, 1, 1, 1), **more, "danger_level_text": text}
+            copy = self.after(self.old, answer)
+            self.assertEqual(copy["faults"], {}, text)
+            self.assertEqual(self.item(copy)["rank"], 1, text)
+        # The text may say High when a band says it too. Its place has the line then.
+        answer = {**product(1, 1, 1, 4), **more, "danger_level_text": "High"}
+        self.assertEqual(self.after(self.old, answer)["faults"], {})
 
     def test_an_answer_with_very_many_levels_of_brackets(self):
         deep = "High"
@@ -980,7 +1178,9 @@ class NoAnswerLosesAHigh(unittest.TestCase):
 class RandomAnswers(unittest.TestCase):
     """Good, late, failed, odd and renamed answers in any order. Beside the code, a
     list of each High that an answer has shown is kept here. A High leaves this
-    list only by its end time, or by a good answer for its zone that is not older.
+    list only by its end time, or by a good answer for its zone that is not older,
+    or when a forecast came out after the High was last seen and the map and all of
+    its bands are below High.
     While it is there, the page has no rank, or the place has a line with it. Each
     page is made for the next ski day and for the one after it."""
 
@@ -1105,7 +1305,7 @@ class RandomAnswers(unittest.TestCase):
             if map_kind == "renamed" and n == "p":
                 good.pop(n, None)
                 if level >= 4:
-                    seen[n].append({"from": "new name"})
+                    seen[n].append({"from": "new name", "at": now})
                 else:
                     seen[n] = [x for x in seen[n] if x["from"] != "new name"]
                 continue
@@ -1121,14 +1321,16 @@ class RandomAnswers(unittest.TestCase):
                 if level >= 4:
                     # The old answer has a High too, and the map can already have
                     # the one of the next forecast. They look the same.
-                    seen[n].append({"from": "map", "until": item["ends"]})
+                    seen[n].append({"from": "map", "at": now, "until": item["ends"]})
             elif level >= 4:
-                seen[n].append({"from": "map"})
+                seen[n].append({"from": "map", "at": now})
+            elif is_read and is_now and max(bands) < 4:
+                seen[n] = [x for x in seen[n] if x["at"] >= item["issued"]]
             if is_read and max(bands) >= 4:
-                seen[n].append({"from": "bands", **item})
+                seen[n].append({"from": "bands", "at": now, **item})
             if answers[n][1] or (map_kind == "odd" and n == "p" and max(bands) >= 4):
                 is_answer = kind[n] not in ("timeout", "not_json", "shape")
-                seen[n] += [{"from": "unreadable"}] if is_answer else []
+                seen[n] += [{"from": "unreadable", "at": now}] if is_answer else []
             on_map[n] = level
             # With one band that nobody can read, the other bands still count.
             if is_read or (kind[n] == "words" and not (map_kind == "odd" and n == "p")):
