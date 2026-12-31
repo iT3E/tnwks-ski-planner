@@ -171,6 +171,7 @@ def _not_placed(row: Row, now: datetime) -> dict | None:
         "text": words.HIGH_POSSIBLE if only_guesses else words.HIGH_NOT_PLACED,
         "official_forecast": row.place.link,
         "sources": [_source(x) for x in _shown(row, now)],
+        "not_out": row.not_out,
     }
 
 
@@ -274,6 +275,7 @@ def _caution(caution: Caution) -> dict:
 HIGH_NOT_PLACED = words.HIGH_NOT_PLACED
 NO_CALL_TODAY = words.NO_CALL_TODAY
 NOT_READ = danger.NOT_READ
+BAND_WORDS = words.BAND_WORDS
 
 
 @dataclass(frozen=True)
@@ -360,6 +362,7 @@ class Judged:
     text: str | None  # the fixed text of the reason
     may_be_high: bool = field(repr=False)
     may_be_shown: bool  # a reader can see the rating as it is, with its credit
+    not_out: bool  # it is proven to end before the ski day starts
     until: datetime | None  # no reader may see it after this time
 
 
@@ -379,6 +382,7 @@ def judge(setting: Settings, level: Level, ski_day: date, now: datetime) -> Judg
         text=None if reason is None else words.REASONS[reason],
         may_be_high=danger.may_be_high(level, ski_day, now),
         may_be_shown=shown,
+        not_out=places_.ends_before_day(level, ski_day, now),
         until=min(ends, default=None),
     )
 

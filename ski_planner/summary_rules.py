@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from ski_planner.backcountry.view import refused_words
+from ski_planner.backcountry.view import BAND_WORDS, refused_words
 
 from . import facts, forbidden_words, rules, skiday
 from .summary_facts import (
@@ -321,7 +321,8 @@ def _w_missing(found, world, name) -> str:
 
 def _w_danger(found, world, name) -> str:
     f = found[0]
-    where = ", ".join(str(f.detail[k]) for k in ("zone", "band") if f.detail.get(k))
+    zone, band = f.detail.get("zone"), f.detail.get("band")
+    where = ", ".join(str(x) for x in (zone, BAND_WORDS.get(band, band)) if x)
     places = _and([name(f) for f in found])
     beside = ""
     if differs(found, world):

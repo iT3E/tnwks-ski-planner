@@ -159,6 +159,15 @@ def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
     return out
 
 
+def _not_out(high: Mapping | None, centers: Mapping[str, places_.Center]) -> tuple[bool, set]:
+    """The rules prove that each High behind the row ends before the ski day, and the names
+    of its centers. A center that is not in the fixed list has no credit here, so it proves
+    nothing."""
+    names = {x["center"] for x in high["sources"]} if high else set()
+    known = names <= {c.name for c in centers.values()}
+    return bool(high and names and known and high.get("not_out") is True), names
+
+
 def _held(place_id: str, result: Result, centers: Mapping[str, places_.Center], call: str) -> dict:
     """The row of a place with no line and no reading in the facts. The rules can still
     know of a High there."""
@@ -175,11 +184,14 @@ def _held(place_id: str, result: Result, centers: Mapping[str, places_.Center], 
         "read_at": one["read_at"],
         "url": one["link"],
     }
+    not_out, names = _not_out(high, centers)
     return {
         "places": [place_id],
         "zone": one["zone"] if one else None,
         "band": one["band"] if one else None,
         "may_be_high": bool(high),
+        "not_out": not_out,
+        "center": next(iter(names)) if not_out and len(names) == 1 else None,
         "text": high["text"] if high else None,
         "call": NO_CALL_TODAY if high else call,
         "reasons": list(result.reasons),
@@ -206,11 +218,18 @@ def _ratings_not_usable(
         source = None
         if high and x.judged.may_be_shown:
             source = {k: v for k, v in _credit(f.credit).items() if k not in RATING_WORDS}
+        # The rating itself, and all that the rules know for its place.
+        rules = held.get(f.place_id)
+        not_out, names = _not_out(rules.not_placed if rules else None, centers)
+        not_out = high and x.judged.not_out and not_out
+        names = names | {f.credit.center} if not_out else set()
         row = {
             "places": [f.place_id] if f.place_id else [],
             "zone": f.detail.get("zone"),
             "band": f.detail.get("band"),
             "may_be_high": high,
+            "not_out": not_out,
+            "center": next(iter(names)) if len(names) == 1 else None,
             "text": HIGH_NOT_PLACED if high else None,
             "call": NO_CALL_TODAY if high else call,
             "reasons": list(x.reasons),

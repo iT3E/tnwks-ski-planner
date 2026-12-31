@@ -58,6 +58,8 @@ and no field names it.
 | --- | --- |
 | `places`, `zone`, `band` | Where. `places` is empty, and the others are `null`, when nobody can tell. A place with no reading has one row, with `zone` and `band` `null` when the rules do not know of a High there |
 | `may_be_high` | `true` when the center may have published High or Extreme |
+| `not_out` | `true` only when it is proven that each High behind the row ends before 07:00 local time of the ski day of this summary, so it is a High of an earlier day. The page can then say it once for the center. Always there, and `false` in any doubt: a time or a credit that is missing or wrong, an old read, a reading that nobody can read, or no High. `may_be_high` and `call` do not depend on it |
+| `center` | The name of the center when `not_out` is `true` and all of the Highs behind the row are of one center, or else `null` |
 | `text` | The warning to show first when `may_be_high` is `true`, or else `null` |
 | `call` | The call for the place. "No call today" when `may_be_high` is `true`, or when there is no answer of the backcountry rules. Else the call of those rules for the day; in place of the text over their ranked list it says that there is no rank |
 | `reasons` | One reason or more, each with `code` and `text`. The reason of the reading itself is the first, then those in the [answer of the backcountry rules](backcountry.md) |
@@ -86,6 +88,10 @@ ratings. After `good_until` it shows `after_good_until` in the place of both.
 A fault in the summary does not stop the results. The log has the class of the fault and
 nothing else. With the part on, the server then gives the ratings with no weather, or else
 the weather with no ratings, or else `null`.
+
+With the reader of today `not_out` stays `false` for a High of an earlier day. The reader gives
+such a High to the rules with no number, and the High of the map with no end, because the map
+can already show the next forecast. So its end is not proven.
 
 ## The kinds
 
@@ -176,6 +182,8 @@ valid to, link, and the time of the last good read. The details `zone` and `band
 - The item has a `credit` with `center`, `rating`, `issued_at`, `valid_from`, `valid_to`,
   `read_at`, `url`, `line` and `ours`. The page must show `line` with the link, and `ours`, which
   says that the sentence is ours.
+- A sentence names an elevation band in words, such as "below treeline". The fields keep the
+  codes, such as `below_treeline`.
 - The words of each sentence pass the shared lists in `forbidden_words.py`. A sentence about a
   backcountry place must pass the stricter one too.
 

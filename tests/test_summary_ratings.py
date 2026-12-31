@@ -180,6 +180,8 @@ class NamedWithNoFact(unittest.TestCase):
                 "zone": None,
                 "band": None,
                 "may_be_high": False,
+                "not_out": False,
+                "center": None,
                 "text": None,
                 # Not the text over the ranked list: q is not in that list.
                 "call": "No rank. The data for a rank is missing. Read the official forecast",

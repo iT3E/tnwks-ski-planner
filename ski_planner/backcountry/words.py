@@ -8,6 +8,13 @@ DAY_IS_OVER = "This ski day is over"
 NO_RANK = "No rank. The data for a rank is missing. Read the official forecast"
 RANKED = "Lowest published danger first, then the fewest cautions. This is not a permission to go"
 
+# The bands of shared.BANDS in a sentence. The data fields keep the codes.
+BAND_WORDS = {
+    "below_treeline": "below treeline",
+    "near_treeline": "near treeline",
+    "above_treeline": "above treeline",
+}
+
 CLASS_NOTES = ("Model output, no field check", "Simple terrain can still avalanche")
 WEAK_LAYER = "This app cannot see a hidden weak layer in the snow."
 ONLY_TERRAIN = (
