@@ -65,7 +65,6 @@ export class FlatScene implements MapScene {
     const picture = g.createImageData(nx, ny);
     for (let j = 0; j < ny; j++)
       for (let i = 0; i < nx; i++) {
-        const o = j * nx + i;
         const dx = (h[j * nx + Math.min(nx - 1, i + 1)] - h[j * nx + Math.max(0, i - 1)]) / (2 * cell);
         const dy = (h[Math.min(ny - 1, j + 1) * nx + i] - h[Math.max(0, j - 1) * nx + i]) / (2 * cell);
         const light = Math.max(0, (-dx * SUN[0] - dy * SUN[2] + SUN[1]) / Math.hypot(1, dx, dy));
