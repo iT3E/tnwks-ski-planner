@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from . import facts, rules, skiday, units
+from . import facts, places, rules, skiday, units
 
 VOTE = "vote"  # one center, one place
 FORECAST = "forecast"  # the middle of the votes, with the lowest and the highest
@@ -41,7 +41,11 @@ FORECAST_PAGE = "https://open-meteo.com/en/docs"
 
 # A source of avalanche data by its name, or by the host of its link.
 AVALANCHE = "avalanche:"
-AVALANCHE_HOSTS = ("nwac.us", "avalanche.org")
+# Two sites publish for many centers, and are no center of a place in our list.
+SHARED_HOSTS = ("avalanche.org", "avalanche.ca")
+AVALANCHE_HOSTS = SHARED_HOSTS + tuple(
+    urlsplit(c.url).hostname.removeprefix("www.") for c in places.AVALANCHE_CENTERS.values()
+)
 # Design, 4.1.3, rule 7: a level counts only when it covers this part of the day.
 DAY_ON_SNOW = (time(7, 0), time(17, 0))
 
@@ -93,7 +97,7 @@ class Fact:
 
 def is_avalanche(fact: Fact) -> bool:
     """Any sign is enough. A fact that hides its origin must not lose its credit."""
-    host = urlsplit(fact.link).hostname or ""
+    host = (urlsplit(fact.link).hostname or "").rstrip(".")
     return (
         fact.kind == DANGER
         or fact.credit is not None

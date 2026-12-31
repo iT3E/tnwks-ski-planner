@@ -15,7 +15,7 @@ from unittest import mock
 
 import fakes  # noqa: F401  (puts the package on the path)
 
-from ski_planner import summary, summary_eval
+from ski_planner import places, summary, summary_eval
 from ski_planner import summary_facts as sf
 from ski_planner import summary_model as model
 from ski_planner import summary_rules as sr
@@ -347,6 +347,96 @@ class Avalanche(unittest.TestCase):
         made = summary.build(found, names, self.day, samples.RUN_AT, samples.RUN_AT, True)
         self.assertEqual(len(made["items"]), sr.MAX_ITEMS)
         self.assertEqual(made["places_not_shown"], ["p-6", "p-7"])
+
+    def rated(self, rating, zone, band, place="p-1"):
+        fact = samples.danger(place)
+        return replace(
+            fact,
+            value=rating,
+            detail={"zone": zone, "band": band},
+            credit=replace(fact.credit, rating=rating),
+        )
+
+    def test_the_highest_danger_comes_first(self):
+        """One place, two zones, three bands: the High is the last one by name."""
+        bands = ("above the trees", "at the trees", "below the trees")
+        spots = [(zone, band) for zone in ("Zone A", "Zone B") for band in bands]
+        found = [self.rated("Low", *spot) for spot in spots[:-1]]
+        found.append(self.rated("High", *spots[-1]))
+        for turn in (found, found[::-1]):
+            made = self.build(*turn)
+            self.assertEqual(len(made["items"]), sr.MAX_ITEMS)
+            self.assertIn("published High for Place One (Zone B, below", made["items"][0]["text"])
+            self.assertEqual([i["credit"]["rating"] for i in made["items"][1:]], ["Low"] * 4)
+            (left,) = made["ratings_not_shown"]
+            self.assertEqual(
+                (left["places"], left["zone"], left["band"], left["credit"]["rating"]),
+                (["p-1"], "Zone B", "at the trees", "Low"),
+            )
+            self.assertIn("Example Avalanche Center", left["credit"]["line"])
+            # The place has a sentence, and still not all of its ratings.
+            self.assertEqual(made["places_not_shown"], ["p-1"])
+
+    def test_the_order_of_all_levels(self):
+        words = ["Low", "Moderate", "Considerable", "words we do not know", "4 - High", "EXTREME"]
+        found = [self.rated(w, f"Zone {n}", "all") for n, w in enumerate(words)]
+        made = self.build(*found)
+        shown = [i["credit"]["rating"] for i in made["items"]]
+        self.assertEqual(shown, words[:0:-1])
+        self.assertEqual([r["credit"]["rating"] for r in made["ratings_not_shown"]], ["Low"])
+
+    def test_more_high_ratings_than_room_are_all_named(self):
+        found = [self.rated("High", f"Zone {n}", "all") for n in range(8)]
+        made = self.build(*found)
+        self.assertEqual(
+            [r["zone"] for r in made["ratings_not_shown"]], ["Zone 5", "Zone 6", "Zone 7"]
+        )
+
+    def test_a_rating_that_the_word_check_refuses_is_named(self):
+        """Also when no sentence is left at all."""
+        high = self.rated("High", "Safe Harbor", "all")
+        for found, count in (([high], 0), ([high, self.rated("Low", "Zone A", "all")], 1)):
+            with self.subTest(count):
+                made = self.build(*found)
+                self.assertEqual(len(made["items"]), count)
+                (left,) = made["ratings_not_shown"]
+                self.assertEqual((left["zone"], left["credit"]["rating"]), ("Safe Harbor", "High"))
+
+    def test_the_summary_ends_with_a_rating_that_has_no_sentence(self):
+        soon = datetime.combine(self.day, datetime.min.time(), UTC) + timedelta(hours=25)
+        low = self.rated("Low", "Zone Z", "all")
+        low = replace(low, credit=replace(low.credit, valid_to=soon))
+        highs = [self.rated("High", f"Zone {n}", "all") for n in range(5)]
+        refused = replace(low, detail={"zone": "Safe Harbor", "band": "all"})
+        for found in ([*highs, low], [refused]):
+            made = self.build(*found)
+            self.assertEqual(len(made["ratings_not_shown"]), 1)
+            self.assertEqual(datetime.fromisoformat(made["good_until"]), soon)
+
+    def test_nothing_is_named_when_all_have_room_or_the_part_is_off(self):
+        self.assertEqual(self.build(self.fact())["ratings_not_shown"], [])
+        off = self.build(self.fact(), avalanche=False)
+        self.assertEqual((off["items"], off["ratings_not_shown"]), ([], []))
+
+    def test_a_link_to_a_center_is_avalanche_data(self):
+        links = [c.url for c in places.AVALANCHE_CENTERS.values()]
+        links += [
+            "https://www.coavalanche.org/x",
+            "https://WALLOWAAVALANCHECENTER.org/x",
+            "https://coavalanche.org./x",
+            "https://avalanche.ca/en/map",
+            "https://www.avalanche.ca/x",
+            "https://api.avalanche.org/v2/x",
+        ]
+        for link in links:
+            with self.subTest(link):
+                fact = replace(samples.weather("p-1")[0], source="x", link=link)
+                self.assertTrue(sf.is_avalanche(fact))
+                self.assertEqual(sf.usable([fact], self.day), [])
+        for link in ("https://notcoavalanche.org/", "https://avalanche.ca.example.org/"):
+            with self.subTest(link):
+                fact = replace(samples.weather("p-1")[0], source="x", link=link)
+                self.assertFalse(sf.is_avalanche(fact))
 
     def test_the_model_gets_nothing_of_it_and_code_still_shows_it(self):
         case = CASES["two-conflicts-1"]

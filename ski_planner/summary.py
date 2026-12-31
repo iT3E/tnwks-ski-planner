@@ -100,9 +100,30 @@ def _row(item: sr.Item, world: sr.World, names: Mapping[str, str]) -> dict | Non
     }
 
 
+def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
+    """Each published rating that no sentence shows, the highest danger first."""
+    shown = {i for row in rows if row["kind"] == sf.DANGER for i in row["fact_ids"]}
+    out = []
+    for found in sr.ratings(world):
+        rest = [f for f in found if f.id not in shown]
+        if rest:
+            credit = _credit(rest[0].credit)
+            del credit["ours"]  # there is no sentence of ours
+            row = {
+                "places": list(dict.fromkeys(f.place_id for f in rest if f.place_id)),
+                "zone": rest[0].detail.get("zone"),
+                "band": rest[0].detail.get("band"),
+                "credit": credit,
+            }
+            out.append(row)
+    return out
+
+
 def _good_until(rows: list[dict], world: sr.World, run_at: datetime) -> datetime:
     """The first moment when a fact of the summary is too old to show."""
     ends = [run_at + sf.FORECAST_LIFE]
+    # A rating is in a sentence or in the list of those with none. Both end.
+    ends += [f.credit.valid_to for f in world.of(sf.DANGER)]
     for f in (world.by_id[i] for row in rows for i in row["fact_ids"]):
         if f.credit:
             ends.append(f.credit.valid_to)
@@ -124,6 +145,7 @@ def _empty(day: date, run_at: datetime | None, reason: str) -> dict:
         "items": [],
         "more_conflicts": 0,
         "places_not_shown": [],
+        "ratings_not_shown": [],
     }
 
 
@@ -156,10 +178,16 @@ def build(
             else:
                 log.warning("summary %s: fixed rules stand, word_check", day)
     rows = [row for i in items if (row := _row(i, world, names))]
+    left = _ratings_not_shown(rows, world)
+    unnamed = {
+        # The page must name these. A summary never drops a rating in silence.
+        "places_not_shown": sorted({p for r in left for p in r["places"]}),
+        "ratings_not_shown": left,
+    }
     if not rows:
-        return _empty(day, run_at, NOTHING)
+        until = _iso(_good_until(rows, world, run_at)) if left else None
+        return {**_empty(day, run_at, NOTHING), "good_until": until, **unnamed}
     shown = {(r["kind"], tuple(r["fact_ids"])) for r in rows}
-    rated = {f.place_id for f in world.of(sf.DANGER)}
     return {
         **_empty(day, run_at, ""),
         "made_by": made_by,
@@ -168,10 +196,7 @@ def build(
         "reason": None,
         "items": rows,
         "more_conflicts": sum((i.kind, i.ids) not in shown for i in sr.conflicts(world)),
-        # Published ratings that found no room. The page must name them.
-        "places_not_shown": sorted(
-            rated - {p for r in rows if r["kind"] == "published_danger" for p in r["places"]}
-        ),
+        **unnamed,
     }
 
 

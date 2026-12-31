@@ -46,7 +46,8 @@ The wrapper with `sample` and `note` is in the samples only.
 | `items[].sources` | One or more links, each with `name`, `place`, `url`, `time` and `time_basis`. The words of `time_basis` are in results-json.md. The first one is always one that the sentence names: for two centers the lowest and then the highest, and for our middle of the forecasts that middle, with the forecasts behind it |
 | `items[].credit` | `null`, or the credit of an avalanche center. See below |
 | `more_conflicts` | How many conflicts are not in the list. The page can say "and 3 more" |
-| `places_not_shown` | Places with a published rating that found no room. The page must name them, with a link to their forecast |
+| `places_not_shown` | Places with at least one published rating that no sentence shows |
+| `ratings_not_shown` | Each published rating that no sentence shows, the highest danger first: `places`, `zone`, `band` and `credit`. The page must show each one with the line and the link of its credit, also when `items` is empty |
 
 The page shows `label` over the list, and at least one source beside each
 sentence. When `items` is empty, it shows no summary.
@@ -102,6 +103,8 @@ valid to, and link. The details `zone` and `band` are optional.
 
 - A fact with no credit, with a part missing, or with a rating that is not the published
   one is dropped. So is one whose valid time does not cover the day from 7 AM to 5 PM.
+- The highest danger comes first. A rating with words that we do not know comes
+  right after High. Each rating with no sentence is in `ratings_not_shown`.
 - Such data is off by default: `avalanche=True` turns it on.
 - A fact that is computed from it is dropped, over any number of steps. Say it in our words
   only when the rules for that exist.

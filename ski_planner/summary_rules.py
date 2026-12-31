@@ -35,6 +35,8 @@ from .summary_facts import (
 SUMMARY_VERSION = "1"
 MAX_ITEMS = 5  # section 4.1.6
 MAX_CONFLICTS = 2  # so many conflicts must be in each summary
+# The words of the danger scale, the lowest first. They only set an order.
+DANGER_WORDS = ("low", "moderate", "considerable", "high", "extreme")
 TOP = 3  # places in one sentence
 
 # The limits of rules.py say when a center is close to a value. These two say
@@ -418,20 +420,35 @@ def required(world: World, room: int = MAX_ITEMS) -> list[Item]:
     return out[: min(MAX_CONFLICTS, room)]
 
 
-def danger(world: World) -> list[Item]:
-    """One item for each published rating. Code always shows these, and never the
-    model. The order is the name of the center and the zone: it ranks no place."""
+def danger_rank(rating: str) -> float:
+    """The place of a published rating in the order. The highest word counts.
+    A rating that we can not read comes right after High: it may be a high one."""
+    words = re.findall(r"[a-z]+|[0-9]+", rating.lower())
+    found = [n for n, word in enumerate(DANGER_WORDS, 1) if word in words or str(n) in words]
+    return max(found, default=3.5)
+
+
+def ratings(world: World) -> list[tuple[Fact, ...]]:
+    """The published ratings, one group for each center, zone and band. The highest
+    danger is first. Then the name of the center, the zone and the band count."""
     groups: dict[tuple, list[Fact]] = {}
     for f in world.of(DANGER):
         key = f.credit, f.detail.get("zone"), f.detail.get("band")
         groups.setdefault(key, []).append(f)
-    items = [Item("published_danger", tuple(f.id for f in found)) for found in groups.values()]
-    return sorted(
-        (i for i in items if fits(i, world)),
-        key=lambda i: [
-            (f.credit.center, str(f.detail.get("zone")), f.place_id) for f in world.get(i)
-        ],
-    )
+
+    def order(found):
+        f = found[0]
+        where = [str(f.detail.get(k) or "") for k in ("zone", "band")]
+        return -danger_rank(f.credit.rating), f.credit.center, *where, f.place_id or ""
+
+    return sorted((tuple(g) for g in groups.values()), key=order)
+
+
+def danger(world: World) -> list[Item]:
+    """One item for each published rating, the highest danger first. Code always
+    shows these, and never the model."""
+    items = [Item("published_danger", tuple(f.id for f in found)) for found in ratings(world)]
+    return [i for i in items if fits(i, world)]
 
 
 def offers(world: World) -> dict[str, list[Item]]:

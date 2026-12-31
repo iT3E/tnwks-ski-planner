@@ -335,7 +335,8 @@
     }
    ],
    "more_conflicts": 4,
-   "places_not_shown": []
+   "places_not_shown": [],
+   "ratings_not_shown": []
   },
   "2027-01-01": {
    "schema": 1,
@@ -405,7 +406,8 @@
     }
    ],
    "more_conflicts": 0,
-   "places_not_shown": []
+   "places_not_shown": [],
+   "ratings_not_shown": []
   },
   "2027-01-02": {
    "schema": 1,
@@ -524,7 +526,8 @@
     }
    ],
    "more_conflicts": 0,
-   "places_not_shown": []
+   "places_not_shown": [],
+   "ratings_not_shown": []
   },
   "2027-01-03": {
    "schema": 1,
@@ -780,7 +783,8 @@
     }
    ],
    "more_conflicts": 5,
-   "places_not_shown": []
+   "places_not_shown": [],
+   "ratings_not_shown": []
   },
   "2027-01-04": {
    "schema": 1,
@@ -1085,7 +1089,8 @@
     }
    ],
    "more_conflicts": 12,
-   "places_not_shown": []
+   "places_not_shown": [],
+   "ratings_not_shown": []
   },
   "2027-01-05": {
    "schema": 1,
@@ -1341,7 +1346,8 @@
     }
    ],
    "more_conflicts": 16,
-   "places_not_shown": []
+   "places_not_shown": [],
+   "ratings_not_shown": []
   },
   "2027-01-06": {
    "schema": 1,
@@ -1596,7 +1602,8 @@
     }
    ],
    "more_conflicts": 12,
-   "places_not_shown": []
+   "places_not_shown": [],
+   "ratings_not_shown": []
   }
  }
 }
