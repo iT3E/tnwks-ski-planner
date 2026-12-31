@@ -54,6 +54,10 @@ LONGEST_TEXT = 300  # our own number, for a name or a link
 # The whole list. Another name with "id" in it can hold a level: "rating_id".
 NO_RATING_KEYS = ("id", "zone_id", "center_id", "name", "url", "link", "author")
 DAYS = ("current", "tomorrow")
+# A field with one of these in its name can hold a level. The app of the center names
+# no other field of a forecast like this, but the danger and its text.
+LEVEL_NAMES = ("danger", "rating", "upper", "middle", "lower", "alpine", "treeline")
+DANGER_TEXT = "danger_level_text"
 # Only the digits 0 to 9, and nothing after the date but a time.
 FULL_DATE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
@@ -151,11 +155,13 @@ def _rating(value: object) -> dict:
 
 # This one and _holds_high do not call themselves: an answer can have very many
 # levels of brackets.
-def _dicts(answer: object) -> Iterator[Mapping]:
+def _dicts(answer: object, *, with_tomorrow: bool = True) -> Iterator[Mapping]:
     to_do = [answer]
     while to_do:
         part = to_do.pop()
         if isinstance(part, Mapping):
+            if not with_tomorrow and part.get("valid_day") == "tomorrow":
+                continue
             yield part
             to_do.extend(part.values())
         elif isinstance(part, list):
@@ -167,7 +173,8 @@ def _is_on_danger(key: object) -> bool:
 
 
 def _names_a_level(key: object) -> bool:
-    return _is_on_danger(key) or "rating" in str(key).lower()
+    name = str(key).lower().replace("operating", "")
+    return any(part in name for part in LEVEL_NAMES)
 
 
 def _holds_high(value: object) -> bool:
@@ -189,9 +196,10 @@ def _holds_high(value: object) -> bool:
 
 def may_hold_high(answer: object) -> bool:
     """For an answer that nobody can read: is there a High or an Extreme in it?
-    All that stands under a name with "danger" or "rating" counts. When no name
-    has "danger", it has a new name, and then all values count."""
-    fields = [(key, value) for part in _dicts(answer) for key, value in part.items()]
+    All that stands under one of LEVEL_NAMES counts. When no name has "danger", it
+    has a new name, and then all values count."""
+    parts = _dicts(answer, with_tomorrow=False)
+    fields = [(key, value) for part in parts for key, value in part.items()]
     if not any(_is_on_danger(key) for key, _ in fields):
         return _holds_high(answer)
     return any(_holds_high(value) for key, value in fields if _names_a_level(key))
@@ -261,6 +269,9 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
             raise FeedError("band_not_known")
     # The same for a level at another place of the answer.
     others = {key: value for key, value in product.items() if key != "danger"}
+    about = others.get(DANGER_TEXT)
+    if isinstance(about, str):  # a normal field, with words for people
+        del others[DANGER_TEXT]
     for part in _dicts(others):
         for key, value in part.items():
             if _names_a_level(key) and not says_nothing_on_danger(value):
@@ -276,6 +287,8 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
     # each band here, one of the two is not up to date, and we do not choose: no
     # band has a level then. The level of the map stays, so a High stops the call.
     highest = max((r["danger"] or 0 for r in ratings.values()), default=0)
+    if highest < HIGH and _holds_high(about):
+        raise FeedError("level_not_known")
     map_danger = None
     if zone.highest > highest:
         map_danger = zone.highest

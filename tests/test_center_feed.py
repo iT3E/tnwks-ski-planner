@@ -906,6 +906,8 @@ class NoAnswerLosesAHigh(unittest.TestCase):
                 outside(Danger=high),
                 outside(more={"x": [{"danger_level": high}]}),
                 outside(rating_id=high),
+                outside(alpine_upper=high),
+                outside(danger_level_text=high),
             ):
                 self.assert_stops(self.after(self.old, answer), answer)
         # Below High the place has no level, and the call does not stop.
@@ -915,6 +917,11 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             (outside(danger_upper=3), "level_not_known"),
             (outside(danger_rating="three"), "level_not_known"),
             (outside(more=[{"rating_id": 1}]), "level_not_known"),
+            (outside(alpine_upper=3), "level_not_known"),
+            (outside(above_treeline="two"), "level_not_known"),
+            (outside(operating_rating=1), "level_not_known"),
+            (outside(danger_level_text=3), "level_not_known"),
+            (outside(more={"danger_level_text": "x"}), "level_not_known"),
         ):
             copy = self.after(self.old, answer)
             self.assertEqual(copy["faults"], {"zone-p": fault}, answer)
@@ -928,6 +935,44 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             copy = self.after(self.old, answer)
             self.assertEqual(copy["faults"], {}, answer)
             self.assertEqual(self.item(copy)["rank"], 1, answer)
+
+    def test_a_forecast_with_each_field_that_the_app_of_the_center_names(self):
+        """The names are from the schema in docs/backcountry-feed.md, the values are
+        invented. A strict rule on names must not refuse a normal forecast."""
+        problem = {
+            "id": 4,
+            "forecast_id": 5,
+            "avalanche_problem_id": 4,
+            "rank": 4,
+            "name": "Sample problem",
+            "likelihood": "likely",
+            "location": ["north upper", "east lower"],
+            "size": ["1", "4"],
+            "discussion": "High on the slope",
+            "problem_description": "x",
+            "icon": "https://example.org/4",
+            "media": {"id": 4, "url": {}, "type": "image", "title": "x", "caption": "High"},
+        }
+        more = {
+            "id": 4,
+            "created_at": NOW.isoformat(),
+            "updated_at": None,
+            "announcement": "4 new things",
+            "hazard_discussion": "Extreme care above treeline",
+            "forecast_avalanche_problems": [problem],
+            "weather_discussion": None,
+            "weather_data": {"weather_product_id": 5},
+            "media": [],
+            "operating_zone": "x",
+        }
+        for text in (None, "", "Low", "Travel is as usual today", "high up " * 9):
+            answer = {**product(1, 1, 1, 1), **more, "danger_level_text": text}
+            copy = self.after(self.old, answer)
+            self.assertEqual(copy["faults"], {}, text)
+            self.assertEqual(self.item(copy)["rank"], 1, text)
+        # The text may say High when a band says it too. Its place has the line then.
+        answer = {**product(1, 1, 1, 4), **more, "danger_level_text": "High"}
+        self.assertEqual(self.after(self.old, answer)["faults"], {})
 
     def test_an_answer_with_very_many_levels_of_brackets(self):
         deep = "High"
