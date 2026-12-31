@@ -580,6 +580,8 @@ class NextPage(unittest.TestCase):
                 if day["date"] == SNOWY:
                     self.sentence = day["summary"]["items"][0]["text"]
                     items = day["summary"]["items"] if made["items"] is None else made["items"]
+                    if not items:
+                        day["summary"]["more_conflicts"] = 0
                     day["summary"] |= made | {"items": items, "good_until": zulu(until)}
                 elif too_old:
                     day["summary"] |= {"items": [], "good_until": None}
@@ -648,6 +650,14 @@ class NextPage(unittest.TestCase):
 
         def all_of_them(made):
             made["items"] = None  # the sentences of the weather stay
+            # A place that has no zone and no band, only a reason.
+            bare = {
+                "zone": None,
+                "band": None,
+                "reasons": [{"code": "x", "text": "Example reason"}],
+            }
+            made["ratings_not_usable"].append(made["ratings_not_usable"][3] | bare)
+            made["after_good_until"]["official_forecasts"].append("https://example.org/forecast")
             made["ratings_not_shown"] = [
                 published("Example rating A", "Example Zone 4") | {"conflict": True},
                 published("Example rating B", "Example Zone 5"),
@@ -667,6 +677,8 @@ class NextPage(unittest.TestCase):
         self.assertEqual(tops, sorted(tops))
         self.assertLess(tops[0], sentence.bounding_box()["y"])
         expect(part.get_by_text("Avalanche ratings that we cannot show")).to_be_visible()
+        expect(part.get_by_text("Example Place 2", exact=True)).to_be_visible()
+        expect(part.get_by_text("Example reason", exact=True)).to_be_visible()
         expect(part.get_by_text("Sources differ")).not_to_have_count(0)
         for rating in "AB":
             line = published(f"Example rating {rating}", "")["credit"]["line"]

@@ -182,7 +182,7 @@ function NotShown({ held }: { held: Held }) {
           {held.text}
         </p>
       )}
-      <ul className="text-[15px] font-semibold">
+      <ul className="grid gap-1.5 text-[15px] leading-snug font-semibold">
         {held.where.map((where) => (
           <li key={where}>{where}</li>
         ))}
