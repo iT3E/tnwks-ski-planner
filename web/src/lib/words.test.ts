@@ -5,9 +5,11 @@ import {
   ageOf,
   avalancheState,
   confidenceText,
+  dayEnd,
   dayStart,
   duration,
   hasTop,
+  HOLD_MS,
   inches,
   liftsOpen,
   longDay,
@@ -22,6 +24,7 @@ import {
   sourceText,
   standing,
   summaryAfter,
+  summaryEnds,
   summaryHeld,
   summaryItems,
   summaryPublished,
@@ -30,6 +33,7 @@ import {
   summaryTimes,
   summaryTop,
   summaryUnsourced,
+  surelyBelow,
   unnamedRuns,
 } from "./words.ts";
 
@@ -342,7 +346,7 @@ test("a published High is at the top, and nowhere a second time", () => {
   assert.equal(hasTop(all), true);
   assert.equal(hasTop(made({ ratings_not_shown: [row({ rating: "Low" })] })), false);
   // After the end only the text for that time is there.
-  const later = Date.parse("2027-01-05T20:00:00Z");
+  const later = Date.parse("2027-01-05T20:00:00Z") + HOLD_MS;
   assert.deepEqual(summaryTop(all, later, {}), {
     published: [],
     possible: [],
@@ -358,19 +362,58 @@ test("a rating is over at its own end and hidden before its own start", () => {
     ["09:59:59", "10:00:00", "17:59:59", "18:00:00"].map(at),
     ["early", null, null, "late"],
   );
-  // For a day to come, the start counts from 7 AM of that day.
+  // The start counts for the shown day: for a High up to 5 PM, for one below it 7 AM.
   assert.equal(new Date(dayStart("2027-01-06")).toISOString(), "2027-01-06T15:00:00.000Z");
   assert.equal(new Date(dayStart("2027-04-06")).toISOString(), "2027-04-06T14:00:00.000Z");
-  const next = { valid_from: "2027-01-06T15:00:00Z", valid_to: "2027-01-07T15:00:00Z" };
-  const noon = { ...next, valid_from: "2027-01-06T20:00:00Z" };
-  assert.deepEqual(
-    [outOfTerm(next, NOW, "2027-01-06"), outOfTerm(next, NOW, "2027-01-05"), outOfTerm(next, NOW)],
-    [null, "early", "early"],
-  );
-  assert.equal(outOfTerm(noon, NOW, "2027-01-06"), "early");
-  assert.equal(outOfTerm(noon, Date.parse(noon.valid_from), "2027-01-06"), null);
+  assert.equal(new Date(dayEnd("2027-01-06")).toISOString(), "2027-01-07T01:00:00.000Z");
+  const DAY = "2027-01-06";
+  const evening = Date.parse("2027-01-06T04:00:00Z");
+  const eight = Date.parse("2027-01-06T16:00:00Z");
+  const from = (iso: string) => ({ valid_from: iso, valid_to: "2027-01-07T20:00:00Z" });
+  for (const [start, high, below, atEight] of [
+    ["2027-01-06T15:00:00Z", null, null, null], // 7:00 AM
+    ["2027-01-06T15:01:00Z", null, "early", null], // 7:01 AM
+    ["2027-01-06T18:00:00Z", null, "early", "early"], // 10:00 AM
+    ["2027-01-07T00:00:00Z", null, "early", "early"], // 4:00 PM
+    ["2027-01-07T00:59:59Z", null, "early", "early"],
+    ["2027-01-07T01:00:00Z", "early", "early", "early"], // 5:00 PM
+  ] as const) {
+    assert.equal(outOfTerm(from(start), evening, DAY), high, start);
+    assert.equal(outOfTerm(from(start), eight, DAY), high, start);
+    assert.equal(outOfTerm(from(start), evening, DAY, true), below, start);
+    assert.equal(outOfTerm(from(start), eight, DAY, true), atEight, start);
+    // The same in all that the page shows, and a level that is not known counts as a High.
+    for (const [now, low] of [[evening, below], [eight, atEight]] as const) {
+      const source = { ...CREDIT, read_at: null, ...from(start) };
+      const { may_be_high: _m, ...unknown } = HELD;
+      const all = made({
+        good_until: "2027-01-07T04:00:00Z",
+        ratings_not_shown: [
+          row(from(start)),
+          row({ ...from(start), rating: "Moderate" }),
+          row({ ...from(start), rating: "A new word" }),
+        ],
+        ratings_not_usable: [{ ...HELD, source }, { ...unknown, places: ["p-2"], source }],
+      });
+      const top = summaryTop(all, now, {}, DAY);
+      assert.equal(top?.published.length, high ? 0 : 1, start);
+      const possible = top?.possible[0];
+      assert.deepEqual(
+        [possible?.text, possible?.where.length, possible?.call],
+        high ? [undefined, undefined, undefined] : ["A warning.", 2, "No call today"],
+        start,
+      );
+      assert.equal(top?.terms.length, high ? 1 : 0, start);
+      const list = summaryRatings(all, now, DAY).list.map((r) => r.credit.rating);
+      assert.deepEqual(list, [...(low ? [] : ["Moderate"]), ...(high ? [] : ["A new word"])], start);
+    }
+  }
+  // With no day to compare, a start that is to come is early.
+  assert.equal(outOfTerm(from("2027-01-06T15:00:00Z"), evening), "early");
   // Its end does not wait for the day.
   assert.equal(outOfTerm(term, Date.parse("2027-01-05T18:00:00Z"), "2027-01-06"), "late");
+  assert.deepEqual(["Low", "moderate", "2 - Moderate", "3"].map(surelyBelow), [true, true, true, true]);
+  assert.deepEqual(["High", "4", "No rating", "", "Example"].map(surelyBelow), [false, false, false, false, false]);
   // A time that nobody can read hides nothing.
   for (const bad of [null, undefined, {}, { valid_from: null, valid_to: "" }, { valid_from: "x", valid_to: "y" }])
     assert.equal(outOfTerm(bad as null, NOW), null);
@@ -486,4 +529,100 @@ test("the state of the avalanche part", () => {
     { name: "example.org/b", url: "https://www.example.org/b" },
   ]);
   assert.deepEqual(officialLinks([], null), []);
+});
+
+test("a High that is only in the list of ratings with no sentence is at the top", () => {
+  const all = made({ ratings_not_shown: [row()] });
+  assert.equal(hasTop(all), true);
+  const top = summaryTop(all, NOW, { "p-1": "Example Place" });
+  assert.deepEqual(top?.published.map((p) => [p.text, p.where, p.credit.line]), [
+    [null, ["Zone 1, Example Place"], "Source: Example Avalanche Center."],
+  ]);
+  assert.deepEqual([top?.possible, top?.terms, top?.after], [[], [], null]);
+  // Below the warnings it is not a second time.
+  assert.deepEqual(summaryRatings(all, NOW).list, []);
+});
+
+test("when one of two High ratings ends, the other stays until the new answer", () => {
+  const end = "2027-01-05T18:00:00Z";
+  const at = Date.parse(end);
+  const source = { ...CREDIT, read_at: null, valid_to: end };
+  const all = made({
+    good_until: end,
+    ratings_not_shown: [
+      row({}, { zone: "Zone 2" }),
+      row({ valid_to: end }, { zone: "Zone 3" }),
+      row({ rating: "Low" }),
+    ],
+    ratings_not_usable: [{ ...HELD, source }, { ...HELD, source: null, places: ["p-2"] }, { ...HELD, may_be_high: false }],
+  });
+  const zones = (now: number) => summaryTop(all, now, {})?.published.flatMap((p) => p.where);
+  assert.deepEqual(zones(at - 1), ["Zone 2, p-1", "Zone 3, p-1"]);
+  for (const now of [at, at + HOLD_MS - 1]) {
+    const top = summaryTop(all, now, {});
+    assert.deepEqual(zones(now), ["Zone 2, p-1"]);
+    assert.deepEqual(top?.possible.map((h) => h.where), [["p-2, Zone 1, below treeline"]]);
+    assert.equal(top?.after, null);
+    // All that is not a warning goes at the end.
+    assert.deepEqual(summaryRatings(all, now).list, []);
+    assert.deepEqual(summaryHeld(all, now, {}).other, []);
+    assert.deepEqual(summaryTerms(all, now).other, []);
+  }
+  const top = summaryTop(all, at + HOLD_MS, {});
+  assert.deepEqual([top?.published, top?.possible, top?.terms, top?.after?.text], [[], [], [], "Out of date."]);
+  assert.ok(summaryTimes(all).includes(at + HOLD_MS));
+  // Both have ended: nothing waits for the new answer.
+  const both = made({ good_until: end, ratings_not_shown: [row({ valid_to: end })] });
+  assert.equal(summaryTop(both, at, {})?.after?.text, "Out of date.");
+  const days = { days: [{ summary: all }, { summary: null }, { summary: both }, { summary: made({ good_until: "x" }) }] };
+  assert.deepEqual(summaryEnds(days as unknown as Results), [at]);
+});
+
+test("a sentence about a rating has its own valid time", () => {
+  const item = (change: object) => ({
+    kind: "published_danger",
+    text: "One.",
+    conflict: false,
+    sources: [],
+    credit: { ...CREDIT, rating: "Low", ours: "Ours.", ...change },
+  });
+  const texts = (change: object) => summaryItems(made({ items: [item(change)] }), NOW).length;
+  assert.equal(texts({}), 1);
+  assert.equal(texts({ valid_to: "2027-01-05T14:59:59Z" }), 0);
+  assert.equal(texts({ valid_from: "2027-01-05T15:00:01Z" }), 0);
+});
+
+test("each kind of row has its own line when it is outside of its time", () => {
+  const late = { valid_to: "2027-01-05T14:00:00Z" };
+  const source = { ...CREDIT, read_at: null, ...late };
+  const count = (change: object) => {
+    const { high, other } = summaryTerms(made(change), NOW);
+    return [high.length, other.length];
+  };
+  const item = { kind: "published_danger", text: "One.", conflict: false, sources: [] };
+  assert.deepEqual(count({ items: [{ ...item, credit: { ...source, ours: "Ours." } }] }), [1, 0]);
+  assert.deepEqual(count({ ratings_not_shown: [row({ ...late, rating: "Low" })] }), [0, 1]);
+  assert.deepEqual(count({ ratings_not_usable: [{ ...HELD, source }] }), [1, 0]);
+  assert.deepEqual(count({ ratings_not_usable: [{ ...HELD, may_be_high: false, source }] }), [0, 1]);
+  // Lines with another time or another link are apart, and equal ones are one.
+  const two = (change: object, more: object = {}) =>
+    count({ ratings_not_usable: [{ ...HELD, source }, { ...HELD, ...more, source: { ...source, ...change } }] });
+  assert.deepEqual(two({}), [1, 0]);
+  assert.deepEqual(two({ valid_to: "2027-01-05T13:00:00Z" }), [2, 0]);
+  assert.deepEqual(two({}, { official_forecast: "https://example.org/another" }), [2, 0]);
+});
+
+test("a link that is not https is never a link of the page", () => {
+  const bad = ["http://example.org/forecast", "javascript:x", ""];
+  const source = { ...CREDIT, read_at: null, valid_to: "2027-01-05T14:00:00Z" };
+  for (const url of bad) {
+    const after = { text: "Out of date.", official_forecasts: [url] };
+    const all = made({ after_good_until: after, ratings_not_usable: [{ ...HELD, official_forecast: url, source }] });
+    assert.deepEqual(summaryTerms(all, NOW).high.map((t) => t.url), [null], url);
+    assert.deepEqual(summaryAfter(all, NOW + 1e9)?.links, [], url);
+    const data = { avalanche_state: "missing", days: [{ date: "a", resorts: [], summary: all }] };
+    assert.deepEqual(officialLinks([{ name: "Example", url }], data as unknown as Results), [], url);
+    const held = made({ ratings_not_usable: [{ ...HELD, official_forecast: url }] });
+    assert.equal(summaryHeld(held, NOW, {}).high[0]?.official_forecast, null, url);
+  }
 });

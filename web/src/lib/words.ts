@@ -172,6 +172,14 @@ function over(summary: Summary, now: number): boolean {
 }
 const fresh = (summary: Summary | null | undefined, now: number): summary is Summary =>
   !!summary && !over(summary, now);
+/** A bit longer than a read of the results can take. */
+export const HOLD_MS = 25_000;
+/**
+ * At good_until the page reads again. When one of two High ratings ends, the other stays in
+ * sight until the new answer is there, and not longer than this. Its own end still holds.
+ */
+const holds = (summary: Summary | null | undefined, now: number): summary is Summary =>
+  fresh(summary, now) || now < Date.parse(summary?.good_until ?? "") + HOLD_MS;
 export const secure = (url: string | null | undefined): url is string => !!url?.startsWith("https://");
 
 /** A rating is shown only with all of its credit. */
@@ -189,29 +197,51 @@ const credited = (item: Item) => !danger(item) || (whole(item.credit) && !!item.
 export function soundsHigh(rating: string): boolean {
   return /\b(high|extreme)\b/i.test(rating) || /(^|[^\d.])[45](?!\d)/.test(rating);
 }
+/** A published word that is surely under High. All others can be High. */
+export function surelyBelow(rating: string): boolean {
+  if (soundsHigh(rating)) return false;
+  return /\b(low|moderate|considerable)\b/i.test(rating) || /^\s*[1-3]\s*$/.test(rating);
+}
 type Term = { valid_from: string | null; valid_to: string | null } | null | undefined;
-/** 7 AM of the day in the mountains, when its ski hours start on the server too. */
-export function dayStart(day: string): number {
+/** This hour of the day in the mountains. */
+function dayHour(day: string, hour: number): number {
   // The zone is 8 hours behind in winter and 7 in summer.
   const at = Date.parse(day + "T15:00:00Z");
-  const hour = new Intl.DateTimeFormat("en-US", {
+  const there = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Los_Angeles",
     hour: "numeric",
     hourCycle: "h23",
   });
-  return at - (Number(hour.format(at)) - 7) * 3600000;
+  return at - (Number(there.format(at)) - hour) * 3600000;
 }
+/** The ski hours of a day, as on the server: 7 AM to 5 PM. */
+export const dayStart = (day: string) => dayHour(day, 7);
+export const dayEnd = (day: string) => dayHour(day, 17);
 /**
  * Is a rating outside of its own valid time? This does not hang on the server, because a
- * page can be old. A time that is missing or that nobody can read hides nothing. For a day
- * that is still to come, the start counts from the ski hours of that day: the rating for
- * tomorrow is no less true today.
+ * page can be old. A time that is missing or that nobody can read hides nothing. The start
+ * counts for the shown day and not for this moment: a rating that is or may be High shows
+ * when it starts before the ski hours of that day are over, also the evening before. One
+ * that is surely below High ("below") shows when it holds from the start of the ski hours.
  */
-export function outOfTerm(term: Term, now: number, day?: string): "early" | "late" | null {
+export function outOfTerm(
+  term: Term,
+  now: number,
+  day?: string,
+  below = false,
+): "early" | "late" | null {
   if (now >= Date.parse(term?.valid_to ?? "")) return "late";
   const from = Date.parse(term?.valid_from ?? "");
-  return now < from && !(day && dayStart(day) >= from) ? "early" : null;
+  if (!(now < from)) return null;
+  if (day && (below ? from <= dayStart(day) : from < dayEnd(day))) return null;
+  return "early";
 }
+const creditOut = (credit: Credit | null, now: number, day?: string) =>
+  outOfTerm(credit, now, day, !!credit && surelyBelow(credit.rating));
+/** Only a clear "no" of the server says that a rating is not High. */
+const possibly = (row: NotUsable) => row.may_be_high !== false;
+const rowOut = (row: NotUsable, now: number, day?: string) =>
+  outOfTerm(row.source, now, day, !possibly(row));
 const top = (credit: Partial<Credit> | null | undefined) =>
   whole(credit) && soundsHigh(credit.rating);
 
@@ -227,7 +257,7 @@ export function summaryItems(
   if (!fresh(summary, now)) return [];
   return (summary.items ?? [])
     .filter(credited)
-    .filter((item) => !danger(item) || !(top(item.credit) || outOfTerm(item.credit, now, day)))
+    .filter((item) => !danger(item) || !(top(item.credit) || creditOut(item.credit, now, day)))
     .map((item) => {
       const sources = (item.sources ?? []).filter((s) => secure(s.url));
       // The credit of a rating is complete here, and it is a source with a link.
@@ -302,7 +332,7 @@ export function sourceText(source: NotUsable["source"]): string | null {
 export function hasTop(summary: Summary | null | undefined): boolean {
   if (!summary) return false;
   return (
-    (summary.ratings_not_usable ?? []).some((row) => row.may_be_high) ||
+    (summary.ratings_not_usable ?? []).some(possibly) ||
     (summary.items ?? []).some((item) => danger(item) && credited(item) && top(item.credit)) ||
     (summary.ratings_not_shown ?? []).some((row) => top(row.credit))
   );
@@ -317,10 +347,10 @@ export function summaryHeld(
   day?: string,
 ): { high: Held[]; other: Held[] } {
   const found = new Map<string, Held>();
-  for (const row of (fresh(summary, now) && summary.ratings_not_usable) || []) {
-    if (outOfTerm(row.source, now, day)) continue;
+  for (const row of (holds(summary, now) && summary.ratings_not_usable) || []) {
+    if (rowOut(row, now, day)) continue;
     const { places: _places, zone: _zone, band: _band, ...rest } = row;
-    const same = { ...rest, reasons: row.reasons ?? [] };
+    const same = { ...rest, reasons: row.reasons ?? [], may_be_high: possibly(row) };
     const key = JSON.stringify(same);
     const held = found.get(key) ?? {
       ...same,
@@ -333,7 +363,10 @@ export function summaryHeld(
     found.set(key, held);
   }
   const all = [...found.values()];
-  return { high: all.filter((h) => h.may_be_high), other: all.filter((h) => !h.may_be_high) };
+  return {
+    high: all.filter((h) => h.may_be_high),
+    other: fresh(summary, now) ? all.filter((h) => !h.may_be_high) : [],
+  };
 }
 
 /** What stands in place of the sentences and the ratings when their time is over. */
@@ -379,7 +412,7 @@ export function summaryRatings(
   );
   const bare = (summary.items ?? []).filter((item) => danger(item) && !credited(item));
   return {
-    list: all.filter((r) => !top(r.credit) && !outOfTerm(r.credit, now, day)),
+    list: all.filter((r) => !top(r.credit) && !creditOut(r.credit, now, day)),
     missing: (summary.ratings_not_shown ?? []).length - all.length + bare.length,
   };
 }
@@ -401,19 +434,19 @@ export function summaryPublished(
   names: Record<string, string>,
   day?: string,
 ): Published[] {
-  if (!fresh(summary, now)) return [];
+  if (!holds(summary, now)) return [];
   const found = new Map<string, Published>();
   for (const item of summary.items ?? []) {
     const { credit, text } = item;
     if (!danger(item) || !credited(item) || !credit) continue;
-    if (!top(credit) || outOfTerm(credit, now, day)) continue;
+    if (!top(credit) || creditOut(credit, now, day)) continue;
     const sources = (item.sources ?? []).filter((x) => secure(x.url) && x.url !== credit.url);
     const key = JSON.stringify([text, credit]);
     found.set(key, { key, text, where: [], conflict: item.conflict, credit, sources });
   }
   for (const row of summary.ratings_not_shown ?? []) {
     const { credit } = row;
-    if (!whole(credit) || !top(credit) || outOfTerm(credit, now, day)) continue;
+    if (!whole(credit) || !top(credit) || creditOut(credit, now, day)) continue;
     const key = JSON.stringify([!!row.conflict, credit]);
     const one = found.get(key) ?? {
       key,
@@ -445,9 +478,8 @@ export function summaryTerms(
   day?: string,
 ): { high: OutOfTerm[]; other: OutOfTerm[] } {
   const lines = { high: new Map<string, OutOfTerm>(), other: new Map<string, OutOfTerm>() };
-  if (!fresh(summary, now)) return { high: [], other: [] };
-  const add = (high: boolean, term: Term, url: string | null) => {
-    const out = outOfTerm(term, now, day);
+  if (!holds(summary, now)) return { high: [], other: [] };
+  const add = (high: boolean, out: "early" | "late" | null, term: Term, url: string | null) => {
     if (!out || !term) return;
     const at = out === "early" ? term.valid_from : term.valid_to;
     const verb = out === "early" ? "starts " : "ended ";
@@ -458,10 +490,13 @@ export function summaryTerms(
     ...(summary.items ?? []).filter((item) => danger(item) && credited(item)),
     ...(summary.ratings_not_shown ?? []).filter((row) => whole(row.credit)),
   ])
-    if (credit) add(top(credit), credit, credit.url);
+    if (credit) add(top(credit), creditOut(credit, now, day), credit, credit.url);
   for (const row of summary.ratings_not_usable ?? [])
-    add(row.may_be_high, row.source, row.official_forecast);
-  return { high: [...lines.high.values()], other: [...lines.other.values()] };
+    add(possibly(row), rowOut(row, now, day), row.source, row.official_forecast);
+  return {
+    high: [...lines.high.values()],
+    other: fresh(summary, now) ? [...lines.other.values()] : [],
+  };
 }
 
 /** All that stands at the top of a screen for one day. */
@@ -478,14 +513,12 @@ export function summaryTop(
   day?: string,
 ): Top | null {
   if (!hasTop(summary)) return null;
-  const made = {
-    published: summaryPublished(summary, now, names, day),
-    possible: summaryHeld(summary, now, names, day).high,
-    terms: summaryTerms(summary, now, day).high,
-    after: summaryAfter(summary, now),
-  };
-  const none = !(made.published.length || made.possible.length || made.terms.length || made.after);
-  return none ? null : made;
+  const published = summaryPublished(summary, now, names, day);
+  const possible = summaryHeld(summary, now, names, day).high;
+  const after = published.length || possible.length ? null : summaryAfter(summary, now);
+  const terms = after ? [] : summaryTerms(summary, now, day).high;
+  const none = !(published.length || possible.length || terms.length || after);
+  return none ? null : { published, possible, terms, after };
 }
 /** Each time at which something of the ratings comes or goes. */
 export function summaryTimes(summary: Summary | null | undefined): number[] {
@@ -495,8 +528,14 @@ export function summaryTimes(summary: Summary | null | undefined): number[] {
     ...(summary.ratings_not_shown ?? []).map((row) => row.credit),
     ...(summary.ratings_not_usable ?? []).map((row) => row.source),
   ];
+  const end = Date.parse(summary.good_until ?? "");
   const all = [summary.good_until, ...terms.flatMap((t) => [t?.valid_from, t?.valid_to])];
-  return all.map((at) => Date.parse(at ?? "")).filter((at) => !Number.isNaN(at));
+  return [end + HOLD_MS, ...all.map((at) => Date.parse(at ?? ""))].filter((at) => !Number.isNaN(at));
+}
+/** The end of each day's summary. The page needs a new answer then. */
+export function summaryEnds(data: Results): number[] {
+  const all = data.days.map((d) => Date.parse(d.summary?.good_until ?? ""));
+  return [...new Set(all)].filter((at) => !Number.isNaN(at));
 }
 
 /** A server that says nothing has no avalanche part. A word that is new here is no "ok". */

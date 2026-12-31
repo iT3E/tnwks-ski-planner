@@ -48,6 +48,12 @@ TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio
   .filter(([, w, h]) => w < 43.5 || h < 43.5)"""
 SHEETS = {
     "next-states": [
+        "next-starts",
+        "next-later",
+        "next-places-mixed",
+        "desk-starts",
+        "desk-later",
+        "desk-places-mixed",
         "next-published",
         "next-high",
         "next-missing",
@@ -833,7 +839,7 @@ class NextPage(unittest.TestCase):
         page.clock.fast_forward(int(left - 10) * 1000)
         expect(self.high(page)).to_be_visible()
         # The end comes while somebody looks at the page.
-        expect(self.high(page)).to_have_count(0, timeout=30_000)
+        expect(self.high(page)).to_have_count(0, timeout=50_000)
         expect(part).to_have_count(0)
         self.clean()
 
@@ -894,7 +900,7 @@ class NextPage(unittest.TestCase):
                         "H1 Backcountry weather",
                         "H2 Avalanche danger: read this first",
                         "H3 Not clear: a rating that we could not use",
-                        next(h for h in order if "Example Place 1" in h),
+                        "H2 Avalanche ratings, Tuesday, January 5",
                     ],
                 )
                 box = self.high(page).bounding_box()
@@ -1073,28 +1079,38 @@ class NextPage(unittest.TestCase):
                         card = page.get_by_role("article").first.bounding_box()
                         box = high.bounding_box()
                         self.assertLess(box["y"] + box["height"], card["y"])
+                        # The rating below High is there too, under the warnings.
+                        rest = page.get_by_role("region", name="Avalanche ratings")
+                        line = published("Example rating A", "")["credit"]["line"]
+                        expect(rest.get_by_text(line)).to_be_visible()
+                        expect(rest.get_by_text(re.compile("High|Extreme"))).to_have_count(0)
+                        self.assertLess(box["y"] + box["height"], rest.bounding_box()["y"])
                     self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
                     self.shot(page, f"{kind}-{screen}")
                 page.clock.fast_forward("10:00:00")
                 self.over(page)
                 self.clean()
 
-    def server_answer(self, answer, change=lambda data: None, size=PHONE, **faults):
-        """The page with an answer that the code of the server made from made-up ratings:
-        "answer" gives the levels of a day. The clock of the browser is that of the sample."""
-        moved = preview.moved(EXAMPLE.read_text(), make.NOW)
+    def server_data(self, answer, now=make.NOW, change=lambda data: None, **faults):
+        """What the code of the server makes at this time from made-up ratings: "answer"
+        gives the levels of a day. The first day of the sample stays the same."""
+        moved = preview.moved(EXAMPLE.read_text(), make.NOW) | {"run_at": zulu(now)}
         ratings = summary.Ratings(
-            make.ON,
-            lambda day, now: rules(answer(day), day, now),
-            NAMES,
-            CENTERS,
+            make.ON, lambda day, at: rules(answer(day), day, at), NAMES, CENTERS
         )
         with mock.patch.multiple(summary, **faults) if faults else contextlib.nullcontext():
-            data = api.Answer(moved, ratings).get(make.NOW)
+            data = api.Answer(moved, ratings).get(now)
         change(data)
+        return data
+
+    def server_answer(
+        self, answer, change=lambda data: None, size=PHONE, now=make.NOW, results=None, **faults
+    ):
+        """The page with such an answer. The clock of the browser is that of the sample."""
+        data = self.server_data(answer, now, change, **faults)
         dates = [d["date"] for d in data["days"]]
         listed = json.loads(PLACES.read_text())
-        listed |= {"old_after_hours": 12, "too_old_after_hours": 24, "run_at": zulu(make.NOW)}
+        listed |= {"old_after_hours": 12, "too_old_after_hours": 24, "run_at": zulu(now)}
         listed["places"] = listed["places"][:2]
         for place, key in zip(listed["places"], "pq"):
             place |= {"id": key, "name": "Example Place " + key.upper(), "routes": []}
@@ -1103,8 +1119,8 @@ class NextPage(unittest.TestCase):
                 day["date"] = text
 
         def before(page):
-            page.clock.install(time=make.NOW)
-            page.route("**/api/results", lambda route: route.fulfill(json=data))
+            page.clock.install(time=now)
+            page.route("**/api/results", results or (lambda route: route.fulfill(json=data)))
             page.route("**/api/places", lambda route: route.fulfill(json=listed))
 
         page = self.open(query="?detail=flat", before=before, size=size, starts=[])
@@ -1118,14 +1134,25 @@ class NextPage(unittest.TestCase):
         def terms(data):
             ends, starts = published("High", "Example Zone 5"), published("High", "Example Zone 6")
             low = published("Example rating A", "Example Zone 7")
-            for row, begin, end in ((ends, -2, 0.5), (low, -2, 0.5), (starts, 14, 24)):
+            night, below = (
+                published("High", "Example Zone 9"),
+                published("Moderate", "Example Zone 8"),
+            )
+            # 10 AM is in the ski hours of the shown day, and 6 PM is after them.
+            for row, begin, end in (
+                (ends, -2, 0.5),
+                (low, -2, 0.5),
+                (starts, 14, 38),
+                (below, 14, 38),
+                (night, 22, 46),
+            ):
                 row["credit"] |= {"valid_from": at(begin), "valid_to": at(end)}
             data["avalanche_state"] = "ok"
             data["days"][0]["summary"] |= {
-                "good_until": at(20),
+                "good_until": at(23),
                 "items": [],
                 "ratings_not_usable": [],
-                "ratings_not_shown": [ends, starts, low],
+                "ratings_not_shown": [ends, starts, night, low, below],
             }
 
         page, _ = self.server_answer(lambda day: [], terms)
@@ -1134,9 +1161,12 @@ class NextPage(unittest.TestCase):
         starts = high.get_by_text("An avalanche rating is not shown now. Its valid time starts")
         ended = high.get_by_text("An avalanche rating is not shown now. Its valid time ended")
         expect(high.get_by_text("Example Zone 5, near treeline")).to_be_visible()
-        expect(page.get_by_text("Example Zone 6")).to_have_count(0)
+        # The High from 10 AM on is there the evening before, and one below High is not.
+        expect(high.get_by_text("Example Zone 6, near treeline")).to_be_visible()
+        expect(page.get_by_text(re.compile("Example Zone [89]"))).to_have_count(0)
         expect(starts).to_be_visible()
         expect(ended).to_have_count(0)
+        expect(part.get_by_text("Its valid time starts")).to_be_visible()
         expect(part.get_by_text("Example rating A").first).to_be_visible()
         self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
         self.shot(page, "next-term")
@@ -1147,8 +1177,12 @@ class NextPage(unittest.TestCase):
         expect(starts).to_be_visible()
         expect(page.get_by_text("Example rating A")).to_have_count(0)
         expect(part.get_by_text("Its valid time ended")).to_be_visible()
-        page.clock.fast_forward("13:30:00")
         expect(high.get_by_text("Example Zone 6, near treeline")).to_be_visible()
+        page.clock.fast_forward("13:30:00")
+        expect(part.get_by_text("Example Zone 8, near treeline")).to_be_visible()
+        expect(starts).to_be_visible()
+        page.clock.fast_forward("08:00:00")
+        expect(high.get_by_text("Example Zone 9, near treeline")).to_be_visible()
         expect(starts).to_have_count(0)
         self.clean()
 
@@ -1223,12 +1257,176 @@ class NextPage(unittest.TestCase):
                             # Another call than "No call today", as the server sent it.
                             self.assertTrue(rest)
                             self.assertNotEqual(rest[0]["call"], "No call today")
-                        if not places:
-                            for row in rest:
-                                expect(
-                                    page.get_by_text(row["call"], exact=True).first
-                                ).to_be_visible()
+                        name = "Avalanche ratings" if places else "Automatic summary"
+                        part = page.get_by_role("region", name=name)
+                        for row in rest:
+                            expect(part.get_by_text(row["call"], exact=True).first).to_be_visible()
                     self.clean()
+
+    def test_3w_a_high_that_starts_during_the_ski_day(self):
+        """The evening before and at 8 AM, for a start at 7:01 AM, 10 AM and 4 PM."""
+        for size, hours in ((PHONE, 11 + 1 / 60), (PHONE, 14), (PHONE, 20), (DESK, 14)):
+            for later in (0, 12):
+                with self.subTest(size=size["viewport"], start=hours, later=later):
+                    now = make.NOW + later * HOUR
+                    read = {"issued": now - 2 * HOUR, "read_at": now - HOUR}
+                    begin = make.NOW + timedelta(hours=hours)
+                    times = {"valid_from": begin, "valid_to": begin + 24 * HOUR}
+                    levels = {
+                        make.DAY: [
+                            make.level("zone-p", 4, **times, **read),
+                            make.level("zone-q", 3, valid_to=make.NOW + 30 * HOUR, **read),
+                        ]
+                    }
+                    page, data = self.server_answer(
+                        lambda day, levels=levels: levels.get(day, []), size=size, now=now
+                    )
+                    self.assertEqual(data["avalanche_state"], "ok")
+                    high = self.high(page)
+                    for places, _, _ in self.each_day(page, data, 1):
+                        for text in (
+                            "The center has a newer or higher rating",
+                            "Example Place P, zone-p, below treeline",
+                            "No call today",
+                        ):
+                            expect(high.get_by_text(text)).to_be_visible()
+                        expect(page.get_by_text("not shown now")).to_have_count(0)
+                        self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                        # The other place has its rating with the credit, under the warning.
+                        name = "Avalanche ratings" if places else "Automatic summary"
+                        part = page.get_by_role("region", name=name)
+                        credit = part.get_by_text("Published rating: Considerable")
+                        expect(credit.first).to_be_visible()
+                        box = high.bounding_box()
+                        self.assertLess(box["y"] + box["height"], part.bounding_box()["y"])
+                        if hours == 14 and not later and not places:
+                            self.shot(page, "desk-starts" if size is DESK else "next-starts")
+                    self.clean()
+
+    def test_3x_the_places_with_and_with_no_rating(self):
+        levels = {make.DAY: [make.level("zone-p", 3)]}
+        for size, name in ((PHONE, "next-places-mixed"), (DESK, "desk-places-mixed")):
+            with self.subTest(name):
+                page, data = self.server_answer(lambda day: levels.get(day, []), size=size)
+                self.assertEqual(data["avalanche_state"], "ok")
+                (row,) = data["days"][0]["summary"]["ratings_not_usable"]
+                self.assertEqual((row["places"], row["may_be_high"]), (["q"], False))
+                page.get_by_role("button", name="Backcountry weather").click()
+                page.get_by_role("radio").first.click()
+                part = page.get_by_role("region", name="Avalanche ratings, Saturday, January 16")
+                expect(part.get_by_text("Published rating: Considerable")).to_be_visible()
+                expect(part.get_by_text("Example Place Q", exact=True)).to_be_visible()
+                expect(part.get_by_text(row["call"], exact=True)).to_be_visible()
+                for reason in row["reasons"]:
+                    expect(part.get_by_text(reason["text"], exact=True)).to_be_visible()
+                link = part.get_by_role("link", name="Read the official forecast")
+                expect(link).to_have_attribute("href", LINK)
+                # Weather of the resorts has no place here, and the ratings are above the cards.
+                weather = [i for i in data["days"][0]["summary"]["items"] if not i["credit"]]
+                self.assertTrue(weather)
+                expect(page.get_by_text(weather[0]["text"], exact=True)).to_have_count(0)
+                box, card = part.bounding_box(), page.get_by_role("article").first.bounding_box()
+                self.assertLess(box["y"] + box["height"], card["y"])
+                self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+                part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)")
+                self.shot(page, name)
+                self.clean()
+
+    def test_3y_a_later_day_that_no_forecast_covers_yet(self):
+        """The High ends at 6 PM of the first day. The warning of the rules stays as it is."""
+        end = make.NOW + 22 * HOUR
+        levels = [make.level("zone-p", 4, valid_to=end)]
+        for size, name in ((PHONE, "next-later"), (DESK, "desk-later")):
+            with self.subTest(name):
+                page, data = self.server_answer(lambda day: levels, size=size)
+                for _, k, _ in self.each_day(page, data):
+                    high = self.high(page)
+                    expect(high.get_by_text("Published rating: High", exact=True)).to_have_count(
+                        int(k == 0)
+                    )
+                    if not k:
+                        continue
+                    for text in ("Example Place P, zone-p", "Example Place Q, zone-p"):
+                        expect(high.get_by_text(text)).to_be_visible()
+                    self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                    expect(high.get_by_text("No call today")).not_to_have_count(0)
+                page.get_by_role("radio").nth(1).click()
+                self.shot(page, name)
+                self.clean()
+
+    def go_to(self, page, at):
+        """The clock of the page at this time, however long the page took to open."""
+        left = int(at.timestamp() * 1000) - page.evaluate("Date.now()")
+        self.assertGreater(left, 0, "the page was too slow for this test")
+        page.clock.fast_forward(left)
+
+    def test_3z_one_of_two_highs_ends(self):
+        end = make.NOW + timedelta(minutes=5)
+        levels = {make.DAY: [make.level("zone-p", 4, valid_to=end), make.level("zone-q", 4)]}
+
+        def answer(day):
+            return levels.get(day, [])
+
+        def start(route):
+            """The first answer at once, and the others as "then" says."""
+            asked.append(route)
+            if len(asked) == 1:
+                route.fulfill(json=self.server_data(answer))
+            else:
+                then(route)
+
+        old = "The ratings here are out of date."
+        # The new answer is slow, and it comes.
+        asked, then = [], lambda route: None
+        page, data = self.server_answer(answer, results=start)
+        self.assertEqual(data["days"][0]["summary"]["good_until"], zulu(end))
+        high = self.high(page)
+        first, other = high.get_by_text("Example Place P, zone-p"), high.get_by_text("Place Q")
+        rating = high.get_by_text("Published rating: High", exact=True)
+        expect(first).to_be_visible()
+        expect(rating).to_be_visible()
+        self.go_to(page, end - timedelta(seconds=15))
+        page.wait_for_timeout(1200)
+        self.assertEqual(len(asked), 1)
+        self.go_to(page, end + timedelta(seconds=1))
+        expect(first).to_have_count(0)
+        page.wait_for_timeout(1200)
+        self.assertEqual(len(asked), 2, "the page did not read at the end")
+        expect(rating).to_be_visible()
+        expect(other.first).to_be_visible()
+        expect(page.get_by_text(old)).to_have_count(0)
+        asked[1].fulfill(json=self.server_data(answer, end + timedelta(seconds=5)))
+        page.clock.fast_forward("00:30")
+        page.wait_for_timeout(1200)
+        expect(rating).to_be_visible()
+        expect(page.get_by_text(old)).to_have_count(0)
+        self.assertEqual(len(asked), 2)
+        self.clean()
+
+        # The server is away, or it gives the same old answer: no storm, and an honest text.
+        same = self.server_data(answer)
+        for name, reply in (
+            ("away", lambda route: route.fulfill(status=503, json={})),
+            ("same", lambda route: route.fulfill(json=same)),
+        ):
+            with self.subTest(name):
+                asked, then = [], reply
+                page, _ = self.server_answer(answer, results=start)
+                high = self.high(page)
+                rating = high.get_by_text("Published rating: High", exact=True)
+                self.go_to(page, end + timedelta(seconds=1))
+                page.wait_for_timeout(1200)
+                self.assertEqual(len(asked), 2)
+                expect(rating).to_be_visible()
+                page.clock.fast_forward("00:26")
+                expect(rating).to_have_count(0)
+                expect(high.get_by_text(old)).to_be_visible()
+                for _ in range(16):
+                    page.clock.fast_forward("00:30")
+                    page.wait_for_timeout(150)
+                self.assertLess(len(asked), 7, "a storm of requests")
+                self.assertGreater(len(asked), 2)
+                self.clean(["503"])
 
     def test_3v_an_answer_after_a_fault(self):
         """Ratings with no weather, weather with no ratings, or nothing at all."""

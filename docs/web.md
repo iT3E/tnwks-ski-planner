@@ -52,10 +52,15 @@ At `good_until` the sentences and the ratings go away, also in a page that stays
 on a device that slept. The page then shows `after_good_until` at the top or in the
 summary, where the ratings were, and nothing when it is `null`. An end that nobody can read
 is over. Each rating also has its own times: the page hides it from `valid_to` on, and before
-`valid_from`. For a day to come, that start is compared with 7 AM of the shown day, so the
-rating for tomorrow is there today. One line says that a rating is not shown and why. When the weather
-is too old to show, the ratings of each day are still there, because they have their own
-times.
+`valid_from`. The start counts for the shown day, so the rating for tomorrow is there today.
+One that is or may be High shows when it starts before 5 PM of that day, because it then
+holds for a part of the ski hours. One that is surely below High shows when it holds at 7 AM.
+A rating with a word that the page does not know counts as one that may be High here. One
+line says that a rating is not shown and why. When the weather is too old to show, the
+ratings of each day are still there, because they have their own times.
+
+The backcountry screen has the same ratings under its days: those below High with their
+credit, and the places that have none, with the reasons and the link to the official forecast.
 
 `avalanche_state` in the results says if the part is on:
 
@@ -69,7 +74,10 @@ The old page has no ratings. With the part on it has one line that says so, with
 the new page.
 
 The new page reads the results again when it is in sight and the last read is over 10
-minutes old. After a read that failed it waits 1 minute, then 2, 4 and 8, and then 10. The
+minutes old, or when `good_until` of a day comes. When one of two High ratings ends, the other
+stays for up to 25 seconds, until the new answer is there. When the new answer is over too,
+as with a server clock that is a bit behind, the page asks again after 10 seconds and then
+seldom, for 2 minutes. After a read that failed it waits 1 minute, then 2, 4 and 8, and then 10. The
 results of before stay with their own times, and the page says from when they are. With no
 results at all, the backcountry screen says that something can be missing there.
 

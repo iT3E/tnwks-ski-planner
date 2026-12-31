@@ -76,6 +76,8 @@ export function DaySummary(props: {
   summary: Summary | null | undefined;
   names: Record<string, string>;
   now: number;
+  /** In place of the label of the server, when only the ratings are here. */
+  title?: string;
   /** The day in words, when the page around does not say it. */
   day?: string;
   /** A resort is open. The weather gives way to it, and the avalanche ratings never do. */
@@ -97,7 +99,7 @@ export function DaySummary(props: {
   return (
     <section aria-labelledby={head} className="border-t pt-4">
       <h2 id={head} className="text-sm font-bold">
-        {summary.label}
+        {props.title ?? summary.label}
         {day && ", " + day}
       </h2>
       {after && (

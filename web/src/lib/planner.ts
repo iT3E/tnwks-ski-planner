@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { due, GIVE_UP_MS, type Tries } from "./again.ts";
+import { cameOver, due, GIVE_UP_MS, type Tries } from "./again.ts";
 import { askCall, type Call, readResults, type Results, type Start } from "./api.ts";
 import { readStarts, writeStarts } from "./starts.ts";
+import { summaryEnds } from "./words.ts";
 
 export interface Planner {
   data: Results | null;
@@ -30,7 +31,8 @@ export function usePlanner(): Planner {
   const [now, setNow] = useState(Date.now);
   const [turn, setTurn] = useState(0);
   const answers = useRef(new Map<string, Call>());
-  const tries = useRef<Tries>({ read: 0, tried: 0, fails: 0, busy: false });
+  const tries = useRef<Tries>({ read: 0, tried: 0, fails: 0, overs: 0, busy: false });
+  const ends = useRef<number[]>([]);
 
   const read = useCallback(async (signal?: AbortSignal) => {
     const stop = new AbortController();
@@ -40,7 +42,10 @@ export function usePlanner(): Planner {
     tries.current = { ...tries.current, tried: Date.now(), busy: true };
     try {
       const next = await readResults(stop.signal);
-      tries.current = { ...tries.current, read: Date.now(), fails: 0 };
+      const at = Date.now();
+      ends.current = summaryEnds(next);
+      const overs = cameOver(ends.current, at) ? tries.current.overs + 1 : 0;
+      tries.current = { ...tries.current, read: at, fails: 0, overs };
       setData(next);
       setFailed(false);
       setDay((old) =>
@@ -67,16 +72,22 @@ export function usePlanner(): Planner {
   }, [read, turn]);
 
   // The page can stay open for days, in sight or on a phone that sleeps. So it looks each
-  // minute, and when it wakes, if it is time to read again.
+  // second, and when it wakes, if it is time to read again. A timer to the end of a rating
+  // would stop while the device sleeps.
   useEffect(() => {
+    const look = () => {
+      if (!document.hidden && due(tries.current, Date.now(), ends.current)) void read();
+    };
     const wake = () => {
       setNow(Date.now());
-      if (!document.hidden && due(tries.current, Date.now())) void read();
+      look();
     };
-    const clock = setInterval(wake, 60_000);
+    const clock = setInterval(() => setNow(Date.now()), 60_000);
+    const reads = setInterval(look, 1000);
     document.addEventListener("visibilitychange", wake);
     return () => {
       clearInterval(clock);
+      clearInterval(reads);
       document.removeEventListener("visibilitychange", wake);
     };
   }, [read]);

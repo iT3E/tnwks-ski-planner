@@ -1,5 +1,6 @@
 import { ArrowLeft, Clock, CloudOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { DaySummary } from "@/components/day-summary";
 import { Lines, Out, Reason, Soft } from "@/components/detail";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -341,6 +342,19 @@ export function Places(props: {
           ))}
         </ToggleGroup>
       )}
+      {/* All that is not a warning: the other ratings, and which places have none, and why. */}
+      {rated.map((d) => (
+        <DaySummary
+          key={d.date}
+          title="Avalanche ratings"
+          date={d.date}
+          day={longDay(d.date)}
+          summary={d.summary}
+          names={props.names}
+          now={now}
+          opened
+        />
+      ))}
       {day &&
         data.places.map((place) => (
           <PlaceCard
