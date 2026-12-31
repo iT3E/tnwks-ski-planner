@@ -83,6 +83,7 @@ IN_BOUNDS = {
     "way/147068147": "Bear Pits: trail map of the resort",
     "way/388926561": "Niagaras: trail map of the resort",
     "way/391399428": "Snorting Elk Bowl: trail map of the resort",
+    "way/388926556": "I-5: trail map of the resort",
     # Stevens Pass: a run line with this name on the resort's own winter trail map
     "way/386643147": "Wild Katz: trail map of the resort",
     "way/1350600826": "Roller Coaster: trail map of the resort",

@@ -165,11 +165,11 @@ class NextPage(unittest.TestCase):
         # One picture of the whole page is too tall for a browser to open.
         page.evaluate("scrollTo(0, 480)")
         self.shot(page, "next-below")
-        page.get_by_role("button", name="141 runs and 11 lifts").click()
+        page.get_by_role("button", name="142 runs and 11 lifts").click()
         expect(page.get_by_text("5 short connectors with no name")).to_have_count(1)
         expect(page.get_by_text("1 open bowl with no name")).to_have_count(1)
         expect(page.get_by_text("Run with no name")).to_have_count(0)
-        page.get_by_role("button", name="141 runs and 11 lifts").evaluate(
+        page.get_by_role("button", name="142 runs and 11 lifts").evaluate(
             "(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)"
         )
         self.shot(page, "next-list")
