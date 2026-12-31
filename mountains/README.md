@@ -39,7 +39,7 @@ number under the map.
 | 49 Degrees North | 84 | 7 | 4 | 2026-12-31 | 2023 |
 | Anthony Lakes | 23 | 3 | 0 | 2026-12-31 | 2024 |
 | Bluewood | 38 | 4 | 5 | 2026-12-31 | 2023 and 2024 |
-| Crystal Mountain | 141 | 11 | 9 | 2026-12-31 | 2023 |
+| Crystal Mountain | 142 | 11 | 9 | 2026-12-31 | 2023 |
 | Hoodoo | 50 | 6 | 0 | 2026-12-31 | 2024 |
 | Loup Loup | 19 | 3 | 0 | 2026-12-31 | 2023 |
 | Mission Ridge | 69 | 7 | 0 | 2026-12-31 | 2023 |
@@ -57,5 +57,5 @@ A resort without files here has no map yet, and the page says so.
 ## Crystal Mountain
 
 Copied on 2026-12-31. The map has 151 ways of the type downhill, 9 chairlifts, 1
-gondola and 1 moving carpet in the box. The page shows 141 runs, 8 of them open
-bowls. Three of the runs are exceptions: Bear Pits, Niagaras and Snorting Elk Bowl. The photos are of August 2023.
+gondola and 1 moving carpet in the box. The page shows 142 runs, 8 of them open
+bowls. Four of the runs are exceptions: Bear Pits, I-5, Niagaras and Snorting Elk Bowl. The photos are of August 2023.
