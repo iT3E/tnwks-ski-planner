@@ -1,0 +1,476 @@
+{
+  "sample": "SAMPLE DATA, made by hand. No center, place, level or weather here is real.",
+  "schema": 1,
+  "state": "on",
+  "ski_day": "2027-01-16",
+  "computed_at": "2027-01-16T04:00:00+00:00",
+  "call": {
+    "text": "Lowest published danger first, then the fewest cautions. This is not a permission to go",
+    "credits": [
+      {
+        "center": "Sample Avalanche Center",
+        "zone": "zone-sample-a",
+        "band": "below treeline",
+        "rating": "Moderate",
+        "danger": 2,
+        "issued": "2027-01-16T02:00:00+00:00",
+        "valid_from": "2027-01-16T02:00:00+00:00",
+        "valid_to": "2027-01-17T02:00:00+00:00",
+        "read_at": "2027-01-16T03:00:00+00:00",
+        "link": "https://example.org/sample-forecast"
+      },
+      {
+        "center": "Sample Avalanche Center",
+        "zone": "zone-sample-b",
+        "band": "below treeline",
+        "rating": "Moderate",
+        "danger": 2,
+        "issued": "2027-01-16T02:00:00+00:00",
+        "valid_from": "2027-01-16T02:00:00+00:00",
+        "valid_to": "2027-01-17T02:00:00+00:00",
+        "read_at": "2027-01-16T03:00:00+00:00",
+        "link": "https://example.org/sample-forecast"
+      },
+      {
+        "center": "Sample Avalanche Center",
+        "zone": "zone-sample-b",
+        "band": "near treeline",
+        "rating": "Considerable",
+        "danger": 3,
+        "issued": "2027-01-16T02:00:00+00:00",
+        "valid_from": "2027-01-16T02:00:00+00:00",
+        "valid_to": "2027-01-17T02:00:00+00:00",
+        "read_at": "2027-01-16T03:00:00+00:00",
+        "link": "https://example.org/sample-forecast"
+      },
+      {
+        "center": "Sample Avalanche Center",
+        "zone": "zone-sample-b",
+        "band": "above treeline",
+        "rating": "Considerable",
+        "danger": 3,
+        "issued": "2027-01-16T02:00:00+00:00",
+        "valid_from": "2027-01-16T02:00:00+00:00",
+        "valid_to": "2027-01-17T02:00:00+00:00",
+        "read_at": "2027-01-16T03:00:00+00:00",
+        "link": "https://example.org/sample-forecast"
+      },
+      {
+        "center": "Sample Avalanche Center",
+        "zone": "zone-sample-c",
+        "band": "below treeline",
+        "rating": "High",
+        "danger": 4,
+        "issued": "2027-01-16T02:00:00+00:00",
+        "valid_from": "2027-01-16T02:00:00+00:00",
+        "valid_to": "2027-01-17T02:00:00+00:00",
+        "read_at": "2027-01-16T03:00:00+00:00",
+        "link": "https://example.org/sample-forecast"
+      },
+      {
+        "center": "Sample Avalanche Center",
+        "zone": "zone-sample-f",
+        "band": "below treeline",
+        "rating": "Moderate",
+        "danger": 2,
+        "issued": "2027-01-16T02:00:00+00:00",
+        "valid_from": "2027-01-16T02:00:00+00:00",
+        "valid_to": "2027-01-17T02:00:00+00:00",
+        "read_at": "2027-01-16T03:00:00+00:00",
+        "link": "https://example.org/sample-forecast"
+      }
+    ],
+    "not_placed": [],
+    "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center",
+    "remove_after": "2027-01-16T09:00:00+00:00"
+  },
+  "late": "A center can change a level during the day. This page can be up to 3 hours late",
+  "failed_checks": [],
+  "places": [
+    {
+      "id": "sample-a",
+      "official_forecast": "https://example.org/sample-forecast",
+      "where": "ranked",
+      "rank": 1,
+      "line": {
+        "published": {
+          "danger": 2,
+          "word": "Moderate",
+          "valid_from": "2027-01-16T02:00:00+00:00",
+          "valid_to": "2027-01-17T02:00:00+00:00",
+          "credits": [
+            {
+              "center": "Sample Avalanche Center",
+              "zone": "zone-sample-a",
+              "band": "below treeline",
+              "rating": "Moderate",
+              "danger": 2,
+              "issued": "2027-01-16T02:00:00+00:00",
+              "valid_from": "2027-01-16T02:00:00+00:00",
+              "valid_to": "2027-01-17T02:00:00+00:00",
+              "read_at": "2027-01-16T03:00:00+00:00",
+              "link": "https://example.org/sample-forecast"
+            }
+          ]
+        },
+        "terrain": {
+          "class": "challenging",
+          "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
+          "notes": [
+            "Model output, no field check",
+            "Simple terrain can still avalanche"
+          ]
+        },
+        "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center",
+        "conflicts": [
+          {
+            "kind": "terrain_versions",
+            "cells_differ": 9,
+            "cells": 9
+          }
+        ],
+        "remove_after": "2027-01-16T09:00:00+00:00",
+        "remove_rank_after": "2027-01-16T09:00:00+00:00"
+      },
+      "not_placed": null,
+      "reasons": [],
+      "cautions": [
+        {
+          "code": "steep_ground",
+          "name": "Steep ground",
+          "reason": "Slab avalanches can start on ground this steep",
+          "value": 27.0,
+          "limit": 25.0,
+          "unit": "degrees",
+          "source": "Perla 1977, Slab avalanche measurements",
+          "sureness": "medium: the abstract is read. 205 slab avalanches",
+          "votes": null,
+          "ours": "Our own caution"
+        }
+      ],
+      "no_caution": null,
+      "notes": [
+        "This app cannot see a hidden weak layer in the snow.",
+        "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
+      ]
+    },
+    {
+      "id": "sample-b",
+      "official_forecast": "https://example.org/sample-forecast",
+      "where": "ranked",
+      "rank": 2,
+      "line": {
+        "published": {
+          "danger": 3,
+          "word": "Considerable",
+          "valid_from": "2027-01-16T02:00:00+00:00",
+          "valid_to": "2027-01-17T02:00:00+00:00",
+          "credits": [
+            {
+              "center": "Sample Avalanche Center",
+              "zone": "zone-sample-b",
+              "band": "below treeline",
+              "rating": "Moderate",
+              "danger": 2,
+              "issued": "2027-01-16T02:00:00+00:00",
+              "valid_from": "2027-01-16T02:00:00+00:00",
+              "valid_to": "2027-01-17T02:00:00+00:00",
+              "read_at": "2027-01-16T03:00:00+00:00",
+              "link": "https://example.org/sample-forecast"
+            },
+            {
+              "center": "Sample Avalanche Center",
+              "zone": "zone-sample-b",
+              "band": "near treeline",
+              "rating": "Considerable",
+              "danger": 3,
+              "issued": "2027-01-16T02:00:00+00:00",
+              "valid_from": "2027-01-16T02:00:00+00:00",
+              "valid_to": "2027-01-17T02:00:00+00:00",
+              "read_at": "2027-01-16T03:00:00+00:00",
+              "link": "https://example.org/sample-forecast"
+            },
+            {
+              "center": "Sample Avalanche Center",
+              "zone": "zone-sample-b",
+              "band": "above treeline",
+              "rating": "Considerable",
+              "danger": 3,
+              "issued": "2027-01-16T02:00:00+00:00",
+              "valid_from": "2027-01-16T02:00:00+00:00",
+              "valid_to": "2027-01-17T02:00:00+00:00",
+              "read_at": "2027-01-16T03:00:00+00:00",
+              "link": "https://example.org/sample-forecast"
+            }
+          ]
+        },
+        "terrain": {
+          "class": "complex",
+          "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
+          "notes": [
+            "Model output, no field check",
+            "Simple terrain can still avalanche"
+          ]
+        },
+        "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center",
+        "conflicts": [
+          {
+            "kind": "terrain_versions",
+            "cells_differ": 9,
+            "cells": 9
+          }
+        ],
+        "remove_after": "2027-01-16T09:00:00+00:00",
+        "remove_rank_after": "2027-01-16T09:00:00+00:00"
+      },
+      "not_placed": null,
+      "reasons": [],
+      "cautions": [
+        {
+          "code": "new_snow",
+          "name": "New snow",
+          "reason": "New snow in three days",
+          "value": 8.7,
+          "limit": 3.9,
+          "unit": "in",
+          "source": "SLF avalanche leaflet, 2022 (WEB-030)",
+          "sureness": "low: from a search extract, the original is not read",
+          "votes": 5,
+          "ours": "Our own caution"
+        },
+        {
+          "code": "strong_wind",
+          "name": "Strong wind",
+          "reason": "The highest wind of the votes",
+          "value": 28.0,
+          "limit": 24.8,
+          "unit": "mph",
+          "source": "SLF avalanche leaflet, 2022 (WEB-030)",
+          "sureness": "low: from a search extract, the original is not read",
+          "votes": 5,
+          "ours": "Our own caution"
+        },
+        {
+          "code": "wind_moves_snow",
+          "name": "Wind moves snow",
+          "reason": "This wind can move snow, and there is new snow or the snow is not known",
+          "value": 28.0,
+          "limit": 8.9,
+          "unit": "mph",
+          "source": "Li and Pomeroy 1997 (WEB-031)",
+          "sureness": "medium: the passage in the original is read. The start of the range, the average is 7.7 m/s",
+          "votes": 5,
+          "ours": "Our own caution"
+        },
+        {
+          "code": "steep_ground",
+          "name": "Steep ground",
+          "reason": "Slab avalanches can start on ground this steep",
+          "value": 38.0,
+          "limit": 25.0,
+          "unit": "degrees",
+          "source": "Perla 1977, Slab avalanche measurements",
+          "sureness": "medium: the abstract is read. 205 slab avalanches",
+          "votes": null,
+          "ours": "Our own caution"
+        },
+        {
+          "code": "slope_above",
+          "name": "Slope above",
+          "reason": "An avalanche from a slope above can reach this place",
+          "value": null,
+          "limit": null,
+          "unit": "",
+          "source": "Terrain model, long runout",
+          "sureness": "none: our own choice",
+          "votes": null,
+          "ours": "Our own caution"
+        }
+      ],
+      "no_caution": null,
+      "notes": [
+        "This app cannot see a hidden weak layer in the snow.",
+        "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
+      ]
+    },
+    {
+      "id": "sample-c",
+      "official_forecast": "https://example.org/sample-forecast",
+      "where": "high_or_extreme",
+      "rank": null,
+      "line": {
+        "published": {
+          "danger": 4,
+          "word": "High",
+          "valid_from": "2027-01-16T02:00:00+00:00",
+          "valid_to": "2027-01-17T02:00:00+00:00",
+          "credits": [
+            {
+              "center": "Sample Avalanche Center",
+              "zone": "zone-sample-c",
+              "band": "below treeline",
+              "rating": "High",
+              "danger": 4,
+              "issued": "2027-01-16T02:00:00+00:00",
+              "valid_from": "2027-01-16T02:00:00+00:00",
+              "valid_to": "2027-01-17T02:00:00+00:00",
+              "read_at": "2027-01-16T03:00:00+00:00",
+              "link": "https://example.org/sample-forecast"
+            }
+          ]
+        },
+        "terrain": {
+          "class": "complex",
+          "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
+          "notes": [
+            "Model output, no field check",
+            "Simple terrain can still avalanche"
+          ]
+        },
+        "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center",
+        "conflicts": [],
+        "remove_after": "2027-01-16T09:00:00+00:00",
+        "remove_rank_after": null
+      },
+      "not_placed": null,
+      "reasons": [],
+      "cautions": [
+        {
+          "code": "steep_ground",
+          "name": "Steep ground",
+          "reason": "Slab avalanches can start on ground this steep",
+          "value": 41.0,
+          "limit": 25.0,
+          "unit": "degrees",
+          "source": "Perla 1977, Slab avalanche measurements",
+          "sureness": "medium: the abstract is read. 205 slab avalanches",
+          "votes": null,
+          "ours": "Our own caution"
+        }
+      ],
+      "no_caution": null,
+      "notes": [
+        "This app cannot see a hidden weak layer in the snow.",
+        "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
+      ]
+    },
+    {
+      "id": "sample-d",
+      "official_forecast": "https://example.org/sample-forecast",
+      "where": "not_ranked",
+      "rank": null,
+      "line": null,
+      "not_placed": null,
+      "reasons": [
+        {
+          "code": "level_read_too_old",
+          "text": "The official danger level is missing: the last read is more than 6 hours old"
+        }
+      ],
+      "cautions": [],
+      "no_caution": null,
+      "notes": [
+        "This app cannot see a hidden weak layer in the snow.",
+        "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
+      ]
+    },
+    {
+      "id": "sample-e",
+      "official_forecast": "https://example.org/sample-forecast",
+      "where": "not_ranked",
+      "rank": null,
+      "line": null,
+      "not_placed": null,
+      "reasons": [
+        {
+          "code": "terrain_no_data",
+          "text": "No data for the terrain of this place"
+        }
+      ],
+      "cautions": [],
+      "no_caution": null,
+      "notes": [
+        "This app cannot see a hidden weak layer in the snow.",
+        "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
+      ]
+    },
+    {
+      "id": "sample-f",
+      "official_forecast": "https://example.org/sample-forecast",
+      "where": "not_ranked",
+      "rank": null,
+      "line": {
+        "published": {
+          "danger": 2,
+          "word": "Moderate",
+          "valid_from": "2027-01-16T02:00:00+00:00",
+          "valid_to": "2027-01-17T02:00:00+00:00",
+          "credits": [
+            {
+              "center": "Sample Avalanche Center",
+              "zone": "zone-sample-f",
+              "band": "below treeline",
+              "rating": "Moderate",
+              "danger": 2,
+              "issued": "2027-01-16T02:00:00+00:00",
+              "valid_from": "2027-01-16T02:00:00+00:00",
+              "valid_to": "2027-01-17T02:00:00+00:00",
+              "read_at": "2027-01-16T03:00:00+00:00",
+              "link": "https://example.org/sample-forecast"
+            }
+          ]
+        },
+        "terrain": {
+          "class": "challenging",
+          "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
+          "notes": [
+            "Model output, no field check",
+            "Simple terrain can still avalanche"
+          ]
+        },
+        "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center",
+        "conflicts": [],
+        "remove_after": "2027-01-16T09:00:00+00:00",
+        "remove_rank_after": null
+      },
+      "not_placed": null,
+      "reasons": [
+        {
+          "code": "weather_not_known",
+          "text": "Weather not known"
+        }
+      ],
+      "cautions": [
+        {
+          "code": "weather_not_known",
+          "name": "Weather not known",
+          "reason": "A value is missing, too old, for another day or other hours, or it does not fit the other values",
+          "value": null,
+          "limit": 12.0,
+          "unit": "hours",
+          "source": "Our own rule",
+          "sureness": "none: our own choice",
+          "votes": null,
+          "ours": "Our own caution"
+        },
+        {
+          "code": "steep_ground",
+          "name": "Steep ground",
+          "reason": "Slab avalanches can start on ground this steep",
+          "value": 33.0,
+          "limit": 25.0,
+          "unit": "degrees",
+          "source": "Perla 1977, Slab avalanche measurements",
+          "sureness": "medium: the abstract is read. 205 slab avalanches",
+          "votes": null,
+          "ours": "Our own caution"
+        }
+      ],
+      "no_caution": null,
+      "notes": [
+        "This app cannot see a hidden weak layer in the snow.",
+        "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
+      ]
+    }
+  ]
+}
