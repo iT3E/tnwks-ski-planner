@@ -621,8 +621,9 @@ class NextPage(unittest.TestCase):
             data = route.fetch().json()
             if not self.on:
                 return route.fulfill(json=data)
-            if state != "absent":
-                data["avalanche_state"] = state
+            data["avalanche_state"] = state
+            if state == "absent":
+                del data["avalanche_state"]
             if too_old:
                 data["run_at"] = zulu(datetime.now(UTC) - timedelta(hours=30))
             for day in data["days"]:

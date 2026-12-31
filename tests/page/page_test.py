@@ -448,8 +448,9 @@ class Pages(unittest.TestCase):
         def answer(state):
             def results(route):
                 data = route.fetch().json()
-                if state != "absent":
-                    data["avalanche_state"] = state
+                data["avalanche_state"] = state
+                if state == "absent":
+                    del data["avalanche_state"]
                 route.fulfill(json=data)
 
             return lambda page: page.route("**/api/results", results)
