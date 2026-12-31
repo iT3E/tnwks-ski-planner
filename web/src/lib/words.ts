@@ -1,6 +1,6 @@
 // The words of the page, from the numbers of the server. Nothing here decides a
 // pick: rules.py on the server does.
-import type { Call, Center, Report, Results, Row } from "./api.ts";
+import type { Call, Center, Report, Results, Row, Summary } from "./api.ts";
 
 export const CENTER_NAMES: Record<Center, { short: string; long: string }> = {
   ecmwf: { short: "Europe", long: "European center (ECMWF)" },
@@ -71,6 +71,27 @@ export const clock = (iso: string) =>
     .format(new Date(iso))
     .replace(/[\s,]+/g, " ");
 
+const REMOVED: Record<string, string> = {
+  over_limit: "over your limit",
+  closed: "says it is closed",
+  drive_not_known: "drive not known",
+};
+/** Why the rule left a resort out, in a few words, or null. */
+export function removedText(call: Call | null, id: string): string | null {
+  const removed = call?.ranking.find((r) => r.id === id)?.removed;
+  return removed ? (REMOVED[removed] ?? "left out by the rule") : null;
+}
+
+/** What the call says about a resort that a person opened and that is not the pick. */
+export function standing(call: Call | null, id: string, names: Record<string, string>): string {
+  if (!call) return "Add your start to see the drive and the pick.";
+  const removed = removedText(call, id);
+  const instead = call.pick ? "The pick is " + names[call.pick] + "." : "There is no pick for this day.";
+  if (removed) return "Not in the choice: " + removed + ". " + instead;
+  if (call.pick && call.runner_up === id) return instead + " This one is next if the pick is closed.";
+  return instead;
+}
+
 export type Age = "new" | "old" | "too_old";
 export function ageOf(data: Results, now: number): Age {
   const hours = (now - Date.parse(data.run_at)) / 3600000;
@@ -139,4 +160,17 @@ export const WORTH_IN = 0.5;
 export function most(rows: Row[]): number | null {
   const all = rows.map((r) => r.median_in).filter(known);
   return all.length ? Math.max(...all) : null;
+}
+
+/**
+ * The sentences that the page may show now. After good_until a fact is too old. A
+ * sentence with the data of an avalanche center needs a credit line, and this page
+ * has none, so it stays out. So does one without a link to its source.
+ */
+export function summaryItems(summary: Summary | null | undefined, now: number): Summary["items"] {
+  if (!summary?.good_until || !(now < Date.parse(summary.good_until))) return [];
+  return summary.items
+    .filter((item) => item.credit === null && item.kind !== "published_danger")
+    .map((item) => ({ ...item, sources: item.sources.filter((s) => s.url.startsWith("https://")) }))
+    .filter((item) => item.sources.length > 0);
 }

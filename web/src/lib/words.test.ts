@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Call, Report, Results } from "./api.ts";
-import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, unnamedRuns } from "./words.ts";
+import type { Call, Report, Results, Summary } from "./api.ts";
+import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, removedText, standing, summaryItems, unnamedRuns } from "./words.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const report = (fields: Report["fields"]): Report => ({ state: "read", url: "https://example.org/", fields });
@@ -43,6 +43,26 @@ test("runs with no name are one line, and it says what they are", () => {
   assert.equal(unnamedRuns([{ area: false, points: [0, 0, 0, 900] }]), "1 run with no name");
 });
 
+test("a resort that is not the pick says where it stands", () => {
+  const call = {
+    pick: "a",
+    runner_up: "b",
+    ranking: [
+      { id: "a", removed: null },
+      { id: "b", removed: null },
+      { id: "c", removed: "over_limit" },
+    ],
+  } as unknown as Call;
+  const names = { a: "Alpha", b: "Beta", c: "Gamma" };
+  assert.equal(removedText(call, "a"), null);
+  assert.equal(removedText(null, "c"), null);
+  assert.equal(removedText(call, "c"), "over your limit");
+  assert.match(standing(call, "b", names), /pick is Alpha\. This one is next/);
+  assert.equal(standing(call, "c", names), "Not in the choice: over your limit. The pick is Alpha.");
+  assert.match(standing({ ...call, pick: null, runner_up: null }, "b", names), /no pick for this day/);
+  assert.match(standing(null, "a", names), /Add your start/);
+});
+
 test("the age of the forecasts", () => {
   const data = (run_at: string) => ({ run_at, old_after_hours: 12, too_old_after_hours: 24 }) as Results;
   assert.equal(ageOf(data("2027-01-05T10:00:00Z"), NOW), "new");
@@ -54,4 +74,23 @@ test("the age of the forecasts", () => {
 test("the text says what the app cannot check", () => {
   const call = { confidence_steps: ["open_status_not_known", "pass_status_not_known"] } as Call;
   assert.equal(confidenceText(call), "We cannot check yet if the resort is open and if the pass is open.");
+});
+
+test("a summary goes away with its time, its sources or an avalanche rating", () => {
+  const source = { name: "Page of the resort", place: "a", url: "https://example.com/" };
+  const item = { kind: "missing", text: "One.", conflict: false, sources: [source], credit: null };
+  const made = (change: object, until: string | null = "2027-01-05T15:00:01Z"): Summary => ({
+    label: "Automatic summary",
+    good_until: until,
+    more_conflicts: 0,
+    items: [{ ...item, ...change }],
+  });
+  assert.equal(summaryItems(made({}), NOW).length, 1);
+  assert.equal(summaryItems(made({}, "2027-01-05T15:00:00Z"), NOW).length, 0);
+  assert.equal(summaryItems(made({}, null), NOW).length, 0);
+  assert.equal(summaryItems(made({ sources: [] }), NOW).length, 0);
+  assert.equal(summaryItems(made({ sources: [{ ...source, url: "javascript:x" }] }), NOW).length, 0);
+  assert.equal(summaryItems(made({ kind: "published_danger" }), NOW).length, 0);
+  assert.equal(summaryItems(made({ credit: { center: "A" } }), NOW).length, 0);
+  assert.deepEqual(summaryItems(null, NOW), []);
 });

@@ -47,11 +47,11 @@ class SampleResults(api.Results):
             if self._moved_at is None or now - self._moved_at >= KEEP:
                 try:
                     data = moved(self.path.read_text(encoding="utf-8"), now)
-                    self._data = api.page_data(data)
+                    self._data = api.Answer(data)
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     raise api.NoResults("no_results") from None
                 self._moved_at = now
-            return self._data
+            return self._data.get(now)
 
 
 def moved(text: str, now: datetime) -> dict:
