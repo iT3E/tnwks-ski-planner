@@ -9,7 +9,6 @@ with no value gives the place no class.
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from functools import lru_cache
 
 SIMPLE, CHALLENGING, COMPLEX = 1, 2, 3
 NAMES = {SIMPLE: "simple", CHALLENGING: "challenging", COMPLEX: "complex"}
@@ -23,6 +22,9 @@ V3_NO_AVALANCHE_TERRAIN = 0
 V3_CODES = (V3_NO_AVALANCHE_TERRAIN, 1, 2, 3, 4)
 
 MARGIN_M = 120.0  # section 4.1.3: less than 120 m from harder terrain
+# The cells of the coarser map. With another size the margin would be wrong, so
+# a grid of another size gives no class.
+CELL_M = 30.0
 
 Rows = Sequence[Sequence[int | None]]
 
@@ -51,6 +53,8 @@ class Found:
     cells: int
     cells_no_data: int
     cells_differ: int  # the two versions do not agree (rule 5)
+    # The hardest class before the margin: what the model says of the place.
+    model: int | None = field(default=None, repr=False)
 
 
 NOTHING = Found(None, 0, 0, 0)
@@ -65,15 +69,14 @@ def cell_class(v2: int | None, v3: int | None) -> int | None:
     return min(max(v2, v3), COMPLEX)
 
 
-@lru_cache(maxsize=8)
-def _near(cell_m: float) -> tuple[tuple[int, int], ...]:
-    """The cells whose nearest edge is less than the margin away. With cells of
-    30 m that is four cells to each side, as the design says."""
-    reach = math.ceil(MARGIN_M / cell_m) + 1
+def _near() -> tuple[tuple[int, int], ...]:
+    """The cells whose nearest edge is less than the margin away. That is four
+    cells to each side, as the design says."""
+    reach = math.ceil(MARGIN_M / CELL_M) + 1
     steps = range(-reach, reach + 1)
 
     def gap(step: int) -> float:
-        return max(abs(step) - 1, 0) * cell_m
+        return max(abs(step) - 1, 0) * CELL_M
 
     return tuple(
         (row, col)
@@ -83,11 +86,13 @@ def _near(cell_m: float) -> tuple[tuple[int, int], ...]:
     )
 
 
-def with_margin(classes: Rows, cells: Iterable[tuple[int, int]], cell_m: float) -> list[int | None]:
+NEAR = _near()
+
+
+def with_margin(classes: Rows, cells: Iterable[tuple[int, int]]) -> list[int | None]:
     """The classes of these cells. Simple terrain near harder terrain becomes
     challenging. A near cell with no value, or past the edge of the grid, could
     be harder, so it counts too."""
-    near = _near(cell_m)
     height = len(classes)
 
     def harder(row: int, col: int) -> bool:
@@ -98,7 +103,7 @@ def with_margin(classes: Rows, cells: Iterable[tuple[int, int]], cell_m: float) 
 
     return [
         CHALLENGING
-        if classes[r][c] == SIMPLE and any(harder(r + dr, c + dc) for dr, dc in near)
+        if classes[r][c] == SIMPLE and any(harder(r + dr, c + dc) for dr, dc in NEAR)
         else classes[r][c]
         for r, c in cells
     ]
@@ -117,7 +122,7 @@ def is_number(value: object) -> bool:
 
 def place_class(terrain: Terrain | None) -> Found:
     """The hardest class of any cell inside the area of the place."""
-    if terrain is None or not is_number(terrain.cell_m) or terrain.cell_m <= 0:
+    if terrain is None or not is_number(terrain.cell_m) or terrain.cell_m != CELL_M:
         return NOTHING
     if not _shapes_match(terrain):
         return NOTHING
@@ -128,7 +133,7 @@ def place_class(terrain: Terrain | None) -> Found:
     inside = [
         (r, c) for r, line in enumerate(terrain.inside) for c, is_in in enumerate(line) if is_in
     ]
-    values = with_margin(merged, inside, terrain.cell_m)
+    values = with_margin(merged, inside)
     no_data = values.count(None)
     differ = sum(
         1
@@ -137,4 +142,5 @@ def place_class(terrain: Terrain | None) -> Found:
         and min(terrain.v2[r][c], COMPLEX) != min(terrain.v3[r][c], COMPLEX)
     )
     value = None if no_data or not values else max(values)
-    return Found(value, len(values), no_data, differ)
+    model = None if value is None else max(merged[r][c] for r, c in inside)
+    return Found(value, len(values), no_data, differ, model)

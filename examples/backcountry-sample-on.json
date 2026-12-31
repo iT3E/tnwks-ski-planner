@@ -80,7 +80,9 @@
         "link": "https://example.org/sample-forecast"
       }
     ],
-    "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center"
+    "not_placed": [],
+    "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center",
+    "remove_after": "2027-01-16T09:00:00+00:00"
   },
   "late": "A center can change a level during the day. This page can be up to 3 hours late",
   "failed_checks": [],
@@ -130,9 +132,23 @@
         "remove_after": "2027-01-16T09:00:00+00:00",
         "remove_rank_after": "2027-01-16T09:00:00+00:00"
       },
+      "not_placed": null,
       "reasons": [],
-      "cautions": [],
-      "no_caution": "No caution found by our rules. Avalanches are still possible here",
+      "cautions": [
+        {
+          "code": "steep_ground",
+          "name": "Steep ground",
+          "reason": "Slab avalanches can start on ground this steep",
+          "value": 27.0,
+          "limit": 25.0,
+          "unit": "degrees",
+          "source": "Perla 1977, Slab avalanche measurements",
+          "sureness": "medium: the abstract is read. 205 slab avalanches",
+          "votes": null,
+          "ours": "Our own caution"
+        }
+      ],
+      "no_caution": null,
       "notes": [
         "This app cannot see a hidden weak layer in the snow.",
         "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
@@ -207,12 +223,13 @@
         "remove_after": "2027-01-16T09:00:00+00:00",
         "remove_rank_after": "2027-01-16T09:00:00+00:00"
       },
+      "not_placed": null,
       "reasons": [],
       "cautions": [
         {
           "code": "new_snow",
           "name": "New snow",
-          "reason": "New snow in three days, and strong wind, cold or a missing value",
+          "reason": "New snow in three days",
           "value": 8.7,
           "limit": 3.9,
           "unit": "in",
@@ -238,10 +255,10 @@
           "name": "Wind moves snow",
           "reason": "This wind can move snow, and there is new snow or the snow is not known",
           "value": 28.0,
-          "limit": 17.2,
+          "limit": 8.9,
           "unit": "mph",
           "source": "Li and Pomeroy 1997 (WEB-031)",
-          "sureness": "medium: the passage in the original is read. An average, and the range starts at 4 m/s",
+          "sureness": "medium: the passage in the original is read. The start of the range, the average is 7.7 m/s",
           "votes": 5,
           "ours": "Our own caution"
         },
@@ -252,8 +269,8 @@
           "value": 38.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "SLF avalanche leaflet, 2022 (WEB-030)",
-          "sureness": "low: from a search extract, the original is not read",
+          "source": "Perla 1977, Slab avalanche measurements",
+          "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
         },
@@ -315,6 +332,7 @@
         "remove_after": "2027-01-16T09:00:00+00:00",
         "remove_rank_after": null
       },
+      "not_placed": null,
       "reasons": [],
       "cautions": [
         {
@@ -324,8 +342,8 @@
           "value": 41.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "SLF avalanche leaflet, 2022 (WEB-030)",
-          "sureness": "low: from a search extract, the original is not read",
+          "source": "Perla 1977, Slab avalanche measurements",
+          "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
         }
@@ -342,6 +360,7 @@
       "where": "not_ranked",
       "rank": null,
       "line": null,
+      "not_placed": null,
       "reasons": [
         {
           "code": "level_read_too_old",
@@ -361,6 +380,7 @@
       "where": "not_ranked",
       "rank": null,
       "line": null,
+      "not_placed": null,
       "reasons": [
         {
           "code": "terrain_no_data",
@@ -413,6 +433,7 @@
         "remove_after": "2027-01-16T09:00:00+00:00",
         "remove_rank_after": null
       },
+      "not_placed": null,
       "reasons": [
         {
           "code": "weather_not_known",
@@ -423,7 +444,7 @@
         {
           "code": "weather_not_known",
           "name": "Weather not known",
-          "reason": "A value is missing or older than 12 hours",
+          "reason": "A value is missing, too old, for another day or other hours, or it does not fit the other values",
           "value": null,
           "limit": 12.0,
           "unit": "hours",
@@ -439,8 +460,8 @@
           "value": 33.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "SLF avalanche leaflet, 2022 (WEB-030)",
-          "sureness": "low: from a search extract, the original is not read",
+          "source": "Perla 1977, Slab avalanche measurements",
+          "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
         }

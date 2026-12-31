@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if (ROOT / "ski_planner").is_dir():  # in the image the package is on the path
     sys.path.insert(0, str(ROOT))
 
-from ski_planner.backcountry.cautions import Vote
+from ski_planner.backcountry.cautions import Vote, window
 from ski_planner.backcountry.danger import WORDS, Level, Touch
 from ski_planner.backcountry.place import Inputs, Place
 from ski_planner.backcountry.terrain import Terrain
@@ -23,7 +23,7 @@ from ski_planner.rules import CENTERS
 
 DAY = date(2027, 1, 16)
 NOW = datetime(2027, 1, 16, 4, 0, tzinfo=UTC)  # 20:00 on the evening before
-ON = Settings(avalanche_consent=True, terrain_class=True)
+ON = Settings(avalanche_data=True, terrain_class=True)
 SIZE = 11  # cells of 30 m: the place is in the middle, with the margin around it
 LINK = "https://example.org/sample-forecast"
 BANDS = ("below treeline", "near treeline", "above treeline")
@@ -52,7 +52,7 @@ def level(zone: str, danger: int = 2, band: str = BANDS[0], **changes) -> Level:
 
 def place(name: str, bands=BANDS[:1]) -> Place:
     touches = tuple(Touch("zone-" + name, band, ("sample-center",)) for band in bands)
-    return Place(name, touches, LINK)
+    return Place(name, touches, LINK, bands_proven=True)
 
 
 def ground(v2: int = 1, v3: int = 1, slope: float = 20.0, runout: bool = False) -> Terrain:
@@ -69,6 +69,9 @@ def ground(v2: int = 1, v3: int = 1, slope: float = 20.0, runout: bool = False) 
 
 def votes(**changes) -> tuple[Vote, ...]:
     calm = {
+        "ski_day": DAY,
+        "window": window(DAY),
+        "run": changes.get("read_at", NOW) - timedelta(hours=7),
         "read_at": NOW - timedelta(hours=1),
         "snow_cm": 0.0,
         "corrected_snow_cm": 0.0,
@@ -98,7 +101,7 @@ def sample() -> tuple[list[Place], Inputs]:
     ]
     snowy = {"snow_cm": 22.0, "corrected_snow_cm": 22.0, "water_mm": 22.0, "wind_kmh": 45.0}
     terrain = {
-        "sample-a": ground(1, 2, 24.0),
+        "sample-a": ground(1, 2, 27.0),
         "sample-b": ground(2, 4, 38.0, runout=True),
         "sample-c": ground(3, 3, 41.0),
         "sample-d": ground(),

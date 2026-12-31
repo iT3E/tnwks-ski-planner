@@ -11,6 +11,8 @@ from ski_planner.backcountry.terrain import Found, Terrain
 
 TERRAIN_NO_DATA = "terrain_no_data"
 WEATHER_NOT_KNOWN = "weather_not_known"
+DAY_IS_OVER = "day_is_over"
+RANK_HELD_BACK = "rank_held_back"
 PLACE_UNREADABLE = "place_unreadable"
 
 # Where a place stands on the page.
@@ -24,6 +26,9 @@ class Place:
     id: str
     touches: tuple[Touch, ...]
     link: str  # the official forecast, always on the page
+    # True only when `touches` comes from the area of the place and the published
+    # zone map, and covers all of the area. A list by hand is never proven.
+    bands_proven: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,9 +59,9 @@ class Row:
     reasons: tuple[str, ...]
     where: str = field(repr=False)
     rank: int | None = field(repr=False)
-    high_somewhere: bool = field(repr=False)
-    high_credits: tuple[Level, ...] = field(default=(), repr=False)
-    weather_read_at: datetime | None = None  # the oldest vote, when all count
+    # High or Extreme for a place without a line. It stops the call and each rank.
+    high_not_placed: tuple[Level, ...] = field(default=(), repr=False)
+    weather_until: datetime | None = None  # when the first vote is too old
 
 
 def line_of(published: Published, found: Found) -> Line | None:
@@ -68,27 +73,33 @@ def line_of(published: Published, found: Found) -> Line | None:
 
 def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     """A place without its rank number."""
-    published = danger.published(place.touches, inputs.levels, ski_day, now)
+    published = danger.published(
+        place.touches, inputs.levels, ski_day, now, proven=place.bands_proven
+    )
     ground = inputs.terrain.get(place.id)
     found = terrain.place_class(ground)
     if (
         ground is None
         or not cautions.slope_is_known(ground.max_slope_deg)
         or type(ground.long_runout) is not bool
+        or cautions.contradicts(found.model, ground.max_slope_deg)
     ):
         found = terrain.NOTHING
     votes = tuple(inputs.votes.get(place.id, ()))
-    listed = cautions.of_weather(votes, now)
-    if ground is not None:
+    listed = cautions.of_weather(votes, ski_day, now)
+    # Without a published danger, nothing of ours on the terrain shows.
+    if ground is not None and published.danger is not None:
         listed += cautions.of_terrain(ground.max_slope_deg, ground.long_runout)
 
     line = line_of(published, found)
     reasons = list(published.faults)
     if found.value is None:
         reasons.append(TERRAIN_NO_DATA)
-    if not cautions.weather_known(votes, now):
+    known = cautions.weather_known(votes, ski_day, now)
+    if not known:
         reasons.append(WEATHER_NOT_KNOWN)
-    weather_at = None if WEATHER_NOT_KNOWN in reasons else min(v.read_at for v in votes)
+    if now >= danger.ski_hours(ski_day)[1]:
+        reasons.append(DAY_IS_OVER)
     if reasons or line is None:
         where = NOT_RANKED
     else:
@@ -100,14 +111,28 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         reasons=tuple(reasons),
         where=where,
         rank=None,
-        high_somewhere=published.high_somewhere,
-        weather_read_at=weather_at,
-        high_credits=tuple(x for x in published.used if x.danger >= danger.HIGH),
+        high_not_placed=() if line else highs(place, inputs, now),
+        weather_until=cautions.known_until(votes) if known else None,
     )
 
 
-def unreadable(place: Place, reason: str = PLACE_UNREADABLE) -> Row:
-    return Row(place, None, (), (reason,), NOT_RANKED, None, False)
+def highs(place: Place, inputs: Inputs, now: datetime) -> tuple[Level, ...]:
+    """Each High or Extreme for the zones of the place. One reading that cannot
+    be read does not hide the others."""
+    found = []
+    for level in inputs.levels:
+        try:
+            if danger.of_touches(
+                place.touches, [level], place.bands_proven is True
+            ) and danger.may_be_high(level, now):
+                found.append(level)
+        except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
+            continue
+    return tuple(found)
+
+
+def unreadable(place: Place, reason: str = PLACE_UNREADABLE, high: tuple[Level, ...] = ()) -> Row:
+    return Row(place, None, (), (reason,), NOT_RANKED, None, high)
 
 
 def order(row: Row) -> tuple[int, int]:
@@ -123,6 +148,13 @@ def rank(rows: Iterable[Row], longest_drive_min: Mapping[str, float]) -> list[Ro
     1, 1, 3. The drive only sorts places that share a number.
     """
     rows = list(rows)
+    if any(row.high_not_placed for row in rows):
+        rows = [
+            replace(row, where=NOT_RANKED, reasons=(*row.reasons, RANK_HELD_BACK))
+            if row.where == RANKED
+            else row
+            for row in rows
+        ]
 
     def drive(row: Row) -> float:
         minutes = longest_drive_min.get(row.place.id)
@@ -147,8 +179,10 @@ def call(rows: Sequence[Row]) -> str:
     """The sentence above the list."""
     if any(row.where == RANKED for row in rows):
         return words.RANKED
-    if any(row.high_somewhere for row in rows):
+    if any(row.high_not_placed or (row.line and row.line.danger >= danger.HIGH) for row in rows):
         return words.NO_CALL_TODAY
+    if rows and all(DAY_IS_OVER in row.reasons for row in rows):
+        return words.DAY_IS_OVER
     if rows and all(danger.NOT_OUT in row.reasons for row in rows):
         return words.NOT_OUT
     return words.NO_RANK
