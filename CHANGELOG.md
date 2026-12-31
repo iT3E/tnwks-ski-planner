@@ -3,6 +3,16 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.20.0 - 2026-12-31
+
+### Added
+
+* A reader of the published avalanche forecast, with its tests. It is off, and nothing calls it yet
+
+### Changed
+
+* The rules for backcountry places are more careful: a High rating with a name that is not known stops the call, forecasts of other days are left out, and slopes from 18 degrees and harder terrain within 400 feet add a caution. The rules stay off
+
 ## v0.19.0 - 2026-12-31
 
 ### Added
