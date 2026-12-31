@@ -84,8 +84,13 @@ export function App() {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   };
+  // The column scrolls by itself on a desk, and a warning at its top has to be in sight.
+  const warn = (date: string | null) => {
+    if (mayBeHigh(data?.days.find((d) => d.date === date)?.summary)) column.current?.scrollTo(0, 0);
+  };
   const open = (next: string | null) => {
     setOpened(next);
+    warn(day);
     up();
   };
 
@@ -101,10 +106,9 @@ export function App() {
       />
     );
   // With old weather there is no day to choose, so each day has its ratings.
-  const rated = data?.days.filter((d) => age === "too_old" || (!opened && d.date === day)) ?? [];
+  const rated = data?.days.filter((d) => age === "too_old" || d.date === day) ?? [];
   const choose = (next: string) => {
-    // The column scrolls by itself on a desk, and a warning at its top has to be in sight.
-    if (mayBeHigh(data?.days.find((d) => d.date === next)?.summary)) column.current?.scrollTo(0, 0);
+    warn(next);
     plan.setDay(next);
   };
   return (
@@ -214,14 +218,13 @@ export function App() {
             ) : (
               <Loading />
             )}
-            {!opened && (
-              <DaySummary
-                key={day}
-                summary={data.days.find((d) => d.date === day)?.summary}
-                names={spots}
-                now={now}
-              />
-            )}
+            <DaySummary
+              key={day}
+              summary={data.days.find((d) => d.date === day)?.summary}
+              names={spots}
+              now={now}
+              opened={opened !== null}
+            />
             <section aria-label="Your drive" className={plan.starts.length ? "border-t pt-4" : ""}>
               <Starts starts={plan.starts} onStarts={plan.setStarts} />
             </section>

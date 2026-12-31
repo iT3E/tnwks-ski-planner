@@ -102,12 +102,12 @@ export interface NotUsable {
   reasons: { code: string; text: string }[];
   official_forecast: string | null;
   source: {
-    center: string;
-    issued_at: string;
-    valid_from: string;
-    valid_to: string;
-    read_at: string;
-    url: string;
+    center: string | null;
+    issued_at: string | null;
+    valid_from: string | null;
+    valid_to: string | null;
+    read_at: string | null;
+    url: string | null;
   } | null;
 }
 export interface Results {

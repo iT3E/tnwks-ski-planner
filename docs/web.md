@@ -19,7 +19,8 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 Each day of the results has a `summary`, or `null` when it could not be made. Its
 shape is in [summary.md](summary.md). The server makes it again after a minute, because
 it depends on the time of the call. The new page shows it under the pick, and hides it
-after `good_until`. A sentence with no source stays out.
+after `good_until`. A sentence with no source stays out, and the page says how many
+these are, with nothing of what they say.
 
 The data of an avalanche center is off on the server. When it is there, the page shows
 each published rating with the line and the link of its credit, without a tap: in a
@@ -32,13 +33,19 @@ High are at the top of the column, above the pick, and at the top of the backcou
 screen for the day that is chosen there. They stand in a frame with a mark, and not a
 second time in the summary. A warning that comes in later does not move the focus. The
 other ratings are below the sentences. Each has the texts of the server: the warning,
-"No call today", the reasons, and the link to the official forecast. The page never says the rating there. Rows that say the same are
-one row with all of their places. A rating with no place says "Place not known".
+"No call today", the reasons, and the link to the official forecast. The page never says
+the rating there. Rows that say the same are one row with all of their places. A rating
+with no place says "Place not known". The source of a possible High stays when one of its
+times is missing, and the page says which time is not known.
+
+An open resort takes the place of the weather in the summary. The avalanche ratings stay:
+the possible High at the top, and each other rating under the resort.
 
 At `good_until` the sentences and the ratings go away, also in a page that stays open or
 on a device that slept. The page then shows `after_good_until` in the place of the
-possible High, or else in the summary, and nothing when it is `null`. When the weather is too old to show, the ratings of each day are still there,
-because they have their own times.
+possible High, or else in the summary, and nothing when it is `null`. When the weather is
+too old to show, the ratings of each day are still there, because they have their own
+times.
 
 ## Where the results come from
 

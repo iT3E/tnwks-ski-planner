@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Call, Report, Results, Summary } from "./api.ts";
-import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, mayBeHigh, most, noneOpen, ratingWhere, removedText, sourceText, standing, summaryAfter, summaryHeld, summaryItems, summaryRatings, unnamedRuns } from "./words.ts";
+import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, mayBeHigh, most, noneOpen, ratingWhere, removedText, sourceText, standing, summaryAfter, summaryHeld, summaryItems, summaryRatings, summaryUnsourced, unnamedRuns } from "./words.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const report = (fields: Report["fields"]): Report => ({ state: "read", url: "https://example.org/", fields });
@@ -93,6 +93,13 @@ test("a summary goes away with its time, its sources or an avalanche rating", ()
   assert.equal(summaryItems(made({ kind: "published_danger" }), NOW).length, 0);
   assert.equal(summaryItems(made({ credit: { center: "A" } }), NOW).length, 0);
   assert.deepEqual(summaryItems(null, NOW), []);
+  // A line about the weather with no source is counted, and one about a rating is not.
+  const bad = { ...source, url: "http://example.com/" };
+  const count = (change: object) => summaryUnsourced(made(change), NOW);
+  assert.deepEqual([{}, { sources: [] }, { sources: [bad] }, { sources: [bad, source] }].map(count), [0, 1, 1, 0]);
+  assert.equal(count({ sources: [], kind: "published_danger" }), 0);
+  assert.equal(summaryUnsourced(made({ sources: [] }), NOW + 1000), 0);
+  assert.equal(summaryUnsourced(null, NOW), 0);
 });
 
 test("a published rating has all of its credit, or the page says that it is missing", () => {
@@ -203,7 +210,7 @@ test("the ratings that may not show come with their reasons, the possible High f
   assert.equal(mayBeHigh(made({ ratings_not_usable: [{ ...row, may_be_high: false }] })), false);
 });
 
-test("the source of a possible High has all of its times, or it is not shown", () => {
+test("the source of a possible High stays when a part of it is not known", () => {
   const source = {
     center: "Example Avalanche Center",
     issued_at: "2027-01-05T01:00:00Z",
@@ -217,7 +224,21 @@ test("the source of a possible High has all of its times, or it is not shown", (
     "Source: Example Avalanche Center. Issued 5:00 PM Monday, January 4. " +
       "Valid 6:00 PM Monday, January 4 to 6:00 PM Tuesday, January 5. Read 7:30 PM Monday, January 4.",
   );
-  assert.equal(sourceText({ ...source, valid_to: "" }), null);
-  assert.equal(sourceText({ ...source, read_at: "x" }), null);
+  const issued = "Source: Example Avalanche Center. Issued 5:00 PM Monday, January 4. ";
+  const read = " Read 7:30 PM Monday, January 4.";
+  assert.equal(
+    sourceText({ ...source, valid_to: null }),
+    issued + "Valid from 6:00 PM Monday, January 4, end not known." + read,
+  );
+  assert.equal(
+    sourceText({ ...source, valid_from: "" }),
+    issued + "Valid to 6:00 PM Tuesday, January 5, start not known." + read,
+  );
+  assert.match(sourceText({ ...source, read_at: "x" }) ?? "", /January 5\. Read time not known\.$/);
+  assert.match(sourceText({ ...source, issued_at: null }) ?? "", /Center\. Issue time not known\. Valid 6/);
+  assert.equal(
+    sourceText({ ...source, center: null, issued_at: null, valid_from: null, valid_to: null, read_at: null }),
+    "Source: name not known. Issue time not known. Valid time not known. Read time not known.",
+  );
   assert.equal(sourceText(null), null);
 });

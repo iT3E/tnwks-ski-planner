@@ -172,7 +172,7 @@ function over(summary: Summary, now: number): boolean {
 }
 const fresh = (summary: Summary | null | undefined, now: number): summary is Summary =>
   !!summary && !over(summary, now);
-const secure = (url: string | null | undefined): url is string => !!url?.startsWith("https://");
+export const secure = (url: string | null | undefined): url is string => !!url?.startsWith("https://");
 
 /** A rating is shown only with all of its credit. */
 export function whole(credit: Partial<Credit> | null | undefined): credit is Credit {
@@ -181,7 +181,7 @@ export function whole(credit: Partial<Credit> | null | undefined): credit is Cre
   return [center, rating, issued_at, valid_from, valid_to, line].every(Boolean);
 }
 type Item = Summary["items"][number];
-const danger = (item: Item) => item.credit !== null || item.kind === "published_danger";
+export const danger = (item: Item) => item.credit !== null || item.kind === "published_danger";
 // Our own sentence about a rating also has to say that it is ours.
 const credited = (item: Item) => !danger(item) || (whole(item.credit) && !!item.credit.ours);
 
@@ -233,14 +233,28 @@ function when(iso: string): string {
   const time = part({ hour: "numeric", minute: "2-digit" });
   return time + " " + part({ weekday: "long", month: "long", day: "numeric" });
 }
-/** Who published it and when, or null when a part is missing. */
+/** Who published it and when. A part that is missing is said to be not known. */
 export function sourceText(source: NotUsable["source"]): string | null {
-  if (!source?.center) return null;
-  const times = [source.issued_at, source.valid_from, source.valid_to, source.read_at];
-  if (times.some((t) => !t || Number.isNaN(Date.parse(t)))) return null;
-  const [issued, from, to, read] = times.map(when);
-  const valid = ". Valid " + from + " to " + to;
-  return "Source: " + source.center + ". Issued " + issued + valid + ". Read " + read + ".";
+  if (!source) return null;
+  const at = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? when(iso) : null);
+  const [issued, from, to, read] = [
+    at(source.issued_at),
+    at(source.valid_from),
+    at(source.valid_to),
+    at(source.read_at),
+  ];
+  let valid = "Valid time not known";
+  if (from && to) valid = "Valid " + from + " to " + to;
+  else if (from) valid = "Valid from " + from + ", end not known";
+  else if (to) valid = "Valid to " + to + ", start not known";
+  return (
+    [
+      "Source: " + (source.center || "name not known"),
+      issued ? "Issued " + issued : "Issue time not known",
+      valid,
+      read ? "Read " + read : "Read time not known",
+    ].join(". ") + "."
+  );
 }
 
 /** These stand at the top of the page, and with them the text for after their end. */
@@ -281,6 +295,15 @@ export function summaryAfter(
   const after = summary?.after_good_until;
   if (!summary || !after || !over(summary, now)) return null;
   return { text: after.text, links: after.official_forecasts.filter(secure) };
+}
+
+/**
+ * How many sentences about the weather stay out because no source of theirs has a link.
+ * The page says that number. summaryRatings counts those about a rating.
+ */
+export function summaryUnsourced(summary: Summary | null | undefined, now: number): number {
+  if (!fresh(summary, now)) return 0;
+  return summary.items.filter((i) => !danger(i) && !i.sources.some((s) => secure(s.url))).length;
 }
 
 export type Rating = {

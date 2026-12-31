@@ -2,17 +2,20 @@ import { ChevronDown, Split, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { Results, Summary } from "@/lib/api";
 import {
+  danger,
   type Held,
   longDay,
   mayBeHigh,
   NO_PLACE,
   type Rating,
   ratingWhere,
+  secure,
   sourceText,
   summaryAfter,
   summaryHeld,
   summaryItems,
   summaryRatings,
+  summaryUnsourced,
 } from "@/lib/words";
 import { cn } from "@/lib/utils";
 
@@ -121,16 +124,20 @@ export function DaySummary(props: {
   now: number;
   /** The day in words, when the page around does not say it. */
   day?: string;
+  /** A resort is open. The weather gives way to it, and the avalanche ratings never do. */
+  opened?: boolean;
 }) {
-  const { summary, names, day } = props;
+  const { summary, names, day, opened } = props;
   const now = useEnd(summary?.good_until, props.now);
   const head = useId();
-  const items = summaryItems(summary, now);
+  const items = summaryItems(summary, now).filter((item) => !opened || danger(item));
+  const unsourced = opened ? 0 : summaryUnsourced(summary, now);
   const { list: ratings, missing } = summaryRatings(summary, now);
   const { other } = summaryHeld(summary, now, names);
   const after = mayBeHigh(summary) ? null : summaryAfter(summary, now);
   if (!summary) return null;
-  if (!(items.length || ratings.length || missing || other.length || after)) return null;
+  if (!(items.length || unsourced || ratings.length || missing || other.length || after))
+    return null;
   const more = summary.more_conflicts;
   return (
     <section aria-labelledby={head} className="border-t pt-4">
@@ -150,7 +157,14 @@ export function DaySummary(props: {
           ))}
         </ul>
       )}
-      {more > 0 && items.length > 0 && (
+      {unsourced > 0 && (
+        <p className="mt-1 text-[13px] text-muted-foreground">
+          {unsourced === 1
+            ? "1 line is not shown, because its source is missing."
+            : unsourced + " lines are not shown, because their sources are missing."}
+        </p>
+      )}
+      {more > 0 && items.length > 0 && !opened && (
         <p className="mt-1 text-[13px] text-muted-foreground">
           The forecasts or reports differ in {more} more {more === 1 ? "case" : "cases"}. Open a
           resort to compare its numbers.
@@ -211,6 +225,8 @@ function Forecast({ url, children }: { url: string; children: React.ReactNode })
  */
 function NotShown({ held }: { held: Held }) {
   const source = sourceText(held.source);
+  // Most often it is the page of the official forecast, and that link is here already.
+  const link = held.source?.url;
   return (
     <li
       className={cn(
@@ -237,6 +253,9 @@ function NotShown({ held }: { held: Held }) {
         ))}
       </ul>
       {source && <p className="mt-2">{source}</p>}
+      {secure(link) && link !== held.official_forecast && (
+        <Forecast url={link}>Read the source</Forecast>
+      )}
       {held.official_forecast ? (
         <Forecast url={held.official_forecast}>Read the official forecast</Forecast>
       ) : (

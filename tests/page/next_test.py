@@ -64,6 +64,9 @@ SHEETS = {
         "next-places-after",
         "desk-high",
         "desk-places-high",
+        "next-high-opened",
+        "desk-high-opened",
+        "next-high-source",
     ],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": [
@@ -604,7 +607,9 @@ class NextPage(unittest.TestCase):
                 place |= {"avalanche_center": center, "avalanche_text": text}
             hours = 30 if too_old else 0
             run_at = zulu(datetime.now(UTC) - timedelta(hours=hours))
-            route.fulfill(json=data | {"places": two, "run_at": run_at})
+            # The server adds the limits of the age to the file.
+            limits = {"old_after_hours": 12, "too_old_after_hours": 24}
+            route.fulfill(json=data | limits | {"places": two, "run_at": run_at})
 
         def drives(route):
             asked = route.request.post_data_json
@@ -637,7 +642,7 @@ class NextPage(unittest.TestCase):
             expect(page.get_by_text(gone)).to_have_count(0)
         self.assertNotRegex(part.inner_text(), RATING_WORDS)
 
-    def check_high(self, page):
+    def check_high(self, page, issued=2):
         """All of the two warnings is there and nothing of it twice, in sight at once."""
         part = self.high(page)
         expect(part).to_have_count(1)
@@ -652,7 +657,7 @@ class NextPage(unittest.TestCase):
         ):
             expect(part.get_by_text(text, exact=True)).to_be_visible()
         expect(part.get_by_text("No call today", exact=True)).to_have_count(2)
-        expect(part.get_by_text("Source: Sample Avalanche Center. Issued")).to_have_count(2)
+        expect(part.get_by_text("Source: Sample Avalanche Center. Issued")).to_have_count(issued)
         self.assertNotRegex(part.inner_text(), RATING_WORDS)
         self.assertEqual(page.evaluate("scrollY"), 0)
         warning = part.get_by_text("The center has a newer or higher rating").first.bounding_box()
@@ -789,6 +794,8 @@ class NextPage(unittest.TestCase):
         page, part = self.with_ratings(no_high, until=until)
         expect(part.get_by_text("No call today")).to_be_visible()
         expect(self.high(page)).to_have_count(0)
+        self.open_a_resort(page)
+        expect(part.get_by_text("No call today")).to_be_visible()
         page.clock.fast_forward("03:00:00")
         # No possible High, so the text stands in the summary.
         expect(part.get_by_text("The ratings here are out of date.")).to_be_visible()
@@ -875,6 +882,80 @@ class NextPage(unittest.TestCase):
                 expect(held).to_be_focused()
                 self.assertTrue(page.evaluate("document.activeElement === window.held"))
                 self.clean()
+
+    def open_a_resort(self, page):
+        section = page.get_by_role("region", name="All resorts")
+        section.get_by_role("listitem").get_by_role("button").nth(1).click()
+        expect(page.get_by_role("button", name="Back to the pick")).to_be_visible()
+        # The page moves up to the map.
+        page.wait_for_timeout(1500)
+
+    def test_3k_an_open_resort_does_not_hide_a_rating(self):
+        """Only the weather of the summary gives way to the resort."""
+
+        def counts(made):
+            made["items"] = None  # the sentences of the weather
+            made["ratings_not_shown"] = [published("Example rating A", "Example Zone 4")]
+
+        line = published("Example rating A", "")["credit"]["line"]
+        until = datetime.now(UTC) + timedelta(hours=2)
+        for size, name in ((PHONE, "next-high-opened"), (DESK, "desk-high-opened")):
+            with self.subTest(name):
+                page, part = self.with_ratings(counts, size=size, until=until)
+                expect(page.get_by_text(self.sentence, exact=True)).to_be_visible()
+                self.open_a_resort(page)
+                title = page.get_by_role("heading", level=1)
+                expect(title).not_to_have_text("Crystal Mountain")
+                expect(title).to_be_focused()
+                self.check_high(page)
+                self.assertLess(self.high(page).bounding_box()["y"], title.bounding_box()["y"])
+                expect(part.get_by_text(line)).to_be_visible()
+                expect(part.get_by_text("Avalanche ratings that we cannot show")).to_be_visible()
+                expect(page.get_by_text(self.sentence, exact=True)).to_have_count(0)
+                self.shot(page, name)
+                page.clock.fast_forward("03:00:00")
+                self.over(page)
+                expect(part).to_have_count(0)
+                expect(title).to_be_focused()
+                self.clean()
+
+    def test_3l_a_source_with_a_missing_time(self):
+        other = "https://example.org/another-page"
+
+        def no_time(made):
+            made["ratings_not_usable"] = made["ratings_not_usable"][:3]
+            source = made["ratings_not_usable"][2]["source"]
+            made["ratings_not_usable"][2]["source"] = source | {"issued_at": None, "url": other}
+
+        page, _ = self.with_ratings(no_time)
+        self.check_high(page, issued=1)
+        part = self.high(page)
+        source = part.get_by_text("Source: Sample Avalanche Center. Issue time not known. Valid ")
+        expect(source).to_have_count(1)
+        self.assertEqual(source.inner_text().count("not known"), 1)
+        link = part.get_by_role("link", name="Read the source")
+        expect(link).to_have_count(1)
+        expect(link).to_have_attribute("href", other)
+        source.evaluate("(e) => scrollBy(0, e.getBoundingClientRect().top - 420)")
+        self.shot(page, "next-high-source")
+        self.clean()
+
+    def test_3m_a_line_with_no_source_is_counted(self):
+        def no_source(made):
+            source = {"name": "Example", "place": "p", "url": "http://example.org/"}
+            item = {"kind": "missing", "conflict": False, "credit": None, "places": []}
+            made["items"] = [item | {"text": "Example line one.", "sources": [source]}]
+            made |= {"ratings_not_shown": [], "ratings_not_usable": [], "after_good_until": None}
+
+        page, part = self.with_ratings(no_source)
+        # It is all there is, and the page still says it, once.
+        text = "1 line is not shown, because its source is missing."
+        expect(part.get_by_text(text, exact=True)).to_be_visible()
+        expect(page.get_by_text("is not shown, because")).to_have_count(1)
+        expect(page.get_by_text("Example line")).to_have_count(0)
+        self.open_a_resort(page)
+        expect(part).to_have_count(0)
+        self.clean()
 
     def test_4_loading_and_errors(self):
         held = []
