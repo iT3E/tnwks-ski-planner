@@ -292,8 +292,8 @@ class InPostgres(Contract, unittest.TestCase):
     def test_the_reference_starts_are_off_while_a_person_exists(self):
         """In both directions. setUp has added two people after the migration."""
         reference = [
-            Person("00000000-0000-4000-8000-000000000001", 47.04, -122.90, 240, True),
-            Person("00000000-0000-4000-8000-000000000002", 46.60, -120.51, 240, True),
+            Person("5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0001", 47.04, -122.90, 240, True),
+            Person("5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0002", 46.60, -120.51, 240, True),
         ]
         run = self.store.db.execute
         self.assertEqual(self.store.people(), self.people_of_the_test())

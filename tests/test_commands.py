@@ -46,8 +46,8 @@ DAY = date(2026, 12, 31)
 # Olympia and Yakima, the two public start towns of Appendix C.
 PEOPLE = [Person("p1", 47.04, -122.90, 240), Person("p2", 46.60, -120.51, 240)]
 REFERENCE = [
-    Person("00000000-0000-4000-8000-000000000001", 47.04, -122.90, 240, True),
-    Person("00000000-0000-4000-8000-000000000002", 46.60, -120.51, 240, True),
+    Person("5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0001", 47.04, -122.90, 240, True),
+    Person("5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0002", 46.60, -120.51, 240, True),
 ]
 SNOW = {"white-pass": 9.0, "stevens-pass": 8.0, "mt-spokane": 30.0}
 
