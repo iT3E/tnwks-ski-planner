@@ -388,7 +388,7 @@ class InPostgres(Contract, unittest.TestCase):
             "INSERT INTO call_publications (ski_day, call_id, published_at) "
             "VALUES ('2026-12-31', 'old', now())"
         )
-        self.assertEqual(self.store.migrate(), [4])
+        self.assertEqual(self.store.migrate(), [4, 5])
         self.assertEqual([p.reference for p in self.store.people()], [False])
         row = self.one("SELECT id, reference FROM current_calls")
         self.assertEqual((row["id"], row["reference"]), ("old", False))
