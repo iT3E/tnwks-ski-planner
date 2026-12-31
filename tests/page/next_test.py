@@ -19,10 +19,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-import test_summary_state as server_form
 from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, example
 from playwright.sync_api import expect, sync_playwright
 from test_summary_ratings import CENTERS, LINK, both, fact, make
+from test_summary_state import HOUR, NAMES, NEXT, rules
 from test_web import CLOSURES, DRY, EXAMPLE, PLACES, SNOWY
 
 from ski_planner import place_page, summary
@@ -1085,8 +1085,8 @@ class NextPage(unittest.TestCase):
         moved = preview.moved(EXAMPLE.read_text(), make.NOW)
         ratings = summary.Ratings(
             make.ON,
-            lambda day, now: server_form.rules(answer(day), day, now),
-            server_form.NAMES,
+            lambda day, now: rules(answer(day), day, now),
+            NAMES,
             CENTERS,
         )
         with mock.patch.multiple(summary, **faults) if faults else contextlib.nullcontext():
@@ -1165,16 +1165,16 @@ class NextPage(unittest.TestCase):
     def test_3u_an_answer_of_the_server(self):
         """A published High on one day, a possible one on the next, and then none."""
         later = {
-            "valid_from": make.NOW + 20 * server_form.HOUR,
-            "valid_to": make.NOW + 44 * server_form.HOUR,
+            "valid_from": make.NOW + 20 * HOUR,
+            "valid_to": make.NOW + 44 * HOUR,
         }
         old = {
-            "issued": make.NOW - 8 * server_form.HOUR,
-            "read_at": make.NOW - 7 * server_form.HOUR,
+            "issued": make.NOW - 8 * HOUR,
+            "read_at": make.NOW - 7 * HOUR,
         }
         levels = {
             make.DAY: [make.level("zone-p", 4)],
-            server_form.NEXT: [make.level("zone-p", 4, **later, **old)],
+            NEXT: [make.level("zone-p", 4, **later, **old)],
         }
 
         def listed(data):
@@ -1186,7 +1186,7 @@ class NextPage(unittest.TestCase):
             made["ratings_not_shown"] = [row | {"conflict": False, "credit": item["credit"]}]
 
         def third_fails(day):
-            if day == server_form.NEXT + timedelta(days=1):
+            if day == NEXT + timedelta(days=1):
                 raise ValueError
             return levels.get(day, [])
 
