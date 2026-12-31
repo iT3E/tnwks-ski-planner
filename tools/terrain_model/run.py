@@ -389,7 +389,8 @@ def main() -> int:
         raster = run(given.code.resolve() / version, work)
         results[version] = check(version, raster)
         results[version]["minutes"] = round((time.monotonic() - started) / 60, 1)
-        say(f"{version}: done")
+        # Printed at once: a later version can run into the time limit of the job.
+        say(f"{version}: {json.dumps(results[version])}")
     memory.over.set()
     found = compare.verdict(results, memory.peak_mib, FROZEN["pass"]["memory_limit_mib"])
     print("RESULT", json.dumps({"frozen_version": FROZEN["version"], **found}), flush=True)
