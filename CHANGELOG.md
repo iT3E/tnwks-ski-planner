@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.16.0 - 2026-12-31
+
+### Added
+
+* 3D maps of 14 more resorts on the new page.
+
 ## v0.15.0 - 2026-12-31
 
 ### Added
