@@ -183,6 +183,10 @@ class NextPage(unittest.TestCase):
         expect(rows).to_have_count(len(resorts))
         expect(rows.first).to_contain_text("Crystal Mountain")
         expect(rows.first).to_contain_text("Pick")
+        # The badge stands in the line of the drive, and not in a line of its own.
+        badge = rows.first.locator("[data-pick]")
+        line = badge.locator("xpath=..").bounding_box()
+        self.assertLess(line["height"], 1.5 * badge.bounding_box()["height"])
         expect(section.locator("[aria-current]")).to_have_count(1)
         self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
         section.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)")

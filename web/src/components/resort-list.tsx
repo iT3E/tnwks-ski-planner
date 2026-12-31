@@ -60,13 +60,16 @@ export function ResortList(props: {
                     )}
                   >
                     {resort.name}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-tight text-muted-foreground">
                     {pick && (
-                      <span className="ml-1.5 inline-block rounded-md bg-blue px-1.5 text-[11px] leading-4.5 font-bold text-white">
+                      <span
+                        data-pick
+                        className="mr-1.5 inline-block rounded-md bg-blue px-1.5 text-[11px] leading-4.5 font-bold text-white"
+                      >
                         Pick
                       </span>
                     )}
-                  </span>
-                  <span className="mt-0.5 block text-xs leading-tight text-muted-foreground">
                     {known(drive) ? (
                       <>
                         <span aria-hidden="true">{duration(drive)}</span>
