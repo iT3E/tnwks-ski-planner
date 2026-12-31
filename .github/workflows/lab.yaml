@@ -1,0 +1,182 @@
+---
+# Temporary, for the redesign branch only: the steps that need the internet and
+# that no developer machine of ours can do (the lock file, the map copy, the
+# aerial photos). It reads the repository and writes artifacts, nothing else.
+# The branch removes this file before the review.
+name: "Lab"
+
+on:
+  pull_request:
+    paths: ["tools/lab.sh"]
+
+permissions: {}
+
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab:
+    name: lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Lab
+        run: |
+          bash tools/lab.sh "$RUNNER_TEMP/out"
+
+      - name: "Keep f00.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/f00.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep f01.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/f01.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep f02.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/f02.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep f03.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/f03.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep f04.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/f04.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep f05.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/f05.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep f06.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/f06.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep f07.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/f07.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep l00.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/l00.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep l01.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/l01.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep l02.txt"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/l02.txt
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep p1.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/p1.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep p2.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/p2.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep p3.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/p3.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep p4.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/p4.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: "Keep p5.jpg"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/out/p5.jpg
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 3
