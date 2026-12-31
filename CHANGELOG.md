@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.21.0 - 2026-12-31
+
+### Added
+
+* The check of the terrain model can run on a machine of GitHub, by hand and in three stages.
+
 ## v0.20.0 - 2026-12-31
 
 ### Added

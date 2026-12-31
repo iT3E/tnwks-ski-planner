@@ -17,7 +17,7 @@ the client of our router. It is deployed from `kubernetes/apps/ski-planner/` in 
 - The limits in `ski_planner/rules.py` come from the design and stay fixed for
   the first 30 days of scores. Change the design first.
 - A start point of a person never goes to a log, a file or an outside source.
-- No request to an avalanche center until its written consent is on file.
+- No request to an avalanche center until the avalanche part is switched on.
 - A resort is link only until a note on its terms allows a reader.
 - The app must run with no database. A migration that has run is never edited.
 

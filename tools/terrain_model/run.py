@@ -1,6 +1,6 @@
 """Both versions of the terrain model on one square, against the public map.
 
-    python tools/terrain_model/run.py --code FOLDER --work FOLDER
+    python tools/terrain_model/run.py --code FOLDER --work FOLDER [--stage tile]
 
 FOLDER of --code holds the two repositories of frozen.json, as v2/ and v3/, at
 the commits named there. Nothing upstream is patched. It needs the packages of
@@ -8,6 +8,9 @@ environment.yaml, and it reads the web. It is no part of the image of the app.
 
 The last line is the result as JSON: counts, and a pass or a fail. Neither this
 line nor the log has the class of a place. A failed download ends the run.
+
+With --stage tile it runs both versions on one small tile, does not compare it
+with the public map, and tells what the full square would need (trial.py).
 """
 
 import argparse
@@ -15,6 +18,7 @@ import configparser
 import io
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -26,6 +30,7 @@ import urllib.request
 from pathlib import Path
 
 import compare
+import trial
 
 HERE = Path(__file__).resolve().parent
 FROZEN = json.loads((HERE / "frozen.json").read_text())
@@ -33,6 +38,8 @@ NO_VALUE = -9999
 CORES = 4
 MOST_COUNTED = 20000  # version 2.0 has no class for a count above this
 AGENT = "ski-planner-terrain-check/1"
+FLOW: dict[str, int] = {}  # the counts of the last flow of version 3.0
+EVENTS = Path("/sys/fs/cgroup/memory.events")
 
 # Both are started with the number of cores of the job. Else they would start
 # one process for each core of the node.
@@ -147,7 +154,7 @@ def get(address: str, size: int | None = None) -> bytes:
 
 
 def child(code: str, folder: Path, *words: str) -> str:
-    """Run in its own process. On a fault, the end of its output."""
+    """Run in its own process. On a fault, the place of it (trial.fault)."""
     done = subprocess.run(
         [sys.executable, "-c", code, *words],
         cwd=folder,
@@ -156,7 +163,8 @@ def child(code: str, folder: Path, *words: str) -> str:
         check=False,
     )
     if done.returncode:
-        raise SystemExit((done.stdout + done.stderr)[-3000:])
+        raise SystemExit(f"exit code {done.returncode}\n{trial.fault(done.stderr)}")
+    FLOW.update(trial.flow_counts(done.stderr + done.stdout))
     return done.stdout
 
 
@@ -351,9 +359,18 @@ def check(version: str, raster: Path) -> dict:
     return {**found, "no_value_of_ours": ours.count(None), "public_tiles_missing": missing}
 
 
+def killed(events: str) -> int:
+    """How many processes the kernel ended for memory in this container."""
+    found = [x.split() for x in events.splitlines()]
+    return sum(int(x[1]) for x in found if len(x) == 2 and x[0] == "oom_kill")
+
+
 class Memory(threading.Thread):
     """The highest memory of this process and its children, once a second.
-    Shared pages count for each process, so this makes it higher, never lower."""
+    Shared pages count for each process, so this makes it higher, never lower.
+
+    A pool of processes waits forever for one that the kernel ended. So a kill
+    ends the run here."""
 
     def __init__(self):
         super().__init__(daemon=True)
@@ -372,28 +389,80 @@ class Memory(threading.Thread):
                 except psutil.Error:
                     continue
             self.peak_mib = max(self.peak_mib, total / 2**20)
+            if EVENTS.exists() and killed(EVENTS.read_text()):
+                say("The kernel ended a process for memory. No pass and no fail.")
+                os._exit(3)
+
+
+def measured(run, code: Path, work: Path) -> tuple[Path, dict]:
+    """The raster of one version, with its minutes and its highest memory."""
+    work.mkdir(parents=True)
+    memory = Memory()
+    memory.start()
+    started = time.monotonic()
+    raster = run(code, work)
+    memory.over.set()
+    return raster, {
+        "minutes": round((time.monotonic() - started) / 60, 1),
+        "peak_memory_mib": round(memory.peak_mib),
+    }
+
+
+def keep(path: Path | None, result: dict) -> None:
+    if path:
+        path.write_text(json.dumps(result))
+
+
+def small_tile(code: Path, work: Path) -> dict:
+    """The trial. The settings stay: only the place and the size are others."""
+    full = FROZEN["square"]
+    found = {}
+    FROZEN["square"] = trial.tile(full)
+    try:
+        for version, run in (("v3", run_v3), ("v2", run_v2)):
+            found[version] = measured(run, code / version, work / version)[1]
+            if version == "v3":
+                found[version].update(FLOW)
+            say(f"{version}: {json.dumps(found[version])}")
+        sides = {
+            version: tuple(
+                grid(square, FROZEN[version]["cell_m"], FROZEN[version]["buffer_m"])[2]
+                for square in (FROZEN["square"], full)
+            )
+            for version in found
+        }
+    finally:
+        FROZEN["square"] = full
+    return {"stage": 2, **trial.verdict(found, sides, FROZEN["pass"]["memory_limit_mib"])}
+
+
+def full_square(code: Path, work: Path, result: Path | None) -> dict:
+    found = {}
+    for version, run in (("v3", run_v3), ("v2", run_v2)):
+        raster, needed = measured(run, code / version, work / version)
+        found[version] = {**check(version, raster), **needed}
+        # Printed and kept at once: a later version can run into the time limit.
+        say(f"{version}: {json.dumps(found[version])}")
+        keep(result, {"stage": 3, "finished": False, "versions": found})
+    peak = max(x["peak_memory_mib"] for x in found.values())
+    return {"stage": 3, **compare.verdict(found, peak, FROZEN["pass"]["memory_limit_mib"])}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--code", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--stage", choices=("tile", "full"), default="full")
+    parser.add_argument("--result", type=Path, help="a file for the counts")
     given = parser.parse_args()
-    memory = Memory()
-    memory.start()
-    results = {}
-    for version, run in (("v3", run_v3), ("v2", run_v2)):
-        work = given.work.resolve() / version
-        work.mkdir(parents=True)
-        started = time.monotonic()
-        raster = run(given.code.resolve() / version, work)
-        results[version] = check(version, raster)
-        results[version]["minutes"] = round((time.monotonic() - started) / 60, 1)
-        # Printed at once: a later version can run into the time limit of the job.
-        say(f"{version}: {json.dumps(results[version])}")
-    memory.over.set()
-    found = compare.verdict(results, memory.peak_mib, FROZEN["pass"]["memory_limit_mib"])
-    print("RESULT", json.dumps({"frozen_version": FROZEN["version"], **found}), flush=True)
+    code, work = given.code.resolve(), given.work.resolve()
+    if given.stage == "tile":
+        found = small_tile(code, work)
+    else:
+        found = full_square(code, work, given.result)
+    found = {"frozen_version": FROZEN["version"], "finished": True, **found}
+    keep(given.result, found)
+    print("RESULT", json.dumps(found), flush=True)
     return 0 if found["pass"] else 1
 
 
