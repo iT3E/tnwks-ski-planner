@@ -179,7 +179,7 @@ export const HOLD_MS = 25_000;
  * sight until the new answer is there, and not longer than this. Its own end still holds.
  */
 const holds = (summary: Summary | null | undefined, now: number): summary is Summary =>
-  fresh(summary, now) || now < Date.parse(summary?.good_until ?? "") + HOLD_MS;
+  !!summary && (!over(summary, now) || now < Date.parse(summary.good_until ?? "") + HOLD_MS);
 export const secure = (url: string | null | undefined): url is string => !!url?.startsWith("https://");
 
 /** A rating is shown only with all of its credit. */
