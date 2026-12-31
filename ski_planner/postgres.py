@@ -268,7 +268,7 @@ class PostgresStore:
         rows = {r.id: r for r in new.call.rows}
         with self.db.cursor() as cur:
             cur.executemany(
-                "INSERT INTO call_resorts (call_id, resort_id, rank, removed, median_cm, "
+                "INSERT INTO call_resorts (call_id, resort_id, rank, removed, median_in, "
                 "votes_arrived, backers, kept, longest_drive_min, open_status, pass_status, "
                 "report_mode, conflicts, report_fact_ids) VALUES "
                 "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -278,7 +278,7 @@ class PostgresStore:
                         r.id,
                         r.rank,
                         r.removed,
-                        r.median_cm,
+                        r.median_in,
                         r.votes_arrived,
                         len(r.backers),
                         r.kept,
@@ -296,7 +296,7 @@ class PostgresStore:
             if new.votes:
                 cur.executemany(
                     "INSERT INTO call_votes (call_id, resort_id, center, counts, raw_cm, factor, "
-                    "cm, backs, fact_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "snow_in, backs, fact_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     [
                         (
                             new.id,
@@ -305,7 +305,7 @@ class PostgresStore:
                             v.center in CENTERS,
                             v.raw_cm,
                             v.factor,
-                            v.cm,
+                            v.snow_in,
                             v.center in rows[v.resort_id].backers,
                             v.fact_id,
                         )
@@ -348,8 +348,8 @@ class PostgresStore:
             "SELECT picker, resort_id FROM call_choices WHERE call_id = %s", (call,)
         ).fetchall()
         medians = self.db.execute(
-            "SELECT resort_id, median_cm FROM call_resorts "
-            "WHERE call_id = %s AND median_cm IS NOT NULL",
+            "SELECT resort_id, median_in FROM call_resorts "
+            "WHERE call_id = %s AND median_in IS NOT NULL",
             (call,),
         ).fetchall()
         votes = self.db.execute(
@@ -360,7 +360,7 @@ class PostgresStore:
             id=call,
             ski_day=ski_day,
             choices={r["picker"]: r["resort_id"] for r in choices},
-            medians={r["resort_id"]: float(r["median_cm"]) for r in medians},
+            medians={r["resort_id"]: float(r["median_in"]) for r in medians},
             raw_votes={(r["center"], r["resort_id"]): float(r["raw_cm"]) for r in votes},
         )
 

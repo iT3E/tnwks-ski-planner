@@ -13,7 +13,7 @@ import logging
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 
-from . import facts, open_meteo, reports, router, rules, skiday, snotel, snow
+from . import facts, open_meteo, reports, router, rules, skiday, snotel, snow, units
 from .fetch import Fetcher, Once, SourceError
 from .register import READ, Register
 from .store import Drive, NewCall, Person, ResortFacts, Store, Vote
@@ -189,12 +189,14 @@ def _yesterday(
         station = register.score_station(r.id)
         if station:
             water = snotel.new_water([f for f in readings if f.station_id == station], day)
-            if water is not None and rules.missed(median, water * snow.SNOW_CM_PER_MM):
+            if water is not None and rules.missed(
+                median, units.snow_in(water * snow.SNOW_CM_PER_MM)
+            ):
                 out.setdefault(r.id, []).append(CONFLICT_STATION)
         said = report.get(r.id, {}).get(facts.REPORT_NEW_24H)
         # The report of that morning covers the same 24 hours, more or less.
         if said and said.source_time and skiday.local_date(said.source_time) == day:
-            if rules.missed(median, said.value):
+            if rules.missed(median, units.snow_in(said.value)):
                 out.setdefault(r.id, []).append(CONFLICT_FORECAST)
     return out
 
@@ -214,7 +216,7 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
         drives = _drives(store, register, drive, people, day, now, down)
         inputs, beside, used = [], {}, []
         for r in register.resorts:
-            cm = {}
+            inches = {}
             for center in (*rules.CENTERS, rules.RIVAL):
                 fact = votes.get((day, r.id, center))
                 if fact is None:
@@ -223,8 +225,10 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
                 factor = 1.0
                 if center != rules.RIVAL:
                     factor = snow.correction(errors.get((center, r.id), ()))
-                cm[center] = snow.shown(fact.value * factor)
-                used.append(Vote(r.id, center, fact.value, round(factor, 3), cm[center], fact.id))
+                inches[center] = units.snow_in(fact.value * factor)
+                used.append(
+                    Vote(r.id, center, fact.value, round(factor, 3), inches[center], fact.id)
+                )
             said = report.get(r.id, {})
             new = [
                 said[k].value if k in said else None
@@ -240,7 +244,7 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
             inputs.append(
                 rules.Resort(
                     id=r.id,
-                    votes={c: cm.get(c) for c in rules.CENTERS},
+                    votes={c: inches.get(c) for c in rules.CENTERS},
                     drives={p.id: drives[p.id, r.id] for p in people},
                     open_status=status,
                     # No source for the live status of a pass is connected yet
@@ -248,7 +252,7 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
                     pass_status_known=False,
                     report_doubtful=old or contradicts,
                     missed_yesterday=r.id in yesterday,
-                    rival_cm=cm.get(rules.RIVAL),
+                    rival_in=inches.get(rules.RIVAL),
                 )
             )
             beside[r.id] = ResortFacts(
@@ -302,7 +306,7 @@ def check(call: rules.Call, resorts: list[rules.Resort], limits: Mapping[str, in
     )
     if not limits or not in_limits or pick.open_status == rules.CLOSED:
         raise RuntimeError("the pick breaks a limit")
-    if row.median_cm is None or row.median_cm < rules.FLOOR_CM:
+    if row.median_in is None or row.median_in < rules.FLOOR_IN:
         raise RuntimeError("the pick is below the floor")
 
 

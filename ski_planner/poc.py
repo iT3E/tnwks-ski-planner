@@ -81,7 +81,7 @@ def read_stations(fetcher: Fetcher, register: Register, now: datetime) -> dict[s
             log.warning("source %s: no value for %s", snotel.source_key(station), day)
             continue
         out[station] = {
-            "cm": float(snow.shown(water * snow.SNOW_CM_PER_MM)),
+            "cm": water * snow.SNOW_CM_PER_MM,
             "url": register.stations[station].link,
             "time": _time(pair[1].source_time),
         }
@@ -98,7 +98,7 @@ def report_fields(found: Mapping[str, Fact], day: date, now: datetime) -> dict:
     status = rules.NOT_KNOWN if old else reports.open_status(found)
 
     def value(kind: str) -> float | None:
-        return None if old or kind not in found else round(found[kind].value, 1)
+        return None if old or kind not in found else found[kind].value
 
     # Zero at night says that the lifts stand still, and nothing on the day.
     counts = {
@@ -157,9 +157,6 @@ def _resort(
 ) -> dict:
     found = {c: votes.get((day, resort.id, c)) for c in rules.CENTERS}
     given = [f for f in found.values() if f is not None]
-    # The median takes the values with one decimal, as rules.decide does.
-    values = [snow.shown(f.value) for f in given]
-    middle = median(values) if values else None
     temperature = _median([f.detail["temp_c"] for f in given if "temp_c" in f.detail])
     return {
         "id": resort.id,
@@ -167,7 +164,9 @@ def _resort(
             c: None
             if f is None
             else {
-                "cm": float(snow.shown(f.value)),
+                # Not rounded: units.snow_in does that once, for the page and
+                # the rule.
+                "cm": f.value,
                 "model": f.model,
                 "source_time": None if f.source_time is None else _time(f.source_time),
                 "source_time_basis": f.source_time_basis,
@@ -176,7 +175,7 @@ def _resort(
             }
             for c, f in found.items()
         },
-        "median_cm": None if middle is None else float(middle),
+        "median_cm": median(f.value for f in given) if given else None,
         "temp_c": temperature,
         "wind_kmh": _median([f.detail["wind_kmh"] for f in given if "wind_kmh" in f.detail]),
         "snow_line_m": None

@@ -31,7 +31,7 @@ new file with the next number.
 | `people` | A person of the group | An area with two decimals and never an address, `limit_minutes` |
 | `drives` | A person, resort and day | `minutes` in steps of 5, `km`, the `closed` passes |
 | `calls` | A call that is new | `outcome`, `pick`, `confidence`, `steps`, `rules_version` |
-| `call_resorts`, `call_votes`, `call_drives` | The inputs and the ranking of a call | `fact_id` leads from a vote to its source |
+| `call_resorts`, `call_votes`, `call_drives` | The inputs and the ranking of a call | `snow_in` and `median_in` are the inches that the rule compared, `raw_cm` is the value of the source, and `fact_id` leads to it |
 | `call_choices` | What each method would pick | `picker` is `rule` or a rival |
 | `call_publications` | A change of the current call | `published_at` |
 | `scores` | A day and a method | `ratio`: water at the station of the pick, divided by the most at any station |
@@ -46,7 +46,7 @@ averages of each method. To compare two methods, use `average_on_pick_days`.
 | --- | --- |
 | `id` | The same value of the same source and time has the same ID, so a second read adds no row |
 | `kind` | Forecast, station or report, for example `forecast_snow` or `report_new_snow_24h` |
-| `value`, `unit` | 6 decimals, in `cm`, `mm` or `count`. The rule rounds, and the storage does not |
+| `value`, `unit` | 6 decimals, in `cm`, `mm` or `count`. A fact is never rounded to the inches of the page |
 | `source`, `link` | Name and page of the source |
 | `source_time` | Start of the model run, or the time of the reading or of the report |
 | `source_time_basis` | `stated`, `estimated`, `run_before` or `not_given`. See [results-json.md](results-json.md) |

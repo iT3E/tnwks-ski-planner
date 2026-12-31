@@ -114,7 +114,7 @@ CREATE TABLE call_resorts (
     resort_id            text NOT NULL,
     rank                 integer NOT NULL,
     removed              text CHECK (removed IN ('closed', 'over_limit', 'drive_not_known')),
-    median_cm            numeric(7, 2),
+    median_in            numeric(6, 1),
     votes_arrived        integer NOT NULL,
     backers              integer NOT NULL,
     kept                 boolean NOT NULL,
@@ -134,7 +134,7 @@ CREATE TABLE call_votes (
     counts     boolean NOT NULL,
     raw_cm     numeric(12, 6) NOT NULL,
     factor     numeric(5, 3) NOT NULL,
-    cm         numeric(7, 1) NOT NULL,
+    snow_in    numeric(6, 1) NOT NULL,
     backs      boolean NOT NULL,
     fact_id    text NOT NULL REFERENCES facts (id),
     PRIMARY KEY (call_id, resort_id, center)

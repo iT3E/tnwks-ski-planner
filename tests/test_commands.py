@@ -31,6 +31,7 @@ from ski_planner import (
     rules,
     skiday,
     snotel,
+    units,
 )
 from ski_planner.fetch import SourceError
 from ski_planner.store import Person
@@ -322,7 +323,7 @@ class Flow(unittest.TestCase):
         call = self.decide()[DAY]
         self.assertEqual(call.call.pick, "stevens-pass")
         vote = next(v for v in call.votes if (v.resort_id, v.center) == ("white-pass", "ecmwf"))
-        self.assertEqual((vote.raw_cm, vote.factor, str(vote.cm)), (9.0, 0.5, "4.5"))
+        self.assertEqual((vote.raw_cm, vote.factor, str(vote.snow_in)), (9.0, 0.5, "1.8"))
         rival = next(v for v in call.votes if (v.resort_id, v.center) == ("white-pass", "nbm"))
         self.assertEqual(rival.factor, 1.0)
 
@@ -386,13 +387,18 @@ class Command(unittest.TestCase):
         self.assertEqual(sum("ncep_nbm" in u for u in self.fetcher.urls), 2)
         day = json.loads(self.file.read_text())["days"][0]
         votes = {
-            (v.resort_id, v.center): float(v.cm)
+            (v.resort_id, v.center): v.snow_in
             for c in self.store.calls.values()
             if str(c.ski_day) == day["date"]
             for v in c.votes
             if v.center in rules.CENTERS
         }
-        file = {(r["id"], c): v["cm"] for r in day["resorts"] for c, v in r["votes"].items() if v}
+        file = {
+            (r["id"], c): units.snow_in(v["cm"])
+            for r in day["resorts"]
+            for c, v in r["votes"].items()
+            if v
+        }
         self.assertEqual(votes, file)
         self.assertEqual(len(votes), 18 * 5)
 

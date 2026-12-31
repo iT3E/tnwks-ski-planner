@@ -7,7 +7,7 @@ from decimal import Decimal as D
 
 import fakes  # noqa: F401  (puts the package on the path)
 
-from ski_planner import rules
+from ski_planner import rules, units
 from ski_planner.rules import CENTERS, NO_ROUTE, Resort, decide
 
 # Appendix C: the longest drive of each resort, in minutes. The two start
@@ -24,42 +24,47 @@ DRIVES = {
 }
 FOUR_HOURS = 240
 
-# Appendix C: the votes in the order Europe, United States, Canada, Germany
-# and United Kingdom, then the median and the count of backers.
+# Appendix C: the votes in cm, in the order Europe, United States, Canada,
+# Germany and United Kingdom. Then the median in inches and the count of
+# backers by the rule in inches (owner decision of 2026-12-31).
 DECEMBER_31 = {
-    "snoqualmie": ("3.1 3.7 2.1 4.3 4.6", "3.7", 1),
-    "white-pass": ("5.9 9.1 4.8 7.2 4.2", "5.9", 5),
-    "stevens": ("6.2 8.3 3.9 7.1 4.6", "6.2", 5),
-    "meadows": ("9.3 9.3 6.3 4 4.3", "6.3", 4),
-    "skibowl": ("7 10 2.2 4 5.1", "5.1", 3),
-    "timberline": ("9.8 9.5 5.4 4.8 2.1", "5.4", 4),
-    "crystal": ("4.2 8 5.4 5.5 2.8", "5.4", 3),
-    "mission-ridge": ("6.7 5.1 6.1 8.9 7.2", "6.7", 5),
+    "snoqualmie": ("3.1 3.7 2.1 4.3 4.6", "1.5", 1),
+    "white-pass": ("5.9 9.1 4.8 7.2 4.2", "2.3", 5),
+    "stevens": ("6.2 8.3 3.9 7.1 4.6", "2.4", 5),
+    "meadows": ("9.3 9.3 6.3 4 4.3", "2.5", 4),
+    "skibowl": ("7 10 2.2 4 5.1", "2.0", 3),
+    "timberline": ("9.8 9.5 5.4 4.8 2.1", "2.1", 4),
+    "crystal": ("4.2 8 5.4 5.5 2.8", "2.1", 3),
+    "mission-ridge": ("6.7 5.1 6.1 8.9 7.2", "2.6", 5),
 }
+# Germany has 1.8 cm at most on this day, so it backs nobody. Before that
+# decision it backed Meadows (4), Skibowl (5) and Timberline (4).
 JANUARY_3 = {
-    "snoqualmie": ("7.2 3.2 3.3 0.3 0", "3.2", 1),
-    "white-pass": ("7.2 5.6 5 0.6 0", "5", 3),
-    "stevens": ("4.2 3.8 2.1 0.3 0", "2.1", 0),
-    "meadows": ("9.6 8 2.7 1.5 6.3", "6.3", 4),
-    "skibowl": ("7.8 7.9 6.6 1.8 6.3", "6.6", 5),
-    "timberline": ("9 7.9 2.7 1.8 4.8", "4.8", 4),
-    "crystal": ("10.2 7.4 7.1 0.6 0", "7.1", 3),
-    "mission-ridge": ("4.5 2.8 3.9 0.6 0", "2.8", 1),
+    "snoqualmie": ("7.2 3.2 3.3 0.3 0", "1.3", 1),
+    "white-pass": ("7.2 5.6 5 0.6 0", "2.0", 3),
+    "stevens": ("4.2 3.8 2.1 0.3 0", "0.8", 0),
+    "meadows": ("9.6 8 2.7 1.5 6.3", "2.5", 3),
+    "skibowl": ("7.8 7.9 6.6 1.8 6.3", "2.6", 4),
+    "timberline": ("9 7.9 2.7 1.8 4.8", "1.9", 3),
+    "crystal": ("10.2 7.4 7.1 0.6 0", "2.8", 3),
+    "mission-ridge": ("4.5 2.8 3.9 0.6 0", "1.1", 1),
 }
+# Canada has 3.9 cm at most on this day, so it backs nobody. Before that
+# decision it backed Skibowl (5) and Crystal (4).
 JANUARY_4 = {
-    "snoqualmie": ("10.5 0.4 0.6 7.2 7.8", "7.2", 2),
-    "white-pass": ("6.3 2.2 1.2 9.6 7.5", "6.3", 2),
-    "stevens": ("9.9 2.1 0.6 7.8 4.2", "4.2", 1),
-    "meadows": ("9.6 15 0.6 12 9.6", "9.6", 4),
-    "skibowl": ("10.8 12.9 2.2 15.7 10.2", "10.8", 5),
-    "timberline": ("9.9 12.9 0.6 16.5 6", "9.9", 4),
-    "crystal": ("9.3 3.4 3.9 11.7 6", "6", 4),
-    "mission-ridge": ("4.2 4.4 0.3 8.7 9.3", "4.4", 1),
+    "snoqualmie": ("10.5 0.4 0.6 7.2 7.8", "2.8", 2),
+    "white-pass": ("6.3 2.2 1.2 9.6 7.5", "2.5", 2),
+    "stevens": ("9.9 2.1 0.6 7.8 4.2", "1.7", 1),
+    "meadows": ("9.6 15 0.6 12 9.6", "3.8", 4),
+    "skibowl": ("10.8 12.9 2.2 15.7 10.2", "4.3", 4),
+    "timberline": ("9.9 12.9 0.6 16.5 6", "3.9", 4),
+    "crystal": ("9.3 3.4 3.9 11.7 6", "2.4", 3),
+    "mission-ridge": ("4.2 4.4 0.3 8.7 9.3", "1.7", 1),
 }
 
 
 def resort(id, votes, drive=60, **more):
-    """votes: numbers for the centers in order, with None for a missing vote."""
+    """votes: inches for the centers in order, with None for a missing vote."""
     given = {c: None if v is None else D(str(v)) for c, v in zip(CENTERS, votes)}
     drives = drive if isinstance(drive, dict) else {"a": drive}
     more.setdefault("open_status", rules.OPEN)
@@ -69,7 +74,12 @@ def resort(id, votes, drive=60, **more):
 
 def day(table, **more):
     return [
-        resort(i, v.split(), {"a": rules.round_drive(DRIVES[i] * 60), "b": 30}, **more)
+        resort(
+            i,
+            [units.snow_in(cm) for cm in v.split()],
+            {"a": rules.round_drive(DRIVES[i] * 60), "b": 30},
+            **more,
+        )
         for i, (v, _, _) in table.items()
     ]
 
@@ -84,7 +94,7 @@ class AppendixC(unittest.TestCase):
         for row in call.rows:
             _, median, backers = table[row.id]
             with self.subTest(row.id):
-                self.assertEqual(row.median_cm, D(median))
+                self.assertEqual(row.median_in, D(median))
                 self.assertEqual(len(row.backers), backers)
         return call
 
@@ -98,17 +108,20 @@ class AppendixC(unittest.TestCase):
         self.assertEqual((call.pick, call.confidence), ("white-pass", "medium"))
         self.assertEqual(call.confidence_before_steps, "high")
 
-    def test_3_january_meadows(self):
+    def test_3_january_skibowl(self):
+        """It was Meadows with the vote of Germany. Without it, only Skibowl
+        has four backers."""
         call = self.check_table(JANUARY_3)
-        self.assertEqual((call.outcome, call.pick), (rules.PICK, "meadows"))
+        self.assertEqual((call.outcome, call.pick), (rules.PICK, "skibowl"))
+        self.assertEqual(call.confidence, "high")
         kept = {r.id for r in call.rows if r.kept}
-        self.assertEqual(kept, {"meadows", "skibowl"})
+        self.assertEqual(kept, {"skibowl"})
 
     def test_4_january_meadows(self):
         call = self.check_table(JANUARY_4)
         self.assertEqual((call.outcome, call.pick), (rules.PICK, "meadows"))
         kept = {r.id for r in call.rows if r.kept}
-        self.assertEqual(kept, {"meadows", "skibowl", "timberline", "crystal"})
+        self.assertEqual(kept, {"meadows", "skibowl", "timberline"})
 
     def test_1_and_2_january_no_pick(self):
         """Appendix C has no table of votes for these two days. It gives the
@@ -117,7 +130,7 @@ class AppendixC(unittest.TestCase):
         the most snow that the appendix permits for a median."""
         for highest in ("1.3", "0"):
             with self.subTest(highest):
-                resorts = [resort(i, [highest] * 5, d) for i, d in DRIVES.items()]
+                resorts = [resort(i, [units.snow_in(highest)] * 5, d) for i, d in DRIVES.items()]
                 call = decide(resorts, ONE)
                 self.assertEqual(call.outcome, rules.NO_NEW_SNOW)
                 self.assertIsNone(call.pick)
@@ -130,26 +143,40 @@ class Limits(unittest.TestCase):
     def test_backer_on_each_limit(self):
         cases = (
             # best, last value that backs, first value that does not
-            ("4", "2", "1.9"),  # half decides up to 10 cm
-            ("10", "5", "4.9"),  # half and 5 cm are the same
-            ("9.8", "4.9", "4.8"),
-            ("16", "11", "10.9"),  # 5 cm decides from 10 to 20 cm
-            ("20", "15", "14.9"),  # 5 cm and 25% are the same
-            ("40", "30", "29.9"),  # 25% decides above 20 cm
-            ("0", "0", "-0.1"),
+            ("2.0", "1.0", "0.9"),  # the floor: from here a center can back
+            ("3.9", "2.0", "1.9"),  # half decides up to 4 in
+            ("4.0", "2.0", "1.9"),  # half and 2 in are the same
+            ("6.0", "4.0", "3.9"),  # 2 in decides from 4 to 8 in
+            ("8.0", "6.0", "5.9"),  # 2 in and 25% are the same
+            ("16.0", "12.0", "11.9"),  # 25% decides above 8 in
         )
         for best, yes, no in cases:
             with self.subTest(best):
                 self.assertTrue(rules.backs(D(yes), D(best)))
                 self.assertFalse(rules.backs(D(no), D(best)))
 
-    def test_floor_is_5_cm(self):
-        self.assertEqual(decide([resort("x", [5] * 5)], ONE).pick, "x")
-        self.assertEqual(decide([resort("x", [4.9] * 5)], ONE).outcome, rules.NO_NEW_SNOW)
+    def test_a_center_with_a_best_value_below_the_floor_backs_nobody(self):
+        for best in ("1.9", "0.1", "0.0"):
+            self.assertFalse(rules.backs(D(best), D(best)))
 
-    def test_a_value_is_rounded_before_the_rule_as_on_the_page(self):
-        self.assertEqual(decide([resort("x", ["4.95"] * 5)], ONE).pick, "x")
-        self.assertIsNone(decide([resort("x", ["4.94"] * 5)], ONE).pick)
+    def test_floor_is_2_in(self):
+        self.assertEqual(rules.FLOOR_IN * units.CM_PER_INCH, D("5.08"))
+        self.assertEqual(decide([resort("x", ["2.0"] * 5)], ONE).pick, "x")
+        self.assertEqual(decide([resort("x", ["1.9"] * 5)], ONE).outcome, rules.NO_NEW_SNOW)
+
+    def test_a_vote_is_rounded_once_before_the_rule_as_on_the_page(self):
+        """1.95 in is 4.953 cm. A first rounding to 5.0 cm would lift 4.951."""
+        for cm, shown, pick in (("4.953", "2.0", "x"), ("4.951", "1.9", None)):
+            self.assertEqual(units.snow_in(cm), D(shown))
+            self.assertEqual(decide([resort("x", [units.snow_in(cm)] * 5)], ONE).pick, pick)
+
+    def test_a_median_of_two_votes_is_the_number_of_the_page(self):
+        for votes, shown, pick in (
+            (("1.9", "2.0"), "2.0", "x"),  # 1.95
+            (("1.8", "2.0"), "1.9", None),
+        ):
+            call = decide([resort("x", [*votes, None, None, None])], ONE)
+            self.assertEqual((call.rows[0].median_in, call.pick), (D(shown), pick))
 
     def test_a_drive_on_the_limit_fits_and_one_step_more_does_not(self):
         self.assertEqual(decide([resort("x", [9] * 5, 240)], ONE).pick, "x")
@@ -169,12 +196,12 @@ class Limits(unittest.TestCase):
 
     def test_missed_by_more_than_a_factor_of_two(self):
         for forecast, measured, miss in (
-            (10, 5, False),
-            (10, 4.9, True),
-            (5, 10, False),
-            (5, 10.1, True),
-            (0, 4.9, False),  # both are below 5 cm: the same answer
-            (0, 5, True),
+            (4.0, 2.0, False),
+            (4.0, 1.9, True),
+            (2.0, 4.0, False),
+            (2.0, 4.1, True),
+            (0, 1.9, False),  # both are below 2 in: the same answer
+            (0, 2.0, True),
         ):
             with self.subTest((forecast, measured)):
                 self.assertEqual(rules.missed(forecast, measured), miss)
@@ -250,7 +277,7 @@ class Pick(unittest.TestCase):
             resorts = [
                 resort(
                     f"r{n}",
-                    [rng.choice([None, round(rng.uniform(0, 40), 2)]) for _ in CENTERS],
+                    [rng.choice([None, units.tenth(rng.uniform(0, 16))]) for _ in CENTERS],
                     {p: rng.choice([None, NO_ROUTE, *range(30, 400, 5)]) for p in people},
                     open_status=rng.choice([rules.OPEN, rules.CLOSED, rules.NOT_KNOWN]),
                 )
@@ -265,8 +292,45 @@ class Pick(unittest.TestCase):
             row = next(r for r in call.rows if r.id == call.pick)
             self.assertTrue(all(chosen.drives[p] <= m for p, m in limits.items()))
             self.assertNotEqual(chosen.open_status, rules.CLOSED)
-            self.assertGreaterEqual(row.median_cm, 5)
+            self.assertGreaterEqual(row.median_in, 2)
         self.assertGreater(picks, 200)
+
+
+class CentersWithNoSnow(unittest.TestCase):
+    """Owner decision of 2026-12-31: a center whose best resort is below the
+    floor backs nobody, and its vote still counts."""
+
+    def test_5_january_germany_does_not_back_crystal(self):
+        """Germany gave Crystal about 0.3 cm, its best value on that day. The
+        votes of the other centers are made up."""
+        order = dict(zip(CENTERS, (9, 9, 9, "0.3", 9), strict=True))
+        crystal = resort("crystal", [units.snow_in(order[c]) for c in CENTERS])
+        call = decide([crystal, resort("other", [0] * 5, 30)], ONE)
+        row = next(r for r in call.rows if r.id == "crystal")
+        self.assertEqual(call.best["dwd"], D("0.1"))
+        self.assertEqual(row.backers, ["ecmwf", "noaa", "canada", "ukmo"])
+        self.assertEqual((call.pick, row.votes_arrived), ("crystal", 5))
+
+    def test_three_centers_with_snow_and_two_with_none_are_3_of_5(self):
+        call = decide([resort("x", [units.snow_in(cm) for cm in (9, 9, 9, 0, 0)])], ONE)
+        (row,) = call.rows
+        self.assertEqual((len(row.backers), row.votes_arrived), (3, 5))
+        self.assertEqual((row.median_in, call.pick), (D("3.5"), "x"))
+        self.assertEqual(call.confidence, "medium")
+
+    def test_the_vote_still_counts_in_the_median(self):
+        (row,) = decide([resort("x", [9, 9, 0, 0, 0])], ONE).rows
+        self.assertEqual(row.median_in, D("0.0"))
+
+    def test_both_sides_of_the_floor(self):
+        for best, backers in (("2.0", 5), ("1.9", 4)):
+            (row,) = decide([resort("x", [3, 3, 3, 3, best])], ONE).rows
+            self.assertEqual(len(row.backers), backers)
+
+    def test_a_resort_past_a_limit_does_not_lift_a_center_over_the_floor(self):
+        resorts = [resort("far", [9] * 5, 300), resort("x", [3, 3, 3, 1, 1])]
+        row = decide(resorts, ONE).rows[1]
+        self.assertEqual(len(row.backers), 3)
 
 
 class Confidence(unittest.TestCase):
@@ -281,7 +345,7 @@ class Confidence(unittest.TestCase):
 
     def test_the_median_uses_the_votes_that_arrived(self):
         call = decide([resort("x", [None, 9, None, 6, None])], ONE)
-        self.assertEqual((call.rows[0].median_cm, call.rows[0].votes_arrived), (D("7.5"), 2))
+        self.assertEqual((call.rows[0].median_in, call.rows[0].votes_arrived), (D("7.5"), 2))
 
     def test_no_vote_at_all_is_not_a_day_with_no_snow(self):
         call = decide([resort("x", [None] * 5)], ONE)
@@ -335,16 +399,18 @@ class DailyScore(unittest.TestCase):
         self.assertEqual(self.one("b", {}).status, "no_station_data")
 
     def test_a_day_with_no_pick_records_much_water(self):
-        for most, much in ((5.0, True), (4.99, False)):
+        # 0.2 in of water is 5.08 mm, and the next lower reading is 0.1 in.
+        # 12.3 minus 12.1 in is a little less than 0.2 in for the computer.
+        for most, much in ((5.08, True), ((12.3 - 12.1) * 25.4, True), (2.54, False)):
             s = self.one(None, {"s1": 0.0, "s2": most})
             self.assertEqual((s.status, s.ratio, s.much_water), ("no_pick", None, much))
         self.assertIsNone(self.one(None, {}).much_water)
 
     def test_the_rivals_choose_from_the_same_resorts(self):
         resorts = [
-            resort("far", [90] * 5, 300, rival_cm=D(90)),
-            resort("a", [9, 1, 9, 9, 9], 100, rival_cm=D(1)),
-            resort("b", [7, 7, 7, 7, 7], 60, rival_cm=D(2)),
+            resort("far", [90] * 5, 300, rival_in=D(90)),
+            resort("a", [9, 1, 9, 9, 9], 100, rival_in=D(1)),
+            resort("b", [7, 7, 7, 7, 7], 60, rival_in=D(2)),
         ]
         rows = decide(resorts, ONE).rows
         got = rules.rivals(resorts, rows)

@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from .. import rules, snow
+from .. import rules, snow, units
 from ..poc import AMOUNTS, COUNTS, FILE, SCHEMA
 from ..register import LINK_ONLY, READ, Closure
 from ..router import Router, RouterError
@@ -26,7 +26,8 @@ MAX_STARTS = 6
 LIMIT_MIN = (15, 600)
 ROUTER_THREADS = 8
 
-# The slider "What flips it": steps of 1 cm, and of 5 minutes.
+# The slider "What flips it": steps of half an inch, and of 5 minutes.
+FLIP_SNOW_STEP_IN = Decimal("0.5")
 FLIP_LIMIT_SPAN_MIN = 120
 FLIP_LIMIT_STEP_MIN = rules.DRIVE_ROUNDING_MIN
 
@@ -35,6 +36,7 @@ FLIP_LIMIT_STEP_MIN = rules.DRIVE_ROUNDING_MIN
 LEAST_SHARE = 0.2
 LAYER_STEP_M = 100
 LAYER_EDGE_M = 600
+SNOW_LINE_STEP_FT = 100  # an estimate, so no exact number
 
 
 # An old file is never shown as a new one. After the first limit the page says
@@ -43,7 +45,7 @@ OLD_AFTER = timedelta(hours=12)
 TOO_OLD_AFTER = timedelta(hours=24)
 TOO_OLD = "forecasts_too_old"
 
-# No number of a report is higher: 400 inches of snow, or 300 trails.
+# No number of a report is higher. For snow in cm it is about 430 inches.
 REPORT_MAX = 1100.0
 
 
@@ -83,24 +85,68 @@ class Results:
                     data = json.loads(self.path.read_text(encoding="utf-8"))
                     if data.get("schema") != SCHEMA:
                         raise NoResults("other_schema")
-                    self._data, self._seen = with_layers(data), seen
+                    self._data, self._seen = page_data(data), seen
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 raise NoResults("no_results") from None
             return self._data
 
 
-def with_layers(data: dict) -> dict:
-    """The file, plus the snow by elevation for the 3D view."""
-    places = {r["id"]: r for r in data["resorts"]}
-    for day in data["days"]:
-        for row in day["resorts"]:
-            row["snow_by_elevation"] = snow_by_elevation(places[row["id"]], row)
-            row["report"] = clean_report(row["report"])
+def page_data(data: Mapping) -> dict:
+    """The file as the page gets it: in US units, with the snow by elevation
+    for the 3D view, and with clean reports. No metric field is left."""
     age(data, datetime.now(UTC))  # a file with no good time is no result
-    data["old_after_hours"] = OLD_AFTER / timedelta(hours=1)
-    data["too_old_after_hours"] = TOO_OLD_AFTER / timedelta(hours=1)
-    data["report_old_after_hours"] = rules.REPORT_MAX_AGE / timedelta(hours=1)
-    return data
+    places = {r["id"]: r for r in data["resorts"]}
+    return {
+        "schema": data["schema"],
+        "run_at": data["run_at"],
+        "old_after_hours": OLD_AFTER / timedelta(hours=1),
+        "too_old_after_hours": TOO_OLD_AFTER / timedelta(hours=1),
+        "report_old_after_hours": rules.REPORT_MAX_AGE / timedelta(hours=1),
+        "floor_in": float(rules.FLOOR_IN),
+        "resorts": [
+            {
+                **{k: r[k] for k in ("id", "name", "state", "lat", "lon", "url")},
+                **{k + "_ft": units.feet(r[k + "_m"]) for k in ("base", "mid", "top")},
+            }
+            for r in data["resorts"]
+        ],
+        "days": [
+            {
+                "date": day["date"],
+                "resorts": [_page_row(places[row["id"]], row) for row in day["resorts"]],
+            }
+            for day in data["days"]
+        ],
+    }
+
+
+def _page_row(resort: Mapping, row: Mapping) -> dict:
+    votes = {c: _in_inches(v) for c, v in row["votes"].items()}
+    middle = rules.median_in(_vote(v) for v in votes.values() if v is not None)
+    return {
+        "id": row["id"],
+        "votes": votes,
+        "votes_arrived": sum(v is not None for v in votes.values()),
+        "median_in": None if middle is None else float(middle),
+        "temp_f": units.fahrenheit(row["temp_c"]),
+        "wind_mph": units.mph(row["wind_kmh"]),
+        "snow_line_ft": units.feet(row["snow_line_m"], SNOW_LINE_STEP_FT),
+        "snow_by_elevation": snow_by_elevation(resort, middle, row["temp_c"]),
+        "station": _in_inches(row["station"]),
+        "report": clean_report(row["report"]),
+    }
+
+
+def _in_inches(value: Mapping | None) -> dict | None:
+    """A vote or a station value. The other fields say where it comes from."""
+    if value is None:
+        return None
+    rest = {k: v for k, v in value.items() if k != "cm"}
+    return {"snow_in": float(units.snow_in(value["cm"])), **rest}
+
+
+def _vote(value: Mapping | None) -> Decimal | None:
+    return None if value is None else Decimal(str(value["snow_in"]))
 
 
 def clean_report(report: Mapping) -> dict:
@@ -112,6 +158,10 @@ def clean_report(report: Mapping) -> dict:
         if isinstance(value, bool) or not isinstance(value, int | float):
             return None
         return value if 0 <= value <= REPORT_MAX else None
+
+    def inches(value) -> float | None:
+        found = units.snow_in(amount(value))
+        return None if found is None else float(found)
 
     def time(value) -> str | None:
         try:
@@ -129,28 +179,30 @@ def clean_report(report: Mapping) -> dict:
         fields = {
             "open_status": status if status in (rules.OPEN, rules.CLOSED) else rules.NOT_KNOWN,
             **{k: time(given.get(k)) for k in ("time", "read_at")},
-            **{k: amount(given.get(k)) for k in (*AMOUNTS, *COUNTS)},
+            **{k.replace("_cm", "_in"): inches(given.get(k)) for k in AMOUNTS},
+            **{k: amount(given.get(k)) for k in COUNTS},
         }
     return {"state": state, "url": report["url"], "fields": fields}
 
 
-def snow_by_elevation(resort: Mapping, row: Mapping) -> list[list[float]] | None:
-    """[height in m, cm of new snow], from the median and the temperature at
-    the middle height. Our estimate: the same water at each height, and the
+def snow_by_elevation(
+    resort: Mapping, middle: Decimal | None, temperature: float | None
+) -> list[list[float]] | None:
+    """[height in feet, inches of new snow], from the median and the temperature
+    in C at the middle height. Our estimate: the same water at each height, and the
     share of snow and the change with height of snow.py."""
-    cm, temperature = row["median_cm"], row["temp_c"]
-    if cm is None or temperature is None:
+    if middle is None or temperature is None:
         return None
     share = snow.snow_share(temperature)
     if share < LEAST_SHARE:
         return None
-    full = cm / share
+    full = float(middle) / share
     low = (resort["base_m"] - LAYER_EDGE_M) // LAYER_STEP_M * LAYER_STEP_M
     high = resort["top_m"] + LAYER_EDGE_M
     out = []
     for height in range(int(low), int(high) + LAYER_STEP_M, LAYER_STEP_M):
         there = temperature + (resort["mid_m"] - height) * snow.LAPSE_C_PER_M
-        out.append([height, round(full * snow.snow_share(there), 1)])
+        out.append([units.feet(height), round(full * snow.snow_share(there), 1)])
     return out
 
 
@@ -233,12 +285,8 @@ def drives(
     ]
 
 
-def _cm(value) -> Decimal | None:
-    return None if value is None else snow.shown(value)
-
-
 def rule_input(row: Mapping, minutes: Sequence[Mapping[str, int | None]], now: datetime):
-    """One resort of the file, as the rule wants it."""
+    """One resort of page_data, as the rule wants it."""
     report = row["report"]
     fields = (report.get("fields") or {}) if report["state"] == "read" else {}
     status = fields.get("open_status")
@@ -251,11 +299,11 @@ def rule_input(row: Mapping, minutes: Sequence[Mapping[str, int | None]], now: d
             old = True
         if old:
             status = rules.NOT_KNOWN
-        amounts = (fields.get(k) for k in ("new_24h_cm", "new_48h_cm", "new_72h_cm"))
+        amounts = (fields.get(k) for k in ("new_24h_in", "new_48h_in", "new_72h_in"))
         doubtful = old or rules.report_contradicts_itself(*amounts)
     return rules.Resort(
         id=row["id"],
-        votes={c: _cm(v and v["cm"]) for c, v in row["votes"].items()},
+        votes={c: _vote(v) for c, v in row["votes"].items()},
         drives={str(i): m[row["id"]] for i, m in enumerate(minutes)},
         open_status=status if status in (rules.OPEN, rules.CLOSED) else rules.NOT_KNOWN,
         report_doubtful=doubtful,
@@ -266,8 +314,8 @@ def _short(call: rules.Call) -> dict:
     return {"pick": call.pick, "reason": call.outcome, "nearest": call.nearest}
 
 
-def _less_snow(resort: rules.Resort, cm: int) -> rules.Resort:
-    votes = {c: None if v is None else max(Decimal(0), v - cm) for c, v in resort.votes.items()}
+def _less_snow(resort: rules.Resort, inches: Decimal) -> rules.Resort:
+    votes = {c: None if v is None else max(Decimal(0), v - inches) for c, v in resort.votes.items()}
     return replace(resort, votes=votes)
 
 
@@ -279,9 +327,10 @@ def flips(inputs: Sequence[rules.Resort], limits: Mapping[str, int], call: rules
         most = max(
             v for r in inputs if r.id == call.pick for v in r.votes.values() if v is not None
         )
-        for cm in range(math.ceil(most) + 1):
-            changed = [_less_snow(r, cm) if r.id == call.pick else r for r in inputs]
-            less.append({"less_cm": cm, **_short(rules.decide(changed, limits))})
+        for step in range(math.ceil(most / FLIP_SNOW_STEP_IN) + 1):
+            inches = step * FLIP_SNOW_STEP_IN
+            changed = [_less_snow(r, inches) if r.id == call.pick else r for r in inputs]
+            less.append({"less_in": float(inches), **_short(rules.decide(changed, limits))})
     own = limits["0"]
     low = max(LIMIT_MIN[0], own - FLIP_LIMIT_SPAN_MIN)
     high = min(LIMIT_MIN[1], own + FLIP_LIMIT_SPAN_MIN)
@@ -310,11 +359,13 @@ def _no_call(day: date) -> dict:
         "confidence_before_steps": None,
         "confidence_steps": [],
         "backers": [],
+        "votes_arrived": 0,
+        "centers": {},
         "runner_up": None,
         "drives": [],
         "ranking": [],
         "flips": {"snow": [], "limit": []},
-        "floor_cm": float(rules.FLOOR_CM),
+        "floor_in": float(rules.FLOOR_IN),
     }
 
 
@@ -355,6 +406,15 @@ def make_call(
         "confidence_before_steps": call.confidence_before_steps,
         "confidence_steps": call.steps,
         "backers": pick.backers if pick else [],
+        "votes_arrived": pick.votes_arrived if pick else 0,
+        # The number that each vote is compared with, at the resorts that remain.
+        "centers": {
+            c: {
+                "best_in": None if best is None else float(best),
+                "below_floor": None if best is None else best < rules.FLOOR_IN,
+            }
+            for c, best in call.best.items()
+        },
         "runner_up": runner_up,
         # Section 4.1.4: minutes for the first start only, which is the person
         # with the phone. For the others the page gets a word.
@@ -373,12 +433,12 @@ def make_call(
                 "kept": row.kept,
                 "backers": row.backers,
                 "votes_arrived": row.votes_arrived,
-                "median_cm": None if row.median_cm is None else float(row.median_cm),
+                "median_in": None if row.median_in is None else float(row.median_in),
             }
             for row in sorted(call.rows, key=lambda r: r.rank)
         ],
         "flips": flips(inputs, limits, call),
-        "floor_cm": float(rules.FLOOR_CM),
+        "floor_in": float(rules.FLOOR_IN),
     }
 
 

@@ -88,7 +88,7 @@ class MemoryStore:
             id=new.id,
             ski_day=ski_day,
             choices=dict(new.choices),
-            medians={r.id: float(r.median_cm) for r in new.call.rows if r.median_cm is not None},
+            medians={r.id: float(r.median_in) for r in new.call.rows if r.median_in is not None},
             raw_votes={(v.center, v.resort_id): v.raw_cm for v in new.votes if v.center in CENTERS},
         )
 

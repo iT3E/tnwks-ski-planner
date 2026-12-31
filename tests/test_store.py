@@ -12,7 +12,7 @@ from decimal import Decimal as D
 
 from fakes import MemoryStore, forecast_fact, station_fact
 
-from ski_planner import facts, rules, skiday, snow
+from ski_planner import facts, rules, skiday, units
 from ski_planner.store import Drive, NewCall, Person, ResortFacts, Vote
 
 UTC = UTC
@@ -91,10 +91,10 @@ class Contract:
         self.assertEqual(self.store.newest_facts("report:", OLD), [f])
 
     def test_a_value_is_not_rounded_on_the_way(self):
-        """4.946 is 4.9 in the rule. As 4.95 in the storage it would be 5.0."""
-        self.read("s1", NOW, [fact(4.946)])
+        """4.9532 cm is 2.0 in for the rule. As 4.95 cm it would be 1.9 in."""
+        self.read("s1", NOW, [fact(4.9532)])
         (found,) = self.store.newest_facts(KEY, OLD)
-        self.assertEqual((found.value, str(snow.shown(found.value))), (4.946, "4.9"))
+        self.assertEqual((found.value, str(units.snow_in(found.value))), (4.9532, "2.0"))
 
     def test_each_basis_of_a_time(self):
         for n, basis in enumerate((facts.STATED, facts.ESTIMATED, facts.RUN_BEFORE)):
@@ -133,7 +133,7 @@ class Contract:
         self.read("s-" + id, at, [f])
         limits = {FIRST: 240, SECOND: 180}
         resorts = [
-            rules.Resort("white-pass", {"ecmwf": D(str(cm))}, {FIRST: 130, SECOND: 65}),
+            rules.Resort("white-pass", {"ecmwf": units.snow_in(cm)}, {FIRST: 130, SECOND: 65}),
             rules.Resort("island", {}, {FIRST: rules.NO_ROUTE, SECOND: None}),
         ]
         call = rules.decide(resorts, limits)
@@ -143,7 +143,7 @@ class Contract:
             window=skiday.window(DAY),
             decided_at=at,
             call=call,
-            votes=(Vote("white-pass", "ecmwf", cm, 1.0, snow.shown(cm), f.id),),
+            votes=(Vote("white-pass", "ecmwf", cm, 1.0, units.snow_in(cm), f.id),),
             resorts={
                 r.id: ResortFacts("not_known", "not_known", "link_only", ("x",)) for r in resorts
             },
@@ -160,7 +160,7 @@ class Contract:
         self.assertEqual(self.rows("calls"), 1)
         old = self.store.call_before(DAY, LATER)
         self.assertEqual((old.id, old.choices), ("c1", {"rule": "white-pass", "nbm": None}))
-        self.assertEqual(old.medians, {"white-pass": 9.0})
+        self.assertEqual(old.medians, {"white-pass": 3.5})
         self.assertEqual(old.raw_votes, {("ecmwf", "white-pass"): 9.0})
 
     def test_the_call_before_a_time_is_the_one_that_was_on_the_page(self):

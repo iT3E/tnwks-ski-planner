@@ -10,6 +10,7 @@ stub of tests/test_web.py.
 import base64
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -131,6 +132,12 @@ class Pages(unittest.TestCase):
         self.assertEqual(self.faults, [])
         self.assertNotIn("[object", page.locator("body").inner_text())
         self.assertEqual(self.outside, [])
+        # US units in each text and label, also in a drawing.
+        words = page.evaluate(
+            """() => [document.body.textContent, ...[...document.querySelectorAll('[aria-label], [alt]')]
+              .map(e => (e.ariaLabel ?? '') + ' ' + (e.getAttribute('alt') ?? ''))].join(' | ')"""
+        )
+        self.assertIsNone(re.search(r"\d\s?(cm|mm|m|km|km/h)\b|°\s?C\b|\bin (cm|km)\b", words))
         wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
         self.assertLessEqual(wide, 0)
         small = page.evaluate(
@@ -213,7 +220,7 @@ class Pages(unittest.TestCase):
         first = json.loads(EXAMPLE.read_text())["days"][0]["date"]
         page = self.open("#/factor/mt-spokane/station", day=first)
         deep = page.locator(".deep")
-        expect(deep).to_contain_text("The resort reports 7.6 cm of new snow in 24 hours")
+        expect(deep).to_contain_text("The resort reports 3.0 in of new snow in 24 hours")
         expect(deep).to_contain_text("The resort is open.")
         self.check(page)
         self.shot(page, "report-factor")
@@ -226,6 +233,7 @@ class Pages(unittest.TestCase):
         expect(deep).to_contain_text("Open status not known.")
         page.evaluate("location.hash = '#/factor/white-pass/station'")
         expect(deep).to_contain_text("Report: link only")
+        expect(deep).to_contain_text(re.compile(r"\d\.\d in at the station"))
         expect(deep).to_contain_text("We do not read the report of this resort")
         self.check(page)
         self.shot(page, "report-link-only")

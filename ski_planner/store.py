@@ -43,7 +43,7 @@ class Vote:
     center: str
     raw_cm: float
     factor: float
-    cm: Decimal
+    snow_in: Decimal  # raw_cm with the factor, as the rule compares it
     fact_id: str
 
 
@@ -80,7 +80,7 @@ class OldCall:
     id: str
     ski_day: date
     choices: Mapping[str, str | None]
-    medians: Mapping[str, float] = field(default_factory=dict)
+    medians: Mapping[str, float] = field(default_factory=dict)  # inches
     raw_votes: Mapping[tuple[str, str], float] = field(default_factory=dict)
 
 

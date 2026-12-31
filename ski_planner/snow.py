@@ -5,7 +5,6 @@ Pure functions: no network, no clock, no database.
 
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
 
 # Section 4.1.2, step 2: all water is snow at 0 C or colder, none at 2 C or
 # warmer, and a straight line between the two.
@@ -22,14 +21,6 @@ CORRECTION_MIN = 0.5
 CORRECTION_MAX = 2.0
 
 HOUR = timedelta(hours=1)
-# The page shows one decimal, so the rule uses one decimal too. A person can
-# then check each step of the rule with the numbers of the page.
-SHOWN_CM = Decimal("0.1")
-
-
-def shown(value_cm: float | Decimal) -> Decimal:
-    """The value with one decimal, and a half goes up."""
-    return Decimal(str(value_cm)).quantize(SHOWN_CM, rounding=ROUND_HALF_UP)
 
 
 def snow_share(temperature_c: float) -> float:

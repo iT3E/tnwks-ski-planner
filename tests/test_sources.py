@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from fakes import ROOT, FakeFetcher, station_fact
 
-from ski_planner import facts, open_meteo, poc, register, reports, rules, skiday, snotel, snow
+from ski_planner import facts, open_meteo, poc, register, reports, rules, skiday, snotel, units
 from ski_planner.fetch import Fetcher, Once, SourceError, _KnownHosts
 
 UTC = UTC
@@ -165,11 +165,12 @@ class OpenMeteo(unittest.TestCase):
             self.read("ecmwf_ifs", 360, run=run, about=meta(run, 144), now=self.NIGHT)
 
     def test_the_snow_is_rounded_once(self):
-        """4.946 is 4.9. By way of 4.95 it would be 5.0."""
-        for water, shown in ((4.946, "4.9"), (4.95, "5.0"), (4.949, "4.9"), (0.15, "0.2")):
+        """4.9532 cm is 2.0 in, and by way of 4.95 cm it would be 1.9 in. 4.951 cm
+        is 1.9 in, and by way of 5.0 cm it would be 2.0 in."""
+        for water, shown in ((4.9532, "2.0"), (4.951, "1.9"), (0.13, "0.1"), (0.12, "0.0")):
             with self.subTest(water):
                 fact = self.read("gfs_global", 384, water=water / 24)[0]
-                self.assertEqual(str(snow.shown(fact.value)), shown)
+                self.assertEqual(str(units.snow_in(fact.value)), shown)
 
     def test_an_old_run_is_a_missing_vote(self):
         self.read("gfs_global", 384, run=NOW - timedelta(hours=24))
@@ -404,10 +405,10 @@ class Reports(unittest.TestCase):
                 "open_status": "open",
                 "time": "2026-12-30T15:30:00Z",
                 "read_at": "2026-12-30T21:37:00Z",
-                "new_24h_cm": 7.6,
+                "new_24h_cm": 7.62,
                 "new_48h_cm": 12.7,
-                "new_72h_cm": 17.8,
-                "base_cm": 111.8,
+                "new_72h_cm": 17.78,
+                "base_cm": 111.76,
                 "top_cm": None,
                 "lifts_open": 3,
                 "trails_open": None,
@@ -424,7 +425,7 @@ class Reports(unittest.TestCase):
         found = self.read("mt-bachelor", self.snow, self.night, now=self.NIGHT)
         fields = self.fields(found, self.NIGHT)
         self.assertEqual((fields["open_status"], fields["lifts_open"]), ("not_known", None))
-        self.assertEqual(fields["new_24h_cm"], 7.6)
+        self.assertEqual(fields["new_24h_cm"], 7.62)
         by_day = self.fields(self.read("mt-bachelor", self.snow, self.night))
         self.assertEqual((by_day["open_status"], by_day["lifts_open"]), ("closed", 0))
 

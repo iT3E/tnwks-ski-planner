@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from fakes import FakeFetcher
 
-from ski_planner import config, open_meteo, poc, register, rules, skiday, snotel
+from ski_planner import config, open_meteo, poc, register, rules, skiday, snotel, units
 from ski_planner.fetch import SourceError
 
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
@@ -132,7 +132,7 @@ class Poc(unittest.TestCase):
                 "wind_kmh": 20.0,
                 "snow_line_m": 700,
                 "station": {
-                    "cm": 15.2,
+                    "cm": 15.24,
                     "url": "https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=692",
                     "time": "2026-12-30T15:00:00Z",
                 },
@@ -167,13 +167,15 @@ class Poc(unittest.TestCase):
         own = ("2026-12-30T18:00:00Z", "stated")
         self.assertEqual(found, [own] * 6 + [("2026-12-30T12:00:00Z", "run_before")])
 
-    def test_a_vote_is_rounded_once(self):
-        data = self.run_poc(snow={"white-pass": 4.946})
-        self.assertEqual(self.resort(data)["votes"]["ecmwf"]["cm"], 4.9)
+    def test_the_file_does_not_round_a_vote(self):
+        """4.951 cm is 1.9 in. As 5.0 cm in the file it would be 2.0 in."""
+        cm = self.resort(self.run_poc(snow={"white-pass": 4.951}))["votes"]["ecmwf"]["cm"]
+        self.assertAlmostEqual(cm, 4.951, 6)
+        self.assertEqual(float(units.snow_in(cm)), 1.9)
 
     def test_the_station_has_the_time_of_its_reading(self):
         station = self.resort(self.run_poc(reading="05:00"))["station"]
-        self.assertEqual((station["cm"], station["time"]), (15.2, "2026-12-30T13:00:00Z"))
+        self.assertEqual((station["cm"], station["time"]), (15.24, "2026-12-30T13:00:00Z"))
 
     def test_a_failed_source_is_null_and_never_the_old_value(self):
         self.run_poc()
@@ -193,7 +195,7 @@ class Poc(unittest.TestCase):
             {"state": "read", "url": REGISTER.resorts[0].link, "fields": {}},
         )
         fields = self.resort(data, "mt-spokane")["report"]["fields"]
-        self.assertEqual((fields["open_status"], fields["new_24h_cm"]), ("open", 7.6))
+        self.assertEqual((fields["open_status"], fields["new_24h_cm"]), ("open", 7.62))
         self.assertEqual(self.resort(data)["votes"]["ecmwf"]["cm"], 9.0)
         self.assertEqual(self.resort(data)["report"]["state"], "link_only")
 
@@ -210,9 +212,9 @@ class Poc(unittest.TestCase):
     def test_the_median_is_the_median_of_the_rule(self):
         """The page and the server must show the same number."""
         data = self.run_poc()
-        votes = {c: v and v["cm"] for c, v in self.resort(data)["votes"].items()}
+        votes = {c: v and units.snow_in(v["cm"]) for c, v in self.resort(data)["votes"].items()}
         call = rules.decide([rules.Resort("x", votes, {"a": 60})], {"a": 240})
-        self.assertEqual(float(call.rows[0].median_cm), self.resort(data)["median_cm"])
+        self.assertEqual(call.rows[0].median_in, units.snow_in(self.resort(data)["median_cm"]))
         self.assertEqual(call.pick, "x")
 
     def test_the_file_is_whole_and_readable_and_leaves_nothing_behind(self):

@@ -1,20 +1,25 @@
 """The rules of the resort call and its score (Design Doc, section 4.1.2).
 
 Pure functions: no network, no clock, no database. Each limit is a constant
-with the section of the design that sets it. The limits stay fixed for the
+with the section of the design that sets it. Snow is in inches: each vote
+comes in with the one decimal of units.snow_in, and the rule never rounds a
+vote again. The limits stay fixed for the
 first 30 days, so a change to one of them needs a new RULES_VERSION and a
 change of the design.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 from statistics import median
 
-from .snow import SNOW_CM_PER_MM, shown
+from . import units
+from .snow import SNOW_CM_PER_MM
 
-RULES_VERSION = "1"
+# Version 2: the limits in inches, and no backing by a center with too little
+# snow at its best resort.
+RULES_VERSION = "2"
 
 # Section 4.1.2: five weather centers vote, and each center has one vote.
 CENTERS = ("ecmwf", "noaa", "canada", "dwd", "ukmo")
@@ -22,10 +27,11 @@ RIVAL = "nbm"  # reads along for the score, and never votes
 
 # Section 4.1.2, step 3 of the call.
 BACKER_SHARE_OF_BEST = Decimal("0.5")
-CLOSE_CM = Decimal(5)
+CLOSE_IN = Decimal("2.0")
 CLOSE_SHARE = Decimal("0.25")
-# Step 4 of the call, and the first case with no pick.
-FLOOR_CM = Decimal(5)
+# Step 4 of the call, and the first case with no pick. A center with less than
+# this at its best resort backs nobody, and its vote still counts.
+FLOOR_IN = Decimal("2.0")
 # Step 5 of the call. The table of confidence uses the same number for high.
 ENOUGH_BACKERS = 4
 # Section 4.1.2, the table of confidence.
@@ -67,14 +73,14 @@ class Resort:
     """What the rule knows about one resort for one day."""
 
     id: str
-    votes: Mapping[str, Decimal | None]
+    votes: Mapping[str, Decimal | None]  # inches, from units.snow_in
     # Minutes for each person, rounded up. None is a drive that nobody knows.
     drives: Mapping[str, int | None]
     open_status: str = NOT_KNOWN
     pass_status_known: bool = False
     report_doubtful: bool = False
     missed_yesterday: bool = False
-    rival_cm: Decimal | None = None
+    rival_in: Decimal | None = None
 
 
 @dataclass
@@ -83,7 +89,7 @@ class Row:
 
     id: str
     removed: str | None = None  # closed, over_limit or drive_not_known
-    median_cm: Decimal | None = None
+    median_in: Decimal | None = None
     votes_arrived: int = 0
     backers: list[str] = field(default_factory=list)
     kept: bool = False
@@ -100,6 +106,8 @@ class Call:
     confidence: str | None = None
     confidence_before_steps: str | None = None
     steps: list[str] = field(default_factory=list)
+    # The best value of each center at the resorts that remain, in inches.
+    best: dict[str, Decimal | None] = field(default_factory=dict)
 
 
 def round_drive(seconds: float) -> int:
@@ -118,9 +126,19 @@ def drive_state(minutes: int, limit: int) -> str:
 
 
 def backs(value: Decimal, best: Decimal) -> bool:
-    """Is this value at least half of the best, and close to it?"""
-    close = max(CLOSE_CM, best * CLOSE_SHARE)
+    """Is this value at least half of the best, and close to it? A best value
+    below the floor backs nobody: all resorts get about nothing there."""
+    if best < FLOOR_IN:
+        return False
+    close = max(CLOSE_IN, best * CLOSE_SHARE)
     return value >= best * BACKER_SHARE_OF_BEST and value >= best - close
+
+
+def median_in(votes: Iterable[Decimal]) -> Decimal | None:
+    """The middle value. With an even number of votes it can have two decimals,
+    so it gets one decimal here: the floor then sees the number of the page."""
+    values = list(votes)
+    return units.tenth(median(values)) if values else None
 
 
 def lower(level: str, steps: int) -> str:
@@ -154,11 +172,11 @@ def report_is_old(report_time: datetime | None, now: datetime) -> bool:
     return report_time is None or now - report_time > REPORT_MAX_AGE
 
 
-def missed(forecast_cm: float, measured_cm: float) -> bool:
+def missed(forecast_in: float | Decimal, measured_in: float | Decimal) -> bool:
     """Was the forecast wrong by more than a factor of two? Two amounts that
-    are both below the floor of 5 cm are the same answer: not much new snow."""
-    small, large = sorted((float(forecast_cm), float(measured_cm)))
-    return large >= float(FLOOR_CM) and large > MISS_FACTOR * small
+    are both below the floor of 2 in are the same answer: not much new snow."""
+    small, large = sorted((float(forecast_in), float(measured_in)))
+    return large >= float(FLOOR_IN) and large > MISS_FACTOR * small
 
 
 def _removed(resort: Resort, limits: Mapping[str, int]) -> str | None:
@@ -175,14 +193,11 @@ def _removed(resort: Resort, limits: Mapping[str, int]) -> str | None:
 def decide(resorts: Sequence[Resort], limits: Mapping[str, int]) -> Call:
     """The call for one day. limits holds the drive limit of each person."""
     by_id = {r.id: r for r in resorts}
-    votes = {
-        r.id: {c: shown(v) for c in CENTERS if (v := r.votes.get(c)) is not None} for r in resorts
-    }
+    votes = {r.id: {c: v for c in CENTERS if (v := r.votes.get(c)) is not None} for r in resorts}
     rows = []
     for r in resorts:
         row = Row(id=r.id, votes_arrived=len(votes[r.id]))
-        if votes[r.id]:
-            row.median_cm = median(votes[r.id].values())
+        row.median_in = median_in(votes[r.id].values())
         # Step 1: remove each resort that is closed or past a limit.
         row.removed = _removed(r, limits)
         known = [r.drives.get(p) for p in limits]
@@ -202,11 +217,11 @@ def decide(resorts: Sequence[Resort], limits: Mapping[str, int]) -> Call:
 
     def by_drive(row: Row):
         drive = NO_ROUTE if row.longest_drive_min is None else row.longest_drive_min
-        return drive, -(row.median_cm or Decimal(0)), row.id
+        return drive, -(row.median_in or Decimal(0)), row.id
 
-    call = Call(outcome=PICK, rows=rows)
+    call = Call(outcome=PICK, rows=rows, best=best)
     # Step 4: the floor.
-    candidates = [r for r in remain if r.median_cm is not None and r.median_cm >= FLOOR_CM]
+    candidates = [r for r in remain if r.median_in is not None and r.median_in >= FLOOR_IN]
     if not limits:
         call.outcome = NO_PEOPLE
     elif not remain:
@@ -221,7 +236,7 @@ def decide(resorts: Sequence[Resort], limits: Mapping[str, int]) -> Call:
             call.nearest = min(near, key=by_drive).id if near else None
         else:
             call.outcome = NO_OPEN_RESORT
-    elif all(row.median_cm is None for row in remain):
+    elif all(row.median_in is None for row in remain):
         call.outcome = NO_FORECAST
     elif not candidates:
         call.outcome = NO_NEW_SNOW
@@ -247,9 +262,13 @@ def decide(resorts: Sequence[Resort], limits: Mapping[str, int]) -> Call:
 
 # --- the daily score --------------------------------------------------------
 
-# Section 4.1.2, the daily score: on a day with no pick, record if a station
-# got the water of 5 cm or more.
-MUCH_WATER_MM = float(FLOOR_CM) / SNOW_CM_PER_MM
+
+def much_water(water_mm: float) -> bool:
+    """Section 4.1.2, the daily score: on a day with no pick, record if a
+    station got the water of 2 in of snow or more. A station counts in steps of
+    0.1 in of water, so this limit is often met exactly."""
+    return units.snow_in(water_mm * SNOW_CM_PER_MM) >= FLOOR_IN
+
 
 SCORED, SCORE_NO_PICK, SCORE_NO_STATION, SCORE_NO_DATA, SCORE_NO_WATER = (
     "scored",
@@ -277,14 +296,12 @@ def rivals(resorts: Sequence[Resort], rows: Sequence[Row]) -> dict[str, str | No
     the highest median, NBM, and each single vote."""
     remain = {row.id: row for row in rows if row.removed is None}
     values: dict[str, dict[str, Decimal]] = {
-        "highest_median": {i: r.median_cm for i, r in remain.items() if r.median_cm is not None},
-        RIVAL: {r.id: r.rival_cm for r in resorts if r.id in remain and r.rival_cm is not None},
+        "highest_median": {i: r.median_in for i, r in remain.items() if r.median_in is not None},
+        RIVAL: {r.id: r.rival_in for r in resorts if r.id in remain and r.rival_in is not None},
     }
     for c in CENTERS:
         values["vote:" + c] = {
-            r.id: shown(r.votes[c])
-            for r in resorts
-            if r.id in remain and r.votes.get(c) is not None
+            r.id: r.votes[c] for r in resorts if r.id in remain and r.votes.get(c) is not None
         }
 
     def best(of: dict[str, Decimal]) -> str | None:
@@ -306,7 +323,7 @@ def score(
     station (section 4.1.2)."""
     known = {s: w for s, w in new_water_mm.items() if w is not None}
     most = max(known.values(), default=None)
-    much = None if most is None else most >= MUCH_WATER_MM
+    much = None if most is None else much_water(most)
     out = []
     for picker, resort in picks.items():
         station = station_of.get(resort) if resort else None
