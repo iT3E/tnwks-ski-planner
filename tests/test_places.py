@@ -263,8 +263,10 @@ class Requests(unittest.TestCase):
         reads = timedelta(days=1) / place_weather.MIN_INTERVAL
         # Each model for each resort, NBM and its days for the score too.
         resorts = 170
-        self.assertLess(a_read + resorts, 600)
-        self.assertLess(a_read * reads + resorts * (timedelta(days=1) / config.MIN_INTERVAL), 7500)
+        # The pause puts the two reads in different minutes.
+        self.assertGreater(place_weather.PAUSE, timedelta(minutes=1))
+        self.assertLess(max(a_read, resorts), 500)
+        self.assertLess(a_read * reads + resorts * (timedelta(days=1) / config.MIN_INTERVAL), 8000)
 
 
 class Weather(unittest.TestCase):
@@ -483,7 +485,8 @@ class Step(unittest.TestCase):
         self.list = self.folder / "list.toml"
         self.list.write_text(listing(), encoding="utf-8")
         self.file = self.folder / place_weather.FILE
-        self.newest = place_weather.Newest()
+        self.waits = []
+        self.newest = place_weather.Newest(self.waits.append)
 
     def update(self, answers=sample.answers, at=NOW, file=True):
         self.fetcher = FakeFetcher(answers)
@@ -500,6 +503,8 @@ class Step(unittest.TestCase):
         self.assertEqual(self.update(), "written")
         self.assertEqual(self.update(at=NOW + timedelta(hours=1)), "kept")
         self.assertEqual(self.fetcher.urls, [])
+        # It waits before a read only, not on each run.
+        self.assertEqual(self.waits, [place_weather.PAUSE.total_seconds()])
         self.assertEqual(self.update(at=NOW + timedelta(hours=3)), "written")
         self.list.write_text(listing({**ONE, "name": "B Place"}), encoding="utf-8")
         self.assertEqual(self.update(at=NOW + timedelta(hours=4)), "written")

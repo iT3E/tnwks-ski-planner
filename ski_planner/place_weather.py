@@ -16,6 +16,7 @@ from datetime import date, datetime, time, timedelta
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
+from time import sleep
 from urllib.parse import urlencode
 
 from . import open_meteo, places, poc, rules, skiday, snotel, snow, units
@@ -38,6 +39,8 @@ MIN_INTERVAL = timedelta(hours=3)
 # that end. The 72 hours of the last days can start 4 dates ago in UTC.
 FORECAST_DAYS = 11
 PAST_DAYS = 4
+# Open-Meteo counts the calls of a minute. The resorts have asked just before.
+PAUSE = timedelta(seconds=61)
 
 # The hours of a day outside (section 4.1.3, rule 7).
 OUT_FROM, OUT_UNTIL = time(7, 0), time(17, 0)
@@ -454,7 +457,8 @@ class Newest:
     """Writes places.json, eight times a day at most, or when the list changed.
     It never raises: the resorts do not wait for the places."""
 
-    def __init__(self):
+    def __init__(self, wait: Callable[[float], object] = sleep):
+        self.wait = wait
         self.read_at: datetime | None = None
         self.listed: tuple[Place, ...] | None = None
 
@@ -469,6 +473,7 @@ class Newest:
             new = self.read_at is None or now - self.read_at >= MIN_INTERVAL
             if not new and listed == self.listed:
                 return "kept"
+            self.wait(PAUSE.total_seconds())
             forecasts = read_forecasts(fetcher, listed, now)
             if not any(forecasts.values()):
                 # The old file stays and tells its age. The next run asks again.

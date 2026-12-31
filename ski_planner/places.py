@@ -20,10 +20,10 @@ from .register import FT, Closure, Station
 LIST_SCHEMA = 1
 MAX_BYTES = 500_000
 # Open-Meteo permits 600 calls a minute and 10,000 a day, and counts each place.
-# A read of 50 places is about 380 calls, in the same minute as the 170 of the
-# resorts. docs/places.md has the sum. A route adds no call, because the weather
+# A read of 60 places is about 460 calls. The 170 of the resorts are in another
+# minute: place_weather.PAUSE. docs/places.md has the sum. A route adds no call, because the weather
 # is for the place.
-MAX_PLACES = 50
+MAX_PLACES = 60
 MAX_ROUTES = 8  # of one place
 MAX_ITEMS = 12  # of one list in a route
 MAX_NAME = 80

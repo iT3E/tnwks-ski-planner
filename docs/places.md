@@ -72,11 +72,11 @@ app reads the file again on each run, so a change needs no restart. When
 
 - **One request for each of seven models**, for all places together: ten values
   for 15 days. Open-Meteo counts each place, and permits 600 calls a minute and
-  10,000 a day for non-commercial use. Fifty places, the most that the list can
-  hold, are about 380 calls. The resorts add 170 in the same minute, so more
-  places need a pause between the two reads. With a read each 6 hours, both are
-  about 2,200 calls a day. With `INTERVAL_MINUTES` at its lowest, they are
-  about 7,100: the places are read each 3 hours at most.
+  10,000 a day for non-commercial use. Sixty places, the most that the list can
+  hold, are about 460 calls. The resorts need 170 more, so the app waits 61
+  seconds before it reads the places. With a read each 6 hours, both are about
+  2,500 calls a day. With `INTERVAL_MINUTES` at its lowest, they are
+  about 7,700: the places are read each 3 hours at most.
 - **A rounded point.** A request carries the point with two decimals, about 1 km,
   and the height to 50 m. It carries no name. The exact point stays in the file.
 - **The votes** are those of the resorts: the same models, the same order in a
