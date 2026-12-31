@@ -17,7 +17,7 @@ import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
 import type { Call, Row } from "@/lib/api";
 import { usePlanner } from "@/lib/planner";
-import { ageOf, ago, known, NO_PICK, WORTH_IN } from "@/lib/words";
+import { ageOf, ago, known, longDay, NO_PICK, WORTH_IN } from "@/lib/words";
 import type { Choice } from "@/scene/scene";
 
 // With no start there is no pick, and the page shows a mountain that has a map.
@@ -54,6 +54,11 @@ export function App() {
   const names = useMemo(
     () => Object.fromEntries((data?.resorts ?? []).map((r) => [r.id, r.name])),
     [data],
+  );
+  // The summary can name a backcountry place too.
+  const spots = useMemo(
+    () => ({ ...Object.fromEntries((places?.places ?? []).map((p) => [p.id, p.name])), ...names }),
+    [places, names],
   );
   const waits = plan.busy && !call;
   const id = waits ? null : shownResort(age === "too_old" ? null : call, rows);
@@ -123,12 +128,24 @@ export function App() {
         ) : !data || !day ? (
           <Loading />
         ) : age === "too_old" ? (
-          <Message
-            icon={<Clock />}
-            head={NO_PICK.forecasts_too_old[0]}
-            text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
-            onRetry={plan.retry}
-          />
+          <>
+            <Message
+              icon={<Clock />}
+              head={NO_PICK.forecasts_too_old[0]}
+              text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
+              onRetry={plan.retry}
+            />
+            {/* The avalanche ratings have their own times, so old weather does not hide them. */}
+            {data.days.map((d) => (
+              <DaySummary
+                key={d.date}
+                summary={d.summary}
+                names={spots}
+                now={now}
+                day={longDay(d.date)}
+              />
+            ))}
+          </>
         ) : (
           <>
             {opened && resort && row && (!plan.starts.length || plan.noAnswer) ? (
@@ -182,7 +199,7 @@ export function App() {
               <DaySummary
                 key={day}
                 summary={data.days.find((d) => d.date === day)?.summary}
-                names={names}
+                names={spots}
                 now={now}
               />
             )}

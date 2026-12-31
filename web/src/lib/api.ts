@@ -83,8 +83,32 @@ export interface Summary {
     places: string[];
     zone: string | null;
     band: string | null;
+    conflict?: boolean;
     credit: Credit | null;
   }[];
+  /** Ratings that may not show, those that may be High first. No field has the rating. */
+  ratings_not_usable?: NotUsable[];
+  /** What to show in place of the sentences and the ratings after good_until. */
+  after_good_until?: { text: string; official_forecasts: string[] } | null;
+}
+export interface NotUsable {
+  places: string[];
+  zone: string | null;
+  band: string | null;
+  may_be_high: boolean;
+  /** The warning to show first, when it may be High. */
+  text: string | null;
+  call: string;
+  reasons: { code: string; text: string }[];
+  official_forecast: string | null;
+  source: {
+    center: string;
+    issued_at: string;
+    valid_from: string;
+    valid_to: string;
+    read_at: string;
+    url: string;
+  } | null;
 }
 export interface Results {
   run_at: string;

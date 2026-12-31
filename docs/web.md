@@ -27,6 +27,17 @@ sentence, or in the list of `ratings_not_shown` under the sentences, also when t
 no sentence. A rating whose credit is not complete is not shown, and the page says how
 many these are.
 
+The ratings of `ratings_not_usable` are on the page too, without a tap. Those that may be
+High are above the sentences, in a frame with a mark, and the others are below them. Each
+has the texts of the server: the warning, "No call today", the reasons, and the link to
+the official forecast. The page never says the rating there. Rows that say the same are
+one row with all of their places. A rating with no place says "Place not known".
+
+At `good_until` the sentences and the ratings go away, also in a page that stays open or
+on a device that slept. The page then shows `after_good_until`, or nothing when it is
+`null`. When the weather is too old to show, the ratings of each day are still there,
+because they have their own times.
+
 ## Where the results come from
 
 With no `DATABASE_URI`, `serve` reads `results.json` in `RESULTS_DIR`. With one, it

@@ -1,7 +1,17 @@
-import { ChevronDown, Split } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Split, TriangleAlert } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import type { Summary } from "@/lib/api";
-import { type Rating, ratingWhere, summaryItems, summaryRatings } from "@/lib/words";
+import {
+  type Held,
+  NO_PLACE,
+  type Rating,
+  ratingWhere,
+  sourceText,
+  summaryAfter,
+  summaryHeld,
+  summaryItems,
+  summaryRatings,
+} from "@/lib/words";
 import { cn } from "@/lib/utils";
 
 type Item = Summary["items"][number];
@@ -20,32 +30,98 @@ function SourceLink({ source, children }: { source: Source; children: React.Reac
   );
 }
 
-/** The sentences of the server about this day, each with its sources. */
+/**
+ * The time, exact at the end of the summary. The clock of the page looks once a minute,
+ * and a timer to the end would stop while the device sleeps, so this looks each second.
+ */
+function useEnd(until: string | null | undefined, now: number): number {
+  const [passed, setPassed] = useState(0);
+  useEffect(() => {
+    const end = Date.parse(until ?? "");
+    if (Number.isNaN(end)) return;
+    const look = () => {
+      if (Date.now() >= end) setPassed(end);
+    };
+    look();
+    const clock = setInterval(look, 1000);
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("pageshow", look);
+    return () => {
+      clearInterval(clock);
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("pageshow", look);
+    };
+  }, [until]);
+  return Math.max(now, passed);
+}
+
+/** The sentences of the server about this day, each with its sources, and the ratings. */
 export function DaySummary(props: {
   summary: Summary | null | undefined;
   names: Record<string, string>;
   now: number;
+  /** The day in words, when the page around does not say it. */
+  day?: string;
 }) {
-  const { summary, names, now } = props;
+  const { summary, names, day } = props;
+  const now = useEnd(summary?.good_until, props.now);
+  const head = useId();
   const items = summaryItems(summary, now);
   const { list: ratings, missing } = summaryRatings(summary, now);
-  if (!summary || !(items.length || ratings.length || missing)) return null;
+  const { high, other } = summaryHeld(summary, now, names);
+  const after = summaryAfter(summary, now);
+  if (!summary) return null;
+  if (!(items.length || ratings.length || missing || high.length || other.length || after))
+    return null;
   const more = summary.more_conflicts;
   return (
-    <section aria-labelledby="summary-head" className="border-t pt-4">
-      <h2 id="summary-head" className="text-sm font-bold">
+    <section aria-labelledby={head} className="border-t pt-4">
+      <h2 id={head} className="text-sm font-bold">
         {summary.label}
+        {day && ", " + day}
       </h2>
-      <ul className="mt-1 divide-y">
-        {items.map((item) => (
-          <Sentence key={item.text} item={item} names={names} />
-        ))}
-      </ul>
-      {more > 0 && (
+      {after && (
+        <div className="mt-2">
+          <p className="text-[15px] leading-snug font-semibold">{after.text}</p>
+          {after.links.map((url) => (
+            <Forecast key={url} url={url}>
+              Official forecast: {url.replace(/^https:\/\/(www\.)?/, "")}
+            </Forecast>
+          ))}
+        </div>
+      )}
+      {high.length > 0 && (
+        <div className="mt-2 grid gap-2">
+          <h3 className="text-[13px] font-bold">Avalanche danger: read this first</h3>
+          <ul className="grid gap-2">
+            {high.map((h) => (
+              <NotShown key={h.key} held={h} />
+            ))}
+          </ul>
+        </div>
+      )}
+      {items.length > 0 && (
+        <ul className="mt-1 divide-y">
+          {items.map((item) => (
+            <Sentence key={item.text} item={item} names={names} />
+          ))}
+        </ul>
+      )}
+      {more > 0 && !after && (
         <p className="mt-1 text-[13px] text-muted-foreground">
           The forecasts or reports differ in {more} more {more === 1 ? "case" : "cases"}. Open a
           resort to compare its numbers.
         </p>
+      )}
+      {other.length > 0 && (
+        <div className="mt-3 grid gap-2">
+          <h3 className="text-[13px] font-bold">Avalanche ratings that we cannot show</h3>
+          <ul className="grid gap-2">
+            {other.map((h) => (
+              <NotShown key={h.key} held={h} />
+            ))}
+          </ul>
+        </div>
       )}
       {(ratings.length > 0 || missing > 0) && (
         <div className="mt-3 grid gap-2">
@@ -53,7 +129,11 @@ export function DaySummary(props: {
           {ratings.length > 0 && (
             <ul className="grid gap-2">
               {ratings.map((r) => (
-                <OtherRating key={[r.zone, r.band, r.credit.line].join()} rating={r} names={names} />
+                <OtherRating
+                  key={[r.zone, r.band, ...r.places, r.credit.line].join()}
+                  rating={r}
+                  names={names}
+                />
               ))}
             </ul>
           )}
@@ -66,6 +146,60 @@ export function DaySummary(props: {
         </div>
       )}
     </section>
+  );
+}
+
+function Forecast({ url, children }: { url: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="flex min-h-11 w-fit items-center font-semibold break-all text-blue underline underline-offset-2"
+    >
+      {children}
+    </a>
+  );
+}
+
+/**
+ * A rating that may not show. The texts are those of the server, and nothing here says
+ * the rating. One that may be High has a mark, a frame and the warning in bold.
+ */
+function NotShown({ held }: { held: Held }) {
+  const source = sourceText(held.source);
+  return (
+    <li
+      className={cn(
+        "rounded-xl px-3.5 pt-3 text-[13px] leading-snug",
+        held.may_be_high ? "border-2 border-foreground" : "bg-muted",
+        !held.official_forecast && "pb-3",
+      )}
+    >
+      {held.text && (
+        <p className="mb-2 flex gap-2 text-[15px] font-bold">
+          <TriangleAlert aria-hidden="true" className="mt-px size-4.5 shrink-0" />
+          {held.text}
+        </p>
+      )}
+      <ul className="text-[15px] font-semibold">
+        {held.where.map((where) => (
+          <li key={where}>{where}</li>
+        ))}
+      </ul>
+      <p className="mt-1 text-[15px]">{held.call}</p>
+      <ul className="mt-1 list-disc pl-4">
+        {held.reasons.map((r) => (
+          <li key={r.code + r.text}>{r.text}</li>
+        ))}
+      </ul>
+      {source && <p className="mt-2">{source}</p>}
+      {held.official_forecast ? (
+        <Forecast url={held.official_forecast}>Read the official forecast</Forecast>
+      ) : (
+        <p className="mt-2">We have no link to the official forecast.</p>
+      )}
+    </li>
   );
 }
 
@@ -88,16 +222,26 @@ function CreditLine({ credit }: { credit: Rating["credit"] }) {
 }
 
 function OtherRating({ rating, names }: { rating: Rating; names: Record<string, string> }) {
-  const places = rating.places.flatMap((id) => names[id] ?? []);
-  const where = ratingWhere(rating, places);
+  const places = rating.places.map((id) => names[id] ?? id);
+  const where = ratingWhere(rating, places) || NO_PLACE;
   return (
     <li className="rounded-xl bg-muted px-3.5 pt-2.5">
+      {rating.conflict && <Differ />}
       <p className="text-[15px] font-semibold">
-        {where && where + ": "}
+        {where + ": "}
         {rating.credit.rating}
       </p>
       <CreditLine credit={rating.credit} />
     </li>
+  );
+}
+
+function Differ() {
+  return (
+    <span className="mb-1 flex items-center gap-1.5 text-[13px] font-bold text-amber-900">
+      <Split aria-hidden="true" className="size-3.5" />
+      Sources differ
+    </span>
   );
 }
 
@@ -108,12 +252,7 @@ function Sentence({ item, names }: { item: Item; names: Record<string, string> }
   const places = [...new Set(item.sources.map((s) => s.place))];
   return (
     <li className="pt-3 pb-1">
-      {item.conflict && (
-        <span className="mb-1 flex items-center gap-1.5 text-[13px] font-bold text-amber-900">
-          <Split aria-hidden="true" className="size-3.5" />
-          Sources differ
-        </span>
-      )}
+      {item.conflict && <Differ />}
       <p className="text-[15px] leading-snug">{item.text}</p>
       {item.credit && (
         <div className="mt-2 rounded-xl bg-muted px-3.5 pt-2.5">

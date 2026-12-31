@@ -1,6 +1,6 @@
 // The words of the page, from the numbers of the server. Nothing here decides a
 // pick: rules.py on the server does.
-import type { Call, Center, Credit, Report, Results, Row, Summary } from "./api.ts";
+import type { Call, Center, Credit, NotUsable, Report, Results, Row, Summary } from "./api.ts";
 
 export const CENTER_NAMES: Record<Center, { short: string; long: string }> = {
   ecmwf: { short: "Europe", long: "European center (ECMWF)" },
@@ -162,12 +162,21 @@ export function most(rows: Row[]): number | null {
   return all.length ? Math.max(...all) : null;
 }
 
+/**
+ * The time of the summary is over. With no time, a sentence or a rating is over at once.
+ * The list of ratings that may not show can have no end: it holds nothing that gets old.
+ */
+function over(summary: Summary, now: number): boolean {
+  if (summary.good_until) return !(now < Date.parse(summary.good_until));
+  return summary.items.length + (summary.ratings_not_shown ?? []).length > 0;
+}
 const fresh = (summary: Summary | null | undefined, now: number): summary is Summary =>
-  !!summary?.good_until && now < Date.parse(summary.good_until);
+  !!summary && !over(summary, now);
+const secure = (url: string | null | undefined): url is string => !!url?.startsWith("https://");
 
 /** A rating is shown only with all of its credit. */
 export function whole(credit: Partial<Credit> | null | undefined): credit is Credit {
-  if (!credit?.url?.startsWith("https://")) return false;
+  if (!secure(credit?.url)) return false;
   const { center, rating, issued_at, valid_from, valid_to, line } = credit;
   return [center, rating, issued_at, valid_from, valid_to, line].every(Boolean);
 }
@@ -184,7 +193,7 @@ export function summaryItems(summary: Summary | null | undefined, now: number): 
   if (!fresh(summary, now)) return [];
   return summary.items
     .filter(credited)
-    .map((item) => ({ ...item, sources: item.sources.filter((s) => s.url.startsWith("https://")) }))
+    .map((item) => ({ ...item, sources: item.sources.filter((s) => secure(s.url)) }))
     .filter((item) => item.sources.length > 0);
 }
 
@@ -204,7 +213,79 @@ export function ratingWhere(rating: Pick<Rating, "zone" | "band">, places: strin
   return [zone, name, ...places].filter(Boolean).join(", ");
 }
 
-export type Rating = { places: string[]; zone: string | null; band: string | null; credit: Credit };
+export const NO_PLACE = "Place not known";
+/** Where a rating that may not show belongs. It says so when nobody can tell the place. */
+export function heldWhere(
+  row: Pick<NotUsable, "places" | "zone" | "band">,
+  names: Record<string, string>,
+): string {
+  const places = row.places.map((id) => names[id] ?? id).join(", ");
+  const band = row.band && (row.band in BANDS ? bandName(row.band).toLowerCase() : row.band);
+  return [places || NO_PLACE, row.zone, band].filter(Boolean).join(", ");
+}
+
+/** "5:00 PM Wednesday, January 13", in the form of the credit lines of the server. */
+function when(iso: string): string {
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", ...options })
+      .format(new Date(iso))
+      .replace(/\s/g, " ");
+  const time = part({ hour: "numeric", minute: "2-digit" });
+  return time + " " + part({ weekday: "long", month: "long", day: "numeric" });
+}
+/** Who published it and when, or null when a part is missing. */
+export function sourceText(source: NotUsable["source"]): string | null {
+  if (!source?.center) return null;
+  const times = [source.issued_at, source.valid_from, source.valid_to, source.read_at];
+  if (times.some((t) => !t || Number.isNaN(Date.parse(t)))) return null;
+  const [issued, from, to, read] = times.map(when);
+  const valid = ". Valid " + from + " to " + to;
+  return "Source: " + source.center + ". Issued " + issued + valid + ". Read " + read + ".";
+}
+
+/** Ratings that say the same of more than one spot. */
+export type Held = Omit<NotUsable, "places" | "zone" | "band"> & { key: string; where: string[] };
+/** The ratings that may not show: first those that may be High, then the others. */
+export function summaryHeld(
+  summary: Summary | null | undefined,
+  now: number,
+  names: Record<string, string>,
+): { high: Held[]; other: Held[] } {
+  const found = new Map<string, Held>();
+  for (const row of (fresh(summary, now) && summary.ratings_not_usable) || []) {
+    const { places: _places, zone: _zone, band: _band, ...same } = row;
+    const key = JSON.stringify(same);
+    const held = found.get(key) ?? {
+      ...same,
+      official_forecast: secure(row.official_forecast) ? row.official_forecast : null,
+      key,
+      where: [],
+    };
+    const where = heldWhere(row, names);
+    if (!held.where.includes(where)) held.where.push(where);
+    found.set(key, held);
+  }
+  const all = [...found.values()];
+  return { high: all.filter((h) => h.may_be_high), other: all.filter((h) => !h.may_be_high) };
+}
+
+/** What stands in place of the sentences and the ratings when their time is over. */
+export function summaryAfter(
+  summary: Summary | null | undefined,
+  now: number,
+): { text: string; links: string[] } | null {
+  const after = summary?.after_good_until;
+  if (!summary || !after || !over(summary, now)) return null;
+  return { text: after.text, links: after.official_forecasts.filter(secure) };
+}
+
+export type Rating = {
+  places: string[];
+  zone: string | null;
+  band: string | null;
+  conflict?: boolean;
+  credit: Credit;
+};
 /**
  * The published ratings that no sentence shows, and how many the page has to leave out
  * because their credit is not complete. The page says that number.

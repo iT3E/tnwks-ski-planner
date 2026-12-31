@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Call, Report, Results, Summary } from "./api.ts";
-import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, ratingWhere, removedText, standing, summaryItems, summaryRatings, unnamedRuns } from "./words.ts";
+import { ageOf, confidenceText, duration, inches, liftsOpen, longDay, most, noneOpen, ratingWhere, removedText, sourceText, standing, summaryAfter, summaryHeld, summaryItems, summaryRatings, unnamedRuns } from "./words.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const report = (fields: Report["fields"]): Report => ({ state: "read", url: "https://example.org/", fields });
@@ -142,4 +142,80 @@ test("the height of a rating is in plain words, and a new value stays as it is",
   assert.equal(where("Zone 1", "Some_new band"), "Zone 1, Some_new band");
   assert.equal(where("Zone 1", null), "Zone 1");
   assert.equal(ratingWhere({ zone: null, band: null }, ["Place"]), "Place");
+});
+
+test("the ratings that may not show come with their reasons, the possible High first", () => {
+  const reason = { code: "a", text: "A reason." };
+  const row = {
+    places: ["p-1"],
+    zone: "Zone 1",
+    band: "below_treeline",
+    may_be_high: true,
+    text: "A warning.",
+    call: "No call today",
+    reasons: [reason],
+    official_forecast: "https://example.org/forecast",
+    source: null,
+  };
+  const after = { text: "Out of date.", official_forecasts: ["https://example.org/forecast", "http://x"] };
+  const made = (change: object) =>
+    ({
+      label: "Automatic summary",
+      good_until: "2027-01-05T15:00:01Z",
+      more_conflicts: 0,
+      items: [],
+      after_good_until: after,
+      ratings_not_usable: [
+        { ...row, may_be_high: false, text: null, official_forecast: "javascript:x" },
+        row,
+        { ...row, band: "new_band" },
+        { ...row, places: [], zone: null, band: null },
+      ],
+      ...change,
+    }) as Summary;
+  const names = { "p-1": "Example Place" };
+  const { high, other } = summaryHeld(made({}), NOW, names);
+  // Those that say the same are one row with all of their spots.
+  assert.deepEqual(high.map((h) => h.where), [
+    ["Example Place, Zone 1, below treeline", "Example Place, Zone 1, new_band", "Place not known"],
+  ]);
+  assert.deepEqual([high[0]?.text, high[0]?.call, high[0]?.reasons], ["A warning.", "No call today", [reason]]);
+  assert.deepEqual(other.map((h) => [h.text, h.official_forecast]), [[null, null]]);
+  // A place with no name keeps its ID, so that it is not lost.
+  assert.match(summaryHeld(made({}), NOW, {}).high[0]?.where[0] ?? "", /^p-1, /);
+
+  // At the end only the text for that time stays, and nothing when there is none.
+  assert.equal(summaryAfter(made({}), NOW), null);
+  assert.deepEqual(summaryHeld(made({}), NOW + 1000, names), { high: [], other: [] });
+  assert.deepEqual(summaryAfter(made({}), NOW + 1000), {
+    text: "Out of date.",
+    links: ["https://example.org/forecast"],
+  });
+  assert.equal(summaryAfter(made({ after_good_until: null }), NOW + 1000), null);
+  // No end: the server gives none when the weather is too old and no time is known.
+  assert.equal(summaryHeld(made({ good_until: null }), NOW, names).high.length, 1);
+  // The part is off, or the server does not know the fields.
+  const off = made({ ratings_not_usable: undefined, after_good_until: undefined });
+  assert.deepEqual(summaryHeld(off, NOW, names), { high: [], other: [] });
+  assert.equal(summaryAfter(off, NOW + 1000), null);
+  assert.equal(summaryAfter(null, NOW), null);
+});
+
+test("the source of a possible High has all of its times, or it is not shown", () => {
+  const source = {
+    center: "Example Avalanche Center",
+    issued_at: "2027-01-05T01:00:00Z",
+    valid_from: "2027-01-05T02:00:00Z",
+    valid_to: "2027-01-06T02:00:00Z",
+    read_at: "2027-01-05T03:30:00Z",
+    url: "https://example.org/forecast",
+  };
+  assert.equal(
+    sourceText(source),
+    "Source: Example Avalanche Center. Issued 5:00 PM Monday, January 4. " +
+      "Valid 6:00 PM Monday, January 4 to 6:00 PM Tuesday, January 5. Read 7:30 PM Monday, January 4.",
+  );
+  assert.equal(sourceText({ ...source, valid_to: "" }), null);
+  assert.equal(sourceText({ ...source, read_at: "x" }), null);
+  assert.equal(sourceText(null), null);
 });
