@@ -35,10 +35,11 @@ new file with the next number.
 | `call_choices` | What each method would pick | `picker` is `rule` or a rival |
 | `call_publications` | A change of the current call | `published_at` |
 | `scores` | A day and a method | `ratio`: water at the station of the pick, divided by the most at any station |
-| `vote_errors` | A day, center and resort | Forecast against the station, for the correction after 30 days |
+| `vote_errors` | A day, center and resort | Forecast against the station, for the correction after 30 days. The correction is off (`CORRECTION_ON` in `snow.py`) until the page has it too, so `factor` is 1 in each vote |
 
 The view `current_calls` has the newest call of each day. `score_summary` has the
-averages of each method. To compare two methods, use `average_on_pick_days`.
+averages of each method, apart for each `rules_version`. To compare two
+methods, use `average_on_pick_days`.
 
 ## A fact
 

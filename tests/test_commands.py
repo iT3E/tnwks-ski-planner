@@ -31,10 +31,12 @@ from ski_planner import (
     rules,
     skiday,
     snotel,
+    snow,
     units,
 )
 from ski_planner.fetch import SourceError
 from ski_planner.store import Person
+from ski_planner.web import api
 
 UTC = UTC
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
@@ -53,7 +55,7 @@ def newest_run(run_file, now):
     return ready.replace(hour=ready.hour // 6 * 6, minute=0, second=0, microsecond=0)
 
 
-def sources(now=NOW, snow=SNOW, fail=(), water=None, page=None):
+def sources(now=NOW, snow=SNOW, fail=(), water=None, page=None, bachelor=None):
     """The outside world: one amount of water a day for each resort."""
 
     def answer(url):
@@ -85,6 +87,8 @@ def sources(now=NOW, snow=SNOW, fail=(), water=None, page=None):
             return water or []
         if page and "mtspokane" in url:
             return page
+        if bachelor and "mtbachelor" in url:
+            return bachelor["lifts" in url]
         return SourceError("http_404")
 
     return FakeFetcher(answer)
@@ -314,7 +318,8 @@ class Flow(unittest.TestCase):
         scores = commands.score(self.store, REGISTER, datetime(2026, 12, 31, 18, 20, tzinfo=UTC))
         self.assertEqual(scores[DAY][0].resort_id, "white-pass")
 
-    def test_the_correction_after_30_days(self):
+    @mock.patch.object(snow, "CORRECTION_ON", True)
+    def test_the_correction_after_30_days_when_it_is_on(self):
         for n in range(30):
             day = DAY - timedelta(days=n + 1)
             for c in rules.CENTERS:
@@ -326,6 +331,155 @@ class Flow(unittest.TestCase):
         self.assertEqual((vote.raw_cm, vote.factor, str(vote.snow_in)), (9.0, 0.5, "1.8"))
         rival = next(v for v in call.votes if (v.resort_id, v.center) == ("white-pass", "nbm"))
         self.assertEqual(rival.factor, 1.0)
+
+
+class BothPaths(unittest.TestCase):
+    """The stored call and the call of the page, from the same answers."""
+
+    DATA = Path(__file__).resolve().parent / "data"
+
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.store = MemoryStore(PEOPLE)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def run_both(self, now, **more):
+        """For each day: the stored call, the answer of the page and its rows."""
+        commands.collect(self.store, REGISTER, sources(now, **more), now)
+        stored = commands.decide(self.store, REGISTER, FakeRouter(), now)
+        poc.run(sources(now, **more), REGISTER, self.folder, now)
+        page = api.page_data(json.loads((self.folder / "results.json").read_text()))
+        starts = [api.Start(p.lat, p.lon, p.limit_minutes) for p in PEOPLE]
+        rows = {d["date"]: {r["id"]: r for r in d["resorts"]} for d in page["days"]}
+        out = []
+        for call in stored:
+            if str(call.ski_day) in rows:
+                answer = api.make_call(
+                    page, call.ski_day, starts, FakeRouter(), REGISTER.closures, now
+                )
+                out.append((call, answer, rows[str(call.ski_day)]))
+        return out
+
+    def test_the_same_pick_after_30_days_of_scores(self):
+        """With the correction in one path only, White Pass would lose half of
+        its snow there, and the pick would be Stevens Pass."""
+        for n in range(40):
+            for c in rules.CENTERS:
+                self.store.errors[DAY - timedelta(days=n + 1), c, "white-pass"] = (10.0, 5.0)
+        found = self.run_both(NOW, snow={"white-pass": 9.0, "stevens-pass": 8.0})
+        self.assertEqual(len(found), 7)
+        for call, answer, _ in found:
+            self.assertEqual((call.call.pick, answer["pick"]), ("white-pass", "white-pass"))
+            self.assertEqual({v.factor for v in call.votes}, {1.0})
+            medians = {r.id: float(r.median_in) for r in call.call.rows}
+            self.assertEqual(medians, {r["id"]: r["median_in"] for r in answer["ranking"]})
+
+    def bachelor(self, stated, lift="closed"):
+        text = (self.DATA / "mt-bachelor-snow.txt").read_text()
+        said = "Published Date: 2026-12-30 07:30:00"
+        self.assertIn(said, text)
+        text = text.replace(said, f"Published Date: {stated}" if stated else "")
+        lifts = (self.DATA / "mt-bachelor-lifts-at-night.txt").read_text()
+        return text, re.sub(r"(Lift (2|3|14) .*?)closed", rf"\1{lift}", lifts)
+
+    def first(self, resort, now, **more):
+        """The next ski day. Snow falls at this resort only, so only its report
+        could take the pick away."""
+        call, answer, rows = self.run_both(now, snow={resort: 20.0}, **more)[0]
+        self.assertEqual((call.call.pick, answer["pick"]), (resort, resort))
+        row = next(r for r in call.call.rows if r.id == resort)
+        self.assertIsNone(row.removed)
+        self.assertEqual(call.call.steps, answer["confidence_steps"])
+        self.assertEqual(
+            call.resorts[resort].open_status, rows[resort]["report"]["fields"]["open_status"]
+        )
+        return call.call.steps, rows[resort]["report"]["fields"]
+
+    def test_zero_lifts_never_take_a_resort_out(self):
+        for name, stated, now in (
+            ("stated 06:00, read 11:30", "2026-12-30 06:00:00", (19, 30)),
+            ("stated the day before", "2026-12-29 15:00:00", (19, 30)),
+            ("a wind hold at noon", "2026-12-30 11:55:00", (20, 0)),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                now = datetime(2026, 12, 30, *now, tzinfo=UTC)
+                steps, said = self.first("mt-bachelor", now, bachelor=self.bachelor(stated))
+                self.assertEqual(steps, [rules.STEP_OPEN, rules.STEP_PASS])
+                self.assertEqual((said["lifts_open"], said["none_open"]), (0, "lifts"))
+                self.assertIsNone(said["none_open_time"])
+
+    def test_zero_trails_never_take_a_resort_out(self):
+        page = (self.DATA / "mt-spokane.html").read_text().replace("<td>48</td>", "<td>0</td>")
+        now = datetime(2026, 12, 30, 19, 30, tzinfo=UTC)
+        steps, said = self.first("mt-spokane", now, page=page)
+        self.assertEqual(steps, [rules.STEP_OPEN, rules.STEP_PASS])
+        self.assertEqual(said["none_open"], "trails")
+        self.assertEqual(said["none_open_time"], "2026-12-30T13:00:00Z")
+
+    def test_a_zero_with_no_time_at_all(self):
+        steps, said = self.first("mt-bachelor", NOW, bachelor=self.bachelor(None))
+        self.assertEqual(steps, [rules.STEP_REPORT, rules.STEP_OPEN, rules.STEP_PASS])
+        self.assertEqual((said["none_open"], said["none_open_time"]), ("lifts", None))
+        self.assertIsNone(said["time"])
+
+    def test_a_count_above_zero_is_open(self):
+        steps, said = self.first(
+            "mt-bachelor", NOW, bachelor=self.bachelor("2026-12-30 07:30:00", "open")
+        )
+        self.assertEqual(steps, [rules.STEP_PASS])
+        self.assertEqual((said["lifts_open"], said["none_open"]), (3, None))
+
+    def test_an_old_report_does_not_count(self):
+        """One second over 24 hours. Before that the same report says open."""
+        limit = datetime(2026, 12, 31, 13, tzinfo=UTC)
+        page = (self.DATA / "mt-spokane.html").read_text()
+        steps, _ = self.first("mt-spokane", limit, page=page)
+        self.assertEqual(steps, [rules.STEP_PASS])
+        for text in (page, page.replace("<td>48</td>", "<td>0</td>")):
+            self.setUp()
+            steps, said = self.first("mt-spokane", limit + timedelta(seconds=1), page=text)
+            self.assertEqual(steps, [rules.STEP_REPORT, rules.STEP_OPEN, rules.STEP_PASS])
+            self.assertEqual((said["trails_open"], said["none_open"]), (None, None))
+
+
+class StoredVote(unittest.TestCase):
+    """The stored path rounds a vote one time, after the factor."""
+
+    # An extra rounding to 0.1 cm, 0.01 cm or 0.01 in changes one of these.
+    CASES = ((4.951, "1.9"), (4.9532, "2.0"), (4.9428, "1.9"))
+
+    def vote(self, cm, days=0):
+        store = MemoryStore(PEOPLE)
+        for n in range(days):
+            for c in rules.CENTERS:
+                store.errors[DAY - timedelta(days=n + 1), c, "white-pass"] = (10.0, 5.0)
+        commands.collect(store, REGISTER, sources(snow={"white-pass": cm}), NOW)
+        call = commands.decide(store, REGISTER, FakeRouter(), NOW)[0]
+        return next(v for v in call.votes if (v.resort_id, v.center) == ("white-pass", "ecmwf"))
+
+    def test_with_no_correction(self):
+        for cm, shown in self.CASES:
+            with self.subTest(cm):
+                self.assertEqual(str(self.vote(cm).snow_in), shown)
+
+    @mock.patch.object(snow, "CORRECTION_ON", True)
+    def test_after_the_factor(self):
+        for cm, shown in self.CASES:
+            with self.subTest(cm):
+                vote = self.vote(2 * cm, days=30)
+                self.assertEqual((vote.factor, str(vote.snow_in)), (0.5, shown))
+
+    def test_a_new_version_of_the_rules_gives_a_new_call(self):
+        store = MemoryStore(PEOPLE)
+        commands.collect(store, REGISTER, sources(), NOW)
+        first, same = (commands.decide(store, REGISTER, FakeRouter(), NOW)[0].id for _ in "ab")
+        self.assertEqual(first, same)
+        with mock.patch.object(rules, "RULES_VERSION", "next"):
+            self.assertNotEqual(commands.decide(store, REGISTER, FakeRouter(), NOW)[0].id, first)
 
 
 class Command(unittest.TestCase):

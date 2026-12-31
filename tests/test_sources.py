@@ -332,7 +332,7 @@ class Reports(unittest.TestCase):
         f = found[facts.REPORT_NEW_24H]
         self.assertEqual((f.value, f.unit), (7.62, "cm"))
         self.assertEqual(f.source_time, datetime(2026, 12, 30, 15, 30, tzinfo=UTC))
-        self.assertEqual(reports.open_status(found), rules.OPEN)
+        self.assertEqual(self.fields(found)["open_status"], rules.OPEN)
 
     def test_the_summer_rows_do_not_count(self):
         summer = re.sub(r"(BIKE PARK \| )closed", r"\1open", self.night)
@@ -359,7 +359,7 @@ class Reports(unittest.TestCase):
             self.assertEqual(found[facts.REPORT_TRAILS_OPEN].value, 48)
             at = found[facts.REPORT_NEW_24H].source_time
             self.assertEqual(at, datetime(2026, 12, 30, 13, tzinfo=UTC))
-            self.assertEqual(reports.open_status(found), rules.OPEN)
+            self.assertEqual(self.fields(found)["open_status"], rules.OPEN)
 
     def test_no_text_of_a_page_gets_into_a_fact(self):
         found = [
@@ -387,13 +387,14 @@ class Reports(unittest.TestCase):
         twice = self.page + "<p>New Snow in Last 24 Hours</p><p>9&quot;</p>"
         self.assertNotIn(facts.REPORT_NEW_24H, self.read("mt-spokane", twice))
 
-    def test_zero_open_lifts_is_closed_only_by_day(self):
-        by_day = self.read("mt-bachelor", self.snow, self.night)
-        self.assertEqual(reports.open_status(by_day), rules.CLOSED)
-        for now in (self.NIGHT, datetime(2026, 12, 30, 17, 59, tzinfo=UTC)):
-            found = self.read("mt-bachelor", self.snow, self.night, now=now)
-            self.assertEqual(reports.open_status(found), rules.NOT_KNOWN)
-        self.assertEqual(reports.open_status({}), rules.NOT_KNOWN)
+    def test_the_count_of_lifts_has_no_time(self):
+        """Only the snow report of Mt. Bachelor states a time."""
+        found = self.read("mt-bachelor", self.snow, self.day)
+        lifts = found[facts.REPORT_LIFTS_OPEN]
+        self.assertEqual((lifts.source_time, lifts.source_time_basis), (None, facts.NOT_GIVEN))
+        at = datetime(2026, 12, 30, 15, 30, tzinfo=UTC)
+        self.assertEqual(found[facts.REPORT_NEW_24H].source_time, at)
+        self.assertEqual(reports.report_time(found), at)
 
     def fields(self, found, now=NOW, day=None):
         return poc.report_fields(found, day or skiday.days_to_call(now)[0], now)
@@ -412,6 +413,8 @@ class Reports(unittest.TestCase):
                 "top_cm": None,
                 "lifts_open": 3,
                 "trails_open": None,
+                "none_open": None,
+                "none_open_time": None,
             },
         )
 
@@ -421,13 +424,27 @@ class Reports(unittest.TestCase):
         later = self.fields(found, day=date(2027, 1, 1))
         self.assertEqual((later["open_status"], later["trails_open"]), ("not_known", 48))
 
-    def test_zero_lifts_at_night_is_not_in_the_file(self):
-        found = self.read("mt-bachelor", self.snow, self.night, now=self.NIGHT)
-        fields = self.fields(found, self.NIGHT)
-        self.assertEqual((fields["open_status"], fields["lifts_open"]), ("not_known", None))
-        self.assertEqual(fields["new_24h_cm"], 7.62)
-        by_day = self.fields(self.read("mt-bachelor", self.snow, self.night))
-        self.assertEqual((by_day["open_status"], by_day["lifts_open"]), ("closed", 0))
+    def test_zero_is_never_closed_and_the_file_says_it(self):
+        noon = datetime(2026, 12, 30, 20, tzinfo=UTC)
+        for now in (noon, NOW, self.NIGHT):
+            with self.subTest(now):
+                fields = self.fields(self.read("mt-bachelor", self.snow, self.night, now=now), now)
+                self.assertEqual((fields["open_status"], fields["lifts_open"]), ("not_known", 0))
+                self.assertEqual((fields["none_open"], fields["none_open_time"]), ("lifts", None))
+                self.assertEqual(fields["new_24h_cm"], 7.62)
+
+    def test_zero_trails_have_the_time_of_the_report(self):
+        page = self.page.replace("<td>48</td>", "<td>0</td>")
+        fields = self.fields(self.read("mt-spokane", page))
+        self.assertEqual((fields["open_status"], fields["trails_open"]), ("not_known", 0))
+        self.assertEqual(fields["none_open"], "trails")
+        self.assertEqual(fields["none_open_time"], "2026-12-30T13:00:00Z")
+        fields = self.fields(self.read("mt-spokane", page.replace("| 5am", "")))
+        self.assertEqual((fields["none_open"], fields["none_open_time"]), ("trails", None))
+        self.assertEqual((fields["time"], fields["trails_open"]), (None, None))
+        late = datetime(2026, 12, 31, 13, 0, 1, tzinfo=UTC)
+        fields = self.fields(self.read("mt-spokane", page, now=late), late)
+        self.assertEqual((fields["none_open"], fields["none_open_time"]), (None, None))
 
     def test_an_old_report_keeps_its_time_and_nothing_else(self):
         at = datetime(2026, 12, 31, 13, tzinfo=UTC)

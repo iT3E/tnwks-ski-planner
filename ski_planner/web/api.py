@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from .. import rules, snow, units
+from .. import reports, rules, snow, units
 from ..poc import AMOUNTS, COUNTS, FILE, SCHEMA
 from ..register import LINK_ONLY, READ, Closure
 from ..router import Router, RouterError
@@ -47,6 +47,7 @@ TOO_OLD = "forecasts_too_old"
 
 # No number of a report is higher. For snow in cm it is about 430 inches.
 REPORT_MAX = 1100.0
+NONE_OPEN = tuple(reports.COUNTS.values())
 
 
 class BadRequest(Exception):
@@ -178,9 +179,10 @@ def clean_report(report: Mapping) -> dict:
         status = given.get("open_status")
         fields = {
             "open_status": status if status in (rules.OPEN, rules.CLOSED) else rules.NOT_KNOWN,
-            **{k: time(given.get(k)) for k in ("time", "read_at")},
+            **{k: time(given.get(k)) for k in ("time", "read_at", "none_open_time")},
             **{k.replace("_cm", "_in"): inches(given.get(k)) for k in AMOUNTS},
             **{k: amount(given.get(k)) for k in COUNTS},
+            "none_open": given.get("none_open") if given.get("none_open") in NONE_OPEN else None,
         }
     return {"state": state, "url": report["url"], "fields": fields}
 

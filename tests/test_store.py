@@ -283,6 +283,23 @@ class InPostgres(Contract, unittest.TestCase):
         row = self.one("SELECT * FROM score_summary WHERE picker = 'nbm'")
         self.assertEqual((row["days_no_pick"], row["days_no_pick_much_water"]), (1, 1))
 
+    def test_the_summary_keeps_the_versions_of_the_rules_apart(self):
+        days = {"1": (DAY, 20.0), "2": (date(2027, 1, 1), 5.0)}
+        for version, (day, water) in days.items():
+            new = replace(self.call("v" + version, NOW), ski_day=day, rules_version=version)
+            self.store.publish(new)
+            old = self.store.call_before(day, LATER)
+            found = rules.score(old.choices, {"white-pass": "s"}, {"s": water, "t": 20.0})
+            self.store.save_scores(old, found, 2, LATER)
+        rows = self.store.db.execute(
+            "SELECT rules_version, days_scored, average_ratio, average_on_pick_days "
+            "FROM score_summary WHERE picker = 'rule' ORDER BY rules_version"
+        ).fetchall()
+        one, quarter = D("1.0000"), D("0.2500")
+        self.assertEqual(
+            [tuple(r.values()) for r in rows], [("1", 1, one, one), ("2", 1, quarter, quarter)]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

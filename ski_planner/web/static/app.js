@@ -216,6 +216,7 @@ function picked() {
       h("div", null, h("dt", null, "New snow by 07:00"), h("dd", null, say.inches(row.median_in))),
       h("div", null, h("dt", null, "Your drive"), h("dd", null, say.duration(own.minutes[resort.id]))),
     ),
+    zeroNote(resort.id),
     h("p", null, h("b", null, say.capital(call.confidence) + " confidence. "), say.confidenceText(call)),
     h("p", { className: "soft" }, "Your drive is " + say.STATE[own.state[resort.id]] + ", without traffic."),
     groupLine(resort.id),
@@ -455,6 +456,7 @@ function whyPage(id) {
     levels(1, id),
     h("h1", null, resort.name),
     h("p", { className: "soft" }, say.longDay(state.day) + (call?.pick === id ? ", the pick" : call ? ", not the pick" : "")),
+    zeroNote(id),
     h("p", { className: "label" }, call?.pick === id ? "Three reasons for it" : "Three facts"),
     h("ul", { className: "rows" }, list.map((x) => link(to(x), x.head, x.text))),
     h("p", { className: "label" }, "One against it"),
@@ -473,6 +475,10 @@ function whyPage(id) {
   );
 }
 
+const zeroNote = (id) => {
+  const text = say.noneOpen(rowOf(id).report, state.data.report_old_after_hours);
+  return text && h("p", { className: "none-open" }, h("b", null, text));
+};
 const newestReport = (id) => say.reportOf(rowOf(id).report, state.data.report_old_after_hours);
 
 // The words on the report: the name of the row, and one line below it.
@@ -558,6 +564,7 @@ const FACTORS = {
             ),
           ),
         ),
+        zeroNote(id),
         h("p", null, h("b", null, status), reason),
         h("p", { className: "soft" }, "The station tells about the past day, and not about the forecast."),
       ];

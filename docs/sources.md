@@ -23,9 +23,12 @@ and follows `Retry-After`. It calls no other host, also after a redirect.
 - **The reports.** We read them four times a day at most, also with a shorter
   `INTERVAL_MINUTES`. We keep numbers and times only, and no text. A report that
   we cannot read is missing, and the others go on.
-- **Open or closed.** One open lift or trail means open. The lifts of Mt.
-  Bachelor all show `closed` at night, so zero means closed only from 10:00 to
-  14:30. At other hours zero means that we do not know.
+- **Open or closed.** A count of open lifts or trails above zero means open. A
+  count of zero never means closed: it can be from before the lifts start, or
+  from a day of strong wind. It means that we do not know, the resort stays in
+  the call, and the page shows the zero. The table of lifts of Mt. Bachelor
+  states no time, so the page says that and does not show the time of the snow
+  report.
 - **The time of a run.** Open-Meteo has a file with the time of the last run of
   each model. On 2026-12-30 the file of GEM Global was from May, although the
   forecast was new. A file that ends before the forecast does not describe it.

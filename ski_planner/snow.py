@@ -16,6 +16,10 @@ SNOW_CM_PER_MM = 1.0
 
 # Section 4.1.2, step 4: after 30 days of scores, correct each vote by its own
 # error at the station, with a factor between 0.5 and 2.
+# It is off for the call and the score. The page does not have it yet, and the
+# stored pick must be the pick that the page shows. The errors are stored, so
+# the factors can be computed later. Set this to True together with the page.
+CORRECTION_ON = False
 CORRECTION_AFTER_DAYS = 30
 CORRECTION_MIN = 0.5
 CORRECTION_MAX = 2.0

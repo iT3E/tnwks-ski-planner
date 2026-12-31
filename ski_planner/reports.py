@@ -9,14 +9,14 @@ import logging
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from . import facts
 from .fetch import Fetcher, SourceError
 from .register import READ, ResortEntry
-from .rules import CLOSED, NOT_KNOWN, OPEN, report_is_old
+from .rules import NOT_KNOWN, OPEN, report_is_old
 from .skiday import MOUNTAIN_TIME, days_to_call
 
 log = logging.getLogger(__name__)
@@ -26,9 +26,6 @@ IN_CM = 2.54
 # Section 4.1.2: a page four times a day at most. One minute less than 6 hours,
 # for a loop that starts a little early.
 MIN_INTERVAL = timedelta(hours=6) - timedelta(minutes=1)
-# Each lift stands still at night, and the page then shows zero open lifts. So
-# zero says "closed" only in these hours, when each lift should run.
-LIFTS_RUN_FROM, LIFTS_RUN_UNTIL = time(10, 0), time(14, 30)
 
 # Ranges in inches, or in lifts and trails. A number outside is a broken page.
 LIMITS = {
@@ -40,13 +37,15 @@ LIMITS = {
     facts.REPORT_LIFTS_OPEN: (0, 60),
     facts.REPORT_TRAILS_OPEN: (0, 300),
 }
-COUNTS = (facts.REPORT_LIFTS_OPEN, facts.REPORT_TRAILS_OPEN)
+COUNTS = {facts.REPORT_LIFTS_OPEN: "lifts", facts.REPORT_TRAILS_OPEN: "trails"}
 
 
 @dataclass(frozen=True)
 class Report:
     values: dict[str, float]  # in the unit of the page
     time: datetime | None
+    # The values that come from a page with no time of its own.
+    no_time: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -87,7 +86,9 @@ def parse_mt_bachelor(snow: str, lifts: str) -> Report:
         winter = [r for r in rows[2:] if len(r) > 2 and "BIKE" not in r[1].upper()]
         if winter:
             values[facts.REPORT_LIFTS_OPEN] = sum(r[2].lower() == "open" for r in winter)
-    return Report(values, _local(datetime.fromisoformat(published.group(1))) if published else None)
+    at = _local(datetime.fromisoformat(published.group(1))) if published else None
+    # The time is the one of the snow report. The table of lifts states none.
+    return Report(values, at, frozenset({facts.REPORT_LIFTS_OPEN}))
 
 
 class _Text(HTMLParser):
@@ -191,6 +192,7 @@ def read(fetcher: Fetcher, resort: ResortEntry, now: datetime) -> list[facts.Fac
         if not low <= value <= high:
             raise SourceError("number_out_of_range")
         count = kind in COUNTS
+        stated = None if kind in report.no_time else at
         out.append(
             facts.Fact(
                 kind=kind,
@@ -199,8 +201,8 @@ def read(fetcher: Fetcher, resort: ResortEntry, now: datetime) -> list[facts.Fac
                 unit="count" if count else "cm",
                 source=resort.name,
                 link=resort.link,
-                source_time=at,
-                source_time_basis=facts.STATED if at else facts.NOT_GIVEN,
+                source_time=stated,
+                source_time_basis=facts.STATED if stated else facts.NOT_GIVEN,
                 read_at=now,
                 resort_id=resort.id,
                 detail={} if count else {"stated_value": value, "stated_unit": "in"},
@@ -211,24 +213,31 @@ def read(fetcher: Fetcher, resort: ResortEntry, now: datetime) -> list[facts.Fac
     return out
 
 
-def open_status(values: dict[str, facts.Fact]) -> str:
-    """Open, closed or not known, from the count of open lifts or trails."""
-    count = values.get(facts.REPORT_LIFTS_OPEN) or values.get(facts.REPORT_TRAILS_OPEN)
-    if count is None:
-        return NOT_KNOWN
-    if count.value > 0:
-        return OPEN
-    local = count.read_at.astimezone(MOUNTAIN_TIME).time()
-    return CLOSED if LIFTS_RUN_FROM <= local <= LIFTS_RUN_UNTIL else NOT_KNOWN
+def report_time(found: Mapping[str, facts.Fact]) -> datetime | None:
+    """The time that the resort states. A count can have none of its own."""
+    return max((f.source_time for f in found.values() if f.source_time), default=None)
+
+
+def none_open(found: Mapping[str, facts.Fact]) -> tuple[str, datetime | None] | None:
+    """What the resort counts as zero, "lifts" or "trails", and the time of
+    that count. The page shows it, and the rule does not use it."""
+    for kind, name in COUNTS.items():
+        if kind in found and found[kind].value == 0:
+            return name, found[kind].source_time
+    return None
 
 
 def status_on(day: date, found: Mapping[str, facts.Fact], now: datetime) -> str:
-    """The open status for the rule. A report tells about today, so it counts
-    for the next ski day only. An old report tells nothing."""
-    first = next(iter(found.values()), None)
-    if first is None or day != days_to_call(now)[0] or report_is_old(first.source_time, now):
+    """The open status for the rule: open, or not known. A report tells about
+    today, so it counts for the next ski day only. An old report tells nothing.
+
+    A count of zero never means closed. It can be from before the lifts start,
+    or from a day of strong wind, and the next day can be open. rules.CLOSED is
+    for a source that says it in words, and no reader gives that today."""
+    if day != days_to_call(now)[0] or report_is_old(report_time(found), now):
         return NOT_KNOWN
-    return open_status(found)
+    counts = [found[k].value for k in COUNTS if k in found]
+    return OPEN if counts and min(counts) > 0 else NOT_KNOWN
 
 
 class Newest:
