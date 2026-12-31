@@ -40,7 +40,7 @@ M_LON = 111_320.0
 # One checksum over the elevation tiles of each resort. After a change of the
 # runs, the command prints the new one.
 TERRAIN_SHA256 = {
-    "crystal-mountain": "",
+    "crystal-mountain": "87d1064acaf37279fe25e880782a50e1ec405a25d60d95e1d45163d51ce02287",
 }
 
 

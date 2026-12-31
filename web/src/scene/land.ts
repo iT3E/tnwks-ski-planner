@@ -51,7 +51,10 @@ export function runPath(m: Mountain, run: Run): Path {
 
 const CABLE = 12; // meters above the ground
 export function liftPath(m: Mountain, lift: Lift): Path {
-  const line = dense(lift.points, 45);
+  let line = dense(lift.points, 45);
+  const [first, last] = [line[0], line[line.length - 1]];
+  // The chairs go up, also when the map has the line from the top.
+  if (heightAt(m, ...first) > heightAt(m, ...last)) line = line.reverse();
   const ground = line.map(([x, y]) => heightAt(m, x, y));
   // A cable hangs over a dip and does not follow it.
   const at = (i: number, r: number, pick: (v: number[]) => number, from: number[]) =>

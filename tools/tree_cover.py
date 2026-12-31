@@ -95,7 +95,7 @@ def canopy(color: np.ndarray, infrared: np.ndarray) -> np.ndarray:
     light = (red + green + blue) / 3
     # A crown, and the shadow that it throws on the next one.
     crown = (green_share > 0.12) & (red < 92) & (light < 100)
-    shadow = (light < 52) & (near < 70)
+    shadow = (light < 66) & (green_share > 0.02)
     raw = (crown | shadow).astype(np.float32) * 255
     # One dark pixel is a bush or a stone. A crown is some meters wide.
     return smooth(raw, 1.6) > 120

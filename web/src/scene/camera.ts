@@ -33,11 +33,19 @@ export class Camera {
   width = 1;
   height = 1;
 
-  constructor(
-    private readonly land: Mountain,
-    /** The height, in meters above the lowest cell, that is 0 in the scene. */
-    readonly middle: number,
-  ) {}
+  private readonly land: Mountain;
+  /** The height, in meters above the lowest cell, that is 0 in the scene. */
+  readonly middle: number;
+
+  constructor(land: Mountain, middle: number) {
+    this.land = land;
+    this.middle = middle;
+  }
+
+  /** Nothing nearer than this is drawn, in kilometers. */
+  get closest(): number {
+    return this.near;
+  }
 
   /** A place in the scene, in kilometers. */
   place(x: number, y: number, h: number): Vec3 {
@@ -69,6 +77,11 @@ export class Camera {
     this.back = view.far + 14;
   }
 
+  /** How the depth of a place grows with its distance. */
+  get deep(): number {
+    return (this.back + this.near) / (this.back - this.near);
+  }
+
   /** The matrix for WebGL, column by column. */
   matrix(): Float32Array {
     const { eye, ahead: f, right: r, up: u, near: n, back: b } = this;
@@ -97,6 +110,22 @@ export class Camera {
     const px = (dot(v, this.right) * K) / z;
     const py = (dot(v, this.up) * this.ky) / z + this.shift;
     return [(px * 0.5 + 0.5) * this.width, (0.5 - py * 0.5) * this.height, z];
+  }
+
+  /** The land under a point of the screen, or null for the sky. */
+  ground(px: number, py: number): [number, number] | null {
+    const a = ((px / this.width) * 2 - 1) / K;
+    const b = (1 - (py / this.height) * 2 - this.shift) / this.ky;
+    const way = this.ahead.map((v, i) => v + this.right[i] * a + this.up[i] * b);
+    const { half_x, half_y } = this.land.about;
+    for (let t = this.near; t < this.back; t += 0.02) {
+      const x = (this.eye[0] + way[0] * t) * 1000;
+      const y = -(this.eye[2] + way[2] * t) * 1000;
+      if (Math.abs(x) > half_x || Math.abs(y) > half_y) continue;
+      const h = ((this.eye[1] + way[1] * t) * 1000) / TALLER + this.middle;
+      if (h <= heightAt(this.land, x, y)) return [x, y];
+    }
+    return null;
   }
 
   /** If no land is between the eye and a place. */
