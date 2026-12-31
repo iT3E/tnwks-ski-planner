@@ -186,7 +186,7 @@ class NextPage(unittest.TestCase):
         page = self.open()
         self.day(page, SNOWY)
         section = page.get_by_role("region", name="All resorts")
-        rows = section.get_by_role("button")
+        rows = section.get_by_role("listitem").get_by_role("button")
         resorts = json.loads(self.file.read_text())["resorts"]
         expect(rows).to_have_count(len(resorts))
         expect(rows.first).to_contain_text("Crystal Mountain")
