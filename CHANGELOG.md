@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.19.0 - 2026-12-31
+
+### Added
+
+* The run I-5 on the map of Crystal Mountain.
+
 ## v0.18.0 - 2026-12-31
 
 ### Changed
