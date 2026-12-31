@@ -148,3 +148,28 @@ def get(address: str, size: int | None = None) -> bytes:
 
 def child(code: str, folder: Path, *words: str) -> str:
     """Run in its own process. On a fault, the end of its output."""
+    done = subprocess.run(
+        [sys.executable, "-c", code, *words],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode:
+        raise SystemExit((done.stdout + done.stderr)[-3000:])
+    return done.stdout
+
+
+def elevation(name: str, work: Path, cell_m: int, buffer_m: int) -> Path:
+    """The elevation file on the grid of a version."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+    from rasterio.warp import Resampling, reproject
+
+    data = FROZEN["data"][name]
+    ((file, size),) = data["files"].items()
+    path = work / Path(file).name
+    path.write_bytes(get(f"{data['base']}/{file}", size))
+    west, north, side = grid(FROZEN["square"], cell_m, buffer_m)
+    out = np.full((side, side), NO_VALUE, "float32")
