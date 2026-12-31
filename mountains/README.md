@@ -22,8 +22,13 @@ Each file has the list `left_out` with the ID, the name and the reason: lines fo
 ski tours and hikes, connections, lifts that are not in use, lines with no
 difficulty, and each line that the map or its name calls backcountry.
 
+`IN_BOUNDS` in `tools/osm_snapshot.py` is a short list of exceptions by OSM ID,
+with the reason: runs that the map marks only with the grooming "backcountry",
+and that public run lists of the resort name. The lines are those of
+OpenStreetMap, and nothing is copied from the run lists.
+
 ## Crystal Mountain
 
 Copied on 2026-12-31. The map has 151 ways of the type downhill, 9 chairlifts, 1
-gondola and 1 moving carpet in the box. The page shows 138 runs, 6 of them open
-bowls. The photos are of August 2023.
+gondola and 1 moving carpet in the box. The page shows 141 runs, 8 of them open
+bowls. Three of the runs are exceptions: Bear Pits, Niagaras and Snorting Elk Bowl. The photos are of August 2023.

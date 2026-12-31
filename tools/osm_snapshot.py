@@ -45,6 +45,15 @@ LIFTS = {
     "rope_tow",
     "drag_lift",
 }
+# Runs that the map marks only with the grooming "backcountry", and that public run
+# lists of the resort name. An entry takes away that one hint and nothing else: a
+# line with any other mark against it, such as access=no, stays out.
+IN_BOUNDS = {
+    # Crystal Mountain
+    "way/147068147": "Bear Pits: steepseeker.com, and double black on zrankings.com",
+    "way/388926561": "Niagaras: steepseeker.com",
+    "way/391399428": "Snorting Elk Bowl: expert on mountainmap.com",
+}
 GONE = ("disused", "abandoned", "proposed", "construction", "razed", "demolished", "removed")
 
 
@@ -73,7 +82,7 @@ def ask(box: str) -> dict:
     raise SystemExit("no server gave the whole answer")
 
 
-def why_not(tags: dict) -> str | None:
+def why_not(tags: dict, key: str = "") -> str | None:
     """Why a line of the map is not on the page, or None."""
     if any(tags.get(k) in ("yes", "true") or f"{k}:piste:type" in tags for k in GONE):
         return "not in use"
@@ -89,7 +98,7 @@ def why_not(tags: dict) -> str | None:
     if (
         tags.get("backcountry") == "yes"
         or tags.get("piste:backcountry") == "yes"
-        or tags.get("piste:grooming") == "backcountry"
+        or (tags.get("piste:grooming") == "backcountry" and key not in IN_BOUNDS)
         or "backcountry" in name.lower()
     ):
         return "backcountry"
@@ -117,7 +126,7 @@ def snapshot(resort: str, box: str, found: dict) -> dict:
         tags = element.get("tags", {})
         name = tags.get("piste:name") or tags.get("name")
         key = f"{element['type']}/{element['id']}"
-        if reason := why_not(tags):
+        if reason := why_not(tags, key):
             out.append({"id": key, "name": name, "reason": reason})
             continue
         for points in pieces(element):
