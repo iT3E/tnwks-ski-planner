@@ -181,15 +181,15 @@ export function MountainView({ name, named, map, choice, onChoose }: Props) {
       {(map.state === "none" || map.state === "failed") && (
         <Ridge className="absolute inset-x-0 bottom-0 h-3/5 w-full text-white/70" />
       )}
-      {(head || text) && (
-        <div
-          aria-live="polite"
-          className="glass absolute bottom-22 left-3 max-w-[calc(100%-5.5rem)] rounded-2xl px-3.5 py-2 text-[13px] leading-snug lg:bottom-19 lg:left-5"
-        >
-          {head && <strong className="block text-sm font-bold">{head}</strong>}
-          {text}
-        </div>
-      )}
+      {/* The box stays in the page, so that a screen reader hears each change. */}
+      <div aria-live="polite">
+        {(head || text) && (
+          <div className="glass absolute bottom-22 left-3 max-w-[calc(100%-5.5rem)] rounded-2xl px-3.5 py-2 text-[13px] leading-snug lg:bottom-19 lg:left-5">
+            {head && <strong className="block text-sm font-bold">{head}</strong>}
+            {text}
+          </div>
+        )}
+      </div>
       {ready && (
         <>
           <ToggleGroup

@@ -51,7 +51,9 @@ export const clock = (iso: string) =>
     weekday: "short",
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date(iso));
+  })
+    .format(new Date(iso))
+    .replace(/[\s,]+/g, " ");
 
 export type Age = "new" | "old" | "too_old";
 export function ageOf(data: Results, now: number): Age {
