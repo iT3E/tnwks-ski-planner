@@ -166,6 +166,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/healthz":
             self._json(200, {"status": "ok"})
             return path
+        if path == "/readyz":
+            try:
+                self.server.results.get()
+                self._json(200, {"status": "ready"})
+            except api.NoResults as e:
+                self._json(503, {"error": str(e)})
+            return path
         if path == "/api/results":
             try:
                 self._json(200, self.server.results.get())

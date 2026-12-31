@@ -63,3 +63,11 @@ source that failed on its last read has no current value.
 minutes. When a person is deleted, the drives go too. Nothing writes a person
 yet: with no person there is a call with the outcome `no_people`, and no score of
 a method. `vote_errors` grows from the first day.
+
+## The results of the page
+
+`page_results` has one row for each run of `poc`: `run_at`, `schema_version` and
+`data`, which is `results.json` as it is. `serve` reads the newest row of its own
+schema version, so a release with a new schema shows nothing half. The newest 28
+rows stay. A database that fails is asked again each 10 minutes until the next
+run, and no source is read again for that.

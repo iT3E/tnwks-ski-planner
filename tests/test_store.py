@@ -235,6 +235,22 @@ class InPostgres(Contract, unittest.TestCase):
     def test_migrate_two_times(self):
         self.assertEqual(self.store.migrate(), [])
 
+    def test_the_page_reads_the_newest_whole_run(self):
+        """The store of the test holds the lock of the collector the whole time."""
+        from ski_planner import postgres
+
+        runs = [f"2026-12-{d:02}T06:00:00Z" for d in range(1, 31)]
+        self.assertIsNone(postgres.newest_page(URL, 1))
+        for at in runs:
+            for _ in range(2):
+                self.store.save_page({"schema": 1, "run_at": at, "days": [0.1, None]})
+        self.store.save_page({"schema": 2, "run_at": "2026-12-31T06:00:00Z"})
+        found = postgres.newest_page(URL, 1)
+        self.assertEqual(found, {"schema": 1, "run_at": runs[-1], "days": [0.1, None]})
+        self.assertEqual(postgres.newest_page(URL, 1, runs[-2]), found)
+        self.assertIsNone(postgres.newest_page(URL, 1, runs[-1]))
+        self.assertEqual(self.rows("page_results"), postgres.PAGES_KEPT)
+
     def test_the_view_shows_the_newest_call(self):
         self.store.publish(self.call("a", NOW))
         self.store.publish(self.call("b", LATER, 8.0))

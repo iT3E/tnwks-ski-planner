@@ -22,6 +22,7 @@ class MemoryStore:
         self.runs, self.reads, self.facts = {}, {}, {}
         self.the_drives, self.calls, self.publications = {}, {}, []
         self.scores, self.errors = {}, {}
+        self.pages = []
 
     def __enter__(self):
         return self
@@ -31,6 +32,9 @@ class MemoryStore:
 
     def migrate(self):
         return []
+
+    def save_page(self, data):
+        self.pages.append(data)
 
     def begin_run(self, slot, started_at):
         self.runs[slot] = {"started_at": started_at, "finished_at": None}
