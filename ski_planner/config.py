@@ -34,6 +34,9 @@ class Config:
     # Empty: no database, and nothing is stored. Not in the text of the object,
     # because the address holds a password.
     database_uri: str = field(default="", repr=False)
+    # Empty: no backcountry places. The list is private to the group, so it is
+    # a file outside the image.
+    places_file: Path | None = None
 
 
 def load(env: Mapping[str, str] = os.environ) -> Config:
@@ -73,4 +76,5 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         assets_dir=Path(env.get("ASSETS_DIR") or "/app/assets"),
         preview_dir=preview,
         database_uri=(env.get("DATABASE_URI") or "").strip(),
+        places_file=Path(env["PLACES_FILE"]) if env.get("PLACES_FILE") else None,
     )

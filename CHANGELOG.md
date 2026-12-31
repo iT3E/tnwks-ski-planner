@@ -3,6 +3,85 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.15.0 - 2026-12-31
+
+### Added
+
+* The rules for backcountry places: published danger, terrain class, cautions and rank, with their tests. They are off, and no page uses them yet
+* The new page shows the weather of the backcountry places, when a list is set.
+
+### Changed
+
+* The land of a 3D map ends in mist, with no cut side.
+
+## v0.14.0 - 2026-12-31
+
+### Added
+
+* Compare the resorts on the new page: new snow against the drive.
+* The new page shows the reasons behind a resort, their numbers and the source of each number.
+
+## v0.13.0 - 2026-12-31
+
+### Added
+
+* A page that runs apart from the collector can read the backcountry places from the database, and an empty PLACES_FILE removes them there
+
+## v0.12.1 - 2026-12-31
+
+### Fixed
+
+* The summary drops a fact that is computed from avalanche data over more than one step, and a fact with an origin that is not known
+* The first source of each sentence of the summary is one that the sentence names, and a missing station value no longer calls the page of the resort a snow station
+
+## v0.12.0 - 2026-12-31
+
+### Added
+
+* A check of the terrain model on one square near Mt. Hood against a public map, with frozen versions and settings. The app does not use it
+
+## v0.11.0 - 2026-12-31
+
+### Added
+
+* The list of backcountry places holds 60 places, places with no avalanche center, routes with no known start, and more facts of a route
+
+## v0.10.0 - 2026-12-31
+
+### Added
+
+* An automatic summary of the day on the new page, each sentence with its sources.
+
+## v0.9.0 - 2026-12-31
+
+### Added
+
+* The new page at /next/ has a list of all resorts: five forecasts and the drive in each row, and a tap opens the resort
+
+## v0.8.0 - 2026-12-31
+
+### Added
+
+* Weather and drives for a private list of backcountry places, off until `PLACES_FILE` is set. It is weather only, with a link to the avalanche center
+
+## v0.7.0 - 2026-12-31
+
+### Added
+
+* An automatic summary of each day as data for the page: up to five sentences with their sources, on what the forecasts agree on, where they differ and what is missing. A local model can select the facts later, and that step is off
+
+## v0.6.0 - 2026-12-31
+
+### Added
+
+* Images named preview-<sha> of the pull requests of this repository, for the preview site
+
+## v0.5.0 - 2026-12-31
+
+### Added
+
+* With a database, the page reads its results from there and keeps the last good ones, so it can run apart from the collector
+
 ## v0.4.0 - 2026-12-31
 
 ### Added

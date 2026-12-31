@@ -63,3 +63,33 @@ source that failed on its last read has no current value.
 minutes. When a person is deleted, the drives go too. Nothing writes a person
 yet: with no person there is a call with the outcome `no_people`, and no score of
 a method. `vote_errors` grows from the first day.
+
+## The results of the page
+
+`page_results` has one row for each run of `poc`: `run_at`, `schema_version` and
+`data`, which is `results.json` as it is. `serve` reads the newest row of its own
+schema version, so a release with a new schema shows nothing half. A database that
+fails is asked again each 10 minutes until the next run, and no source is read
+again for that.
+
+No row is deleted, because the rows are the record of what the page showed. One
+run is about 220 KB, so 180 days of runs each 6 hours are about 160 MB before
+PostgreSQL packs them. The volume has 5 GiB.
+
+## The backcountry places
+
+`page_places` holds `places.json` for a page that runs apart from the collector. The
+list is private, so the table has one row at most and no history:
+
+- Each run with newer places replaces the row. A place that left the list is gone
+  with the next good read.
+- When `PLACES_FILE` is empty, the next run of the collector **deletes** the row. The
+  page drops the places from its memory at its next read, one minute later at most.
+  While the page cannot reach the database, it keeps the last ones.
+- The results of the resorts are stored first. The places wait 61 seconds before
+  their read, and a stop in that time ends the collector with no read.
+- With no forecast, or with a list that the app refuses, the row stays, and its
+  `run_at` tells the age.
+
+A deleted row is gone for each query. The backups and the write-ahead log of
+PostgreSQL still hold it until their own retention ends.

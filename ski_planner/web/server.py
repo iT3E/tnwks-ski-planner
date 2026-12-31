@@ -13,11 +13,13 @@ import signal
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import urlsplit
 
+from .. import place_page
 from ..register import Closure
 from ..router import Router
 from . import api
@@ -43,6 +45,7 @@ TYPES = {
 PACKED = {".html", ".css", ".js", ".mjs", ".json", ".svg", ".txt", ".bin"}
 # The build gives these files a name with a checksum, so they never change.
 LASTING = "/next/assets/"
+QUESTIONS = ("/api/call", "/api/place-drives")
 TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png", re.ASCII)
 
 HEADERS = {
@@ -97,6 +100,11 @@ def load_files(static: Path, assets: Path) -> dict[str, File]:
     return files
 
 
+class Places(Protocol):
+    def get(self) -> dict:
+        """The places, or api.NoResults when no list is set."""
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
@@ -111,11 +119,13 @@ class Server(ThreadingHTTPServer):
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         static: Path = STATIC,
         mark: Callable[[bytes], bytes] | None = None,
+        places: Places | None = None,
     ):
         self.results = results
         self.router = router
         self.closures = closures
         self.now = now
+        self.places = places
         self.files = load_files(static, assets)
         # "/" and "/index.html" are one file, so each file gets the mark one time.
         for file in {id(f): f for f in self.files.values()}.values() if mark else ():
@@ -166,11 +176,25 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/healthz":
             self._json(200, {"status": "ok"})
             return path
+        if path == "/readyz":
+            try:
+                self.server.results.get()
+                self._json(200, {"status": "ready"})
+            except api.NoResults as e:
+                self._json(503, {"error": str(e)})
+            return path
         if path == "/api/results":
             try:
                 self._json(200, self.server.results.get())
             except api.NoResults as e:
                 self._json(503, {"error": str(e)})
+            return path
+        if path == "/api/places":
+            try:
+                self._json(200, self._places())
+            except api.NoResults as e:
+                # The usual state: no list is set, so the page has no entry for it.
+                self._json(200, {"places": None, "reason": str(e)})
             return path
         if file := self.server.files.get(path):
             self._file(file, lasting=path.startswith(("/vendor/", LASTING)))
@@ -186,11 +210,22 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200, "image/png", body, "public, max-age=2592000, immutable")
             return "/tiles"
-        self._json(405 if path == "/api/call" else 404, {"error": "not_found"})
+        self._json(405 if path in QUESTIONS else 404, {"error": "not_found"})
         return "unknown"
 
+    def _places(self) -> dict:
+        if self.server.places is None:
+            raise api.NoResults("no_places")
+        return place_page.with_age(self.server.places.get(), self.server.now())
+
+    def _place_drives(self, day: date, starts: list[api.Start]) -> dict:
+        data = self._places()
+        if data["too_old"]:
+            raise api.NoResults("forecasts_too_old")
+        return place_page.drives(data, day, starts, self.server.router, self.server.closures)
+
     def _post(self, path: str) -> str:
-        if path != "/api/call":
+        if path not in QUESTIONS:
             self.close_connection = True
             self._json(404, {"error": "not_found"})
             return "unknown"
@@ -213,14 +248,17 @@ class Handler(BaseHTTPRequestHandler):
             return path
         try:
             day, starts = api.parse_call(body)
-            answer = api.make_call(
-                self.server.results.get(),
-                day,
-                starts,
-                self.server.router,
-                self.server.closures,
-                self.server.now(),
-            )
+            if path == "/api/place-drives":
+                answer = self._place_drives(day, starts)
+            else:
+                answer = api.make_call(
+                    self.server.results.get(),
+                    day,
+                    starts,
+                    self.server.router,
+                    self.server.closures,
+                    self.server.now(),
+                )
             self._json(200, answer)
         except api.BadRequest as e:
             self._json(400, {"error": str(e)})

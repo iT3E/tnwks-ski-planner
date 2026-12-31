@@ -125,6 +125,18 @@ export function inside(p: number[], x: number, y: number): boolean {
   return odd;
 }
 
+const SHARE = [0, 0.3, 0.68, 1];
+/** The forest of Crystal Mountain in square meters, the one tried on a phone. */
+const MOST_FOREST = 14_300_000;
+
+/** How much wider the trees stand, so that a larger forest has no more of them. */
+export function spread(m: Mountain): number {
+  if (!m.trees || !m.about.trees) return 1;
+  let sum = 0;
+  for (const step of m.trees) sum += SHARE[step];
+  return Math.max(1, Math.sqrt((sum * m.about.trees.cell ** 2) / MOST_FOREST));
+}
+
 /**
  * The trees, as x, y, size and a random number for each. They stand where the
  * photo shows trees, and the exact place inside a cell is drawn. The order is
@@ -134,7 +146,6 @@ export function plant(m: Mountain, corridor: Uint8Array | null, gap: number): Fl
   const cover = m.trees;
   const about = m.about.trees;
   if (!cover || !about) return new Float32Array(0);
-  const share = [0, 0.3, 0.68, 1];
   const spots: number[] = [];
   const { half_x, half_y } = m.about;
   for (let y = -half_y + gap; y < half_y - gap; y += gap) {
@@ -144,10 +155,10 @@ export function plant(m: Mountain, corridor: Uint8Array | null, gap: number): Fl
       const i = Math.round((jx + half_x) / about.cell);
       const j = Math.round((jy + half_y) / about.cell);
       const at = j * about.nx + i;
-      if (hash(jx + 3, jy + 7) >= share[cover[at]]) continue;
+      if (hash(jx + 3, jy + 7) >= SHARE[cover[at]]) continue;
       if (corridor && corridor[at] > 120) continue;
       // A tree at the edge of the forest, or alone, is smaller.
-      const size = (0.74 + 0.5 * hash(jy, jx)) * (0.72 + 0.28 * share[cover[at]]);
+      const size = (0.74 + 0.5 * hash(jy, jx)) * (0.72 + 0.28 * SHARE[cover[at]]);
       spots.push(jx, jy, size, hash(jx, jy + 5));
     }
   }
