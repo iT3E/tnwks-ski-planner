@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.13.0 - 2026-12-31
+
+### Added
+
+* A page that runs apart from the collector can read the backcountry places from the database, and an empty PLACES_FILE removes them there
+
 ## v0.12.1 - 2026-12-31
 
 ### Fixed

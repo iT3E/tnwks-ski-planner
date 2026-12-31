@@ -30,10 +30,18 @@ def load(folder: Path, now: datetime) -> dict:
     """places.json with the limits of its age. api.NoResults when there is none."""
     try:
         data = json.loads((folder / FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise api.NoResults("no_places") from None
+    return with_age(data, now)
+
+
+def with_age(data: Mapping, now: datetime) -> dict:
+    """The same for places that are read already, as from the database."""
+    try:
         if data["schema"] != SCHEMA:
             raise api.NoResults("other_schema")
         old = api.age(data, now)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         raise api.NoResults("no_places") from None
     return {
         **data,
