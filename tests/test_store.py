@@ -218,7 +218,7 @@ class InPostgres(Contract, unittest.TestCase):
             db.execute("CREATE SCHEMA public")
         self.store = PostgresStore(URL)
         self.addCleanup(self.store.close)
-        self.assertEqual(self.store.migrate(), [1, 2])
+        self.assertEqual(self.store.migrate(), [1, 2, 3])
         for p in self.people_of_the_test():
             self.store.db.execute(
                 "INSERT INTO people (id, area_lat, area_lon, limit_minutes) "
@@ -251,6 +251,34 @@ class InPostgres(Contract, unittest.TestCase):
         self.assertIsNone(postgres.newest_page(URL, 1, runs[-1]))
         # Every run stays, and one that is stored two times is one row.
         self.assertEqual(self.rows("page_results"), len(runs) + 1)
+
+    def test_the_places_are_one_row_that_can_go(self):
+        """The store of the test holds the lock of the collector the whole time."""
+        from ski_planner import postgres
+
+        def at(hour, *names):
+            run = f"2026-12-31T{hour:02}:00:00Z"
+            return {"schema": 1, "run_at": run, "places": [{"name": n} for n in names]}
+
+        def text():
+            return str(self.store.db.execute("SELECT * FROM page_places").fetchall())
+
+        self.assertEqual(postgres.stored_places(URL, 1), {})
+        self.store.save_places(at(6, "Old Place", "Other"))
+        self.assertEqual(postgres.stored_places(URL, 1), at(6, "Old Place", "Other"))
+        self.assertIsNone(postgres.stored_places(URL, 1, at(6)["run_at"]))
+        self.store.save_places(at(9, "Other"))
+        self.assertEqual(postgres.stored_places(URL, 1, at(6)["run_at"]), at(9, "Other"))
+        self.assertEqual(self.rows("page_places"), 1)
+        self.assertNotIn("Old Place", text())
+        self.store.save_places(at(6, "Old Place"))  # an older file changes nothing
+        self.assertEqual(postgres.stored_places(URL, 1), at(9, "Other"))
+        self.assertEqual(postgres.stored_places(URL, 2), {})  # never half of a new form
+        self.store.save_page({"schema": 1, "run_at": at(9)["run_at"]})
+        for _ in range(2):
+            self.store.remove_places()
+            self.assertEqual(postgres.stored_places(URL, 1, at(9)["run_at"]), {})
+        self.assertEqual((self.rows("page_places"), self.rows("page_results")), (0, 1))
 
     def test_the_view_shows_the_newest_call(self):
         self.store.publish(self.call("a", NOW))

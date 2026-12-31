@@ -100,6 +100,17 @@ def run_stored(settings: config.Config, names: list[str]) -> int:
     return code
 
 
+def store_places(store, settings: config.Config) -> None:
+    if settings.places_file is None:
+        store.remove_places()
+        return
+    try:
+        text = (settings.results_dir / place_weather.FILE).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return  # No forecast yet. The stored places stay and tell their age.
+    store.save_places(json.loads(text))
+
+
 def store_run(settings, places, fetcher, newest, now: datetime) -> str:
     """The page file is there already, so a database that fails stops nothing."""
     try:
@@ -114,6 +125,26 @@ def store_run(settings, places, fetcher, newest, now: datetime) -> str:
     except Exception as e:
         log_stop(e)
         return "failed"
+
+
+def store_list(settings: config.Config) -> str:
+    try:
+        with open_store(settings) as store:
+            store_places(store, settings)
+        return "stored"
+    except Exception as e:
+        log_stop(e)
+        return "failed"
+
+
+def store_parts(todo: list[Callable[[], str]]) -> str:
+    """Each part in its order. A part that failed stays in the list, with the
+    ones after it, for the next try."""
+    while todo:
+        if todo[0]() == "failed":
+            return "failed"
+        todo.pop(0)
+    return "stored"
 
 
 def store_until(stop: threading.Event, until: datetime, again: Callable[[], str]) -> str:
@@ -135,6 +166,17 @@ def stored_results(uri: str) -> stored.StoredResults:
         return newest_page(uri, poc.SCHEMA, after)
 
     return stored.StoredResults(read)
+
+
+def stored_places(uri: str) -> stored.StoredPlaces:
+    """For the route of the places, with place_page.with_age. No route yet."""
+
+    def read(have: str | None):
+        from . import postgres
+
+        return postgres.stored_places(uri, place_weather.SCHEMA, have)
+
+    return stored.StoredPlaces(read)
 
 
 def make_server(settings: config.Config, address: tuple[str, int]) -> server.Server:
@@ -179,16 +221,18 @@ def run_poc(settings: config.Config) -> int:
         if settings.database_uri:
             fetcher = Once(fetcher)
         result = poc.run(fetcher, places, settings.results_dir, started, newest)
+        todo: list[Callable[[], str]] = []
+        if settings.database_uri:
+            # The resorts first: the places wait a minute before their read.
+            todo.append(lambda at=started, f=fetcher: store_run(settings, places, f, newest, at))
+            store_parts(todo)
         result["places"] = backcountry.update(
             fetcher, settings.places_file, settings.results_dir, started
         )
         if settings.database_uri:
+            todo.append(lambda: store_list(settings))
             until = started + (settings.interval or timedelta())
-            result["database"] = store_until(
-                stop,
-                until,
-                lambda at=started, f=fetcher: store_run(settings, places, f, newest, at),
-            )
+            result["database"] = store_until(stop, until, lambda t=todo: store_parts(t))
         result["requests"] = dict(fetcher.requests)
         now = datetime.now(UTC)
         used = resource.getrusage(resource.RUSAGE_SELF)
