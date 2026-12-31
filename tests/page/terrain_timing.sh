@@ -26,5 +26,5 @@ contained() {
 }
 nproc
 contained 6 /tools/terrain_model/inside.sh install 2>&1 | tail -3
-contained "${1:-13}" -c "python /timing/terrain_timing.py"
+contained "${1:-16}" -c "python /timing/terrain_timing.py"
 echo "exit code $?"
