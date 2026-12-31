@@ -169,8 +169,8 @@ test("the parts of the grid hold each cell one time", () => {
 test("the land fades only outside of the runs and lifts", () => {
   for (const step of [1, 2]) {
     const { inner } = cells(large, step);
-    assert.equal(inner.fade, 360);
-    assert.deepEqual([inner.west, inner.east, inner.south, inner.north], [-1140, 1140, -1640, 1640]);
+    assert.equal(inner.fade, 400);
+    assert.deepEqual([inner.west, inner.east, inner.south, inner.north], [-1100, 1100, -1600, 1600]);
   }
 });
 
