@@ -1,0 +1,3 @@
+kind: Security
+body: "The privacy check reads its list from an environment that only main and release tags can use"
+time: 2026-12-31T09:00:00.000000000Z
