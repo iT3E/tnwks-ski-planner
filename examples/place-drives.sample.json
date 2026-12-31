@@ -1,0 +1,62 @@
+{
+ "sample": "Sample data. No value here is a real forecast or a real drive.",
+ "date": "2027-01-01",
+ "depart_at": "06:00",
+ "ends": {
+  "artist-point": {"from-heather-meadows": {"name": "Mt. Baker Ski Area", "stand_in": null, "road_to_trailhead_closed": false}},
+  "mount-st-helens": {
+   "monitor-ridge": {"name": "Marble Mountain Sno-Park", "stand_in": null, "road_to_trailhead_closed": true},
+   "worm-flows": {"name": "Marble Mountain Sno-Park", "stand_in": null, "road_to_trailhead_closed": false}
+  },
+  "tumalo-mountain": {
+   "from-dutchman-flat": {"name": "Dutchman Flat Sno-Park", "stand_in": null, "road_to_trailhead_closed": false}
+  },
+  "union-peak": {"winter-route": {"name": null, "stand_in": null, "road_to_trailhead_closed": null}}
+ },
+ "drives": [
+  {
+   "minutes": {
+    "artist-point": {"from-heather-meadows": 160},
+    "mount-st-helens": {"monitor-ridge": 115, "worm-flows": 115},
+    "tumalo-mountain": {"from-dutchman-flat": null},
+    "union-peak": {"winter-route": null}
+   },
+   "state": {
+    "artist-point": {"from-heather-meadows": "close_to_the_limit"},
+    "mount-st-helens": {"monitor-ridge": "in_the_limit", "worm-flows": "in_the_limit"},
+    "tumalo-mountain": {"from-dutchman-flat": "no_route"},
+    "union-peak": {"winter-route": "not_known"}
+   }
+  },
+  {
+   "minutes": null,
+   "state": {
+    "artist-point": {"from-heather-meadows": "over_the_limit"},
+    "mount-st-helens": {"monitor-ridge": "close_to_the_limit", "worm-flows": "close_to_the_limit"},
+    "tumalo-mountain": {"from-dutchman-flat": "no_route"},
+    "union-peak": {"winter-route": "not_known"}
+   }
+  }
+ ],
+ "closed_passes": [
+  {
+   "name": "Chinook Pass, SR 410",
+   "url": "https://wsdot.wa.gov/travel/roads-bridges/mountain-pass-closure-and-opening-dates"
+  },
+  {
+   "name": "Cayuse Pass, SR 123",
+   "url": "https://wsdot.wa.gov/travel/roads-bridges/mountain-pass-closure-and-opening-dates"
+  },
+  {
+   "name": "Washington Pass, SR 20",
+   "url": "https://wsdot.wa.gov/about/news/2026/sr-20-north-cascades-highway-closed-season"
+  },
+  {"name": "McKenzie Pass, OR 242", "url": "https://www.oregon.gov/odot/regions/pages/mckenzie-highway.aspx"}
+ ],
+ "pass_status": "not_known",
+ "notice": [
+  "Drives are without traffic. A drive in a storm takes longer.",
+  "The route avoids the passes that close each winter.",
+  "The winter dates of a road are from the list of places. Nobody checked the road today."
+ ]
+}

@@ -1,0 +1,31 @@
+# The packages of run.py, from conda-forge, as the authors of version 3.0 advise.
+# AvaFrame 1.13 comes from PyPI with no dependencies: its own list would replace numpy.
+name: terrain
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12.11
+  - numpy=2.2.6
+  - scipy=1.15.2
+  - gdal=3.10.3
+  - rasterio=1.4.3
+  - numba=0.61.2
+  - geopandas=1.0.1
+  - pandas=2.2.3
+  - shapely=2.1.1
+  - scikit-image=0.25.2
+  - matplotlib-base=3.10.3
+  - pillow=11.2.1
+  - psutil=7.0.0
+  - pyyaml=6.0.2
+  - tqdm=4.67.1
+  - cmcrameri=1.9
+  - contextily=1.6.2
+  - deepdiff=8.5.0
+  - deepmerge=2.0
+  - pyshp=2.3.1
+  - seaborn-base=0.13.2
+  - tabulate=0.9.0
+  - configupdater=3.2
+  - salib=1.5.1
+  - pip=25.1.1

@@ -29,6 +29,43 @@ def migrations() -> list[tuple[int, str]]:
     return sorted(found)
 
 
+def _read_one(uri: str, sql: str, values: tuple) -> dict | None:
+    """One row for the page. It takes no lock, so it never waits for the
+    collector, and it cannot write."""
+    with psycopg.connect(
+        uri,
+        autocommit=True,
+        row_factory=dict_row,
+        connect_timeout=5,
+        options="-c default_transaction_read_only=on -c statement_timeout=10s",
+    ) as db:
+        return db.execute(sql, values).fetchone()
+
+
+def newest_page(uri: str, schema: int, after: str | None = None) -> dict | None:
+    """The newest results of a schema, when they are newer than `after`."""
+    row = _read_one(
+        uri,
+        "SELECT data FROM page_results WHERE schema_version = %s "
+        "AND run_at > coalesce(%s::timestamptz, '-infinity') "
+        "ORDER BY run_at DESC LIMIT 1",
+        (schema, after),
+    )
+    return row and row["data"]
+
+
+def stored_places(uri: str, schema: int, have: str | None = None) -> dict | None:
+    """The places, None when they are the ones of the run `have`, and an empty
+    dict when no places are stored: the list is off."""
+    row = _read_one(
+        uri,
+        "SELECT CASE WHEN run_at IS DISTINCT FROM %s::timestamptz THEN data END AS data "
+        "FROM page_places WHERE schema_version = %s",
+        (have, schema),
+    )
+    return row["data"] if row else {}
+
+
 class PostgresStore:
     def __init__(self, uri: str):
         # The error of psycopg can hold the host and the user, and never the
@@ -74,6 +111,32 @@ class PostgresStore:
                     )
                     done.append(version)
         return done
+
+    # --- the page ---
+
+    def save_page(self, data: Mapping) -> None:
+        """results.json as one row, so a reader sees all of a run or nothing.
+        No row is deleted: it is the record of what the page showed."""
+        self.db.execute(
+            "INSERT INTO page_results (run_at, schema_version, data) VALUES (%s, %s, %s) "
+            "ON CONFLICT (run_at) DO NOTHING",
+            (data["run_at"], data["schema"], Jsonb(data)),
+        )
+
+    def save_places(self, data: Mapping) -> None:
+        """places.json as the only row, so a place that left the list is gone. An
+        older file never takes the place of a newer row."""
+        self.db.execute(
+            "INSERT INTO page_places (run_at, schema_version, data) VALUES (%s, %s, %s) "
+            "ON CONFLICT (only_row) DO UPDATE SET run_at = EXCLUDED.run_at, "
+            "schema_version = EXCLUDED.schema_version, data = EXCLUDED.data, "
+            "stored_at = now() WHERE page_places.run_at < EXCLUDED.run_at",
+            (data["run_at"], data["schema"], Jsonb(data)),
+        )
+
+    def remove_places(self) -> None:
+        """The list is off, and nothing of it stays for the page."""
+        self.db.execute("DELETE FROM page_places")
 
     # --- collect ---
 

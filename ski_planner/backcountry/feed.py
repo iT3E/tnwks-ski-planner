@@ -25,6 +25,7 @@ from ski_planner.backcountry.danger import (
     NO_RATING,
     WORDS,
     Level,
+    MapZone,
     sounds_high,
 )
 from ski_planner.skiday import MOUNTAIN_TIME
@@ -45,6 +46,7 @@ BAD_ITEM = (FeedError, KeyError, TypeError, AttributeError, ValueError, Overflow
 # Longer texts are prose, and "high" in prose is no rating.
 LONGEST_RATING = 40
 NO_RATING_KEYS = ("id", "name", "url", "link", "author")
+DAYS = ("current", "tomorrow")
 
 
 @dataclass(frozen=True)
@@ -128,32 +130,42 @@ def _rating(value: object) -> dict:
     return {"danger": None, "rating": WORDS[HIGH] if sounds_high(value) else None}
 
 
+# This one and _holds_high do not call themselves: an answer can have very many
+# levels of brackets.
 def _dicts(answer: object) -> Iterator[Mapping]:
-    if isinstance(answer, Mapping):
-        yield answer
-    parts = answer.values() if isinstance(answer, Mapping) else answer
-    if isinstance(answer, Mapping | list):
-        for part in parts:
-            yield from _dicts(part)
+    to_do = [answer]
+    while to_do:
+        part = to_do.pop()
+        if isinstance(part, Mapping):
+            yield part
+            to_do.extend(part.values())
+        elif isinstance(part, list):
+            to_do.extend(part)
 
 
 def _is_on_danger(key: object) -> bool:
     return "danger" in str(key).lower()
 
 
+def _is_about_the_row(key: object) -> bool:
+    return key in NO_RATING_KEYS or str(key).endswith("_id")
+
+
 def _holds_high(value: object) -> bool:
-    if isinstance(value, Mapping):
-        # A rating for the day after is not read, also not here.
-        return value.get("valid_day") != "tomorrow" and any(
-            _holds_high(part)
-            for key, part in value.items()
-            if key not in NO_RATING_KEYS and not str(key).endswith("_id")
-        )
-    if isinstance(value, list):
-        return any(_holds_high(part) for part in value)
-    if isinstance(value, str) and len(value) > LONGEST_RATING:
-        return False
-    return sounds_high(value)
+    to_do = [value]
+    while to_do:
+        part = to_do.pop()
+        if isinstance(part, Mapping):
+            # A rating for the day after is not read, also not here.
+            if part.get("valid_day") != "tomorrow":
+                to_do.extend(v for key, v in part.items() if not _is_about_the_row(key))
+        elif isinstance(part, list):
+            to_do.extend(part)
+        elif isinstance(part, str) and len(part) > LONGEST_RATING:
+            continue
+        elif sounds_high(part):
+            return True
+    return False
 
 
 def may_hold_high(answer: object) -> bool:
@@ -192,9 +204,16 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
     mine = [z for z in _list(product.get("forecast_zone")) if _map(z).get("id") == zone.id]
     if len(mine) != 1:
         raise FeedError("other_zone")
-    current = [d for d in _list(product.get("danger")) if _map(d).get("valid_day") == "current"]
+    # A day or a band with a name that we do not know can hold the higher rating.
+    days = [_map(day) for day in _list(product.get("danger"))]
+    if any(day.get("valid_day") not in DAYS for day in days):
+        raise FeedError("day_not_known")
+    current = [day for day in days if day["valid_day"] == "current"]
     if len(current) != 1:
         raise FeedError("no_single_current_rating")
+    for key, value in current[0].items():
+        if value is not None and key not in (*BANDS, "valid_day") and not _is_about_the_row(key):
+            raise FeedError("band_not_known")
     issued, expires = time_of(product.get("published_time")), time_of(product.get("expires_time"))
     if expires <= issued:
         raise FeedError("time_unreadable")
@@ -292,6 +311,7 @@ def _of_item(item: Mapping, ski_day: date) -> list[Level]:
             center_name=item["center_name"],
             rating=rating["rating"],
             link=item["link"],
+            is_guess=on_map is None and rating["danger"] is None,
         )
         # With no number, a level gives no line and no rank, and does not show.
         # Its word still stops the call when it is High or Extreme.
@@ -322,7 +342,20 @@ def _of_possible(item: Mapping) -> Level:
         rating=item["word"],
         link="",
         newest_not_read=True,
+        is_guess=item.get("is_guess") is True,
     )
+
+
+def zones_on_map(copy: Mapping | None) -> list[MapZone]:
+    """The zones that the last map had below High, for Inputs.zones_on_map."""
+    found = []
+    for item in (copy or {}).get("zones_on_map") or ():
+        try:
+            at = time_of(item["read_at"])
+            found.append(MapZone(item["center"], item["zone"], item["danger"], at))
+        except BAD_ITEM:
+            continue
+    return found
 
 
 def levels(copy: Mapping | None, ski_day: date) -> list[Level]:

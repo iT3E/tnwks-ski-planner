@@ -1,6 +1,6 @@
 // The words of the page, from the numbers of the server. Nothing here decides a
 // pick: rules.py on the server does.
-import type { Call, Center, Report, Results, Row } from "./api.ts";
+import type { Call, Center, Credit, Report, Results, Row, Summary } from "./api.ts";
 
 export const CENTER_NAMES: Record<Center, { short: string; long: string }> = {
   ecmwf: { short: "Europe", long: "European center (ECMWF)" },
@@ -59,7 +59,7 @@ export function ago(iso: string, now: number): string {
   const min = Math.max(0, Math.round((now - Date.parse(iso)) / 60000));
   if (min < 60) return min + " min ago";
   const h = Math.round(min / 60);
-  return h < 48 ? h + " hours ago" : Math.round(h / 24) + " days ago";
+  return h < 48 ? h + (h === 1 ? " hour ago" : " hours ago") : Math.round(h / 24) + " days ago";
 }
 export const clock = (iso: string) =>
   new Intl.DateTimeFormat("en-US", {
@@ -70,6 +70,27 @@ export const clock = (iso: string) =>
   })
     .format(new Date(iso))
     .replace(/[\s,]+/g, " ");
+
+const REMOVED: Record<string, string> = {
+  over_limit: "over your limit",
+  closed: "says it is closed",
+  drive_not_known: "drive not known",
+};
+/** Why the rule left a resort out, in a few words, or null. */
+export function removedText(call: Call | null, id: string): string | null {
+  const removed = call?.ranking.find((r) => r.id === id)?.removed;
+  return removed ? (REMOVED[removed] ?? "left out by the rule") : null;
+}
+
+/** What the call says about a resort that a person opened and that is not the pick. */
+export function standing(call: Call | null, id: string, names: Record<string, string>): string {
+  if (!call) return "Add your start to see the drive and the pick.";
+  const removed = removedText(call, id);
+  const instead = call.pick ? "The pick is " + names[call.pick] + "." : "There is no pick for this day.";
+  if (removed) return "Not in the choice: " + removed + ". " + instead;
+  if (call.pick && call.runner_up === id) return instead + " This one is next if the pick is closed.";
+  return instead;
+}
 
 export type Age = "new" | "old" | "too_old";
 export function ageOf(data: Results, now: number): Age {
@@ -139,4 +160,46 @@ export const WORTH_IN = 0.5;
 export function most(rows: Row[]): number | null {
   const all = rows.map((r) => r.median_in).filter(known);
   return all.length ? Math.max(...all) : null;
+}
+
+const fresh = (summary: Summary | null | undefined, now: number): summary is Summary =>
+  !!summary?.good_until && now < Date.parse(summary.good_until);
+
+/** A rating is shown only with all of its credit. */
+export function whole(credit: Partial<Credit> | null | undefined): credit is Credit {
+  if (!credit?.url?.startsWith("https://")) return false;
+  const { center, rating, issued_at, valid_from, valid_to, line } = credit;
+  return [center, rating, issued_at, valid_from, valid_to, line].every(Boolean);
+}
+type Item = Summary["items"][number];
+const danger = (item: Item) => item.credit !== null || item.kind === "published_danger";
+// Our own sentence about a rating also has to say that it is ours.
+const credited = (item: Item) => !danger(item) || (whole(item.credit) && !!item.credit.ours);
+
+/**
+ * The sentences that the page may show now. After good_until a fact is too old. One
+ * without a link to its source stays out.
+ */
+export function summaryItems(summary: Summary | null | undefined, now: number): Item[] {
+  if (!fresh(summary, now)) return [];
+  return summary.items
+    .filter(credited)
+    .map((item) => ({ ...item, sources: item.sources.filter((s) => s.url.startsWith("https://")) }))
+    .filter((item) => item.sources.length > 0);
+}
+
+export type Rating = { places: string[]; zone: string | null; band: string | null; credit: Credit };
+/**
+ * The published ratings that no sentence shows, and how many the page has to leave out
+ * because their credit is not complete. The page says that number.
+ */
+export function summaryRatings(
+  summary: Summary | null | undefined,
+  now: number,
+): { list: Rating[]; missing: number } {
+  if (!fresh(summary, now)) return { list: [], missing: 0 };
+  const all = summary.ratings_not_shown ?? [];
+  const list = all.flatMap((r) => (whole(r.credit) ? [{ ...r, credit: r.credit }] : []));
+  const shown = summaryItems(summary, now).filter(danger).length;
+  return { list, missing: all.length - list.length + summary.items.filter(danger).length - shown };
 }

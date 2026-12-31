@@ -72,6 +72,9 @@ class Level:
     # True for an old level when the newest forecast could not be read. It never
     # counts for a line, and a High still stops the call.
     newest_not_read: bool = False
+    # True when nobody could read a High, and an unreadable answer may hold one.
+    # Only the text on the page depends on it.
+    is_guess: bool = False
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,18 @@ class Touch:
     zone: str
     band: str
     centers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class MapZone:
+    """A zone on the map of its center, with the one level that the map has for
+    it. It is never a level of a place: it only shows that the zone still has
+    this name, and that the map does not have it as High."""
+
+    center: str
+    zone: str
+    danger: int = field(repr=False)
+    read_at: datetime
 
 
 @dataclass(frozen=True)
@@ -264,11 +279,26 @@ def zones_are_read(
     live = set()
     for level in levels:
         try:
-            if not is_apart(level, ski_day, now):
+            # An old one that stayed does not show that the zone was read.
+            if level.newest_not_read is False and not is_apart(level, ski_day, now):
                 live.add(level.zone)
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
             continue
     return all(touch.zone in live for touch in touches)
+
+
+def zones_are_on_map(touches: Sequence[Touch], on_map: Iterable[MapZone], now: datetime) -> bool:
+    """Each touched zone is on a map of each of its centers that was read in the
+    last 6 hours, with a level from Low to Considerable."""
+    found = {
+        (x.center, x.zone)
+        for x in on_map
+        if type(x.danger) is int
+        and NO_RATING < x.danger < HIGH
+        and _is_time(x.read_at)
+        and timedelta(0) <= age(x.read_at, now) <= LEVEL_MAX_AGE
+    }
+    return all((center, touch.zone) in found for touch in touches for center in touch.centers)
 
 
 def concerns(touches: Sequence[Touch], level: Level, *, proven: bool) -> bool:

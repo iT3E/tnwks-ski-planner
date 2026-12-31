@@ -1,0 +1,175 @@
+# The backcountry places
+
+Weather for a list of places, and the drive to each trailhead. This is the weather
+part of section 4.1.3 of the design: **weather only**. The data says nothing
+about avalanche danger, holds no rank, no class and no color, and links to the
+public page of the avalanche center. The app sends no request to a center.
+
+It is off until `PLACES_FILE` is set. The new page shows the places only
+when the server has a `places.json`.
+
+## The list
+
+`PLACES_FILE` is the path of a JSON file outside the image. The app checks it
+before each read and refuses the whole file when one field is wrong or not
+known. The log gets the position and a code, as `place 2: route 1: wrong_source`,
+and never a value.
+[places.example.json](../ski_planner/places.example.json) shows the form with
+well-known public places.
+
+The file is `{"schema": 1, "places": [...]}`, and can have a text `about` that
+nobody reads. It holds 50 places at most, with 8 routes each, in 500 kB.
+
+A **place** is a mountain, with one point for the weather:
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `id` | yes | Small letters, digits and hyphens. Each one is there one time |
+| `name` | yes | 80 characters at most |
+| `lat`, `lon`, `height_ft` | yes | The point whose weather we show, in Washington or Oregon |
+| `center` | yes | `nwac`, `coaa` or `wac`, only when that center covers the place. `none`: no center publishes a forecast there. `not_known`: we could not find out. The names and links are in `ski_planner/places.py` |
+| `station` | no | A SNOTEL station, as `909:WA:SNTL` |
+| `routes` | yes | 1 to 8 routes |
+
+A **route**. Each list in it holds 12 items at most:
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `id`, `name` | yes | As for a place. The `id` is there one time in its place |
+| `trailhead` | yes | `name`, `lat` and `lon` of the end of the drive, or `null` when nobody knows the point. A point that is only near the parking has the text `stand_in`, which says what it is |
+| `source_confidence` | yes | `low`, `medium` or `high`: how well the sources support the route. It says nothing about danger |
+| `sources` | yes | One or more: `title`, `url` (https) and `read_on`, as `2026-12-31`. Can have `published` (`2024`, `2024-08` or a full date), and `opened`: `false` when we saw only the text of a search result |
+| `winter_access` | no | See below |
+| `elevation_bands` | no | `band` (`below_treeline`, `near_treeline` or `above_treeline`, each one time). `low_ft` and `high_ft` can be left out |
+| `aspects` | no | `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW` |
+| `hazards` | no | Texts of 400 characters at most, one line each |
+| `distance`, `gain`, `high_point`, `season`, `steepest`, `turn_around` | no | One text each, with its unit. `turn_around` is an easier way or where to turn around |
+| `sources_disagree` | no | Texts: where the sources differ |
+
+The **winter access** of a route. Each field can be left out:
+
+| Field | Meaning |
+| --- | --- |
+| `plowed` | `true` or `false`. Left out: nobody knows |
+| `text` | One line of 400 characters at most |
+| `closures` | When the road to the trailhead is closed: `name`, `from` and `until` as `11-01`, both closed days and over New Year, and `url` (https) |
+| `parking` | `name`, `lat` and `lon` of the place where a car stops on such a day |
+
+On a closed day the drive ends at `parking`. With no `parking` there is no
+drive on that day. A road with `"plowed": false` and no `closures` gives no
+drive either, on any day: nobody knows when it opens, so the state is
+`not_known`. `text` is for the reader only. Closed mountain passes on the way are in `closures.toml` and not here.
+
+A text of a route that sounds safe is refused (`word_sounds_safe`), as
+rule 6 of the design asks: "safe", "stable", "low risk", "no danger" and the
+like. Write what the hazard is.
+
+The real list is private. Keep it out of this repository, of the image and of
+pull requests. An encrypted Secret that is mounted as a file is a good home. The
+app reads the file again on each run, so a change needs no restart. When
+`PLACES_FILE` is empty again, the next run deletes `places.json`, and the places in
+the database too ([stored-results.md](stored-results.md)).
+
+## The read
+
+- **One request for each of seven models**, for all places together: ten values
+  for 15 days. Open-Meteo counts each place, and permits 600 calls a minute and
+  10,000 a day for non-commercial use. Sixty places, the most that the list can
+  hold, are about 460 calls. The resorts need 170 more, so the app waits 61
+  seconds before it reads the places. With a read each 6 hours, both are about
+  2,500 calls a day. With `INTERVAL_MINUTES` at its lowest, they are
+  about 7,700: the places are read each 3 hours at most.
+- **A rounded point.** A request carries the point with two decimals, about 1 km,
+  and the height to 50 m. It carries no name. The exact point stays in the file.
+- **The votes** are those of the resorts: the same models, the same order in a
+  center, the same limits on the age and the length of a run, the same snow from
+  water and temperature, and the same rounding.
+- **The wind at the height of the place** is on a line between the pressure
+  levels of 850, 700 and 500 hPa. This is the wind in free air, and a ridge can
+  have more. Below about 5,000 feet it is the wind of the lowest level.
+- **Missing values.** On 2026-12-31 ECMWF gave no wind at a height, and only the
+  models of NOAA and DWD gave a freezing level. So each value says how many
+  centers it is from.
+- **No forecast at all** leaves the old file, and its `run_at` tells the age.
+
+## places.json
+
+The command `poc` writes it beside `results.json`, in US units.
+[places.sample.json](../examples/places.sample.json) is a sample with made-up
+weather. It has the field `sample`, and a real file never has it.
+
+A **spread** is `{"median", "low", "high", "centers"}`: the middle of the
+centers, the lowest and the highest center, and how many gave a value. It is
+`null` when no center did.
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | Always `weather_only` |
+| `call`, `notice` | Texts that the page shows with the places, as they are |
+| `run_at` | Time of the read, UTC |
+| `source` | Credit for the forecasts. The page shows it |
+| `places[]` | In the order of their names. The page keeps this order |
+
+A place has the fields of the list. Its `routes[]` have all fields of a route: a
+list that the file leaves out is empty, and another value is `null`. A place also
+has:
+
+| Field | Meaning |
+| --- | --- |
+| `forecast_height_ft` | The height that the temperature is for |
+| `avalanche_center` | `name` and `url`, or `null`. The page shows the link on each place that has one |
+| `avalanche_forecast` | `published`, `none` or `not_known` |
+| `avalanche_text` | The sentence for that. The page shows it on each place, as it is |
+| `station` | `name` and `url`, or `null` |
+| `model_urls` | For each model that answered, its public page for the rounded point |
+| `days[]` | The next 7 ski days, the same as for the resorts |
+| `days[].before` | A window: the 24 hours to 07:00 of the date, the new snow of the morning. `votes` has `snow_in`, `model`, `source_time` and `source_time_basis` of each center, or `null` |
+| `days[].outside` | A window: 07:00 to 17:00 of the date |
+| `recent.days[]` | A window for each of the last 3 days, the oldest one first. `station_snow_in` is measured, from the water at the station. All else is from the models |
+| `recent.all` | One window over these 72 hours |
+| `recent.temp_change_f` | A spread: the mean temperature of the last of these days minus the first |
+| `hourly` | The next 72 hours, or `null`. Each list has one value for each hour, at its end, the middle of the centers. `snow_sum_in` is the snow since `from` |
+
+A window has `from`, `to` and these spreads:
+
+| Field | Meaning |
+| --- | --- |
+| `snow_in` | New snow |
+| `temp_low_f`, `temp_high_f` | The coldest and the warmest hour |
+| `wind_mph` | The strongest hour, 10 m above the ground of the model |
+| `wind_at_height_mph` | The strongest hour at the height of the place |
+| `freezing_level_low_ft`, `freezing_level_high_ft` | The lowest and the highest hour, to 100 feet |
+
+## For the server and the page
+
+`ski_planner/place_page.py` has three functions:
+
+- `load(folder, now)` gives `places.json` with `old_after_hours`,
+  `too_old_after_hours` and `too_old`. When `too_old` is true, show no weather.
+- `with_age(data, now)` gives the same for places from the database. A page that
+  runs apart from the collector gets them from `stored_places(uri)` in
+  `__main__.py`: its `keep_fresh` asks each minute, and its `get` raises
+  `NoResults` when the list is off.
+- `drives(data, day, starts, router, closures)` gives the drives to the
+  trailheads, from our router, without the passes that close in winter.
+  `ends`, `minutes` and `state` are by place and then by route. `ends` has the
+  `name` where the car stops on that day, its `stand_in`, and
+  `road_to_trailhead_closed`. With no known start or road, all three are `null`.
+  [place-drives.sample.json](../examples/place-drives.sample.json) is a sample.
+  The first start is the person who asks. Only that one gets `minutes`. A
+  `state` is `in_the_limit`, `close_to_the_limit`, `over_the_limit`,
+  `no_route`, `road_closed` or `not_known`. `pass_status` is `not_known` until a source gives it.
+
+Rules for the page:
+
+- Show `call` and `notice` with the list, and the link of the center on each place.
+- Show each `null` of a route as "not known", and never leave the line out. An
+  empty list of hazards is "not known" too, and never "none".
+- Show `stand_in` beside the drive: the minutes are to that point.
+- A source with `"opened": false` gets the words "seen in a search result only".
+- Show the hazards and the winter access of a route with its sources, their dates
+  and `source_confidence`. Write "Sources: high confidence", and never only "High",
+  which is also a word of the danger scale.
+- Sort by nothing, and mark no place as a choice.
+- Use no color that can read as a judgment: no green, yellow or red for snow,
+  wind, temperature or a drive.

@@ -28,6 +28,8 @@ export interface About {
   runs: Run[];
   lifts: Lift[];
   map_date: string;
+  /** Lines that the map calls backcountry. The page does not show them. */
+  left_out?: number;
 }
 
 export interface Mountain {

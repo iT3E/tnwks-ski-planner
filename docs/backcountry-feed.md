@@ -39,9 +39,11 @@ The page and its visitors never cause a request. The reader names itself
 
 | Case | Result |
 | --- | --- |
-| No answer | The old reading stays with its old read time. After 6 hours the rules drop it. When the map is higher than this old reading, its place has no level |
+| No answer | The old reading stays with its old read time. After 6 hours the rules drop it. When the map is higher than this old reading, the old reading goes away at once, so it can not come back before the next update |
 | An answer that gives no level, or one we cannot read. Cut JSON is one of these | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call today", and the page says that the newest forecast could not be read. It ends at its end time, or 72 hours after its issue time when that is earlier, because an end time can be wrong |
 | A level of the map that is not a whole number | No level |
+| A day or an elevation band with a name that we do not know | The answer counts as one that we cannot read, because the higher rating can stand there. To check with the first real answer |
+| Very many levels of brackets | The same as cut JSON when the JSON reader gives up. Else the answer is searched for a High like each other one |
 | A forecast issued between 07:00 and 17:00 | No level: it does not cover all of the day itself, and it says nothing on the day after. A High in it still gives "No call today" |
 | A band with no rating | No level for a place that touches it |
 | The map of the center is higher than each band | No level, because one of the two is not up to date. A High on the map still gives "No call today" |
@@ -65,7 +67,15 @@ day.
   that place was not read.
 - It goes away with a readable map that is lower, and for a zone that we want also
   with an answer. After 72 hours it goes away in each case.
-- An answer that nobody can read can be read as too high. That is on purpose.
+- An answer that nobody can read can be read as too high. That is on purpose. When
+  each High of a place is only possible in this way (`is_guess`), the page does not say
+  that the center has a higher rating. It says that the newest forecast could not be
+  read and may hold a High rating.
+- A lower level on the map does not take its place while its zone gives no answer.
+- Only an answer that counts now stands for the High of the map. An old forecast can
+  end before the next update, and the High of the map must not end with it.
+- When a zone could not be read in two updates in a row, the log has one warning with
+  the number of zones and no name or level: "could not be read in two updates in a row".
 
 ## The copy
 
@@ -80,5 +90,6 @@ with invented values, written by `python3 tests/test_center_feed.py --write`.
 | `readings[].ratings` | `lower`, `middle` and `upper`: `danger` from 1 to 5 and its word. 0 is "No rating", and null is unreadable. For the rules, `lower` is `below_treeline`, `middle` is `near_treeline` and `upper` is `above_treeline`. To check with the first real answer |
 | `readings[].map_danger` | Null, or the level on the map of the center when it is higher than each band |
 | `held[]` | Old readings with a High that is not over, while the newest forecast cannot be read. A newer answer, the end time, or 72 hours after the issue time removes them, and not `AVALANCHE_KEEP_HOURS` |
-| `possible_high[]` | `center`, `center_name`, `zone` (empty when it has no name), `word` and `read_at`. Also a level of the map that is higher than an old reading. The word never shows on a page |
-| `faults` | A short code for each zone with no new reading |
+| `possible_high[]` | `center`, `center_name`, `zone` (empty when it has no name), `word`, `is_guess` and `read_at`. Also a level of the map that is higher than an old reading. The word never shows on a page |
+| `zones_on_map[]` | The zones that we want and that the last map has from Low to Considerable: `center`, `zone`, `danger` and `read_at`. Empty when the last map could not be read. `feed.zones_on_map(copy)` makes the value for `Inputs.zones_on_map`. It gives no level: it only keeps the stop small when one zone gives no answer ([backcountry.md](backcountry.md)) |
+| `faults` | A short code for each zone with no new reading, or with a band that could not be read |

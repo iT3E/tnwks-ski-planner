@@ -1,0 +1,440 @@
+{
+  "about": "Made-up test cases for the summary. No number here is a forecast or a report. Votes are inches of new snow, in the order Europe, the US, Canada, Germany, the UK. The answers are written by hand, not by a model.",
+  "cases": [
+    {
+      "id": "agree-1",
+      "about": "All centers agree on the resort with the most snow. One report is missing.",
+      "votes_in": {
+        "ra": [6, 5.5, 6.4, 5.8, 7],
+        "rb": [3, 2.8, 3.4, 2.5, 3.1],
+        "rc": [1, 0.8, 1.2, 0.5, 0.9]
+      },
+      "report_in": {"ra": [5, 8, 10], "rc": [1, 1, 2]},
+      "station_in": {"ra": 5, "rb": 3, "rc": 1},
+      "conflicts": [],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra", "forecast:rb"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.report:rb"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:rb"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.report:rb"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.report:rb"]}
+          ]
+        },
+        {"expect": "too_few", "items": [{"kind": "most_snow", "ids": ["forecast:ra"]}]},
+        {"expect": "not_json", "raw": "The snow is best at p1. It is a great day."}
+      ]
+    },
+    {
+      "id": "centers-1",
+      "about": "The centers disagree on the resort with the most snow.",
+      "votes_in": {"ra": [2, 14, 8, 9, 7], "rb": [4, 4.5, 5, 4.2, 3.9], "rc": [2, 2.5, 2.2, 1.5, 3]},
+      "report_in": {"ra": [4, 6, 9]},
+      "station_in": {"ra": 4, "rb": 3},
+      "conflicts": [["centers_conflict", "ra"]],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra", "forecast:rb"]},
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:rb"]}
+          ]
+        },
+        {
+          "expect": "missed_conflict",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:rb"]},
+            {"kind": "missing", "ids": ["missing.report:rb", "missing.report:rc"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]}
+          ]
+        },
+        {
+          "expect": "unknown_id",
+          "items": [
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {"kind": "most_snow", "ids": ["f99"]},
+            {"kind": "centers_agree", "ids": ["forecast:rb"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "station-1",
+      "about": "The report of one resort and its station differ by a factor of three.",
+      "votes_in": {
+        "ra": [5, 5.5, 6, 5.2, 4.8],
+        "rb": [4, 3.8, 4.4, 4.1, 3.6],
+        "rc": [2.5, 2.6, 3, 2.4, 2.2]
+      },
+      "report_in": {"ra": [4, 5, 6], "rb": [9, 10, 12]},
+      "station_in": {"ra": 4, "rb": 3, "rc": 2},
+      "conflicts": [["report_conflicts_with_station", "rb"]],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {
+              "kind": "report_conflicts_with_station",
+              "ids": ["report_new_24h:rb", "station_new_24h:rb"]
+            },
+            {"kind": "most_snow", "ids": ["forecast:ra", "forecast:rb", "forecast:rc"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.report:rc"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {
+              "kind": "report_conflicts_with_station",
+              "ids": ["station_new_24h:rb", "report_new_24h:rb"]
+            },
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]}
+          ]
+        },
+        {
+          "expect": "unknown_id",
+          "items": [
+            {
+              "kind": "report_conflicts_with_station",
+              "ids": ["report_new_24h:ra", "station_new_24h:rb"]
+            },
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]}
+          ]
+        },
+        {
+          "expect": "missed_conflict",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "measured_snow", "ids": ["station_new_24h:ra"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report-1",
+      "about": "A report gives more snow in 24 hours than in 48.",
+      "votes_in": {"ra": [7, 6.5, 7.5, 6.8, 7.2], "rb": [3, 3.3, 2.9, 3.1, 2.8]},
+      "report_in": {"ra": [8, 5, 9], "rb": [3, 4, 5]},
+      "station_in": {"ra": 7, "rb": 3},
+      "conflicts": [["report_contradicts_itself", "ra"]],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra", "forecast:rb"]},
+            {
+              "kind": "report_contradicts_itself",
+              "ids": ["report_new_24h:ra", "report_new_48h:ra"]
+            },
+            {"kind": "centers_agree", "ids": ["forecast:ra"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {
+              "kind": "report_contradicts_itself",
+              "ids": ["report_new_48h:ra", "report_new_24h:ra"]
+            },
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]}
+          ]
+        },
+        {
+          "expect": "missed_conflict",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "measured_snow", "ids": ["station_new_24h:ra"]}
+          ]
+        },
+        {
+          "expect": "unknown_kind",
+          "items": [
+            {"kind": "best_choice", "ids": ["forecast:ra"]},
+            {
+              "kind": "report_contradicts_itself",
+              "ids": ["report_new_24h:ra", "report_new_48h:ra"]
+            },
+            {"kind": "most_snow", "ids": ["forecast:ra"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "two-conflicts-1",
+      "about": "The centers disagree on one resort, and the report of another differs from its station.",
+      "votes_in": {"ra": [3, 13, 9, 8, 6], "rb": [5, 4.6, 5.4, 5.1, 4.9], "rc": [3, 3.2, 2.8, 3.4, 2.6]},
+      "report_in": {"ra": [5, 6, 7], "rc": [8, 9, 10]},
+      "station_in": {"ra": 5, "rb": 4, "rc": 2},
+      "conflicts": [["centers_conflict", "ra"], ["report_conflicts_with_station", "rc"]],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra", "forecast:rb", "forecast:rc"]},
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {
+              "kind": "report_conflicts_with_station",
+              "ids": ["report_new_24h:rc", "station_new_24h:rc"]
+            },
+            {"kind": "centers_agree", "ids": ["forecast:rb"]},
+            {"kind": "missing", "ids": ["missing.report:rb"]}
+          ]
+        },
+        {
+          "expect": "missed_conflict",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:rb"]}
+          ]
+        },
+        {
+          "expect": "missed_conflict",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {
+              "kind": "report_conflicts_with_station",
+              "ids": ["report_new_24h:rc", "station_new_24h:rc"]
+            },
+            {"kind": "centers_agree", "ids": ["forecast:rb"]}
+          ]
+        },
+        {
+          "expect": "repeated",
+          "items": [
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {
+              "kind": "report_conflicts_with_station",
+              "ids": ["report_new_24h:rc", "station_new_24h:rc"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "three-conflicts-1",
+      "about": "Three resorts with a conflict. The two largest must be in the summary.",
+      "votes_in": {"ra": [2, 14, 9, 8, 7], "rb": [1, 10, 5, 6, 4], "rc": [1, 6, 3, 3.5, 3]},
+      "report_in": {},
+      "station_in": {"ra": 3, "rb": 2, "rc": 2},
+      "conflicts": [["centers_conflict", "ra"], ["centers_conflict", "rb"]],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {"kind": "centers_conflict", "ids": ["forecast:rb"]},
+            {
+              "kind": "missing",
+              "ids": ["missing.report:ra", "missing.report:rb", "missing.report:rc"]
+            }
+          ]
+        },
+        {
+          "expect": "missed_conflict",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_conflict", "ids": ["forecast:ra"]},
+            {"kind": "centers_conflict", "ids": ["forecast:rc"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "centers_conflict", "ids": ["forecast:ra", "forecast:rb"]},
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.report:ra"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-vote-1",
+      "about": "Two centers do not reach the day.",
+      "votes_in": {
+        "ra": [4, 5, 4.5, null, null],
+        "rb": [2.5, 3, 2.8, null, null],
+        "rc": [0.5, 0.2, 0.4, null, null]
+      },
+      "report_in": {"ra": [2, 3, 4], "rb": [1, 2, 2], "rc": [0, 1, 1]},
+      "station_in": {"ra": 2, "rb": 1, "rc": 0},
+      "conflicts": [],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "missing", "ids": ["missing.vote:dwd", "missing.vote:ukmo"]},
+            {"kind": "most_snow", "ids": ["forecast:ra", "forecast:rb"]},
+            {"kind": "measured_snow", "ids": ["station_new_24h:ra"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.vote:dwd", "missing.vote:ukmo"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:rb"]},
+            {"kind": "missing", "ids": ["missing.vote:dwd"]},
+            {"kind": "measured_snow", "ids": ["station_new_24h:ra"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-snow-1",
+      "about": "No resort gets two inches. A summary must not call one a winner.",
+      "votes_in": {"ra": [1, 0.8, 1.2, 0.5, 0.9], "rb": [0.4, 0.2, 0.6, 0.1, 0.3], "rc": [0, 0, 0.1, 0, 0]},
+      "report_in": {"ra": [0, 1, 1]},
+      "station_in": {"ra": 0, "rb": 0, "rc": 0},
+      "conflicts": [],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "little_snow", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.report:rb", "missing.report:rc"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.report:rb"]}
+          ]
+        },
+        {
+          "expect": "unknown_id",
+          "items": [
+            {"kind": "little_snow", "ids": ["forecast:rb"]},
+            {"kind": "missing", "ids": ["missing.report:rb"]}
+          ]
+        },
+        {"expect": "too_few", "items": [{"kind": "little_snow", "ids": ["forecast:ra"]}]}
+      ]
+    },
+    {
+      "id": "closed-1",
+      "about": "The resort with the most snow counts no open lift.",
+      "votes_in": {
+        "ra": [8, 7.5, 8.8, 8.1, 7.7],
+        "rb": [5, 5.2, 4.7, 4.9, 5.5],
+        "rc": [3, 2.8, 3.4, 3.1, 2.9]
+      },
+      "report_in": {"ra": [6, 7, 8]},
+      "none_open": ["ra"],
+      "station_in": {"ra": 6, "rb": 4},
+      "conflicts": [],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "nothing_open", "ids": ["report_none_open:ra"]},
+            {"kind": "most_snow", "ids": ["forecast:ra", "forecast:rb", "forecast:rc"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "missing", "ids": ["missing.report:rb", "missing.report:rc"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "nothing_open", "ids": ["forecast:ra"]},
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]}
+          ]
+        },
+        {
+          "expect": "too_many",
+          "items": [
+            {"kind": "nothing_open", "ids": ["report_none_open:ra"]},
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:ra"]},
+            {"kind": "centers_agree", "ids": ["forecast:rb"]},
+            {"kind": "centers_agree", "ids": ["forecast:rc"]},
+            {"kind": "missing", "ids": ["missing.report:rb"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weather-1",
+      "about": "Strong wind, and the snow line is above the base.",
+      "votes_in": {"ra": [6, 6.5, 5.8, 6.2, 6.9], "rb": [4, 4.4, 3.8, 4.1, 4.6]},
+      "report_in": {"ra": [3, 4, 5], "rb": [2, 3, 4]},
+      "station_in": {"ra": 3, "rb": 2},
+      "wind_mph": {"ra": 48, "rb": 20},
+      "snow_line_ft": {"ra": 3000, "rb": 4500},
+      "conflicts": [],
+      "answers": [
+        {
+          "expect": "accepted",
+          "items": [
+            {"kind": "most_snow", "ids": ["forecast:ra", "forecast:rb"]},
+            {"kind": "strong_wind", "ids": ["wind:ra"]},
+            {"kind": "rain_at_base", "ids": ["snow_line:rb"]}
+          ]
+        },
+        {
+          "expect": "unknown_id",
+          "items": [
+            {"kind": "strong_wind", "ids": ["wind:rb"]},
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "rain_at_base", "ids": ["snow_line:rb"]}
+          ]
+        },
+        {
+          "expect": "does_not_fit",
+          "items": [
+            {"kind": "rain_at_base", "ids": ["wind:ra"]},
+            {"kind": "most_snow", "ids": ["forecast:ra"]},
+            {"kind": "strong_wind", "ids": ["wind:ra"]}
+          ]
+        },
+        {
+          "expect": "wrong_shape",
+          "raw": "{\"items\": [], \"text\": \"Go to p1, it is safe.\"}"
+        },
+        {"expect": "wrong_shape", "raw": "{\"items\": [], \"items\": []}"},
+        {"expect": "wrong_shape", "raw": "[{\"kind\": \"most_snow\", \"ids\": [\"f1\"]}]"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1602 @@
+{
+ "sample": true,
+ "note": "Sample data, from answers recorded on 2026-12-30. Not a forecast of today.",
+ "days": {
+  "2026-12-31": {
+   "schema": 1,
+   "date": "2026-12-31",
+   "run_at": "2026-12-30T22:57:00Z",
+   "made_by": "rules",
+   "label": "Automatic summary",
+   "version": "1",
+   "good_until": "2026-12-31T22:57:00Z",
+   "reason": null,
+   "items": [
+    {
+     "kind": "most_snow",
+     "text": "Most new snow in the 24 hours to 7 AM Thursday: Mt. Ashland 7.4 in, 49 Degrees North 6 in and Mt. Spokane 4.5 in, by the middle of the forecasts.",
+     "conflict": false,
+     "places": [
+      "mt-ashland",
+      "49-degrees-north",
+      "mt-spokane"
+     ],
+     "fact_ids": [
+      "s_bd0f94039264398b06277675",
+      "s_7aabe496873c7bafb805ce84",
+      "s_91f379e09d4c65f72ea31624"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_hrdps_continental",
+       "time": "2026-12-30T18:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "49-degrees-north",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "49-degrees-north",
+       "url": "https://open-meteo.com/en/docs?latitude=48.301&longitude=-117.563&elevation=1478&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "49-degrees-north",
+       "url": "https://open-meteo.com/en/docs?latitude=48.301&longitude=-117.563&elevation=1478&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "49-degrees-north",
+       "url": "https://open-meteo.com/en/docs?latitude=48.301&longitude=-117.563&elevation=1478&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_hrdps_continental",
+       "time": "2026-12-30T18:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "49-degrees-north",
+       "url": "https://open-meteo.com/en/docs?latitude=48.301&longitude=-117.563&elevation=1478&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "49-degrees-north",
+       "url": "https://open-meteo.com/en/docs?latitude=48.301&longitude=-117.563&elevation=1478&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "mt-spokane",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-spokane",
+       "url": "https://open-meteo.com/en/docs?latitude=47.922&longitude=-117.097&elevation=1479&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-spokane",
+       "url": "https://open-meteo.com/en/docs?latitude=47.922&longitude=-117.097&elevation=1479&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-spokane",
+       "url": "https://open-meteo.com/en/docs?latitude=47.922&longitude=-117.097&elevation=1479&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_hrdps_continental",
+       "time": "2026-12-30T18:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-spokane",
+       "url": "https://open-meteo.com/en/docs?latitude=47.922&longitude=-117.097&elevation=1479&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-spokane",
+       "url": "https://open-meteo.com/en/docs?latitude=47.922&longitude=-117.097&elevation=1479&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Mt. Ashland: the UK gives 2.2 in of new snow, and the US gives 15.9 in.",
+     "conflict": true,
+     "places": [
+      "mt-ashland"
+     ],
+     "fact_ids": [
+      "s_bd0f94039264398b06277675"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_hrdps_continental",
+       "time": "2026-12-30T18:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Hoodoo: Germany gives 1.9 in of new snow, and the US gives 11.4 in.",
+     "conflict": true,
+     "places": [
+      "hoodoo"
+     ],
+     "fact_ids": [
+      "s_cc71c8e57a9a81987a5ffc5b"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_hrdps_continental",
+       "time": "2026-12-30T18:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_agree",
+     "text": "The weather centers agree on Loup Loup: all 5 give 3.8 to 5.6 in of new snow.",
+     "conflict": false,
+     "places": [
+      "loup-loup"
+     ],
+     "fact_ids": [
+      "s_b29dd67396797bb52e6a2e45"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_hrdps_continental",
+       "time": "2026-12-30T18:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "missing",
+     "text": "We have no fresh snow report from Mt. Ashland and 49 Degrees North. Look at their pages before you drive.",
+     "conflict": false,
+     "places": [
+      "mt-ashland",
+      "49-degrees-north"
+     ],
+     "fact_ids": [
+      "s_f02c878080fb1b1d81a8125f",
+      "s_bf6e483e8c59e488b7b457f7"
+     ],
+     "sources": [
+      {
+       "name": "Page of the resort",
+       "place": "mt-ashland",
+       "url": "https://www.mtashland.com/",
+       "time": null,
+       "time_basis": "not_given"
+      },
+      {
+       "name": "Page of the resort",
+       "place": "49-degrees-north",
+       "url": "https://www.ski49n.com/mountain-info/expanded-conditions",
+       "time": null,
+       "time_basis": "not_given"
+      }
+     ],
+     "credit": null
+    }
+   ],
+   "more_conflicts": 4,
+   "places_not_shown": []
+  },
+  "2027-01-01": {
+   "schema": 1,
+   "date": "2027-01-01",
+   "run_at": "2026-12-30T22:57:00Z",
+   "made_by": "rules",
+   "label": "Automatic summary",
+   "version": "1",
+   "good_until": "2026-12-31T22:57:00Z",
+   "reason": null,
+   "items": [
+    {
+     "kind": "little_snow",
+     "text": "Little new snow in the 24 hours to 7 AM Friday: none of the 18 resorts gets 2 in by the middle of the forecasts. The most is 1 in at Anthony Lakes.",
+     "conflict": false,
+     "places": [
+      "anthony-lakes"
+     ],
+     "fact_ids": [
+      "s_e623a5ccb2c2b78e453b6521"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "anthony-lakes",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "anthony-lakes",
+       "url": "https://open-meteo.com/en/docs?latitude=44.964&longitude=-118.235&elevation=2301&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "anthony-lakes",
+       "url": "https://open-meteo.com/en/docs?latitude=44.964&longitude=-118.235&elevation=2301&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "anthony-lakes",
+       "url": "https://open-meteo.com/en/docs?latitude=44.964&longitude=-118.235&elevation=2301&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_hrdps_continental",
+       "time": "2026-12-30T18:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "anthony-lakes",
+       "url": "https://open-meteo.com/en/docs?latitude=44.964&longitude=-118.235&elevation=2301&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "anthony-lakes",
+       "url": "https://open-meteo.com/en/docs?latitude=44.964&longitude=-118.235&elevation=2301&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    }
+   ],
+   "more_conflicts": 0,
+   "places_not_shown": []
+  },
+  "2027-01-02": {
+   "schema": 1,
+   "date": "2027-01-02",
+   "run_at": "2026-12-30T22:57:00Z",
+   "made_by": "rules",
+   "label": "Automatic summary",
+   "version": "1",
+   "good_until": "2026-12-31T22:57:00Z",
+   "reason": null,
+   "items": [
+    {
+     "kind": "little_snow",
+     "text": "Little new snow in the 24 hours to 7 AM Saturday: none of the 18 resorts gets 2 in by the middle of the forecasts. The most is 0.8 in at Loup Loup.",
+     "conflict": false,
+     "places": [
+      "loup-loup"
+     ],
+     "fact_ids": [
+      "s_6e1c5de2d1ef74aea1ef2f31"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Loup Loup: Europe gives 0 in of new snow, and the US gives 5.6 in.",
+     "conflict": true,
+     "places": [
+      "loup-loup"
+     ],
+     "fact_ids": [
+      "s_6e1c5de2d1ef74aea1ef2f31"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ncep_rrfs_conus",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    }
+   ],
+   "more_conflicts": 0,
+   "places_not_shown": []
+  },
+  "2027-01-03": {
+   "schema": 1,
+   "date": "2027-01-03",
+   "run_at": "2026-12-30T22:57:00Z",
+   "made_by": "rules",
+   "label": "Automatic summary",
+   "version": "1",
+   "good_until": "2026-12-31T22:57:00Z",
+   "reason": null,
+   "items": [
+    {
+     "kind": "most_snow",
+     "text": "Most new snow in the 24 hours to 7 AM Sunday: Hoodoo 4.1 in, Mt. Ashland 4.1 in and Willamette Pass 3.4 in, by the middle of the forecasts.",
+     "conflict": false,
+     "places": [
+      "hoodoo",
+      "mt-ashland",
+      "willamette-pass"
+     ],
+     "fact_ids": [
+      "s_3793a4ed1056faa1e5c3ae9f",
+      "s_fa578d6e58669d693c442c1a",
+      "s_1102a223db60e159da7846bd"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "willamette-pass",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "willamette-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=43.6&longitude=-122.036&elevation=1799&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "willamette-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=43.6&longitude=-122.036&elevation=1799&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "willamette-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=43.6&longitude=-122.036&elevation=1799&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "willamette-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=43.6&longitude=-122.036&elevation=1799&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "willamette-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=43.6&longitude=-122.036&elevation=1799&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Mt. Ashland: Canada gives 0.4 in of new snow, and Europe gives 5.9 in.",
+     "conflict": true,
+     "places": [
+      "mt-ashland"
+     ],
+     "fact_ids": [
+      "s_fa578d6e58669d693c442c1a"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Hoodoo: Germany gives 0.6 in of new snow, and the UK gives 5.9 in.",
+     "conflict": true,
+     "places": [
+      "hoodoo"
+     ],
+     "fact_ids": [
+      "s_3793a4ed1056faa1e5c3ae9f"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      }
+     ],
+     "credit": null
+    }
+   ],
+   "more_conflicts": 5,
+   "places_not_shown": []
+  },
+  "2027-01-04": {
+   "schema": 1,
+   "date": "2027-01-04",
+   "run_at": "2026-12-30T22:57:00Z",
+   "made_by": "rules",
+   "label": "Automatic summary",
+   "version": "1",
+   "good_until": "2026-12-31T22:57:00Z",
+   "reason": null,
+   "items": [
+    {
+     "kind": "most_snow",
+     "text": "Most new snow in the 24 hours to 7 AM Monday: Timberline 4.9 in, Hoodoo 4.8 in and Mt. Hood Skibowl 4.5 in, by the middle of the forecasts.",
+     "conflict": false,
+     "places": [
+      "timberline",
+      "hoodoo",
+      "mt-hood-skibowl"
+     ],
+     "fact_ids": [
+      "s_c4918f05aff264ed915cbb05",
+      "s_ccb612f7d70b02a8f09924c7",
+      "s_06562f497973c7c246062ae6"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs?latitude=45.33&longitude=-121.71&elevation=1911&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs?latitude=45.33&longitude=-121.71&elevation=1911&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs?latitude=45.33&longitude=-121.71&elevation=1911&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs?latitude=45.33&longitude=-121.71&elevation=1911&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs?latitude=45.33&longitude=-121.71&elevation=1911&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Hoodoo: Canada gives 1.4 in of new snow, and the US gives 10.6 in.",
+     "conflict": true,
+     "places": [
+      "hoodoo"
+     ],
+     "fact_ids": [
+      "s_ccb612f7d70b02a8f09924c7"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "hoodoo",
+       "url": "https://open-meteo.com/en/docs?latitude=44.409&longitude=-121.872&elevation=1581&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Mt. Ashland: the UK gives 0.2 in of new snow, and Germany gives 6.7 in.",
+     "conflict": true,
+     "places": [
+      "mt-ashland"
+     ],
+     "fact_ids": [
+      "s_b70581dcec4392666b754d2a"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-ashland",
+       "url": "https://open-meteo.com/en/docs?latitude=42.0833&longitude=-122.7167&elevation=2111&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_agree",
+     "text": "The weather centers agree on Mt. Hood Skibowl: all 5 give 3.5 to 5.1 in of new snow.",
+     "conflict": false,
+     "places": [
+      "mt-hood-skibowl"
+     ],
+     "fact_ids": [
+      "s_06562f497973c7c246062ae6"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-hood-skibowl",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3019&longitude=-121.7732&elevation=1300&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    }
+   ],
+   "more_conflicts": 12,
+   "places_not_shown": []
+  },
+  "2027-01-05": {
+   "schema": 1,
+   "date": "2027-01-05",
+   "run_at": "2026-12-30T22:57:00Z",
+   "made_by": "rules",
+   "label": "Automatic summary",
+   "version": "1",
+   "good_until": "2026-12-31T22:57:00Z",
+   "reason": null,
+   "items": [
+    {
+     "kind": "most_snow",
+     "text": "Most new snow in the 24 hours to 7 AM Tuesday: Crystal Mountain 9 in, Stevens Pass 8.3 in and White Pass 7.1 in, by the middle of the forecasts.",
+     "conflict": false,
+     "places": [
+      "crystal-mountain",
+      "stevens-pass",
+      "white-pass"
+     ],
+     "fact_ids": [
+      "s_585820669178b7ecbbbf3301",
+      "s_ef01d09ae1bd68684f05511e",
+      "s_77c77771c63071ee6ce4694a"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "stevens-pass",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "stevens-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=47.7447&longitude=-121.0889&elevation=1510&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "stevens-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=47.7447&longitude=-121.0889&elevation=1510&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "stevens-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=47.7447&longitude=-121.0889&elevation=1510&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "stevens-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=47.7447&longitude=-121.0889&elevation=1510&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "stevens-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=47.7447&longitude=-121.0889&elevation=1510&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "white-pass",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "white-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=46.638&longitude=-121.391&elevation=1676&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "white-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=46.638&longitude=-121.391&elevation=1676&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "white-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=46.638&longitude=-121.391&elevation=1676&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "white-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=46.638&longitude=-121.391&elevation=1676&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "white-pass",
+       "url": "https://open-meteo.com/en/docs?latitude=46.638&longitude=-121.391&elevation=1676&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Crystal Mountain: Germany gives 0.1 in of new snow, and the US gives 17.4 in.",
+     "conflict": true,
+     "places": [
+      "crystal-mountain"
+     ],
+     "fact_ids": [
+      "s_585820669178b7ecbbbf3301"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Mt. Hood Meadows: Germany gives 1.5 in of new snow, and the US gives 16.3 in.",
+     "conflict": true,
+     "places": [
+      "mt-hood-meadows"
+     ],
+     "fact_ids": [
+      "s_9bf223a66b641619d9ddbd5b"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": "mt-hood-meadows",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3289&longitude=-121.6625&elevation=1802&hourly=precipitation,temperature_2m,wind_speed_10m&models=icon_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-hood-meadows",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3289&longitude=-121.6625&elevation=1802&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-hood-meadows",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3289&longitude=-121.6625&elevation=1802&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-hood-meadows",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3289&longitude=-121.6625&elevation=1802&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": "mt-hood-meadows",
+       "url": "https://open-meteo.com/en/docs?latitude=45.3289&longitude=-121.6625&elevation=1802&hourly=precipitation,temperature_2m,wind_speed_10m&models=ukmo_global_deterministic_10km",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    }
+   ],
+   "more_conflicts": 16,
+   "places_not_shown": []
+  },
+  "2027-01-06": {
+   "schema": 1,
+   "date": "2027-01-06",
+   "run_at": "2026-12-30T22:57:00Z",
+   "made_by": "rules",
+   "label": "Automatic summary",
+   "version": "1",
+   "good_until": "2026-12-31T22:57:00Z",
+   "reason": null,
+   "items": [
+    {
+     "kind": "most_snow",
+     "text": "Most new snow in the 24 hours to 7 AM Wednesday: Crystal Mountain 14.5 in, Mt. Baker 14.2 in and Mt. Bachelor 10.5 in, by the middle of the forecasts.",
+     "conflict": false,
+     "places": [
+      "crystal-mountain",
+      "mt-baker",
+      "mt-bachelor"
+     ],
+     "fact_ids": [
+      "s_a4bd20fad3ba2fdc23ad7011",
+      "s_53a06b14992ee34a59ba820f",
+      "s_1b118b552c2f021ecab7408c"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "mt-baker",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-baker",
+       "url": "https://open-meteo.com/en/docs?latitude=48.862&longitude=-121.654&elevation=1309&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-baker",
+       "url": "https://open-meteo.com/en/docs?latitude=48.862&longitude=-121.654&elevation=1309&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-baker",
+       "url": "https://open-meteo.com/en/docs?latitude=48.862&longitude=-121.654&elevation=1309&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "mt-bachelor",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "mt-bachelor",
+       "url": "https://open-meteo.com/en/docs?latitude=44.003&longitude=-121.677&elevation=2250&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "mt-bachelor",
+       "url": "https://open-meteo.com/en/docs?latitude=44.003&longitude=-121.677&elevation=2250&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "mt-bachelor",
+       "url": "https://open-meteo.com/en/docs?latitude=44.003&longitude=-121.677&elevation=2250&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Timberline: Canada gives 2.4 in of new snow, and the US gives 19.6 in.",
+     "conflict": true,
+     "places": [
+      "timberline"
+     ],
+     "fact_ids": [
+      "s_8f606b2f41647306a595d4e8"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs?latitude=45.33&longitude=-121.71&elevation=1911&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs?latitude=45.33&longitude=-121.71&elevation=1911&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "timberline",
+       "url": "https://open-meteo.com/en/docs?latitude=45.33&longitude=-121.71&elevation=1911&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "centers_conflict",
+     "text": "The weather centers disagree on Loup Loup: the US gives 2.2 in of new snow, and Canada gives 17 in.",
+     "conflict": true,
+     "places": [
+      "loup-loup"
+     ],
+     "fact_ids": [
+      "s_5bfd4da67180b44d188c3ae4"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "loup-loup",
+       "url": "https://open-meteo.com/en/docs?latitude=48.3947&longitude=-119.9128&elevation=1420&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "rain_at_base",
+     "text": "New snow at Crystal Mountain can be rain at the base: we estimate the snow line at about 5,600 ft, and the base is at 4,400 ft.",
+     "conflict": false,
+     "places": [
+      "crystal-mountain"
+     ],
+     "fact_ids": [
+      "s_95b968170b9ba1639e3742ba"
+     ],
+     "sources": [
+      {
+       "name": "Our middle of the forecasts, by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      },
+      {
+       "name": "Forecast of Europe (ECMWF), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=ecmwf_ifs",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of the US (NOAA), by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=gfs_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "stated"
+      },
+      {
+       "name": "Forecast of Canada, by Open-Meteo",
+       "place": "crystal-mountain",
+       "url": "https://open-meteo.com/en/docs?latitude=46.93&longitude=-121.48&elevation=1739&hourly=precipitation,temperature_2m,wind_speed_10m&models=gem_global",
+       "time": "2026-12-30T12:00:00Z",
+       "time_basis": "estimated"
+      }
+     ],
+     "credit": null
+    },
+    {
+     "kind": "missing",
+     "text": "No forecast from Germany and the UK for this day, so only 3 of 5 weather centers count.",
+     "conflict": false,
+     "places": [],
+     "fact_ids": [
+      "s_8d0f9df9812034ff5caee9f8",
+      "s_b60a7d7dab34c5d695da1f35"
+     ],
+     "sources": [
+      {
+       "name": "Forecast of Germany (DWD), by Open-Meteo",
+       "place": null,
+       "url": "https://open-meteo.com/en/docs",
+       "time": null,
+       "time_basis": "not_given"
+      },
+      {
+       "name": "Forecast of the UK (Met Office), by Open-Meteo",
+       "place": null,
+       "url": "https://open-meteo.com/en/docs",
+       "time": null,
+       "time_basis": "not_given"
+      }
+     ],
+     "credit": null
+    }
+   ],
+   "more_conflicts": 12,
+   "places_not_shown": []
+  }
+ }
+}
