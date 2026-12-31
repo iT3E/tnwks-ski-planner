@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.6.0 - 2026-12-31
+
+### Added
+
+* Images named preview-<sha> of the pull requests of this repository, for the preview site
+
 ## v0.5.0 - 2026-12-31
 
 ### Added
