@@ -34,6 +34,7 @@ export class Overlay {
   private readonly lifts: { lift: Lift; path: Path; spots: Spot[]; long: number }[];
   private readonly order: number[];
   private labels: Label[] = [];
+  private scale = 1;
   private extra: { spot: Spot; text: string } | null = null;
 
   constructor(canvas: HTMLCanvasElement, land: Mountain, paths: Path[]) {
@@ -61,6 +62,7 @@ export class Overlay {
       const [x, y] = camera.project(...chosen.at, h);
       this.extra = { spot: { x, y, seen: true }, text: chosen.name };
     }
+    this.scale = camera.size;
     this.name(camera, chosen?.lift ?? -1);
   }
 
@@ -95,14 +97,17 @@ export class Overlay {
       const { lift, spots } = this.lifts[i];
       const top = this.lifts[i].path.points[0][2] > this.lifts[i].path.points.at(-1)![2] ? spots[0] : spots.at(-1)!;
       if (!lift.name || (!top.seen && i !== chosen)) continue;
+      const wide = Math.hypot(spots[0].x - spots.at(-1)!.x, spots[0].y - spots.at(-1)!.y);
+      const full = this.labels.length >= camera.width / 72;
+      if (i !== chosen && (full || wide < 46)) continue;
       if (top.x < 0 || top.x > camera.width) continue;
       put(top, shortName(lift.name), i);
     }
   }
 
   /** Room for the bars that lie over the picture, in CSS pixels. */
-  top = 76;
-  bottom = 60;
+  top = 82;
+  bottom = 84;
 
   draw(time: number, chosen: number, pixels: number, faded: boolean): void {
     const { canvas } = this;
@@ -116,8 +121,11 @@ export class Overlay {
     if (!g) return;
     g.setTransform(pixels, 0, 0, pixels, 0, 0);
     g.clearRect(0, 0, w, h);
+    const z = this.scale;
     this.lifts.forEach(({ spots, long }, i) => {
-      const n = Math.max(2, Math.round(long / 130));
+      if (!spots.length) return;
+      const wide = Math.hypot(spots[0].x - spots.at(-1)!.x, spots[0].y - spots.at(-1)!.y);
+      const n = Math.max(2, Math.round(Math.min(long / 130, wide / 20)));
       g.globalAlpha = faded && i !== chosen ? 0.45 : 1;
       for (let k = 0; k < n; k++) {
         const at = ((k / n + (time * 0.0026) / long) % 1) * (spots.length - 1);
@@ -127,9 +135,9 @@ export class Overlay {
         const x = p.x + (q.x - p.x) * (at - j);
         const y = p.y + (q.y - p.y) * (at - j);
         g.fillStyle = "#ffffff";
-        g.fillRect(x - 2.4, y - 1.2, 4.8, 5.8);
+        g.fillRect(x - 2.4 * z, y - 1.2 * z, 4.8 * z, 5.8 * z);
         g.fillStyle = LIFT_COLOR;
-        g.fillRect(x - 1.6, y - 0.4, 3.2, 4.2);
+        g.fillRect(x - 1.6 * z, y - 0.4 * z, 3.2 * z, 4.2 * z);
       }
     });
     g.globalAlpha = 1;

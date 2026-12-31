@@ -41,18 +41,21 @@ export function wordsOf(land: Mountain, choice: Choice): [string, string] {
 
 interface Props {
   name: string | null;
+  /** The name is the title of the page, so the map does not repeat it. */
+  named: boolean;
   map: MapState;
   choice: Choice | null;
   onChoose(choice: Choice | null): void;
 }
 
-export function MountainView({ name, map, choice, onChoose }: Props) {
+export function MountainView({ name, named, map, choice, onChoose }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<MapScene | null>(null);
   const [drawn, setDrawn] = useState<"no" | "3d" | "flat" | "broken">("no");
   const [levels, setLevels] = useState<Level[]>([...LEVELS]);
   const [view, setView] = useState({ yaw: -Math.PI / 2, home: true });
   const [attempt, setAttempt] = useState(0);
+  const [hint, setHint] = useState(true);
   const land = map.state === "ready" ? map.land : null;
   const choose = useRef(onChoose);
   choose.current = onChoose;
@@ -132,6 +135,16 @@ export function MountainView({ name, map, choice, onChoose }: Props) {
     if (name && land) top?.setAttribute("aria-label", name + " with its runs and lifts");
   }, [name, land, drawn]);
 
+  // The hint covers a part of the map, so it goes after the first touch or soon.
+  useEffect(() => {
+    if (drawn !== "3d") return;
+    const timer = setTimeout(() => setHint(false), 7000);
+    return () => clearTimeout(timer);
+  }, [drawn]);
+  useEffect(() => {
+    if (choice || !view.home) setHint(false);
+  }, [choice, view.home]);
+
   const zoom = useCallback((factor: number) => scene.current?.zoom(factor), []);
   const ready = drawn === "3d" || drawn === "flat";
   const [head, text] = (() => {
@@ -140,14 +153,15 @@ export function MountainView({ name, map, choice, onChoose }: Props) {
     if (map.state === "failed") return [name, "The map did not load. Try again later."];
     if (drawn === "broken") return [name, "This browser cannot draw the map."];
     if (!ready) return [name, "Drawing the mountain"];
-    if (drawn === "flat") return [name, "Seen from above, because this browser draws no 3D."];
-    return [name, "Drag to turn. Tap a run or lift."];
+    if (drawn === "flat") return [named ? null : name, "Seen from above. This browser draws no 3D."];
+    if (hint) return [named ? null : name, "Drag to turn. Tap a run or lift."];
+    return [named ? null : name, null];
   })();
 
   return (
     <section
       aria-label="Map of the resort"
-      className="sky relative h-[min(56svh,29rem)] min-h-90 w-full overflow-hidden lg:h-full"
+      className="sky relative h-[min(57svh,30rem)] min-h-90 w-full overflow-hidden lg:h-full"
     >
       <div
         ref={host}
@@ -167,12 +181,12 @@ export function MountainView({ name, map, choice, onChoose }: Props) {
       {(map.state === "none" || map.state === "failed") && (
         <Ridge className="absolute inset-x-0 bottom-0 h-3/5 w-full text-white/70" />
       )}
-      {head && (
+      {(head || text) && (
         <div
           aria-live="polite"
           className="glass absolute bottom-22 left-3 max-w-[calc(100%-5.5rem)] rounded-2xl px-3.5 py-2 text-[13px] leading-snug lg:bottom-19 lg:left-5"
         >
-          <strong className="block text-sm font-bold">{head}</strong>
+          {head && <strong className="block text-sm font-bold">{head}</strong>}
           {text}
         </div>
       )}
@@ -235,16 +249,21 @@ function MapButton(props: { label: string; onClick(): void; children: React.Reac
   );
 }
 
-/** A plain ridge while there is no map. It is no real place. */
+/** Soft hills while there is no map. They are no real place. */
 function Ridge({ className }: { className: string }) {
   return (
     <svg viewBox="0 0 400 200" preserveAspectRatio="none" className={className} aria-hidden="true">
       <path
         fill="currentColor"
-        opacity=".55"
-        d="M0 130 60 84l34 26 52-62 40 44 30-22 62 58 44-34 78 60v116H0z"
+        opacity=".38"
+        d="M0 104C40 88 62 52 96 50c30-2 44 34 78 30 36-4 50-62 92-62 40 0 60 58 134 78v104H0z"
       />
-      <path fill="currentColor" d="M0 168l70-40 48 24 66-48 58 44 52-22 106 52v22H0z" />
+      <path
+        fill="currentColor"
+        opacity=".6"
+        d="M0 146c46-6 70-34 112-32 44 2 58 30 104 26 48-4 66-40 104-36 30 3 50 22 80 30v66H0z"
+      />
+      <path fill="currentColor" d="M0 178c60-18 110-20 170-10s120 6 230-14v46H0z" />
     </svg>
   );
 }

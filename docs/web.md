@@ -9,6 +9,8 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 | `GET /` | The page, one app with an address for each level |
 | `GET /api/results` | The values of [results.json](results-json.md) in US units, for each resort and day |
 | `POST /api/call` | The call for `{"date": "2027-01-05", "starts": [{"lat": 47.04, "lon": -122.9, "limit_min": 240}]}` |
+| `GET /next/` | The new page. See "The new page" |
+| `GET /mountains/...` | `index.json` with the resorts that have a map, and two files for each. See "The map of a resort" |
 | `GET /vendor/...`, `GET /tiles/z/x/y.png` | The map library, the fonts and the elevation tiles |
 
 ## The units
@@ -126,8 +128,39 @@ temperature at the middle height, and uses `snow.py` for the share of snow and
 for the change with height. It is an estimate. Below a snow share of 0.2 at the
 middle height there is no layer.
 
+## The new page
+
+The folder `web/` has the page that replaces the old one: React, TypeScript,
+Tailwind and the components of shadcn/ui, with our own look. A Node stage of the
+Dockerfile builds it to static files, and this server gives them at `/next/`. The
+image that runs has no Node. The old page stays at `/` until the new one has all
+of it.
+
+The page keeps the starts in the browser, under the same name as the old page.
+It computes no pick.
+
+To change a version, change `web/package.json` and let npm write the lock file, in
+the image that the Dockerfile names. Nobody writes the lock file by hand.
+
+## The map of a resort
+
+`src/scene/` draws the mountain in WebGL 2, with no map library. The heights are on
+a grid of 10 m, from the elevation tiles of zoom 14. The trees stand where an
+aerial photo shows trees, and the place of a tree inside its cell of 5 m is drawn.
+The heights are drawn 1.4 times as tall, and the page says so. The chairs move
+as a picture only, and the page says that too.
+
+The page starts with less detail on a slow device, and goes down when the frames
+take too long while a person turns the map. `?detail=high`, `medium`, `low` or
+`flat` sets it for a test. A browser with no WebGL 2 gets the same map from above.
+
+[mountains/README.md](../mountains/README.md) has the sources and the licenses. A
+resort with no files there has no map, and the page says so.
+
 ## Tests
 
 `tests/test_web.py` runs with the unit tests. `tests/page/page_test.py` opens the
 pages in Chromium on a phone size and a desk size, in the workflow `page.yaml`,
-and keeps the pictures as an artifact.
+and keeps the pictures as an artifact. `tests/page/next_test.py` does the same for
+the new page, and measures its size and its speed. The unit tests of the new page
+run in the Node stage of the image build.

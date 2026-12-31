@@ -21,10 +21,14 @@ test("dates and times are in the words of the US", () => {
 });
 
 test("a report of zero lifts is a warning, and an old one is not shown", () => {
-  const fresh = { time: "2027-01-05T14:00:00Z", none_open: "lifts" as const };
+  const fresh = { read_at: "2027-01-05T14:00:00Z", none_open: "lifts" as const };
   assert.match(noneOpen(report({ ...fresh, none_open_time: "2027-01-05T14:00:00Z" }), 24, NOW) ?? "", /0 lifts running, as of Tue.+6:00.AM/);
   assert.match(noneOpen(report({ ...fresh, none_open_time: null }), 24, NOW) ?? "", /gives no time/);
-  assert.equal(noneOpen(report({ ...fresh, time: "2027-01-01T14:00:00Z" }), 24, NOW), null);
+  // An old snow report does not make a new count old.
+  const beside = { ...fresh, time: "2027-01-01T14:00:00Z", none_open_time: "2027-01-05T14:00:00Z" };
+  assert.ok(noneOpen(report(beside), 24, NOW));
+  assert.equal(noneOpen(report({ ...fresh, none_open_time: "2027-01-01T14:00:00Z" }), 24, NOW), null);
+  assert.equal(noneOpen(report({ ...fresh, read_at: "2027-01-01T14:00:00Z" }), 24, NOW), null);
   assert.equal(noneOpen(report({}), 24, NOW), null);
 });
 

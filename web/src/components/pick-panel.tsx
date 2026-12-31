@@ -14,6 +14,7 @@ import {
   NO_PICK,
   noneOpen,
   spokenDuration,
+  WORTH_IN,
 } from "@/lib/words";
 import { cn } from "@/lib/utils";
 
@@ -96,7 +97,8 @@ export function PickPanel(props: {
 
       {!picked && (
         <h2 className="-mb-2 border-t pt-4 text-base font-bold">
-          Most new snow: {resort.name}
+          {known(row.median_in) && row.median_in >= WORTH_IN ? "Most new snow: " : "Nearest: "}
+          {resort.name}
         </h2>
       )}
       <dl className="grid grid-cols-[1.2fr_1.1fr_1fr] gap-3 border-b pb-4">

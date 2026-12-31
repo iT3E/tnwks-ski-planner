@@ -242,6 +242,7 @@ uniform float uHalo;
 uniform float uNear;
 uniform float uDeep; // how the depth grows with the distance
 uniform float uChosen;
+uniform float uScale;
 uniform float uWidths[6];
 uniform vec3 uColors[6];
 uniform float uShown[6];
@@ -262,11 +263,11 @@ void main() {
   }
   vA = (a.xy / a.w * 0.5 + 0.5) * uSize;
   vB = (b.xy / b.w * 0.5 + 0.5) * uSize;
-  float wide = uWidths[kind] + chosen * 2.2;
-  vHalf = (wide + uHalo * (kind == 5 ? 0.0 : 1.8 + chosen * 1.4)) * uPixel * 0.5;
+  float wide = uWidths[kind] * uScale + chosen * 2.2;
+  vHalf = (wide + uHalo * (kind == 5 ? 0.0 : 0.4 + 1.4 * uScale + chosen * 1.4)) * uPixel * 0.5;
   float fade = uChosen >= 0.0 && chosen < 0.5 ? 0.45 : 1.0;
   vColor = vec4(uHalo > 0.5 ? vec3(1.0) : uColors[kind], uHalo > 0.5 ? 0.92 * fade : fade);
-  vDash = vec3(kind == 3 && uHalo < 0.5 && chosen < 0.5 ? 1.0 : 0.0, iKind.zw);
+  vDash = vec3(kind == 3 && uHalo < 0.5 && chosen < 0.5 ? 1.0 : 0.0, iKind.zw * min(1.0, uScale * uScale));
   vec2 along = vB - vA;
   float len = max(length(along), 1e-3);
   along /= len;

@@ -578,6 +578,7 @@ export class WebGLScene implements MapScene {
     gl.uniform1f(line.at("uNear"), camera.closest);
     gl.uniform1f(line.at("uDeep"), camera.deep);
     gl.uniform1f(line.at("uChosen"), chosen);
+    gl.uniform1f(line.at("uScale"), camera.size);
     gl.uniform1fv(line.at("uWidths"), WIDTHS);
     gl.uniform3fv(line.at("uColors"), [...LEVELS.map((l) => LEVEL_COLORS[l]), LIFT_COLOR, "#8a3550"].flatMap(rgb));
     gl.uniform1fv(line.at("uShown"), [...LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)), 1, 1]);

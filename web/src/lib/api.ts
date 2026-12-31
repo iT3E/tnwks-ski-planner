@@ -19,6 +19,7 @@ export interface Report {
   fields: {
     open_status?: "open" | "closed" | "not_known";
     time?: string | null;
+    read_at?: string | null;
     lifts_open?: number | null;
     trails_open?: number | null;
     none_open?: "lifts" | "trails" | null;

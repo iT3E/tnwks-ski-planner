@@ -28,6 +28,7 @@ export class Camera {
   private ky = 1;
   private near = 0.1;
   private back = 20;
+  private far = 8;
   /** Moves the picture down, below the bar with the days. */
   shift = -0.06;
   width = 1;
@@ -73,8 +74,15 @@ export class Camera {
     this.right = r;
     this.up = [r[1] * a[2] - r[2] * a[1], r[2] * a[0] - r[0] * a[2], r[0] * a[1] - r[1] * a[0]];
     this.ky = (K * width) / height;
+    this.far = view.far;
     this.near = Math.max(0.05, view.far * 0.12);
     this.back = view.far + 14;
+  }
+
+  /** The size of lines and chairs: 1 on a desk, and less where a pixel is more land. */
+  get size(): number {
+    const meters = (this.far * 1000 * 2) / (K * this.width);
+    return Math.min(1.25, Math.max(0.6, (6.5 / meters) ** 0.75));
   }
 
   /** How the depth of a place grows with its distance. */

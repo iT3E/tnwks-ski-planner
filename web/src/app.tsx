@@ -12,21 +12,28 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useMountain } from "@/components/use-mountain";
 import type { Call, Row } from "@/lib/api";
 import { usePlanner } from "@/lib/planner";
-import { ageOf, ago, known, NO_PICK } from "@/lib/words";
+import { ageOf, ago, known, NO_PICK, WORTH_IN } from "@/lib/words";
 import type { Choice } from "@/scene/scene";
 
 // With no start there is no pick, and the page shows a mountain that has a map.
 const FIRST_MAP = "crystal-mountain";
 
-/** The resort of the page: the pick, or else the one with the most new snow. */
+/** The resort of the page: the pick, or else the one with the most new snow, or the nearest. */
 function shownResort(call: Call | null, rows: Row[] | undefined): string | null {
   if (!rows) return null;
   if (call?.pick) return call.pick;
   if (!call) return rows.some((r) => r.id === FIRST_MAP) ? FIRST_MAP : (rows[0]?.id ?? null);
+  // Under half an inch the order of the snow says nothing, so take the nearest.
   const fits = call.ranking.filter((r) => !r.removed).map((r) => r.id);
-  const best = (list: Row[]) =>
-    list.filter((r) => known(r.median_in)).sort((a, b) => (b.median_in ?? 0) - (a.median_in ?? 0))[0];
-  return (best(rows.filter((r) => fits.includes(r.id))) ?? best(rows) ?? rows[0])?.id ?? null;
+  const list = rows.filter((r) => fits.includes(r.id));
+  const snowy = (list.length ? list : rows)
+    .filter((r) => known(r.median_in) && r.median_in >= WORTH_IN)
+    .sort((a, b) => (b.median_in ?? 0) - (a.median_in ?? 0));
+  const minutes = call.drives[0]?.minutes ?? {};
+  const near = rows
+    .filter((r) => known(minutes[r.id]))
+    .sort((a, b) => (minutes[a.id] ?? 0) - (minutes[b.id] ?? 0));
+  return (snowy[0] ?? near[0] ?? rows[0])?.id ?? null;
 }
 
 export function App() {
@@ -61,6 +68,7 @@ export function App() {
       <div ref={top} className="relative lg:h-dvh">
         <MountainView
           name={resort?.name ?? null}
+          named={call?.pick === shown && plan.starts.length > 0}
           map={map}
           choice={choice}
           onChoose={setChoice}
@@ -141,7 +149,8 @@ export function App() {
               choice={choice}
               onChoose={(c) => {
                 setChoice(c);
-                top.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+                const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+                top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
               }}
             />
             <Credits about={land.about} />

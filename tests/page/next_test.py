@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 
 from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, example
@@ -40,7 +41,7 @@ TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio
   .filter(([, w, h]) => w < 43.5 || h < 43.5)"""
 SHEETS = {
     "next-states": ["next-no-pick", "next-no-map", "next-first", "next-loading"],
-    "next-faults": ["next-error", "next-old", "next-too-old", "next-flat"],
+    "next-faults": ["next-error", "next-old", "next-zero", "next-flat"],
     "next-moves": ["next-near", "next-lift", "next-run", "next-turned"],
 }
 numbers: dict = {}
@@ -208,7 +209,23 @@ class NextPage(unittest.TestCase):
         page = self.open()
         expect(page.get_by_role("heading", level=1)).to_have_text("The forecasts are too old")
         self.assertEqual(page.get_by_role("radio").count(), 0)
-        self.shot(page, "next-too-old")
+        self.clean()
+
+    def test_5b_a_report_of_zero_lifts(self):
+        def zero(route):
+            data = route.fetch().json()
+            now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            for row in data["days"][0]["resorts"] + data["days"][5]["resorts"]:
+                fields = {"none_open": "lifts", "none_open_time": now, "read_at": now}
+                row["report"] = row["report"] | {"state": "read", "fields": fields}
+            route.fulfill(json=data)
+
+        page = self.open(before=lambda p: p.route("**/api/results", zero))
+        self.day(page, SNOWY)
+        line = page.get_by_text("Report: 0 lifts running, as of")
+        expect(line).to_contain_text("Check before you go.")
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "next-zero")
         self.clean()
 
     def test_6_keys_and_the_flat_map(self):
@@ -240,12 +257,10 @@ class NextPage(unittest.TestCase):
         self.clean()
 
     def test_8_numbers(self):
-        """A cold start with the detail that the page chooses by itself."""
+        """A cold start with the detail that the page chooses by itself. With no
+        start the page asks for one and shows Crystal Mountain."""
         context = self.browser.new_context(**PHONE)
         self.addCleanup(context.close)
-        context.add_init_script(
-            f"localStorage.setItem('ski.starts', {json.dumps(json.dumps(STARTS[:1]))})"
-        )
         page = context.new_page()
         wire = context.new_cdp_session(page)
         sizes, names = {}, {}

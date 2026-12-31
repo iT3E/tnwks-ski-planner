@@ -94,8 +94,11 @@ export function confidenceText(call: Call): string {
 /** The words for a report that counts zero lifts or trails, or null. */
 export function noneOpen(report: Report, oldAfterHours: number, now: number): string | null {
   const f = report.fields;
-  if (!f.none_open) return null;
-  if (f.time && now - Date.parse(f.time) > oldAfterHours * 3600000) return null;
+  if (report.state !== "read" || !f.none_open) return null;
+  // The count has its own time. With none, our read tells if it is too old, and
+  // the page does not show that time as the time of the count.
+  const at = f.none_open_time ?? f.read_at;
+  if (!at || !(now - Date.parse(at) <= oldAfterHours * 3600000)) return null;
   const what = f.none_open === "lifts" ? "0 lifts running" : "0 trails open";
   const when = f.none_open_time
     ? ", as of " + clock(f.none_open_time)
@@ -110,6 +113,9 @@ export function liftsOpen(report: Report, oldAfterHours: number, now: number): s
   if (now - Date.parse(f.time) > oldAfterHours * 3600000) return null;
   return f.lifts_open + " lifts open, as of " + clock(f.time);
 }
+
+/** Less than this is no reason to name a resort. */
+export const WORTH_IN = 0.5;
 
 /** The most new snow of one resort on this day, to compare the days. */
 export function most(rows: Row[]): number | null {

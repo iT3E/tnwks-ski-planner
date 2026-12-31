@@ -17,6 +17,7 @@ export class FlatScene implements MapScene {
   private shown: ReadonlySet<Level> = new Set(LEVELS);
   private choice: Choice | null = null;
   private near = 1;
+  private readonly box: [number, number, number, number];
   private middle: [number, number] = [0, 0];
 
   constructor(canvas: HTMLCanvasElement, land: Mountain, options: Options) {
@@ -26,6 +27,10 @@ export class FlatScene implements MapScene {
     this.runs = land.about.runs.map((r) => runPath(land, r));
     this.lifts = land.about.lifts.map((l) => liftPath(land, l));
     this.ground = this.paint();
+    const all = (this.lifts.length ? this.lifts : this.runs).flatMap((p) => p.points);
+    const [xs, ys] = [all.map((p) => p[0]), all.map((p) => p[1])];
+    this.box = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    this.middle = this.center();
     this.size = new ResizeObserver(() => this.draw());
     this.size.observe(canvas);
     let from: [number, number] | null = null;
@@ -85,9 +90,15 @@ export class FlatScene implements MapScene {
   }
 
   private scale(): number {
-    const { half_x, half_y } = this.land.about;
+    const [west, east, south, north] = this.box;
     const { clientWidth: w, clientHeight: h } = this.canvas;
-    return Math.max(w / (2 * half_x), h / (2 * half_y)) * this.near;
+    return Math.min((w - 60) / (east - west), (h - 190) / (north - south)) * this.near;
+  }
+
+  /** A bit to the south, because the bars at the bottom are taller. */
+  private center(): [number, number] {
+    const [west, east, south, north] = this.box;
+    return [(west + east) / 2, (south + north) / 2 - 0.03 * (north - south)];
   }
 
   private at(x: number, y: number): [number, number] {
@@ -185,7 +196,7 @@ export class FlatScene implements MapScene {
   }
   home(): void {
     this.near = 1;
-    this.middle = [0, 0];
+    this.middle = this.center();
     this.options.onView({ yaw: -Math.PI / 2, home: true });
     this.draw();
   }
