@@ -40,6 +40,23 @@ M_LON = 111_320.0
 # One checksum over the elevation tiles of each resort. After a change of the
 # runs, the command prints the new one.
 TERRAIN_SHA256 = {
+    "49-degrees-north": "7eb02ad83cc0640f621b75bf3e079c2ab4d74ec68f81a886bb9bc4d6c172fc6a",
+    "anthony-lakes": "fc876b0512bb8b952206fa3623f4b1b7869efe89e66d673ecfb72e19a38bc477",
+    "bluewood": "a4a8a3be00f61b6a9f0f53cec33ba970424502cce29d3401c22d5534ff7e3566",
+    "hoodoo": "e77de7e6456c22837f3ba2834fea2cf14a7c6fad28e0565a6d8dbc13bc9dde7f",
+    "loup-loup": "afcff18f11e5bae49f296f52e9910b10588b616744e626bde59e60e915536d88",
+    "mission-ridge": "02937e9aebe4eadd74ade74e8e0f5c0696a6aa1bb6de744ec24dec8376712c61",
+    "mt-ashland": "5d6415bd8b1c1bc88ecb8ee58b9cd3470ee10395821863617699450806d24c58",
+    "mt-bachelor": "6e2c3cec15337d8264515e3d786176eaa3d659cd1832046be7c1cd113ac93dcc",
+    "mt-baker": "05076e296f3cf1e58e4c2ff85fa9ea11148eca8664236a03161d1728f1d302aa",
+    "mt-hood-meadows": "97b9eb055d4d7f1c54859ef09d0dac28080e9cb070e35e5c55df0a25be41b862",
+    "mt-hood-skibowl": "b721ccb0ffbd3ccc17ebb44faf47365e4430bbf851d2a2258568b527bd987e58",
+    "mt-spokane": "ae3cceb08a62fc85c6adafe5a77413b14025ffaf9b86e104aeff2769d8bf6878",
+    "stevens-pass": "5a9378c7477e19fa30d994e8b99ed6dab1f4af74b327dd9c6c5b5d4292c94221",
+    "summit-at-snoqualmie": "975bca44d1e508511d3c357ab9dff9ddecd57507e20645ad34ef0a0301744069",
+    "timberline": "74dc8ba6a787e1e314b94da6739778c38c711d62fa12a28a1d446e21807357f2",
+    "white-pass": "0730c04d57738feb6e81dcf6afe9a64434971392ae6ee80b49ea708e3a50d8a9",
+    "willamette-pass": "610f207d4d66290a7f0b71663b2fad74e0f0fb373ea546f2740f2ae75a58fe09",
     "crystal-mountain": "87d1064acaf37279fe25e880782a50e1ec405a25d60d95e1d45163d51ce02287",
 }
 
@@ -243,6 +260,8 @@ def build(resort: str, folder: Path) -> tuple[int, int, bool]:
         "runs": shapes(land, snapshot["runs"], ("id", "name", "level", "area")),
         "lifts": shapes(land, snapshot["lifts"], ("id", "name", "kind", "seats")),
         "map_date": snapshot["taken_at"][:10],
+        # The page says how many lines it does not show.
+        "left_out": sum(x["reason"] == "backcountry" for x in snapshot.get("left_out", ())),
     }
     cover = DATA / f"{resort}.trees.bin"
     if cover.is_file():

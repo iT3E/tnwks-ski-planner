@@ -139,6 +139,11 @@ of it.
 The page keeps the starts in the browser, under the same name as the old page.
 It computes no pick.
 
+The list "All resorts" has one row for each resort, in the order of `ranking[]`. A
+tap opens the resort: its map, its five forecasts and what the rule says about it.
+The open resort is in the address as `#resort=<id>`, so that the back button
+closes it. The map of a resort loads only when the resort is on the page.
+
 To change a version, change `web/package.json` and let npm write the lock file, in
 the image that the Dockerfile names. Nobody writes the lock file by hand.
 

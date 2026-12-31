@@ -71,6 +71,27 @@ export const clock = (iso: string) =>
     .format(new Date(iso))
     .replace(/[\s,]+/g, " ");
 
+const REMOVED: Record<string, string> = {
+  over_limit: "over your limit",
+  closed: "says it is closed",
+  drive_not_known: "drive not known",
+};
+/** Why the rule left a resort out, in a few words, or null. */
+export function removedText(call: Call | null, id: string): string | null {
+  const removed = call?.ranking.find((r) => r.id === id)?.removed;
+  return removed ? (REMOVED[removed] ?? "left out by the rule") : null;
+}
+
+/** What the call says about a resort that a person opened and that is not the pick. */
+export function standing(call: Call | null, id: string, names: Record<string, string>): string {
+  if (!call) return "Add your start to see the drive and the pick.";
+  const removed = removedText(call, id);
+  const instead = call.pick ? "The pick is " + names[call.pick] + "." : "There is no pick for this day.";
+  if (removed) return "Not in the choice: " + removed + ". " + instead;
+  if (call.pick && call.runner_up === id) return instead + " This one is next if the pick is closed.";
+  return instead;
+}
+
 export type Age = "new" | "old" | "too_old";
 export function ageOf(data: Results, now: number): Age {
   const hours = (now - Date.parse(data.run_at)) / 3600000;

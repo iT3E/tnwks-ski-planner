@@ -39,6 +39,10 @@ SEARCH = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 SIGN = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
 PIXELS = 5  # for one side of a cell of tree cover, so 1 m
 STEPS = (0.15, 0.45, 0.75)
+# The darkest hundredth of the photo of Crystal Mountain: red, green, blue and near
+# infrared. The limits below fit that photo. Haze makes the shadows of another
+# photo lighter, so each photo first moves to these values.
+DARKEST = (13, 17, 24, 19)
 
 
 def get(address: str, **query) -> dict:
@@ -89,8 +93,11 @@ def smooth(a: np.ndarray, radius: float) -> np.ndarray:
 
 
 def canopy(color: np.ndarray, infrared: np.ndarray) -> np.ndarray:
-    red, green, blue = (color[..., i].astype(np.float32) for i in range(3))
-    near = infrared.astype(np.float32)
+    bands = (color[..., 0], color[..., 1], color[..., 2], infrared)
+    red, green, blue, near = (
+        band.astype(np.float32) - float(np.percentile(band[::4, ::4], 1)) + dark
+        for band, dark in zip(bands, DARKEST, strict=True)
+    )
     green_share = (near - red) / np.maximum(near + red, 1)
     light = (red + green + blue) / 3
     # A crown, and the shadow that it throws on the next one.
