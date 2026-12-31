@@ -7,11 +7,6 @@ of the unit tests. The starts are Olympia and Yakima, and the router is the
 stub of tests/test_web.py.
 """
 
-import os as _os  # TEMPORARY: terrain_timing.sh
-import subprocess as _run
-
-if _os.environ.get("RUNNER_TEMP") and __name__ == "__main__":
-    raise SystemExit(_run.run(["bash", "tests/page/terrain_timing.sh"], check=False).returncode)
 import base64
 import json
 import os
