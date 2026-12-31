@@ -13,7 +13,8 @@ as one that may hold a High, until the map of the center can be read again.
 
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Protocol
 
@@ -64,21 +65,33 @@ class Row:
     data: object = field(repr=False)  # a log can not show a level
     delete_after: datetime
     open_since: datetime | None = None  # an update has begun, and is not stored
+    # Another one after each change of the row, by whoever made it.
+    version: str = field(default="", compare=False)
+
+
+class Busy(Exception):
+    """Another collector has the lock."""
+
+
+class Changed(Exception):
+    """The row is not the one that we have read or written last."""
 
 
 class Rows(Protocol):
-    """The one row of a center. A fault of the storage is raised."""
+    """The one row of a center. A fault of the storage is raised. "old" is the row
+    as the caller knows it, and None when there is none. When the storage has
+    another one, nothing is changed and Changed is raised."""
+
+    def locked(self) -> AbstractContextManager:
+        """Only one collector at a time. Busy when another one is at work: it does
+        not wait, because "now" would be old after that."""
 
     def read(self) -> Row | None: ...
 
-    def write(self, data: Mapping, delete_after: datetime) -> None:
-        """Takes the place of the old row, and the update is not open any more."""
+    def put(self, old: Row | None, new: Row) -> Row:
+        """Gives the new row with its version."""
 
-    def open(self, at: datetime, delete_after: datetime) -> None:
-        """An update begins. The old data stay, and the row is not deleted
-        before delete_after."""
-
-    def remove(self) -> None: ...
+    def remove(self, old: Row) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -319,11 +332,29 @@ def tick(
 ) -> dict | None:
     """One turn of the collector: delete what is over, read the center when it is
     time, and store the result. The old parts go before the request, so they also
-    go when the center does not answer or the update breaks off."""
-    if not setting.on:
-        rows.remove()
-        return None
+    go when the center does not answer or the update breaks off.
+
+    It holds the lock from the first read to the last write. If that lock fails,
+    each write still needs the row as this turn knows it, so an old answer can not
+    take the place of a newer one."""
+    with rows.locked():
+        return _turn(setting, rows, fetcher, wanted, now, keep, center)
+
+
+def _turn(
+    setting: Settings,
+    rows: Rows,
+    fetcher,
+    wanted: Collection[str],
+    now: datetime,
+    keep: timedelta,
+    center: Center,
+) -> dict | None:
     row = rows.read()
+    if not setting.on:
+        if row is not None:
+            rows.remove(row)
+        return None
     # Only one collector runs at a time, so an open update is one that broke off.
     kept = _of_row(row, now, keep, center, NEVER, wanted)
     if kept.too_old:
@@ -332,18 +363,28 @@ def tick(
         log.warning("forecast: the last update was not stored")
     if kept.copy is None:
         if row is not None:
-            rows.remove()
-    elif row.data != kept.copy or row.open_since is not None:
-        rows.write(kept.copy, kept.delete_after)
+            rows.remove(row)
+            row = None
+    elif row is None or row.data != kept.copy or row.open_since is not None:
+        row = rows.put(row, Row(kept.copy, kept.delete_after))
 
-    reader = _OpensFirst(fetcher, lambda: rows.open(now, now + ISSUE_MAX_AGE))
-    copy = center_feed.update(setting, reader, kept.copy, wanted, now, keep, center)
+    def begin() -> None:
+        nonlocal row
+        end = now + ISSUE_MAX_AGE
+        data = {"schema": center_feed.SCHEMA}
+        if row is not None:
+            data, end = row.data, max(end, row.delete_after)
+        row = rows.put(row, Row(data, end, now))
+
+    copy = center_feed.update(
+        setting, _OpensFirst(fetcher, begin), kept.copy, wanted, now, keep, center
+    )
     new = needed(copy, now, keep, center)
     if new.copy is None:
-        if kept.copy is not None or reader.is_open:
-            rows.remove()
-    elif new.copy != kept.copy or reader.is_open:
-        rows.write(new.copy, new.delete_after)
+        if row is not None:
+            rows.remove(row)
+    elif row is None or row.data != new.copy or row.open_since is not None:
+        rows.put(row, Row(new.copy, new.delete_after))
     return new.copy
 
 
@@ -364,35 +405,58 @@ def for_page(
 
 class PostgresRows:
     """TABLE holds one row for each center. db is a connection of psycopg with
-    autocommit and rows as dicts, as the one of PostgresStore."""
+    autocommit and rows as dicts, as the one of PostgresStore. The lock is the one
+    of PostgresStore too: a session can take it more than once.
 
-    READ = "SELECT data, delete_after, open_since FROM forecast_copy WHERE center = %s"
+    The version is xmin, the number that PostgreSQL gives to each change."""
+
+    READ = (
+        "SELECT data, delete_after, open_since, xmin::text AS version "
+        "FROM forecast_copy WHERE center = %s"
+    )
+    INSERT = (
+        "INSERT INTO forecast_copy (data, delete_after, open_since, center) "
+        "VALUES (%s, %s, %s, %s) ON CONFLICT (center) DO NOTHING RETURNING xmin::text AS version"
+    )
+    UPDATE = (
+        "UPDATE forecast_copy SET data = %s, delete_after = %s, open_since = %s "
+        "WHERE center = %s AND xmin::text = %s RETURNING xmin::text AS version"
+    )
+    DELETE = "DELETE FROM forecast_copy WHERE center = %s AND xmin::text = %s"
 
     def __init__(self, db, center: Center = NWAC):
         self.db, self.center = db, center.id
+
+    @contextmanager
+    def locked(self):
+        from ski_planner.postgres import LOCK
+
+        name = "pg_advisory_lock("
+        take = LOCK.replace(name, "pg_try_advisory_lock(") + " AS done"
+        if self.db.execute(take).fetchone()["done"] is not True:
+            raise Busy
+        try:
+            yield
+        finally:
+            if not self.db.closed:  # the lock ends with its session
+                self.db.execute(LOCK.replace(name, "pg_advisory_unlock("))
 
     def read(self) -> Row | None:
         found = self.db.execute(self.READ, (self.center,)).fetchone()
         return Row(**found) if found else None
 
-    def write(self, data: Mapping, delete_after: datetime) -> None:
+    def put(self, old: Row | None, new: Row) -> Row:
         from psycopg.types.json import Jsonb
 
-        self.db.execute(
-            "INSERT INTO forecast_copy (center, data, delete_after) VALUES (%s, %s, %s) "
-            "ON CONFLICT (center) DO UPDATE SET data = EXCLUDED.data, "
-            "delete_after = EXCLUDED.delete_after, open_since = NULL",
-            (self.center, Jsonb(data), delete_after),
-        )
+        values = (Jsonb(new.data), new.delete_after, new.open_since, self.center)
+        if old is None:
+            done = self.db.execute(self.INSERT, values).fetchone()
+        else:
+            done = self.db.execute(self.UPDATE, (*values, old.version)).fetchone()
+        if done is None:
+            raise Changed
+        return replace(new, version=done["version"])
 
-    def open(self, at: datetime, delete_after: datetime) -> None:
-        self.db.execute(
-            "INSERT INTO forecast_copy (center, data, delete_after, open_since) "
-            "VALUES (%s, jsonb_build_object('schema', %s::int), %s, %s) "
-            "ON CONFLICT (center) DO UPDATE SET open_since = EXCLUDED.open_since, "
-            "delete_after = greatest(forecast_copy.delete_after, EXCLUDED.delete_after)",
-            (self.center, center_feed.SCHEMA, delete_after, at),
-        )
-
-    def remove(self) -> None:
-        self.db.execute("DELETE FROM forecast_copy WHERE center = %s", (self.center,))
+    def remove(self, old: Row) -> None:
+        if self.db.execute(self.DELETE, (self.center, old.version)).rowcount != 1:
+            raise Changed

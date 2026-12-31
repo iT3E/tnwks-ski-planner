@@ -74,7 +74,12 @@ CREATE TABLE forecast_copy (
 ```
 
 - The collector reads, writes and deletes. The page only reads.
-- One collector at a time. The lock of `PostgresStore` does that.
+- One collector at a time. `tick` takes the lock of `PostgresStore` itself, and holds it
+  from the first read to the last write. When another session has the lock, `tick`
+  raises `Busy` and makes no request. The lock belongs to a session, so the connection
+  must not go through a pool that changes it between two statements.
+- Each write needs the row as this turn knows it. After a change by anybody else it
+  raises `Changed` and leaves the row alone.
 - The table is an ordinary one and not `UNLOGGED`: PostgreSQL empties such a table
   after a crash, and a High would be gone without a word.
 - **Backups.** A deleted row is gone for each query. The backups and the write-ahead log

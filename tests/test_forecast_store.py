@@ -6,8 +6,11 @@ import json
 import os
 import random
 import unittest
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
+from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from unittest import mock
 
 import test_center_feed as base
@@ -18,7 +21,17 @@ from ski_planner import center_feed, forecast_store
 from ski_planner.backcountry import feed
 from ski_planner.backcountry.view import Settings
 from ski_planner.fetch import SourceError
-from ski_planner.forecast_store import KEEP, OPEN_MAX, PostgresRows, Row, for_page, needed, tick
+from ski_planner.forecast_store import (
+    KEEP,
+    OPEN_MAX,
+    Busy,
+    Changed,
+    PostgresRows,
+    Row,
+    for_page,
+    needed,
+    tick,
+)
 
 URL = os.environ.get("TEST_POSTGRES_URL", "")
 OBSERVER = "Sample Observer"
@@ -33,30 +46,65 @@ class MemoryRows:
     """The row as text, so nothing of the program before a restart is left."""
 
     def __init__(self):
-        self.row, self.done = None, []
+        self.row, self.done, self.changes = None, [], 0
         self.breaks = set()  # the names of the calls that fail
+        self.is_locked = False
+
+    @contextmanager
+    def locked(self):
+        if self.is_locked:
+            raise Busy
+        self.is_locked = True
+        try:
+            yield
+        finally:
+            self.is_locked = False
 
     def _do(self, name):
         self.done.append(name)
         if name in self.breaks:
             raise Broken
 
+    def _is_known(self, old):
+        if (old is None) != (self.row is None) or (old and old.version != str(self.changes)):
+            raise Changed
+        self.changes += 1
+
     def read(self):
         self._do("read")
-        return self.row and Row(json.loads(self.row[0]), *self.row[1:])
+        return self.row and Row(json.loads(self.row[0]), *self.row[1:], str(self.changes))
 
-    def write(self, data, delete_after):
-        self._do("write")
-        self.row = (json.dumps(data), delete_after, None)
+    def put(self, old, new):
+        self._do("open" if new.open_since else "write")
+        self._is_known(old)
+        self.row = (json.dumps(new.data), new.delete_after, new.open_since)
+        return replace(new, version=str(self.changes))
 
-    def open(self, at, delete_after):
-        self._do("open")
-        data, end, _ = self.row or (json.dumps({"schema": 1}), delete_after, None)
-        self.row = (data, max(end, delete_after), at)
-
-    def remove(self):
+    def remove(self, old):
         self._do("remove")
+        self._is_known(old)
         self.row = None
+
+
+class After:
+    """A storage where another collector runs right after one call of this one."""
+
+    def __init__(self, rows, name, other):
+        self.rows, self.name, self.other = rows, name, other
+
+    def __getattr__(self, name):
+        call = getattr(self.rows, name)
+        if name != self.name:
+            return call
+
+        def then_the_other(*args):
+            found = call(*args)
+            if self.other:
+                other, self.other = self.other, None
+                other()
+            return found
+
+        return then_the_other
 
 
 def turn(rows, fake, now=NOW, setting=ON, wanted=PQ, **more):
@@ -77,37 +125,82 @@ def names(value):
 
 
 class Contract:
-    """What the code needs from a storage. A subclass gives self.rows."""
+    """What the code needs from a storage. A subclass gives self.rows, and
+    self.others: the same row for another collector."""
 
     END = NOW + 48 * HOUR
+    LATER = NOW + 3 * HOUR
 
     def test_a_row_comes_back_as_it_was(self):
         self.assertIsNone(self.rows.read())
         copy = base.update(Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q), None, PQ)
-        self.rows.write(copy, self.END)
+        row = self.rows.put(None, Row(copy, self.END))
         self.assertEqual(self.rows.read(), Row(copy, self.END, None))
-        self.rows.write({"schema": 1}, NOW)  # one row, and no history
-        self.assertEqual(self.rows.read(), Row({"schema": 1}, NOW, None))
-
-    def test_an_open_update_keeps_the_old_data(self):
-        self.rows.write({"schema": 1, "x": 1}, self.END)
-        self.rows.open(NOW, NOW + HOUR)
-        self.assertEqual(self.rows.read(), Row({"schema": 1, "x": 1}, self.END, NOW))
-        self.rows.open(NOW + HOUR, NOW + 72 * HOUR)
+        self.rows.put(row, Row({"schema": 1}, NOW, NOW))  # one row, and no history
         found = self.rows.read()
-        self.assertEqual((found.delete_after, found.open_since), (NOW + 72 * HOUR, NOW + HOUR))
-        self.rows.write({"schema": 1}, self.END)
-        self.assertIsNone(self.rows.read().open_since)
-
-    def test_the_first_update_has_no_old_data(self):
-        self.rows.open(NOW, self.END)
-        self.assertEqual(self.rows.read(), Row({"schema": 1}, self.END, NOW))
-
-    def test_a_removed_row_is_gone(self):
-        self.rows.remove()
-        self.rows.write({"schema": 1}, self.END)
-        self.rows.remove()
+        self.assertEqual(found, Row({"schema": 1}, NOW, NOW))
+        self.rows.remove(found)
         self.assertIsNone(self.rows.read())
+
+    # K2
+    def test_a_row_that_another_has_changed_stays(self):
+        first = self.rows.put(None, Row({"schema": 1}, self.END))
+        with self.assertRaises(Changed):
+            self.rows.put(None, Row({"x": 1}, self.END))
+        self.assertEqual(self.others.read().version, first.version)
+        # The same values again are a change too.
+        second = self.others.put(first, Row({"schema": 1}, self.END))
+        for old in (first, None):
+            with self.assertRaises(Changed):
+                self.rows.put(old, Row({"x": 1}, self.END))
+        with self.assertRaises(Changed):
+            self.rows.remove(first)
+        self.assertEqual(self.rows.read(), Row({"schema": 1}, self.END))
+        self.rows.remove(second)
+        with self.assertRaises(Changed):
+            self.others.put(second, Row({"x": 1}, self.END))
+        self.assertIsNone(self.rows.read())
+
+    def test_only_one_collector_is_at_work(self):
+        low = (layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+        turn(self.rows, Fake(*low))
+        for name in ("read", "put"):
+            fake = Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
+            refused = []
+
+            def other(fake=fake, refused=refused):
+                with self.assertRaises(Busy):
+                    turn(self.others, fake, self.LATER)
+                refused.append(True)
+
+            turn(After(self.rows, name, other), Fake(*low), self.LATER)
+            self.assertEqual((refused, fake.asked), ([True], []), name)
+            self.LATER += 3 * HOUR
+        # The lock is free again, also after a turn that broke off.
+        broken = Fake(*low)
+        broken.get_json = mock.Mock(side_effect=KeyboardInterrupt)
+        with self.assertRaises(KeyboardInterrupt):
+            turn(self.rows, broken, self.LATER)
+        turn(self.others, Fake(*low), self.LATER)
+
+    def test_an_old_answer_does_not_replace_a_newer_high(self):
+        """A reads "Low". B reads and stores a High. Then A stores its result. Here
+        the lock does not work at all."""
+        look = base.NoAnswerLosesAHigh()
+        low = (layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+        turn(self.rows, Fake(*low))
+        no_lock = {"locked": lambda self: nullcontext()}
+        for name in ("read", "put"):
+            high = Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
+            other = partial(turn, self.others, high, self.LATER)
+            with mock.patch.multiple(type(self.rows), **no_lock), self.assertRaises(Changed):
+                turn(After(self.rows, name, other), Fake(*low), self.LATER)
+            found = look.page(page(self.rows, self.LATER), self.LATER)
+            for item in found["places"]:
+                is_stopped = found["call"]["text"] == "No call today"
+                line = item["line"] and item["line"]["published"]["word"]
+                self.assertTrue(is_stopped or item["id"] == "q" or line == "High", name)
+            self.LATER += 3 * HOUR
 
     def test_a_turn_from_the_request_to_the_page(self):
         turn(self.rows, Fake(layer(p=3, q=1), product(), LOW_Q))
@@ -119,7 +212,7 @@ class Contract:
 
 class InMemory(Contract, unittest.TestCase):
     def setUp(self):
-        self.rows = MemoryRows()
+        self.rows = self.others = MemoryRows()
 
 
 @unittest.skipUnless(URL, "no TEST_POSTGRES_URL")
@@ -130,19 +223,33 @@ class InPostgres(Contract, unittest.TestCase):
 
         if "127.0.0.1" not in URL:
             self.fail("the tests drop a table, so they run on 127.0.0.1 only")
-        self.db = psycopg.connect(URL, autocommit=True, row_factory=dict_row)
+        self.db, other = (
+            psycopg.connect(URL, autocommit=True, row_factory=dict_row) for _ in range(2)
+        )
         self.addCleanup(self.db.close)
+        self.addCleanup(other.close)
         self.db.execute("DROP TABLE IF EXISTS forecast_copy")
         self.db.execute(forecast_store.TABLE)
         self.addCleanup(self.db.execute, "DROP TABLE IF EXISTS forecast_copy")
-        self.rows = PostgresRows(self.db, SAMPLE)
+        self.rows, self.others = PostgresRows(self.db, SAMPLE), PostgresRows(other, SAMPLE)
 
     def test_the_row_of_another_center_stays(self):
         other = PostgresRows(self.db)
-        other.write({"schema": 1}, self.END)
-        self.rows.write({"schema": 1}, self.END)
-        self.rows.remove()
+        other.put(None, Row({"schema": 1}, self.END))
+        self.rows.remove(self.rows.put(None, Row({"schema": 1}, self.END)))
         self.assertIsNotNone(other.read())
+
+    def test_the_lock_is_the_one_of_the_other_commands(self):
+        from ski_planner.postgres import PostgresStore
+
+        fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+        with PostgresStore(URL) as store:
+            with self.assertRaises(Busy):
+                turn(self.rows, fake)
+            self.assertEqual((fake.asked, self.rows.read()), ([], None))
+            turn(PostgresRows(store.db, SAMPLE), fake)  # it has the lock already
+            with self.assertRaises(Busy):  # and keeps it after that
+                turn(self.rows, fake)
 
 
 class Fields(unittest.TestCase):
@@ -254,7 +361,7 @@ class Ends(unittest.TestCase):
             self.assertIsNone(page(rows, setting=off))
             self.assertEqual(rows.done, [])
             self.assertIsNone(turn(rows, None, setting=off))
-            self.assertEqual((rows.done, rows.row), (["remove"], None))
+            self.assertEqual((rows.done, rows.row), (["read", "remove"], None))
 
 
 class NoCopyTakesAHigh(unittest.TestCase):
@@ -329,7 +436,7 @@ class NoCopyTakesAHigh(unittest.TestCase):
     def test_the_page_does_not_stop_for_each_normal_update(self):
         self.low()
         now = NOW + 3 * HOUR
-        self.rows.open(now, now + HOUR)
+        self.rows.put(row := self.rows.read(), replace(row, open_since=now))
         self.assertEqual(self.look.item(page(self.rows, now + HOUR / 60), now=now)["rank"], 1)
         self.assert_stops(now + OPEN_MAX + HOUR / 60)
         self.assert_stops(now - HOUR / 60, "the clock of the page is late")
