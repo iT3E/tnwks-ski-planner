@@ -45,6 +45,8 @@ RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ig
  && rm /tmp/requirements.txt
 
 COPY ski_planner/ /app/ski_planner/
+# The samples of the preview site (PREVIEW_DIR). The live site does not use them.
+COPY examples/ /app/examples/
 COPY --from=assets /assets/ /app/assets/
 COPY --from=page /web/dist/ /app/assets/next/
 
