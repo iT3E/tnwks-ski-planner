@@ -731,6 +731,30 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             for now in (at, noon - HOUR / 2, noon, noon + HOUR):
                 self.assert_stops(copy, (hours, now), now)
 
+    # J1
+    def test_a_late_end_time_does_not_hold_back_the_high_of_the_map(self):
+        """The High was issued at 17:00 for the next day and ends 6 days later. After
+        its last read the zone is silent, and the map says Moderate. Its own High
+        ends 72 hours after the issue time, and the High of the map takes over."""
+        issued = NOW - 3 * HOUR
+        times = {
+            "published_time": issued.isoformat(),
+            "expires_time": (issued + 145 * HOUR).isoformat(),
+        }
+        seen = issued + 71 * HOUR
+        silent = SourceError("timeout")
+        for level in (2, 4):
+            copy = update(Fake(layer(p=4, q=1), product(1, 1, 1, 4, **times), LOW_Q), None, PQ, seen)
+            (item,) = copy["possible_high"]
+            self.assertEqual(item["until"], (issued + 72 * HOUR).isoformat())
+            for hours in range(3, 70, 3):
+                now = seen + hours * HOUR
+                local = now.astimezone(MOUNTAIN_TIME)
+                ski_day = local.date() + timedelta(days=local.hour >= 17)
+                copy = update(Fake(layer(p=level, q=1), silent, LOW_Q), copy, PQ, now)
+                words = [x.rating for x in feed.levels(copy, ski_day) if x.newest_not_read]
+                self.assertIn("High", words, (level, hours))
+
     def test_a_high_that_covers_the_ski_day_keeps_its_line(self):
         copy = update(Fake(layer(p=4, q=1), product(1, 4, 4, 4), LOW_Q), None, PQ, NOW)
         (item,) = copy["possible_high"]

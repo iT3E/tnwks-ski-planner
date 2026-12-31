@@ -275,15 +275,30 @@ def last_ski_day(issued: datetime) -> date:
     return local.date() + timedelta(days=1) if is_evening else local.date()
 
 
+def high_ends(item: Mapping) -> datetime:
+    """How long a High of a forecast can count: to its end time, or 72 hours after
+    its issue time when that is earlier, because an end time can be wrong. The one
+    place for this limit, also for what stays in the storage."""
+    issued, expires = time_of(item["issued"]), time_of(item["expires"])
+    try:
+        return min(expires, issued + ISSUE_MAX_AGE)
+    except OverflowError:  # the last days that a clock can hold
+        return expires
+
+
+def possible_ends(item: Mapping) -> datetime:
+    """The same for a High with no issue time: 72 hours after its read time."""
+    return time_of(item["read_at"]) + ISSUE_MAX_AGE
+
+
 def has_high(item: Mapping, now: datetime) -> bool:
     """A reading that may hold a High or Extreme that is not over, and that is
     not older than the rules let it count."""
     try:
         ratings = [item["ratings"][band] for band in BANDS]
         values = [item["map_danger"], *(r[key] for r in ratings for key in ("danger", "rating"))]
-        if age_of(item["issued"], now) > ISSUE_MAX_AGE:
-            return False
-        return time_of(item["expires"]) > now and any(map(sounds_high, values))
+        is_over = high_ends(item) < now or time_of(item["expires"]) <= now
+        return not is_over and any(map(sounds_high, values))
     except BAD_ITEM:
         return False
 

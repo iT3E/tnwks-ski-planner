@@ -31,6 +31,8 @@ from ski_planner.backcountry.feed import (
     Center,
     age_of,
     has_high,
+    high_ends,
+    possible_ends,
     sounds_high,
     time_of,
 )
@@ -205,9 +207,8 @@ def needed(
         for raw in items:
             try:
                 item = _reading(raw)
-                expires, issued = time_of(item["expires"]), time_of(item["issued"])
+                expires, high_to = time_of(item["expires"]), high_ends(item)
                 kept_to = min(expires, time_of(item["read_at"]) + keep)
-                high_to = min(expires, issued + ISSUE_MAX_AGE)
                 is_new = part == "readings" and timedelta(0) <= age_of(item["read_at"], now) <= keep
                 if is_new and expires > now:
                     found["readings"].append(item)
@@ -228,7 +229,7 @@ def needed(
     for raw in possible:
         try:
             item = _possible(raw, now)
-            end = time_of(item["read_at"]) + ISSUE_MAX_AGE
+            end = possible_ends(item)
             if end >= now:
                 found["possible_high"].append(item)
                 ends.append(end)

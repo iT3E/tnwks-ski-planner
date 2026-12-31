@@ -14,7 +14,6 @@ from urllib.parse import urlencode
 from ski_planner.backcountry.feed import (
     BAD_ITEM,
     HIGH,
-    ISSUE_MAX_AGE,
     NO_RATING,
     NWAC,
     WORDS,
@@ -23,14 +22,17 @@ from ski_planner.backcountry.feed import (
     Zone,
     age_of,
     has_high,
+    high_ends,
     highest,
     highs_on_map,
     is_answer,
     is_complete,
     is_newer,
     may_hold_high,
+    possible_ends,
     reading,
     sounds_high,
+    time_of,
     zones,
 )
 from ski_planner.backcountry.view import Settings
@@ -110,7 +112,7 @@ def _possible(
         "zone": zone,
         "word": word,
         "is_guess": is_guess,  # the map does not say High, but it may be High
-        "until": until,  # the end of the forecast that has this High too
+        "until": until,  # the end of this High in the forecast that has it too
         "read_at": now.isoformat(),
     }
 
@@ -130,7 +132,7 @@ def _still_possible(
             is_clear = zone is not None and zone.has_level and zone.name not in unanswered
             # The map can be read, so a zone with no name is not on it now.
             is_clear = is_clear or (known is not None and not item["zone"])
-            is_new = timedelta(0) <= age_of(item["read_at"], now) <= ISSUE_MAX_AGE
+            is_new = time_of(item["read_at"]) <= now <= possible_ends(item)
             if is_new and sounds_high(item["word"]) and not is_clear:
                 found.append(item)
         except BAD_ITEM:
@@ -229,8 +231,9 @@ def update(
     words |= dict.fromkeys(map_highs - shown, WORDS[HIGH])
     # When that forecast has the High too, the High of the map can still be the
     # one of the next forecast. So it stays, for each ski day that this forecast
-    # does not cover (feed.is_covered).
-    until = {name: answers[name]["expires"] for name in map_highs & shown}
+    # does not cover (feed.is_covered). Its own High ends after 72 hours at the
+    # latest, so a late end time covers nothing after that.
+    until = {name: high_ends(answers[name]).isoformat() for name in map_highs & shown}
     words |= dict.fromkeys(until, WORDS[HIGH])
     on_map = {name: zone.highest for name, zone in (known or {}).items() if zone.has_level}
     possible = [

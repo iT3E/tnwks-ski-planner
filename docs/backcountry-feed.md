@@ -76,7 +76,8 @@ day.
 - Only an answer that counts now stands for the High of the map. An old forecast can
   end before the next update, and the High of the map must not end with it.
 - **When the forecast has the High too**, the High of the map stays as well, with the
-  end time of that forecast in `until`. It counts for each ski day that the forecast
+  end of the High of that forecast in `until`: its end time, or 72 hours after its
+  issue time when that is earlier. It counts for each ski day that the forecast
   does not cover to 17:00: the next day, and the day itself when the forecast ends
   during it. So another place gets no rank when the old High ends and the new
   forecast is not here yet.
@@ -96,6 +97,6 @@ with invented values, written by `python3 tests/test_center_feed.py --write`.
 | `readings[].ratings` | `lower`, `middle` and `upper`: `danger` from 1 to 5 and its word. 0 is "No rating", and null is unreadable. For the rules, `lower` is `below_treeline`, `middle` is `near_treeline` and `upper` is `above_treeline`. To check with the first real answer |
 | `readings[].map_danger` | Null, or the level on the map of the center when it is higher than each band |
 | `held[]` | Old readings with a High that is not over, while the newest forecast cannot be read. A newer answer, the end time, or 72 hours after the issue time removes them, and not `AVALANCHE_KEEP_HOURS` |
-| `possible_high[]` | `center`, `center_name`, `zone` (empty when it has no name), `word`, `is_guess`, `until` and `read_at`. `until` is null, or the end of a forecast that has the same High. Also a level of the map that is higher than an old reading. The word never shows on a page |
+| `possible_high[]` | `center`, `center_name`, `zone` (empty when it has no name), `word`, `is_guess`, `until` and `read_at`. `until` is null, or the end of the High of a forecast that has it too, at most 72 hours after its issue time. Also a level of the map that is higher than an old reading. The word never shows on a page |
 | `zones_on_map[]` | The zones that we want and that the last map has from Low to Considerable: `center`, `zone`, `danger` and `read_at`. Empty when the last map could not be read. `feed.zones_on_map(copy)` makes the value for `Inputs.zones_on_map`. It gives no level: it only keeps the stop small when one zone gives no answer ([backcountry.md](backcountry.md)) |
 | `faults` | A short code for each zone with no new reading, or with a band that could not be read |
