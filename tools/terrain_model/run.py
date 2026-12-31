@@ -9,9 +9,10 @@ environment.yaml, and it reads the web. It is no part of the image of the app.
 The last line is the result as JSON: counts, and a pass or a fail. Neither this
 line nor the log has the class of a place. A failed download ends the run.
 
-It calculates each start cell, and proves it (every_start_cell). Nothing here can leave
-some out: stage 2 does that in a program of its own (sample.py), and this file does not
-know it. Before the full square, sample.py has timed this machine. FILE is its answer,
+It calculates each start cell, and looks for one without a trace (every_start_cell).
+Nothing here can leave some out: stage 2 does that in a program of its own (sample.py),
+and this file does not know it. Before the full square, sample.py has timed this machine.
+FILE is its answer,
 and without a pass in it nothing starts.
 
 With --stage check it looks if each source answers, and runs both versions from
@@ -353,9 +354,12 @@ def one(folder: Path, pattern: str) -> Path:
 
 
 def every_start_cell(version: str, zones: Path, passed: Path) -> None:
-    """Has the flow worked on each start cell? In both programs a start cell is the first
-    cell of its own path, so it has a value in what they count. A start cell that was left
-    out would make the map too easy, so one is a fault.
+    """Is there a start cell without a trace of the flow? In both programs a start cell is
+    the first cell of its own path, so it has a value in what they count. One without a
+    value was left out. That would make the map too easy, so it is a fault.
+
+    This is no proof for each single one: the path of another start cell can leave a value
+    in it too. But a flow with only a part of its start cells has many without a value.
 
     Not at the edge of the grid: both programs leave out a cell without 8 neighbours."""
     import rasterio

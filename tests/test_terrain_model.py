@@ -735,10 +735,14 @@ def calculation(args):
         while time.perf_counter() < end:
             pass
         at += 1
-    end = time.perf_counter() + 0.1  # the clean-up of version 3.0
+    wait(0.03)  # it adds up one array for each start cell
+    flow.gc.collect()
+    return seen
+def wait(seconds):
+    end = time.perf_counter() + seconds
     while time.perf_counter() < end:
         pass
-    return seen
+flow.gc = types.SimpleNamespace(collect=lambda: wait(0.1))
 flow.split_release, flow.get_start_idx, flow.calculation = split_release, get_start_idx, calculation
 flow_sample.install(flow, "calculation", 1, 5, 7, {folder!r}, {each})
 for release in (t.Flat([1] * 200), t.Flat([1] * 3 + [0] * 197)):
@@ -773,10 +777,11 @@ class Sample(unittest.TestCase):
         self.assertEqual(cells, [[50] * 4, [3, 0, 0, 0]])
         self.assertEqual([len(part["seconds"]) for part in runs[0]], [5] * 4)
         self.assertEqual([len(part["seconds"]) for part in runs[1]], [3, 0, 0, 0])
-        # What comes after the last start cell is not in its time. (It is the one with the
-        # lowest place.)
+        # The adding of the arrays is in the time of the last start cell, the one with the
+        # lowest place. The clean-up after it is not.
         for part in (*runs[0], runs[1][0]):
             self.assertGreaterEqual(part["clean_up"], 0.1)
+            self.assertGreaterEqual(part["seconds"][0], 0.03)
             self.assertLess(part["seconds"][0], part["clean_up"])
         self.assertEqual([part["clean_up"] for part in runs[1][1:]], [0.0] * 3)
         # The time of each start cell is its own.
@@ -815,7 +820,7 @@ class Sample(unittest.TestCase):
         for other in ((1, 0, 3), (trial.SEED, 1, 3), (trial.SEED, 0, 4)):
             self.assertNotEqual(chosen, flow_sample.chosen(1000, 500, *other))
         self.assertEqual(flow_sample.chosen(3, 500, 1, 0, 0), [0, 1, 2])
-        self.assertEqual((trial.SEED, trial.KEPT), (20261231, {"v2": 500, "v3": 4}))
+        self.assertEqual((trial.SEED, trial.KEPT), (20261231, {"v2": 500, "v3": 12}))
         self.assertEqual(trial.SPEED_EACH, 5)
 
     def test_the_hook_is_in_the_code_of_both_programs(self):
@@ -874,6 +879,8 @@ class StageThreeIsWhole(unittest.TestCase):
         starts = dict(re.findall(r"^  (\w+)\) python \"\$tools/(\w+)\.py\"", text, re.MULTILINE))
         expected = {"check": "run", "full": "run", "sample": "sample", "speed": "sample"}
         self.assertEqual(starts, expected)
+        (full,) = re.findall(r"^  full\) (.+) ;;$", text, re.MULTILINE)
+        self.assertTrue(full.endswith(" --speed /out/speed.json"))
 
     def test_a_start_cell_that_was_left_out(self):
         zones = [[1, 1, 1, 1], [1, 1, 0, 1], [1, -9999, 1, 1], [1, 1, 1, 1]]
@@ -1038,7 +1045,7 @@ class Forecast(unittest.TestCase):
     def runs(self, version, seconds=0.1):
         if version == "v2":
             return [[few(20000, *[seconds] * 500) for _ in range(16)]]
-        return [[few(50, *[seconds] * 4) for _ in range(100)] for _ in range(18)]
+        return [[few(50, *[seconds] * 12) for _ in range(100)] for _ in range(18)]
 
     def counts(self, version):
         return {"release_cells": 320000, "parts": 16} if version == "v2" else COUNTS5000
@@ -1145,7 +1152,7 @@ class Forecast(unittest.TestCase):
     def test_what_the_sample_cannot_show(self):
         """One array of 500 x 500 x 4 bytes for each start cell of the largest chunk, in 4
         processes. 35,346 start cells in 200 chunks are 177 in one: 676 MiB."""
-        for most, mib in ((177, 717), (188, 718), (377, 1439)):
+        for most, mib in ((177, 717), (178, 717), (188, 718), (377, 1439)):
             runs = [[few(50), few(most)], [few(20)]]
             self.assertEqual(trial.unseen_mib("v3", runs), mib)
         self.assertEqual(math.ceil(177 * 500 * 500 * 4 / 2**20 * 4), 676)
@@ -1211,7 +1218,7 @@ class Forecast(unittest.TestCase):
                 trial.fault_of_sample(version, runs, side, self.counts(version))
 
     def test_a_flow_tile_with_other_chunks(self):
-        runs = [[few(45, *[0.1] * 4) for _ in range(4)], *self.runs("v3")[1:]]
+        runs = [[few(45, *[0.1] * 12) for _ in range(4)], *self.runs("v3")[1:]]
         with self.assertRaisesRegex(SystemExit, "other chunks"):
             trial.fault_of_sample("v3", runs, 668, self.counts("v3"))
 

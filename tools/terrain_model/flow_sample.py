@@ -33,6 +33,19 @@ class Clocked(list):
         return super().__getitem__(at)
 
 
+class Cleaner:
+    """In place of the module gc in the flow of version 3.0. It cleans up once, at the end
+    of a part. What comes before that call is for the start cells: it adds up one array for
+    each of them. So their time ends here, and not after the last one."""
+
+    def __init__(self, real):
+        self.real = real
+
+    def collect(self):
+        NOW["end"] = time.perf_counter()
+        return self.real.collect()
+
+
 def chosen(cells: int, kept: int, seed: int, run: int, part: int) -> list[int]:
     """Which start cells of a part stay: all of a small part."""
     return sorted(random.Random(f"{seed}-{run}-{part}").sample(range(cells), min(cells, kept)))
@@ -75,8 +88,7 @@ def work(args):
     found = NOW["work"](args)
     done = time.perf_counter()
     if len(stay):
-        # What comes after the last start cell runs once for the part, not once for each
-        # start cell. Version 3.0 cleans up its memory there.
+        # What comes after the end runs once for the part, not once for each start cell.
         times = [*NOW["times"], NOW["end"]]
         seconds = [b - a for a, b in itertools.pairwise(times)]
         name = f"{NOW['name']}-{NOW['first'][int(stay[0])]:03d}.json"
@@ -92,6 +104,8 @@ def install(flow, name: str, release_at: int, kept: int, seed: int, folder: str,
     NOW.update(release_at=release_at, kept=kept, seed=seed, folder=Path(folder))
     NOW.update(each=each, run=0)
     flow.split_release, flow.get_start_idx = split, start
+    if hasattr(flow, "gc"):
+        flow.gc = Cleaner(flow.gc)
     setattr(flow, name, work)
 
 

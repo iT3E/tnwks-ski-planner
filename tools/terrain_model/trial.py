@@ -31,7 +31,7 @@ SAME_CHUNKS_FROM = CHUNK_CELLS * PROCESSES
 
 # The sample, fixed before the run. The seed is the day on which we wrote this rule.
 SEED = 20261231
-KEPT = {"v2": 500, "v3": 4}  # start cells of each part
+KEPT = {"v2": 500, "v3": 12}  # start cells of each part
 LEAST_SAMPLE = 5000  # start cells of each version. Below it, the sample is too small
 RANGE = 1.96  # standard errors, for the high end of a range of 95%
 WIDEST_RANGE = 0.1  # of the mean. Above it, the sample is too small
@@ -199,7 +199,8 @@ def flow_minutes(runs: list) -> dict:
 def unseen_mib(version: str, runs: list) -> int:
     """The memory that the sample cannot show. Version 3.0 keeps one array of 4 bytes for
     each cell of the flow tile, for each start cell, until its chunk ends. So: the start
-    cells of the largest chunk, in all processes at once. Never less than 0.7 GiB."""
+    cells of the largest chunk, in all processes at once. Never less than 0.7 GiB. With
+    200 chunks, 178 start cells give 679 MiB, or 712 with 1 MiB for an array."""
     found = 0.0
     if version == "v3":
         most = max(part["cells"] for run in runs for part in run)
