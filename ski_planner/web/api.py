@@ -6,6 +6,7 @@ here logs, stores or caches one, and no error text holds one.
 """
 
 import json
+import logging
 import math
 import threading
 from collections.abc import Mapping, Sequence
@@ -15,10 +16,12 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from .. import reports, rules, snow, units
+from .. import reports, rules, snow, summary, units
 from ..poc import AMOUNTS, COUNTS, FILE, SCHEMA
 from ..register import LINK_ONLY, READ, Closure
 from ..router import Router, RouterError
+
+log = logging.getLogger("ski_planner.web")
 
 # Washington and Oregon, with a small edge.
 LAT, LON = (41.5, 49.5), (-125.0, -116.0)
@@ -44,6 +47,7 @@ SNOW_LINE_STEP_FT = 100  # an estimate, so no exact number
 OLD_AFTER = timedelta(hours=12)
 TOO_OLD_AFTER = timedelta(hours=24)
 TOO_OLD = "forecasts_too_old"
+SUMMARY_FOR = timedelta(minutes=1)
 
 # No number of a report is higher. For snow in cm it is about 430 inches.
 REPORT_MAX = 1100.0
@@ -75,7 +79,7 @@ class Results:
         self.path = folder / FILE
         self._lock = threading.Lock()
         self._seen: tuple | None = None
-        self._data: dict | None = None
+        self._data: Answer | None = None
 
     def get(self) -> dict:
         with self._lock:
@@ -86,10 +90,43 @@ class Results:
                     data = json.loads(self.path.read_text(encoding="utf-8"))
                     if data.get("schema") != SCHEMA:
                         raise NoResults("other_schema")
-                    self._data, self._seen = page_data(data), seen
+                    self._data, self._seen = Answer(data), seen
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 raise NoResults("no_results") from None
-            return self._data
+            return self._data.get(datetime.now(UTC))
+
+
+class Answer:
+    """The results for the page. They stay in the memory for hours. The summary
+    depends on the time of the call (how old is a report, a station value), so it
+    is made again when it is older than SUMMARY_FOR."""
+
+    def __init__(self, data: Mapping):
+        self._data, self._page = data, page_data(data)
+        self._lock = threading.Lock()
+        self._full: dict | None = None
+        self._made: datetime | None = None
+
+    def get(self, now: datetime) -> dict:
+        with self._lock:
+            if self._made is None or not timedelta(0) <= now - self._made < SUMMARY_FOR:
+                days = [
+                    {**day, "summary": day_summary(self._data, day["date"], now)}
+                    for day in self._page["days"]
+                ]
+                self._full, self._made = {**self._page, "days": days}, now
+            return self._full
+
+
+def day_summary(data: Mapping, day: str, now: datetime) -> dict | None:
+    """The summary of one day, or None. The forecasts matter more than the
+    summary, so a fault in it does not stop the page."""
+    try:
+        return summary.for_day(data, date.fromisoformat(day), now)
+    except Exception as e:
+        # The text of the fault can hold words of a source.
+        log.warning("no summary: %s", type(e).__name__)
+        return None
 
 
 def page_data(data: Mapping) -> dict:

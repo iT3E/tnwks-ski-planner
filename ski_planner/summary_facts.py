@@ -126,20 +126,32 @@ def covers(credit: Credit, day: date) -> bool:
 
 def usable(found: Iterable[Fact], day: date, avalanche: bool = False) -> list[Fact]:
     """The facts that a summary may use. Avalanche data needs the setting, a full
-    credit and a valid time that covers the day. All else of it goes away, and so
-    does a fact that is computed from it."""
+    credit and a valid time that covers the day. A fact that is computed from it
+    goes away, over any number of steps. So does a fact that names an origin that
+    is not in the list: nobody can tell where it comes from."""
     found = list(found)
-    gone = {
-        f.id
-        for f in found
-        if is_avalanche(f) and not (avalanche and not credit_problem(f) and covers(f.credit, day))
-    }
-    hidden = {f.id for f in found if is_avalanche(f)}
-    return [
-        f
-        for f in found
-        if f.id not in gone and not (f.id not in hidden and any(i in hidden for i in f.of))
-    ]
+    clear = _clear_origins(found)
+
+    def shown(f: Fact) -> bool:
+        if not all(i in clear for i in f.of):
+            return False
+        if not is_avalanche(f):
+            return True
+        return avalanche and not credit_problem(f) and covers(f.credit, day)
+
+    return [f for f in found if shown(f)]
+
+
+def _clear_origins(found: Iterable[Fact]) -> set[str]:
+    """The IDs of the facts with no avalanche data in them or anywhere behind them.
+    A fact gets in only after all that it is computed from, so a missing origin and
+    a circle stay out."""
+    clear: set[str] = set()
+    left = {f.id: f for f in found if not is_avalanche(f)}
+    while more := {i for i, f in left.items() if clear.issuperset(f.of)}:
+        clear |= more
+        left = {i: f for i, f in left.items() if i not in more}
+    return clear
 
 
 # --- from results.json --------------------------------------------------------
@@ -233,7 +245,8 @@ def _now(row: Mapping, page: str, now: datetime) -> list[Fact]:
     place, out = row["id"], []
 
     def missing(what: str, link: str) -> Fact:
-        return Fact(MISSING, place, what, "", what, link, None, facts.NOT_GIVEN)
+        # The link is the page of the resort, for a missing station value too.
+        return Fact(MISSING, place, what, "", "report", link, None, facts.NOT_GIVEN)
 
     station = row.get("station")
     inches = _inches(station["cm"]) if station else None

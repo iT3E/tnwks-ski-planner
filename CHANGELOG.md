@@ -3,6 +3,31 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.12.1 - 2026-12-31
+
+### Fixed
+
+* The summary drops a fact that is computed from avalanche data over more than one step, and a fact with an origin that is not known
+* The first source of each sentence of the summary is one that the sentence names, and a missing station value no longer calls the page of the resort a snow station
+
+## v0.12.0 - 2026-12-31
+
+### Added
+
+* A check of the terrain model on one square near Mt. Hood against a public map, with frozen versions and settings. The app does not use it
+
+## v0.11.0 - 2026-12-31
+
+### Added
+
+* The list of backcountry places holds 60 places, places with no avalanche center, routes with no known start, and more facts of a route
+
+## v0.10.0 - 2026-12-31
+
+### Added
+
+* An automatic summary of the day on the new page, each sentence with its sources.
+
 ## v0.9.0 - 2026-12-31
 
 ### Added

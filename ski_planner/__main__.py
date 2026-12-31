@@ -172,7 +172,7 @@ def run_poc(settings: config.Config) -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     places, newest = register.load(), reports.Newest()
-    backcountry = place_weather.Newest()
+    backcountry = place_weather.Newest(stop.wait)
     while True:
         started = datetime.now(UTC)
         fetcher = Fetcher(poc.HOSTS, settings.version, settings.contact, poc.API_HOSTS)

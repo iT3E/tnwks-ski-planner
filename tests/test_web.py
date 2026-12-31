@@ -14,10 +14,11 @@ import unittest
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 import fakes  # noqa: F401
 
-from ski_planner import register, rules
+from ski_planner import register, rules, summary
 from ski_planner.router import RouterError
 from ski_planner.web import api, assets, server
 
@@ -436,6 +437,32 @@ class Http(unittest.TestCase):
         new.replace(self.results)
         second = json.loads(self.ask("GET", "/api/results")[1])
         self.assertEqual(second["run_at"], "2026-12-31T05:00:00Z")
+
+    def test_each_day_has_its_summary(self):
+        data = json.loads(EXAMPLE.read_text())
+        at = datetime.fromisoformat(data["run_at"]) + timedelta(hours=1)
+        answer = api.Answer(data)
+        first = answer.get(at)
+        for day in first["days"]:
+            with self.subTest(day["date"]):
+                made = summary.for_day(data, date.fromisoformat(day["date"]), at)
+                self.assertEqual(day["summary"], made)
+        self.assertIs(answer.get(at + timedelta(seconds=59)), first)
+        # The results stay in the memory, and the summary does not get old there.
+        late = answer.get(at + timedelta(days=2))
+        self.assertEqual(late["days"][0]["summary"]["reason"], "forecasts_too_old")
+        self.assertEqual(late["days"][0]["resorts"], first["days"][0]["resorts"])
+
+    def test_a_fault_in_the_summary_does_not_stop_the_page(self):
+        answer = api.Answer(json.loads(EXAMPLE.read_text()))
+        with (
+            mock.patch.object(summary, "for_day", side_effect=ValueError("words of a source")),
+            self.assertLogs("ski_planner.web", "WARNING") as said,
+        ):
+            day = answer.get(datetime.now(UTC))["days"][0]
+        self.assertIsNone(day["summary"])
+        self.assertTrue(day["resorts"])
+        self.assertNotIn("words of a source", "".join(said.output))
 
     def test_no_file_yet(self):
         self.results.unlink()
