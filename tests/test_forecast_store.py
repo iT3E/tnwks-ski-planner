@@ -116,7 +116,7 @@ class After:
 
 
 def turn(rows, fake, now=NOW, setting=ON, wanted=PQ, **more):
-    return tick(setting, rows, fake, wanted, now, center=SAMPLE, **more)
+    return tick(setting, rows, fake, wanted, lambda: now, center=SAMPLE, **more)
 
 
 def page(rows, now=NOW, setting=ON):
@@ -190,6 +190,30 @@ class Contract:
         with self.assertRaises(KeyboardInterrupt):
             turn(self.rows, broken, self.LATER)
         turn(self.others, Fake(*low), self.LATER)
+
+    def test_the_time_is_the_one_after_the_lock(self):
+        """N2. A turn that began 3 hours ago gets the lock now, right after another
+        collector has stored its answer."""
+        fake, time = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q), [NOW - 3 * HOUR]
+        mine = self.rows
+
+        class Late:
+            @contextmanager
+            def locked(self):
+                turn(mine, fake)
+                time[0] = NOW + timedelta(seconds=1)
+                with mine.locked():
+                    yield
+
+            def __getattr__(self, name):
+                return getattr(mine, name)
+
+        with self.assertLogs("ski_planner"):
+            tick(ON, Late(), fake, PQ, lambda: time[0], center=SAMPLE)
+        self.assertEqual(len(fake.asked), 3)  # the map and two zones, once
+        copy = page(self.rows, time[0])
+        self.assertEqual(copy["possible_high"], [])
+        self.assertEqual(copy["tried_at"], NOW.isoformat())
 
     def test_an_old_answer_does_not_replace_a_newer_high(self):
         """A reads "Low". B reads and stores a High. Then A stores its result. Here

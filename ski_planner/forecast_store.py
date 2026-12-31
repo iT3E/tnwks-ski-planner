@@ -396,7 +396,7 @@ def tick(
     rows: Rows,
     fetcher,
     wanted: Collection[str],
-    now: datetime,
+    clock: Callable[[], datetime],
     keep: timedelta = KEEP,
     center: Center = NWAC,
 ) -> dict | None:
@@ -406,12 +406,15 @@ def tick(
 
     It holds the lock from the first read to the last write. If that lock fails,
     each write still needs the row as this turn knows it, so an old answer can not
-    take the place of a newer one."""
+    take the place of a newer one.
+
+    It asks the clock after it has the lock. An older time, such as the start of
+    the run, would make what another collector has just stored a thing to come."""
     if not setting.on:
         rows.clear()
         return None
     with rows.locked():
-        return _turn(setting, rows, fetcher, wanted, now, keep, center)
+        return _turn(setting, rows, fetcher, wanted, clock(), keep, center)
 
 
 def _turn(

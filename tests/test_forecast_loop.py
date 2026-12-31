@@ -239,7 +239,7 @@ class EachHour(Base):
 
         self.fake.get_json = get_json
         with self.assertLogs("ski_planner"):
-            copy = forecast_store.tick(ON, self.rows, fetcher, PQ, NOW, center=SAMPLE)
+            copy = forecast_store.tick(ON, self.rows, fetcher, PQ, lambda: NOW, center=SAMPLE)
         self.assertEqual(copy["faults"], {"zone-q": "turn_too_long"})
         self.assertEqual(len(self.fake.asked), 2)
         self.assertLess(forecast_loop.TURN_MAX, forecast_store.OPEN_MAX)
@@ -433,7 +433,7 @@ class ForThePage(unittest.TestCase):
     def stored(self, fake):
         rows = MemoryRows()
         with self.assertLogs("ski_planner"):
-            forecast_store.tick(ON, rows, fake, PQ, NOW, center=SAMPLE)
+            forecast_store.tick(ON, rows, fake, PQ, lambda: NOW, center=SAMPLE)
         return rows.read()
 
     def test_the_parts_of_the_inputs(self):

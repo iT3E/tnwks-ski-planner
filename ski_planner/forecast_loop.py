@@ -94,17 +94,17 @@ class InTime:
         return self._fetcher.get_json(url)
 
 
-def turn(settings: Config, now: datetime) -> None:
+def turn(settings: Config) -> None:
     setting = settings.avalanche
     with open_rows(settings) as rows:
         if rows is None:
             return
         if not setting.on:
-            forecast_store.tick(setting, rows, None, (), now)
+            forecast_store.tick(setting, rows, None, (), clock)
             return
         fetcher = InTime(make_fetcher(settings))
         keep = center_feed.keep_time()
-        forecast_store.tick(setting, rows, fetcher, settings.avalanche_zones, now, keep, CENTER)
+        forecast_store.tick(setting, rows, fetcher, settings.avalanche_zones, clock, keep, CENTER)
 
 
 class Loop:
@@ -129,16 +129,16 @@ class Loop:
             log.warning("forecast: no zone is set, so nothing is read")
         while True:
             started = clock()
-            each = EACH if self._one_turn(started) else AGAIN
+            each = EACH if self._one_turn() else AGAIN
             if self._settings.interval is None:
                 return
             left = started + each - clock()
             if self._stop.wait(max(left.total_seconds(), 60)):
                 return
 
-    def _one_turn(self, now: datetime) -> bool:
+    def _one_turn(self) -> bool:
         try:
-            turn(self._settings, now)
+            turn(self._settings)
         except forecast_store.Busy:
             log.info("forecast: another collector is at work")
         except Exception as e:  # noqa: BLE001  a fault here must not end the loop
