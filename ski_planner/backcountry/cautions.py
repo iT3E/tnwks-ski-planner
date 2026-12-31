@@ -15,28 +15,37 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from ski_planner.backcountry.terrain import is_number
+from ski_planner.backcountry.terrain import SIMPLE, is_number
 from ski_planner.rules import CENTERS
 from ski_planner.skiday import MOUNTAIN_TIME
 from ski_planner.units import CM_PER_INCH, MILES_PER_KM, snow_in, tenth
 
 WEATHER_MAX_AGE = timedelta(hours=12)  # Appendix B, "Weather not known"
+RUN_MAX_AGE = timedelta(hours=24)  # the limit of open_meteo.py for each vote
 # Appendix B: 1 mm of water is 1.5 cm of snow when it is cold. An assumption.
 COLD_SNOW_CM_PER_MM = 1.5
+# Our own limits for values that contradict each other. The slack is for the
+# rounding of the hours. 1 mm of water is 0.2 cm of very dense snow at least and
+# 5 cm of very light snow at most.
+SLACK_MM = 1.0
+LEAST_CM_PER_MM = 0.2
+MOST_CM_PER_MM = 5.0
 
 SLF = "SLF avalanche leaflet, 2022 (WEB-030)"
 LI_POMEROY = "Li and Pomeroy 1997 (WEB-031)"
+PERLA = "Perla 1977, Slab avalanche measurements"
 MODEL = "Terrain model, long runout"
 OURS = "Our own rule"
 EXTRACT = "low: from a search extract, the original is not read"
-READ = "medium: the passage in the original is read. An average, and the range starts at 4 m/s"
+READ = "medium: the passage in the original is read. The start of the range, the average is 7.7 m/s"
+ABSTRACT = "medium: the abstract is read. 205 slab avalanches"
 OWN = "none: our own choice"
 
 
 @dataclass(frozen=True)
 class Number:
-    """One number of Appendix B: what the design says, what the code compares
-    with, where it comes from, and how sure it is."""
+    """One number of a caution: the metric limit, what the code compares with,
+    where it comes from, and how sure it is."""
 
     code: str
     design: str
@@ -49,13 +58,12 @@ class Number:
 NUMBERS = {
     n.code: n
     for n in (
-        Number("new_snow_careful", "10 cm in three days", Decimal("3.9"), "in", SLF, EXTRACT),
-        Number("new_snow", "20 cm in three days", Decimal("7.8"), "in", SLF, EXTRACT),
+        Number("new_snow", "10 cm in three days", Decimal("3.9"), "in", SLF, EXTRACT),
         Number("much_new_snow", "30 cm in three days", Decimal("11.8"), "in", SLF, EXTRACT),
         Number("cold", "colder than -5 C", Decimal("23.0"), "F", SLF, EXTRACT),
         Number("strong_wind", "40 km/h or more", Decimal("24.8"), "mph", SLF, EXTRACT),
-        Number("wind_moves_snow", "7.7 m/s or more", Decimal("17.2"), "mph", LI_POMEROY, READ),
-        Number("steep_ground", "25 degrees or more", Decimal("25.0"), "degrees", SLF, EXTRACT),
+        Number("wind_moves_snow", "4 m/s or more", Decimal("8.9"), "mph", LI_POMEROY, READ),
+        Number("steep_ground", "25 degrees or more", Decimal("25.0"), "degrees", PERLA, ABSTRACT),
         Number("slope_above", "a cell in the long runout", None, "", MODEL, OWN),
         Number("rain_on_snow", "any rain", Decimal("0.0"), "in", SLF, OWN),
         Number("weather_not_known", "older than 12 hours", Decimal(12), "hours", OURS, OWN),
@@ -72,6 +80,9 @@ class Vote:
     """
 
     center: str
+    ski_day: date | None
+    window: tuple[datetime, datetime] | None  # the hours that the values are for
+    run: datetime | None  # the start of the model run
     read_at: datetime | None
     snow_cm: float | None = field(repr=False)
     corrected_snow_cm: float | None = field(repr=False)
@@ -126,10 +137,12 @@ def _rain_in(millimeters: float) -> Decimal:
 
 
 def is_old(vote: Vote, now: datetime) -> bool:
-    at = vote.read_at
-    if not isinstance(at, datetime) or at.utcoffset() is None:
-        return True
-    return at > now or now - at > WEATHER_MAX_AGE
+    for at, limit in ((vote.read_at, WEATHER_MAX_AGE), (vote.run, RUN_MAX_AGE)):
+        if not isinstance(at, datetime) or at.utcoffset() is None:
+            return True
+        if at > now or now - at > limit:
+            return True
+    return vote.run > vote.read_at
 
 
 def _values(vote: Vote) -> tuple[float | None, ...]:
@@ -143,20 +156,48 @@ def _values(vote: Vote) -> tuple[float | None, ...]:
     )
 
 
-def weather_known(votes: Sequence[Vote], now: datetime) -> bool:
-    """All five votes are here, new enough, and with each value."""
-    return set(CENTERS) <= {vote.center for vote in votes} and not any(
-        is_old(vote, now) or None in _values(vote) for vote in votes
+def fits(vote: Vote) -> bool:
+    """The snow, the rain and the water of one vote can be true together."""
+    snow, _, water, rain, *_ = _values(vote)
+    if snow is None or water is None or rain is None:
+        return False
+    frozen = water - rain
+    if frozen < -SLACK_MM:
+        return False
+    least = LEAST_CM_PER_MM * (frozen - SLACK_MM)
+    return least <= snow <= MOST_CM_PER_MM * (max(frozen, 0) + SLACK_MM)
+
+
+def counts(vote: Vote, ski_day: date, now: datetime) -> bool:
+    """This vote is for this ski day and its hours, new enough and complete."""
+    return (
+        vote.ski_day == ski_day
+        and vote.window == window(ski_day)
+        and not is_old(vote, now)
+        and None not in _values(vote)
+        and fits(vote)
     )
 
 
-def _make(code: str, name: str, reason: str, value=None, votes=None, number=None) -> Caution:
-    n = NUMBERS[number or code]
+def weather_known(votes: Sequence[Vote], ski_day: date, now: datetime) -> bool:
+    """All five votes are here, and each one counts."""
+    return set(CENTERS) <= {vote.center for vote in votes} and all(
+        counts(vote, ski_day, now) for vote in votes
+    )
+
+
+def known_until(votes: Sequence[Vote]) -> datetime:
+    """The time when the first of these votes is too old."""
+    return min(min(v.read_at + WEATHER_MAX_AGE, v.run + RUN_MAX_AGE) for v in votes)
+
+
+def _make(code: str, name: str, reason: str, value=None, votes=None) -> Caution:
+    n = NUMBERS[code]
     return Caution(code, name, reason, value, n.limit, n.unit, n.source, n.sureness, votes)
 
 
-def of_weather(votes: Sequence[Vote], now: datetime) -> list[Caution]:
-    known = weather_known(votes, now)
+def of_weather(votes: Sequence[Vote], ski_day: date, now: datetime) -> list[Caution]:
+    known = weather_known(votes, ski_day, now)
     values = [_values(vote) for vote in votes]
     winds = [_mph(v[4]) for v in values if v[4] is not None]
     colds = [_fahrenheit(v[5]) for v in values if v[5] is not None]
@@ -179,13 +220,11 @@ def of_weather(votes: Sequence[Vote], now: datetime) -> list[Caution]:
 
     found: list[Caution] = []
     strong = meet(winds, "strong_wind")
-    # Strong wind, cold or a missing value: the more careful of the two limits.
-    code = "new_snow_careful" if strong or cold or not known else "new_snow"
-    if count := meet(snows, code):
-        reason = "New snow in three days, and strong wind, cold or a missing value"
-        if code == "new_snow":
-            reason = "New snow in three days"
-        found.append(_make("new_snow", "New snow", reason, max(snows), count, number=code))
+    # The design has 20 cm when the wind is weak and it is warm. The app cannot
+    # see the old snow surface, so the more careful 10 cm always counts.
+    if count := meet(snows, "new_snow"):
+        reason = "New snow in three days"
+        found.append(_make("new_snow", "New snow", reason, max(snows), count))
     if count := meet(snows, "much_new_snow"):
         reason = "A large amount of new snow in three days"
         found.append(_make("much_new_snow", "Much new snow", reason, max(snows), count))
@@ -201,7 +240,10 @@ def of_weather(votes: Sequence[Vote], now: datetime) -> list[Caution]:
             _make("rain_on_snow", "Rain on snow", reason, _rain_in(max(rains)), len(rains))
         )
     if not known:
-        reason = "A value is missing or older than 12 hours"
+        reason = (
+            "A value is missing, too old, for another day or other hours, "
+            "or it does not fit the other values"
+        )
         found.append(_make("weather_not_known", "Weather not known", reason))
     return found
 
@@ -222,3 +264,13 @@ def of_terrain(max_slope_deg: float | None, long_runout: bool | None) -> list[Ca
 
 def slope_is_known(value: object) -> bool:
     return is_number(value) and 0 <= value <= 90
+
+
+def contradicts(model_class: int | None, max_slope_deg: float) -> bool:
+    """Challenging or complex terrain with no steep ground in it. One of the two
+    values is wrong, or the model means something that this app cannot check."""
+    return (
+        model_class is not None
+        and model_class > SIMPLE
+        and tenth(max_slope_deg) < NUMBERS["steep_ground"].limit
+    )

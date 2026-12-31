@@ -5,13 +5,13 @@ loaded, so no danger, class, caution or rank exists that could leak.
 """
 
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 
 from ski_planner.backcountry import check, danger, terrain, words
 from ski_planner.backcountry import place as places_
-from ski_planner.backcountry.cautions import WEATHER_MAX_AGE, Caution
+from ski_planner.backcountry.cautions import Caution
 from ski_planner.backcountry.danger import Level
 from ski_planner.backcountry.place import Inputs, Place, Row
 
@@ -23,18 +23,18 @@ class Settings:
     """Both are off by default. The class never shows without the danger and
     the danger never without the class, so one "off" turns both off."""
 
-    avalanche_consent: bool = False
+    avalanche_data: bool = False
     terrain_class: bool = False
 
     @property
     def on(self) -> bool:
-        return self.avalanche_consent is True and self.terrain_class is True
+        return self.avalanche_data is True and self.terrain_class is True
 
 
 def settings(env: Mapping[str, str] = os.environ) -> Settings:
     """Only the exact word "on" turns a setting on."""
     return Settings(
-        avalanche_consent=env.get("AVALANCHE_CONSENT") == "on",
+        avalanche_data=env.get("AVALANCHE_DATA") == "on",
         terrain_class=env.get("TERRAIN_CLASS") == "on",
     )
 
@@ -46,6 +46,8 @@ def view(
     ski_day: date,
     now: datetime,
 ) -> dict:
+    if len({p.id for p in places}) != len(places):
+        raise ValueError("two places have the same id")
     if not setting.on:
         return {
             "schema": SCHEMA,
@@ -71,7 +73,7 @@ def view(
         try:
             rows.append(places_.look_at(item, inputs, ski_day, now))
         except Exception:  # noqa: BLE001  the text of the error can hold a value
-            rows.append(places_.unreadable(item))
+            rows.append(places_.unreadable(item, high=places_.highs(item, inputs, now)))
             failed.append("place_unreadable")
     try:
         rows = places_.rank(rows, inputs.longest_drive_min)
@@ -80,7 +82,11 @@ def view(
         found = ["check_not_finished"]
     if found:
         failed += found
-        rows = [places_.unreadable(item, "check_failed") for item in places]
+        # A High rating still stops the call, also the one of a place that failed.
+        rows = [
+            places_.unreadable(item, "check_failed", places_.highs(item, inputs, now))
+            for item in places
+        ]
         rows.sort(key=lambda row: row.place.id)
     return _json(rows, ski_day, now, sorted(set(failed)))
 
@@ -90,17 +96,27 @@ def _json(rows: Sequence[Row], ski_day: date, now: datetime, failed: list[str]) 
     behind = []
     if text in (words.RANKED, words.NO_CALL_TODAY):
         for row in rows:
-            behind += row.line.published.used if row.line else row.high_credits
+            behind += row.line.published.used if row.line else ()
     behind = list(dict.fromkeys(behind))
+    not_placed = _unique(x for row in rows for x in _shown(row, now))
+    ends = [x.valid_to for x in not_placed]
+    if behind:
+        ends += [_until(row) for row in rows if row.line]
     return {
         "schema": SCHEMA,
         "state": "on",
         "ski_day": ski_day.isoformat(),
         "computed_at": _time(now),
-        "call": {"text": text, "credits": [_credit(x) for x in behind], "ours": _ours(behind)},
+        "call": {
+            "text": text,
+            "credits": [_credit(x) for x in behind],
+            "not_placed": [_source(x) for x in not_placed],
+            "ours": _ours([*behind, *not_placed]),
+            "remove_after": _time(min(ends)) if ends else None,
+        },
         "late": words.LATE,
         "failed_checks": failed,
-        "places": [_place(row) for row in rows],
+        "places": [_place(row, ski_day, now) for row in rows],
     }
 
 
@@ -124,6 +140,35 @@ def _credit(level: Level) -> dict:
     }
 
 
+def _source(level: Level) -> dict:
+    """Where a rating stands, without the rating: the class is missing, and the
+    danger never shows without it."""
+    return {k: v for k, v in _credit(level).items() if k not in ("rating", "danger")}
+
+
+def _unique(levels: Iterable[Level]) -> list[Level]:
+    return list(dict.fromkeys(levels))
+
+
+def _shown(row: Row, now: datetime) -> list[Level]:
+    return [x for x in row.high_not_placed if danger.may_be_shown(x, now)]
+
+
+def _not_placed(row: Row, now: datetime) -> dict | None:
+    if not row.high_not_placed:
+        return None
+    return {
+        "text": words.HIGH_NOT_PLACED,
+        "official_forecast": row.place.link,
+        "sources": [_source(x) for x in _shown(row, now)],
+    }
+
+
+def _until(row: Row) -> datetime:
+    published = row.line.published
+    return min(published.read_at + danger.LEVEL_MAX_AGE, published.valid_to)
+
+
 def _ours(levels: Sequence[Level]) -> str | None:
     """The sentence that keeps our result and the center apart."""
     names = sorted({x.center_name for x in levels})
@@ -132,14 +177,15 @@ def _ours(levels: Sequence[Level]) -> str | None:
     return f"Our own result from published ratings. It is not a statement of {', '.join(names)}"
 
 
-def _place(row: Row) -> dict:
+def _place(row: Row, ski_day: date, now: datetime) -> dict:
     line = row.line
     return {
         "id": row.place.id,
         "official_forecast": row.place.link,
         "where": row.where,
         "rank": row.rank,
-        "line": _line(row) if line else None,
+        "line": _line(row, ski_day) if line else None,
+        "not_placed": _not_placed(row, now),
         "reasons": [{"code": code, "text": words.REASONS[code]} for code in row.reasons],
         "cautions": [_caution(c) for c in row.cautions],
         "no_caution": words.NO_CAUTION if line and not row.cautions else None,
@@ -147,12 +193,12 @@ def _place(row: Row) -> dict:
     }
 
 
-def _line(row: Row) -> dict:
+def _line(row: Row, ski_day: date) -> dict:
     line, published = row.line, row.line.published
-    until = min(published.read_at + danger.LEVEL_MAX_AGE, published.valid_to)
+    until = _until(row)
     rank_until = None
     if row.rank is not None:
-        rank_until = _time(min(until, row.weather_read_at + WEATHER_MAX_AGE))
+        rank_until = _time(min(until, row.weather_until, danger.ski_hours(ski_day)[1]))
     conflicts: list[dict] = [
         {"kind": "published_danger", "zone": zone, "band": band, "danger": list(values)}
         for zone, band, values in published.conflicts
