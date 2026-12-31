@@ -22,6 +22,7 @@ page says how sure the answer is. The design is effort 0024 in tnwks-coe.
 | `ASSETS_DIR` | `/app/assets` | Map library, fonts and elevation tiles, from the image build |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `DATABASE_URI` | empty | Empty stores nothing. An address of PostgreSQL, from a Secret, stores each read, call and score |
+| `PLACES_FILE` | empty | Empty is off. Path of a private list of backcountry places. [docs/places.md](docs/places.md) has the form |
 
 The image runs as user 10001 with a read-only file system. It needs no secret
 when it stores nothing. [docs/stored-results.md](docs/stored-results.md) has the tables.
@@ -36,6 +37,7 @@ when it stores nothing. [docs/stored-results.md](docs/stored-results.md) has the
 | `fetch.py`, `open_meteo.py`, `snotel.py`, `reports.py` | The readers of the sources |
 | `router.py` | The client of our router |
 | `poc.py` | The file for the page |
+| `places.py`, `place_weather.py`, `place_page.py` | The backcountry places: the list, their weather, and the drives |
 | `commands.py`, `store.py`, `postgres.py`, `migrations/` | The storage and the score |
 | `web/` | The server, the pages and the fetch of the map data |
 

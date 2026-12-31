@@ -184,11 +184,11 @@ def _resort(
     }
 
 
-def write(folder: Path, data: dict) -> Path:
+def write(folder: Path, data: dict, file: str = FILE) -> Path:
     """Write to a temporary name in the same folder, and then rename. A reader
     sees the old file or the new one, and never a half."""
     text = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-    handle, name = tempfile.mkstemp(dir=folder, prefix="." + FILE, suffix=".tmp")
+    handle, name = tempfile.mkstemp(dir=folder, prefix="." + file, suffix=".tmp")
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as f:
             f.write(text)
@@ -196,11 +196,11 @@ def write(folder: Path, data: dict) -> Path:
             os.fsync(f.fileno())
         # mkstemp gives 0600, and the web service can run as another user.
         os.chmod(name, 0o644)
-        os.replace(name, folder / FILE)
+        os.replace(name, folder / file)
     except BaseException:
         os.unlink(name)
         raise
-    return folder / FILE
+    return folder / file
 
 
 def run(

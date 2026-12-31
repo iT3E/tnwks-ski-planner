@@ -20,7 +20,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from . import commands, config, poc, register, reports
+from . import commands, config, place_weather, poc, register, reports
 from .fetch import Fetcher, Once
 from .router import Router
 from .web import api, preview, server, stored
@@ -172,12 +172,16 @@ def run_poc(settings: config.Config) -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     places, newest = register.load(), reports.Newest()
+    backcountry = place_weather.Newest()
     while True:
         started = datetime.now(UTC)
         fetcher = Fetcher(poc.HOSTS, settings.version, settings.contact, poc.API_HOSTS)
         if settings.database_uri:
             fetcher = Once(fetcher)
         result = poc.run(fetcher, places, settings.results_dir, started, newest)
+        result["places"] = backcountry.update(
+            fetcher, settings.places_file, settings.results_dir, started
+        )
         if settings.database_uri:
             until = started + (settings.interval or timedelta())
             result["database"] = store_until(
@@ -185,7 +189,7 @@ def run_poc(settings: config.Config) -> int:
                 until,
                 lambda at=started, f=fetcher: store_run(settings, places, f, newest, at),
             )
-            result["requests"] = dict(fetcher.requests)
+        result["requests"] = dict(fetcher.requests)
         now = datetime.now(UTC)
         used = resource.getrusage(resource.RUSAGE_SELF)
         numbers = {
