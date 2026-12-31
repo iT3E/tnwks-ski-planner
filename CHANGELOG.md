@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.9.0 - 2026-12-31
+
+### Added
+
+* The new page at /next/ has a list of all resorts: five forecasts and the drive in each row, and a tap opens the resort
+
 ## v0.8.0 - 2026-12-31
 
 ### Added
