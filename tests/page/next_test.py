@@ -1250,12 +1250,30 @@ class NextPage(unittest.TestCase):
           document.adoptedStyleSheets = [sheet];
         });"""
         for size, name in ((PHONE, "next-news"), (DESK, "desk-news")):
-            for script in ("", no_anchor):
-                with self.subTest(name=name, anchor=not script):
+            for script, late in (("", False), (no_anchor, False), (no_anchor, True)):
+                if late and size is DESK:
+                    continue
+                with self.subTest(name=name, anchor=not script, late=late):
                     page, _ = self.with_ratings(on=False, size=size, script=script)
                     section = page.get_by_role("region", name="All resorts")
                     row = section.get_by_role("listitem").nth(3)
+                    pick = page.get_by_role("heading", level=1)
+                    expect(pick).to_have_text("Crystal Mountain")
+                    if late:
+                        # The pick is on its way when the warning comes.
+                        page.route("**/api/call", lambda route: None)
+                        page.reload()
+                        self.day(page, SNOWY)
+                        expect(pick).to_have_count(0)
                     row.evaluate("(e) => e.scrollIntoView({ block: 'center' })")
+                    if late:
+                        # The placeholders are in the middle, and not a text.
+                        page.evaluate(
+                            """() => {
+                              const e = document.querySelector('main [role=status]');
+                              e.scrollIntoView({ block: 'center' });
+                            }"""
+                        )
                     page.wait_for_timeout(500)
                     held = row.get_by_role("button")
                     held.evaluate("(e) => e.focus({ preventScroll: true })")
@@ -1270,6 +1288,9 @@ class NextPage(unittest.TestCase):
                     expect(button).to_be_visible()
                     # Nothing moved under the finger, and the focus stays.
                     self.assertAlmostEqual(row.bounding_box()["y"], before, delta=1.5)
+                    if late:
+                        self.clean()
+                        continue
                     expect(held).to_be_focused()
                     expect(high).not_to_be_in_viewport()
                     spoken = page.locator("[aria-live=polite][data-news]")
