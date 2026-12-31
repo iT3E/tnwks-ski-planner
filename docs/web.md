@@ -14,6 +14,12 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 | `GET /mountains/...` | `index.json` with the resorts that have a map, and two files for each. See "The map of a resort" |
 | `GET /vendor/...`, `GET /tiles/z/x/y.png` | The map library, the fonts and the elevation tiles |
 
+Each day of the results has a `summary`, or `null` when it could not be made. Its
+shape is in [summary.md](summary.md). The server makes it again after a minute, because
+it depends on the time of the call. The new page shows it under the pick, and hides it
+after `good_until`, when it has no sentence, and when a sentence has no source. It
+shows no sentence with the data of an avalanche center.
+
 ## Where the results come from
 
 With no `DATABASE_URI`, `serve` reads `results.json` in `RESULTS_DIR`. With one, it

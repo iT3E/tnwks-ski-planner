@@ -1,6 +1,6 @@
 // The words of the page, from the numbers of the server. Nothing here decides a
 // pick: rules.py on the server does.
-import type { Call, Center, Report, Results, Row } from "./api.ts";
+import type { Call, Center, Report, Results, Row, Summary } from "./api.ts";
 
 export const CENTER_NAMES: Record<Center, { short: string; long: string }> = {
   ecmwf: { short: "Europe", long: "European center (ECMWF)" },
@@ -160,4 +160,17 @@ export const WORTH_IN = 0.5;
 export function most(rows: Row[]): number | null {
   const all = rows.map((r) => r.median_in).filter(known);
   return all.length ? Math.max(...all) : null;
+}
+
+/**
+ * The sentences that the page may show now. After good_until a fact is too old. A
+ * sentence with the data of an avalanche center needs a credit line, and this page
+ * has none, so it stays out. So does one without a link to its source.
+ */
+export function summaryItems(summary: Summary | null | undefined, now: number): Summary["items"] {
+  if (!summary?.good_until || !(now < Date.parse(summary.good_until))) return [];
+  return summary.items
+    .filter((item) => item.credit === null && item.kind !== "published_danger")
+    .map((item) => ({ ...item, sources: item.sources.filter((s) => s.url.startsWith("https://")) }))
+    .filter((item) => item.sources.length > 0);
 }
