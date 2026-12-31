@@ -195,16 +195,18 @@ CREATE TABLE scores (
 -- Compare two methods with average_on_pick_days: it takes only the days that
 -- the rule has a score for, so each method has the same days.
 CREATE VIEW score_summary AS
-    SELECT picker,
-           count(*) FILTER (WHERE status = 'scored')                    AS days_scored,
-           round(avg(ratio), 4)                                         AS average_ratio,
-           round(avg(ratio) FILTER (WHERE ski_day IN (
+    SELECT c.rules_version,
+           s.picker,
+           count(*) FILTER (WHERE s.status = 'scored')                  AS days_scored,
+           round(avg(s.ratio), 4)                                       AS average_ratio,
+           round(avg(s.ratio) FILTER (WHERE s.ski_day IN (
                SELECT ski_day FROM scores WHERE picker = 'rule' AND status = 'scored')), 4)
                                                                         AS average_on_pick_days,
-           count(*) FILTER (WHERE status = 'no_pick')                   AS days_no_pick,
-           count(*) FILTER (WHERE status = 'no_pick' AND much_water)    AS days_no_pick_much_water,
-           count(*) FILTER (WHERE status = 'no_station')                AS days_no_station
-    FROM scores GROUP BY picker;
+           count(*) FILTER (WHERE s.status = 'no_pick')                 AS days_no_pick,
+           count(*) FILTER (WHERE s.status = 'no_pick' AND s.much_water) AS days_no_pick_much_water,
+           count(*) FILTER (WHERE s.status = 'no_station')              AS days_no_station
+    FROM scores s JOIN calls c ON c.id = s.call_id
+    GROUP BY c.rules_version, s.picker;
 
 -- The error of each vote at each station, for the correction after 30 days.
 CREATE TABLE vote_errors (

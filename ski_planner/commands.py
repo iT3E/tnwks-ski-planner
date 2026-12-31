@@ -209,7 +209,7 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
     people = store.people()
     limits = {p.id: p.limit_minutes for p in people}
     yesterday = _yesterday(store, register, report, now)
-    errors = store.vote_errors()
+    errors = store.vote_errors() if snow.CORRECTION_ON else {}
     down: list[str] = []
     out = []
     for day in skiday.days_to_call(now):
@@ -235,9 +235,7 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
                 for k in (facts.REPORT_NEW_24H, facts.REPORT_NEW_48H, facts.REPORT_NEW_72H)
             ]
             contradicts = rules.report_contradicts_itself(*new)
-            old = bool(said) and rules.report_is_old(
-                max((f.source_time for f in said.values() if f.source_time), default=None), now
-            )
+            old = bool(said) and rules.report_is_old(reports.report_time(said), now)
             conflicts = [CONFLICT_REPORT] if contradicts else []
             conflicts += yesterday.get(r.id, [])
             status = reports.status_on(day, said, now)

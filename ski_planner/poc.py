@@ -93,24 +93,23 @@ def report_fields(found: Mapping[str, Fact], day: date, now: datetime) -> dict:
     stays: its numbers and its status are not known any more."""
     if not found:
         return {}
-    first = next(iter(found.values()))
-    old = rules.report_is_old(first.source_time, now)
-    status = rules.NOT_KNOWN if old else reports.open_status(found)
+    at = reports.report_time(found)
+    old = rules.report_is_old(at, now)
+    # A zero with no time stays, because a person must see it before the drive.
+    # A zero with a time that is too old does not.
+    zero = None if old and at is not None else reports.none_open(found)
 
     def value(kind: str) -> float | None:
         return None if old or kind not in found else found[kind].value
 
-    # Zero at night says that the lifts stand still, and nothing on the day.
-    counts = {
-        name: None if (n := value(kind)) is None or (n == 0 and status != rules.CLOSED) else int(n)
-        for name, kind in COUNTS.items()
-    }
     return {
         "open_status": reports.status_on(day, found, now),
-        "time": None if first.source_time is None else _time(first.source_time),
-        "read_at": _time(first.read_at),
+        "time": None if at is None else _time(at),
+        "read_at": _time(next(iter(found.values())).read_at),
         **{name: value(kind) for name, kind in AMOUNTS.items()},
-        **counts,
+        **{name: None if (n := value(k)) is None else int(n) for name, k in COUNTS.items()},
+        "none_open": zero[0] if zero else None,
+        "none_open_time": _time(zero[1]) if zero and zero[1] else None,
     }
 
 

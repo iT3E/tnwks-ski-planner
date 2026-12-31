@@ -28,11 +28,12 @@ time, to 0.1 in. See [web.md](web.md).
 | `snow_line_m` | Our estimate from `temp_c`: the height where half of the water falls as snow |
 | `station` | New snow at the station in the last 24 hours that are complete. `time` is the time of the last reading, which is at 07:00 or less than 3 hours before it. It is a measured value of the past, and the same for each day |
 | `report` | `state` is `link_only` or `read`, and `url` is the page of the resort. `fields` is empty for `link_only`, and when we could not read the report |
-| `report.fields.open_status` | `open`, `closed` or `not_known`, for this ski day. A report tells about today, so it counts for the next ski day only. Later days are `not_known` |
+| `report.fields.open_status` | `open`, `closed` or `not_known`, for this ski day. No reader gives `closed` today, and a count of zero is `not_known`. A report tells about today, so it counts for the next ski day only. Later days are `not_known` |
 | `report.fields.time`, `read_at` | Time of the report as the resort states it, and time of our read, in UTC |
 | `report.fields.new_24h_cm`, `new_48h_cm`, `new_72h_cm` | New snow that the resort reports. It states inches, and the file has them in cm |
 | `report.fields.base_cm`, `top_cm` | Depth of the snow at the base and at the top |
-| `report.fields.lifts_open`, `trails_open` | Open lifts or trails. Zero is only there when the resort counts as closed |
+| `report.fields.lifts_open`, `trails_open` | Open lifts or trails |
+| `report.fields.none_open`, `none_open_time` | `lifts` or `trails` when the report counts zero of them, else `null`, and the time of that count. The time is `null` when the resort gives none. It stays when the whole report has no time, and not when the report is too old |
 
 The file has no pick, no backers and no confidence. They depend on the drives,
 so the server computes them with `ski_planner/rules.py` for each request:
@@ -49,7 +50,7 @@ the router for them and rounds them.
 `examples/results.json` is a file that `poc` made from real answers of the
 sources of 2026-12-30, when it still rounded to 0.1 cm. The page can use it with no cluster and no network.
 Its two reports are real too. We recorded them four hours after the forecasts,
-in the evening, so Mt. Bachelor has no open status in it.
+in the evening, so Mt. Bachelor counts zero open lifts in it.
 
 ## An old report
 

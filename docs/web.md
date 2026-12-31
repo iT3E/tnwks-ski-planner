@@ -58,11 +58,12 @@ Each row of a resort on a day:
 | `report.state` | `read`, or `link_only` when we do not read the report of this resort |
 | `report.url` | The page of the resort. Always there |
 | `report.fields` | Empty for `link_only`, and when we could not read the report |
-| `report.fields.open_status` | `open`, `closed` or `not_known`, for this ski day |
+| `report.fields.open_status` | `open`, `closed` or `not_known`, for this ski day. No reader gives `closed` today, and a count of zero is `not_known` |
 | `report.fields.time`, `read_at` | Time of the report, and of our read. A report with no time, or older than the limit, is old: do not show its numbers |
 | `report.fields.new_24h_in`, `new_48h_in`, `new_72h_in` | New snow, as the resort says |
 | `report.fields.base_in`, `top_in` | Depth of the snow at the base and at the top |
 | `report.fields.lifts_open`, `trails_open` | Open lifts and trails |
+| `report.fields.none_open`, `none_open_time` | `lifts` or `trails` when the report counts zero of them, else `null`, and the time of that count or `null`. The resort stays in the call, so show it: "Report: 0 lifts running, as of Thu 6:00 AM. Check before you go." With no time, say that the resort gives none, and never show `read_at` in its place. Do not show it when `report.fields.time` is there and too old |
 
 ## POST /api/call
 

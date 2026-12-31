@@ -114,6 +114,26 @@ export function reportOf(report, oldAfterHours, now = Date.now()) {
   return { ...f, kind: "read" };
 }
 
+// The time of a report as "Thu 6:00 AM".
+const shortTime = (iso) =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso)).replace(/[\s,]+/g, " ");
+
+// A report that counts zero open lifts or trails. It does not take the resort
+// out of the call, so a person must see it. Null when there is nothing to say.
+export function noneOpen(report, oldAfterHours, now = Date.now()) {
+  const f = report.fields ?? {};
+  const said = reportOf(report, oldAfterHours, now);
+  if (!f.none_open || (said.kind === "old" && f.time)) return null;
+  const count = f.none_open === "lifts" ? "Report: 0 lifts running" : "Report: 0 trails open";
+  const when = f.none_open_time ? ", as of " + shortTime(f.none_open_time) + "." : ". The resort gives no time for it.";
+  return count + when + " Check before you go.";
+}
+
 export function freshness(data, now = Date.now()) {
   const hours = (now - Date.parse(data.run_at)) / 3600000;
   if (hours > data.too_old_after_hours) return "too_old";

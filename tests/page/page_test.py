@@ -52,7 +52,7 @@ def example(hours: float = 1) -> str:
     for day in file["days"]:
         for row in day["resorts"]:
             fields = row["report"]["fields"]
-            for k in {"time", "read_at"} & set(fields):
+            for k in {"time", "read_at", "none_open_time"} & {k for k, v in fields.items() if v}:
                 fields[k] = (datetime.fromisoformat(fields[k]) + later).strftime(stamp)
     return json.dumps(file).replace(file["run_at"], read.strftime(stamp))
 
@@ -238,6 +238,42 @@ class Pages(unittest.TestCase):
         self.check(page)
         self.shot(page, "report-link-only")
 
+    def test_a_report_of_zero(self):
+        """The resort stays in the call, and the page says what its report says."""
+        file = json.loads(example())
+        first = file["days"][0]["date"]
+        rows = {r["id"]: r for r in file["days"][0]["resorts"]}
+        said = rows["mt-spokane"]["report"]["fields"]
+        said |= {"open_status": "not_known", "trails_open": 0, "none_open": "trails"}
+        said["none_open_time"] = said["time"]
+        for day in file["days"]:
+            for row in day["resorts"]:
+                if row["id"] == "crystal-mountain":
+                    row["report"] |= {"state": "read", "fields": said}
+        self.addCleanup(self.file.write_text, example())
+        self.file.write_text(json.dumps(file))
+        with_time = re.compile(
+            r"Report: 0 trails open, as of [A-Z][a-z]{2} \d{1,2}:\d\d [AP]M\. Check before you go\."
+        )
+        page = self.open()
+        expect(page.locator(".call h1")).to_have_text(re.compile("crystal mountain", re.I))
+        expect(page.locator(".call .none-open")).to_have_text(with_time)
+        self.check(page)
+        self.shot(page, "report-zero-call")
+        page = self.open("#/factor/mt-spokane/station", day=first)
+        expect(page.locator(".deep .none-open")).to_have_text(with_time)
+        expect(page.locator(".deep")).to_contain_text("Open status not known.")
+        page.evaluate("location.hash = '#/why/mt-spokane'")
+        expect(page.locator(".deep .none-open")).to_have_text(with_time)
+        page.evaluate("location.hash = '#/factor/mt-bachelor/station'")
+        expect(page.locator(".deep .none-open")).to_have_text(
+            "Report: 0 lifts running. The resort gives no time for it. Check before you go."
+        )
+        page.evaluate("location.hash = '#/factor/white-pass/station'")
+        expect(page.locator(".deep")).to_contain_text("Report: link only")
+        expect(page.locator(".deep .none-open")).to_have_count(0)
+        self.check(page)
+
     def test_a_report_with_hostile_text_and_an_old_one(self):
         file = json.loads(example())
         rows = {r["id"]: r for r in file["days"][0]["resorts"]}
@@ -257,6 +293,9 @@ class Pages(unittest.TestCase):
         self.assertNotIn("onerror", page.content())
         page.evaluate("location.hash = '#/source/mt-bachelor/station'")
         expect(deep).to_contain_text("so we do not use it")
+        page.evaluate("location.hash = '#/factor/mt-bachelor/station'")
+        expect(deep).to_contain_text("The report is old")
+        expect(deep.locator(".none-open")).to_have_count(0)
         self.check(page)
 
     def test_what_flips_it(self):
