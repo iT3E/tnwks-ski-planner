@@ -1277,7 +1277,10 @@ class NextPage(unittest.TestCase):
                     page.wait_for_timeout(500)
                     held = row.get_by_role("button")
                     held.evaluate("(e) => e.focus({ preventScroll: true })")
-                    before = row.bounding_box()["y"]
+                    # What is in the middle of the screen, and so what a person reads.
+                    seen = page.get_by_role("status") if late else row
+                    before = seen.bounding_box()["y"]
+                    self.assertTrue(0 < before < page.viewport_size["height"], before)
                     way = page.evaluate("getComputedStyle(document.body).overflowAnchor")
                     self.assertEqual(way, "none" if script else "auto")
                     self.on = True
@@ -1287,7 +1290,7 @@ class NextPage(unittest.TestCase):
                     button = page.get_by_role("button", name="Avalanche warning")
                     expect(button).to_be_visible()
                     # Nothing moved under the finger, and the focus stays.
-                    self.assertAlmostEqual(row.bounding_box()["y"], before, delta=1.5)
+                    self.assertAlmostEqual(seen.bounding_box()["y"], before, delta=1.5)
                     if late:
                         self.clean()
                         continue
