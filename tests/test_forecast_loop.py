@@ -1,0 +1,693 @@
+"""The loop of the forecast copy (ski_planner/forecast_loop.py): when it runs, what it
+never touches, and what it never holds up. No request leaves the test, and each
+center, zone and level is invented. PostgreSQL runs in CI only, as in test_store.py."""
+
+import contextlib
+import io
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+import backcountry_sample as make
+from backcountry_sample import DAY, NOW, ON
+from fakes import MemoryStore
+from test_center_feed import HOUR, LOW_Q, PQ, SAMPLE, Fake, layer, product
+from test_commands import PEOPLE, FakeRouter, sources
+from test_forecast_store import Broken, MemoryRows
+
+from ski_planner import __main__ as main
+from ski_planner import (
+    center_feed,
+    config,
+    forecast_loop,
+    forecast_page,
+    forecast_store,
+    place_weather,
+)
+from ski_planner.backcountry import shared, view
+from ski_planner.backcountry.danger import Touch
+from ski_planner.backcountry.place import Inputs, Place
+from ski_planner.backcountry.view import Settings
+from ski_planner.fetch import SourceError
+
+URL = os.environ.get("TEST_POSTGRES_URL", "")
+TIMEOUT = SourceError("timeout")
+REAL_ROWS, REAL_STORE = forecast_loop.open_rows, main.open_store
+# Words that only the avalanche part can bring into a stored result.
+OURS = ("zone-p", "zone-q", SAMPLE.name, "https://example.org/sample", "possible_high")
+OURS += ("map_danger", "zones_on_map", "avalanche", "treeline", "No call today", "backcountry")
+
+
+def high() -> Fake:
+    return Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
+
+
+class Rows(MemoryRows):
+    def __init__(self):
+        super().__init__()
+        self.locks = 0
+
+    def locked(self):
+        self.locks += 1
+        return super().locked()
+
+
+class Time:
+    """A clock and a stop event that only a wait moves."""
+
+    def __init__(self, end):
+        self.now, self.end, self.waits = NOW, NOW + end, []
+
+    def wait(self, seconds):
+        self.waits.append(seconds)
+        self.now += timedelta(seconds=seconds)
+        return self.now >= self.end
+
+    def is_set(self):
+        return self.now >= self.end
+
+
+class Base(unittest.TestCase):
+    DATA, CLASS = "on", "on"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.rows, self.fake = Rows(), high()
+        self.opened = 0
+        self.patch(forecast_loop, "CENTER", SAMPLE)
+        self.patch(forecast_loop, "open_rows", self.open_rows)
+        self.patch(forecast_loop, "make_fetcher", lambda _: self.fake)
+        self.patch(forecast_loop, "clock", lambda: NOW)
+
+    def patch(self, *args):
+        patcher = mock.patch.object(*args)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @contextlib.contextmanager
+    def open_rows(self, _):
+        self.opened += 1
+        yield self.rows
+
+    def settings(self, **env):
+        on = {"AVALANCHE_DATA": self.DATA, "TERRAIN_CLASS": self.CLASS}
+        on |= {"RESULTS_DIR": str(self.folder), "DATABASE_URI": "postgresql://x"}
+        return config.load(on | {"AVALANCHE_ZONES": "zone-p; zone-q"} | env)
+
+    def run_loop(self, stop=None, **env):
+        """The loop in this thread. The errors that it has logged come back."""
+        errors = []
+        loop = forecast_loop.Loop(self.settings(**env), stop or threading.Event(), errors.append)
+        loop.run()
+        return errors
+
+
+class EachCombination(Base):
+    """A request, a row and a lock need both settings."""
+
+    def assert_off(self, **env):
+        old = Rows()
+        old.put(None, forecast_store.Row({"schema": 1}, NOW + 9 * HOUR))
+        for self.rows in (Rows(), old):
+            with self.assertNoLogs(level="DEBUG"):
+                self.assertEqual(self.run_loop(**env), [])
+            self.assertEqual((self.fake.asked, self.rows.row, self.rows.locks), ([], None, 0), env)
+
+    def test_both_on(self):
+        self.assertEqual(self.run_loop(), [])
+        self.assertEqual((len(self.fake.asked), self.rows.locks), (3, 1))
+        self.assertIn("High", self.rows.row[0])
+
+    def test_only_the_data_on(self):
+        self.assert_off(TERRAIN_CLASS="off")
+        self.assert_off(TERRAIN_CLASS="")
+
+    def test_only_the_class_on(self):
+        self.assert_off(AVALANCHE_DATA="off")
+        self.assert_off(AVALANCHE_DATA="")
+
+    def test_both_off(self):
+        self.assert_off(AVALANCHE_DATA="", TERRAIN_CLASS="")
+        for word in ("On", "ON", "1", "true", "yes", "on "):
+            self.assert_off(AVALANCHE_DATA=word, TERRAIN_CLASS=word)
+
+    def test_off_by_default(self):
+        plain = config.load({"RESULTS_DIR": str(self.folder)})
+        self.assertEqual((plain.avalanche, plain.avalanche_zones), (Settings(), ()))
+        self.assertFalse(plain.avalanche.on)
+
+    def test_on_with_no_zone_or_no_database(self):
+        for zones in ("", " ", " ; ;"):
+            with self.assertLogs("ski_planner", "WARNING") as log:
+                self.assertEqual(self.run_loop(AVALANCHE_ZONES=zones), [])
+            self.assertIn("no zone is set", log.output[0])
+            self.assertEqual((self.fake.asked, self.rows.row), ([], None))
+        self.opened = 0
+        for data, count in (("on", 1), ("", 0)):
+            settings = self.settings(DATABASE_URI="", AVALANCHE_DATA=data)
+            context = self.assertLogs("ski_planner") if count else self.assertNoLogs()
+            with context:
+                loop = forecast_loop.Loop(settings, threading.Event(), self.fail).start()
+                loop.finish()
+        self.assertEqual((self.fake.asked, self.opened), ([], 0))
+
+    def test_the_zones_of_the_setting(self):
+        zones = self.settings(AVALANCHE_ZONES=" zone-q;zone-p ;;zone-q").avalanche_zones
+        self.assertEqual(zones, PQ)
+        self.assertNotIn("zone-p", repr(self.settings()))
+
+
+class EachHour(Base):
+    def test_a_turn_at_the_start_and_each_hour(self):
+        """The weather has its interval of 6 hours. This loop does not wait for it."""
+        time, turns = Time(13 * HOUR), []
+        self.patch(forecast_loop, "clock", lambda: time.now)
+        tick = forecast_store.tick
+
+        def slow_tick(*args):
+            turns.append(time.now)
+            time.now += timedelta(minutes=7)  # a turn takes a while
+            return tick(*args)
+
+        self.patch(forecast_store, "tick", slow_tick)
+        self.assertEqual(self.run_loop(time, INTERVAL_MINUTES="360"), [])
+        self.assertEqual(turns, [NOW + n * HOUR for n in range(13)])
+        # The center is asked each 3 hours only: a map and two zones.
+        self.assertEqual(len(self.fake.asked), 5 * 3)
+
+    def test_a_part_goes_at_its_end_with_no_weather_read(self):
+        time = Time(30 * HOUR)
+        self.patch(forecast_loop, "clock", lambda: time.now)
+        self.fake = Fake(layer(p=3, q=1), product(), LOW_Q)
+        ask, seen = self.fake.get_json, {}
+
+        def get_json(url):
+            if time.now > NOW:
+                raise TIMEOUT
+            return ask(url)
+
+        self.fake.get_json = get_json
+        wait = time.wait
+
+        def look(seconds):
+            seen[(time.now - NOW) // HOUR] = "Considerable" in self.rows.row[0]
+            return wait(seconds)
+
+        time.wait = look
+        self.assertEqual(self.run_loop(time, INTERVAL_MINUTES="360"), [])
+        self.assertEqual({hour for hour, is_there in seen.items() if is_there}, set(range(22)))
+
+    def test_a_turn_that_fails_comes_again_soon(self):
+        time = Time(2 * HOUR)
+        self.patch(forecast_loop, "clock", lambda: time.now)
+        faults = [Broken(), forecast_store.Busy(), forecast_store.Changed(), None]
+        tick = forecast_store.tick
+
+        def tick_or_fail(*args):
+            if faults and (fault := faults.pop(0)):
+                raise fault
+            return tick(*args)
+
+        self.patch(forecast_store, "tick", tick_or_fail)
+        with self.assertLogs("ski_planner", "INFO") as log:
+            errors = self.run_loop(time, INTERVAL_MINUTES="360")
+        # That another collector is at work is no fault.
+        self.assertEqual([type(e) for e in errors], [Broken, forecast_store.Changed])
+        self.assertIn("another collector is at work", log.output[0])
+        self.assertEqual(time.waits, [600, 600, 600, 3600, 3600])
+        self.assertIn("High", self.rows.row[0])
+
+    def test_a_center_that_is_slow_for_ten_minutes(self):
+        seconds = [0]
+        fetcher = forecast_loop.InTime(self.fake, lambda: seconds[0])
+        ask = self.fake.get_json
+
+        def get_json(url):
+            seconds[0] += 301
+            return ask(url)
+
+        self.fake.get_json = get_json
+        with self.assertLogs("ski_planner"):
+            copy = forecast_store.tick(ON, self.rows, fetcher, PQ, NOW, center=SAMPLE)
+        self.assertEqual(copy["faults"], {"zone-q": "turn_too_long"})
+        self.assertEqual(len(self.fake.asked), 2)
+        self.assertLess(forecast_loop.TURN_MAX, forecast_store.OPEN_MAX)
+
+    def test_one_host_and_no_name_of_a_person(self):
+        mock.patch.stopall()
+        with mock.patch.object(forecast_loop, "Fetcher") as made:
+            forecast_loop.make_fetcher(self.settings(CONTACT="someone@example.org"))
+        (hosts, version), more = made.call_args
+        self.assertEqual((hosts, version, more), ({center_feed.HOST}, "0", {"api_hosts": hosts}))
+
+
+class Store(MemoryStore):
+    """Tells when the weather part has stored its page and its score."""
+
+    def __init__(self, people, done):
+        super().__init__(people)
+        self.weather_is_done = done
+
+    def __exit__(self, *_):
+        self.weather_is_done.set()
+
+
+class BesideTheWeather(Base):
+    """run_poc with both loops. Each event has a limit, so a loop that waits for the
+    other one makes the test fail, and not hang."""
+
+    def setUp(self):
+        super().setUp()
+        self.weather, self.forecast = threading.Event(), threading.Event()
+        self.store = Store(PEOPLE, self.weather)
+
+    def poc(self, **env):
+        out, fetcher = io.StringIO(), sources(datetime.now(UTC))
+        with (
+            mock.patch.object(main, "Fetcher", lambda *_: fetcher),
+            mock.patch.object(main, "Router", lambda *_: FakeRouter({"mt-spokane": 300})),
+            mock.patch.object(main, "open_store", lambda _: self.store),
+            mock.patch.object(main.signal, "signal"),
+            contextlib.redirect_stdout(out),
+        ):
+            code = main.run_poc(self.settings(**env))
+        result = json.loads(out.getvalue())
+        self.assertEqual((code, result["database"], len(result["votes"])), (0, "stored", 5))
+        self.assertEqual(len(self.store.pages), 1)
+        self.assertTrue(self.store.calls)
+        return out.getvalue()
+
+    def test_a_slow_center_holds_up_nothing(self):
+        waited = []
+        ask = self.fake.get_json
+
+        def get_json(url):
+            waited.append(self.weather.wait(20))
+            return ask(url)
+
+        self.fake.get_json = get_json
+        self.poc()
+        # The page, the calls and the score were there before the first answer.
+        self.assertEqual(waited, [True] * 3)
+        self.assertIn("High", self.rows.row[0])  # and the command waited for the turn
+
+    def test_slow_weather_holds_up_nothing(self):
+        waited = []
+        run = main.poc.run
+
+        def slow(*args):
+            waited.append(self.forecast.wait(20))
+            return run(*args)
+
+        put = self.rows.put
+
+        def then(old, new):
+            found = put(old, new)
+            if new.open_since is None:
+                self.forecast.set()
+            return found
+
+        self.rows.put = then
+        with mock.patch.object(main.poc, "run", slow):
+            self.poc()
+        self.assertEqual(waited, [True])
+
+    def test_a_center_or_a_storage_that_fails_stops_nothing(self):
+        @contextlib.contextmanager
+        def no_storage(_):
+            raise OSError("no way to someone@db.example")
+            yield
+
+        def odd(url):
+            raise RuntimeError("zone-p is High")
+
+        for name in ("center", "storage"):
+            with self.subTest(name):
+                self.setUp()
+                if name == "center":
+                    self.fake.get_json = odd
+                else:
+                    self.patch(forecast_loop, "open_rows", no_storage)
+                with self.assertLogs("ski_planner", "ERROR") as log:
+                    self.poc()
+                text = " ".join(log.output)
+                self.assertIn("storage stopped", text)
+                for word in ("zone-p", "High", "db.example", "someone"):
+                    self.assertNotIn(word, text)
+
+    def test_a_stop_does_not_wait_for_a_center(self):
+        never = threading.Event()
+        self.fake.get_json = lambda url: never.wait(20) and {}
+        stop = threading.Event()
+        self.patch(forecast_loop, "STOP_WAIT", timedelta(seconds=1))
+        loop = forecast_loop.Loop(self.settings(INTERVAL_MINUTES="60"), stop, print).start()
+        self.addCleanup(loop._thread.join, 20)  # after the event below
+        self.addCleanup(never.set)
+        stop.set()
+        before = datetime.now(UTC)
+        loop.finish()
+        self.assertLess(datetime.now(UTC) - before, timedelta(seconds=10))
+
+    # A rating, or what comes from one, never gets into a stored result.
+    def test_no_stored_result_has_a_word_of_the_center(self):
+        def plain(text):
+            """Without the times: the two runs are some seconds apart."""
+            return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+(Z|\+00:00)?", "T", text)
+
+        found = []
+        for data in ("on", ""):
+            self.setUp()
+            said = self.poc(AVALANCHE_DATA=data)
+            self.assertEqual(self.rows.row is not None and "High" in self.rows.row[0], data == "on")
+            stored = json.dumps([self.store.pages, self.store.places, repr(self.store.calls)])
+            files = [p.read_text() for p in sorted(self.folder.iterdir()) if p.is_file()]
+            for word in OURS:
+                self.assertNotIn(word, " ".join([stored, said, *files]), word)
+            found.append(plain(json.dumps(self.store.pages, sort_keys=True)))
+        self.assertEqual(*found)
+
+    def test_what_is_stored_does_not_know_the_avalanche_part(self):
+        """The modules that make results.json and places.json, and the storage."""
+        code = (
+            "import sys, ski_planner.poc, ski_planner.commands, ski_planner.place_weather\n"
+            "bad = ('backcountry', 'center_feed', 'forecast_')\n"
+            "sys.exit(any(b in m for m in sys.modules for b in bad if 'ski_planner' in m))"
+        )
+        path = os.pathsep.join(p for p in sys.path if p)
+        env = os.environ | {"PYTHONPATH": path}
+        done = subprocess.run([sys.executable, "-c", code], env=env, check=False)
+        self.assertEqual(done.returncode, 0)
+
+    def test_the_log_names_no_level_and_no_place(self):
+        answers = (high(), Fake(layer(p=4, q=1), TIMEOUT, {"x": 1}), Fake(TIMEOUT))
+        words = (*OURS, SAMPLE.id, "High", "Low", "Moderate", "danger", "nwac", "NWAC")
+        for self.fake in answers:
+            self.rows = Rows()
+            with self.assertLogs(level="DEBUG") as log:
+                self.assertEqual(self.run_loop(), [])
+            for word in words:
+                self.assertNotIn(word, " ".join(log.output), word)
+
+
+def the_page(parts: dict, now=NOW) -> dict:
+    places = [
+        Place(
+            n,
+            tuple(Touch("zone-" + n, band, (SAMPLE.id,)) for band in shared.BANDS),
+            "https://example.org/sample",
+            bands_proven=True,
+        )
+        for n in "pq"
+    ]
+    inputs = Inputs(
+        terrain={n: make.ground() for n in "pq"},
+        votes={n: make.votes(read_at=now) for n in "pq"},
+        **parts,
+    )
+    return view.view(ON, places, lambda: inputs, DAY, now)
+
+
+class ForThePage(unittest.TestCase):
+    """forecast_page.inputs. Nothing calls it yet."""
+
+    def read(self, row, now=NOW, setting=ON):
+        db = mock.MagicMock()
+        db.__enter__.return_value = db
+        db.execute.return_value.fetchone.return_value = row and {**vars(row), "version": "1"}
+        with mock.patch.object(forecast_loop, "connect", return_value=db) as connect:
+            found = forecast_page.inputs(setting, "postgresql://x", DAY, now, SAMPLE)
+        self.assertEqual(connect.call_args, mock.call("postgresql://x", read_only=True))
+        return found
+
+    def stored(self, fake):
+        rows = MemoryRows()
+        with self.assertLogs("ski_planner"):
+            forecast_store.tick(ON, rows, fake, PQ, NOW, center=SAMPLE)
+        return rows.read()
+
+    def test_the_parts_of_the_inputs(self):
+        low = self.stored(Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q))
+        self.assertEqual(the_page(self.read(low))["places"][0]["rank"], 1)
+        stopped = self.stored(Fake(layer(p=4, q=1), TIMEOUT, LOW_Q))
+        self.assertEqual(the_page(self.read(stopped))["call"]["text"], "No call today")
+        later = NOW + 23 * HOUR
+        ended = the_page(self.read(low, later), later)["places"][0]
+        self.assertIn("level_expired", [x["code"] for x in ended["reasons"]])
+        self.assertEqual((ended["line"], ended["rank"]), (None, None))
+        self.assertEqual(self.read(None), {"levels": [], "zones_on_map": [], "ended": []})
+
+    def test_off_opens_no_connection(self):
+        for off in (Settings(), Settings(avalanche_data=True), Settings(terrain_class=True)):
+            with mock.patch.object(forecast_loop, "connect", side_effect=AssertionError):
+                found = forecast_page.inputs(off, "postgresql://x", DAY, NOW)
+            self.assertEqual(found, {"levels": [], "zones_on_map": [], "ended": []})
+
+    def test_a_storage_that_fails_gives_no_level(self):
+        def load():
+            return Inputs(**forecast_page.inputs(ON, "postgresql://x", DAY, NOW))
+
+        place = Place("p", (Touch("zone-p", "near_treeline", (SAMPLE.id,)),), "https://x.example")
+        with mock.patch.object(forecast_loop, "connect", side_effect=OSError("db.example")):
+            found = view.view(ON, [place], load, DAY, NOW)
+        self.assertEqual(found["failed_checks"], ["inputs_not_loaded"])
+        self.assertIsNone(found["places"][0]["line"])
+
+
+@unittest.skipUnless(URL, "no TEST_POSTGRES_URL")
+class InPostgres(BesideTheWeather):
+    """The same tests of the two loops, and more, with the real storage."""
+
+    def setUp(self):
+        if "127.0.0.1" not in URL:
+            self.fail("the tests drop a schema, so they run on 127.0.0.1 only")
+        super().setUp()
+        self.patch(forecast_loop, "open_rows", REAL_ROWS)
+        self.db = forecast_loop.connect(URL)
+        self.addCleanup(self.db.close)
+        self.db.execute("DROP SCHEMA public CASCADE")
+        self.db.execute("CREATE SCHEMA public")
+
+    def settings(self, **env):
+        return super().settings(**{"DATABASE_URI": URL} | env)
+
+    def one(self, sql, *values):
+        return self.db.execute(sql, values).fetchone()
+
+    def poc(self, **env):
+        """With the real storage for the weather too."""
+        done = self.weather
+
+        @contextlib.contextmanager
+        def then_done(settings):
+            with REAL_STORE(settings) as store:
+                yield store
+            done.set()
+
+        out, fetcher = io.StringIO(), sources(datetime.now(UTC))
+        with (
+            mock.patch.object(main, "Fetcher", lambda *_: fetcher),
+            mock.patch.object(main, "Router", lambda *_: FakeRouter({"mt-spokane": 300})),
+            mock.patch.object(main, "open_store", then_done),
+            mock.patch.object(main.signal, "signal"),
+            contextlib.redirect_stdout(out),
+        ):
+            code = main.run_poc(self.settings(**env))
+        self.assertEqual((code, json.loads(out.getvalue())["database"]), (0, "stored"))
+        self.assertEqual(self.one("SELECT count(*) AS n FROM page_results")["n"], 1)
+        self.assertGreater(self.one("SELECT count(*) AS n FROM calls")["n"], 0)
+        return out.getvalue()
+
+    def copy(self):
+        row = self.one("SELECT data::text AS data FROM forecast_copy")
+        return row and row["data"]
+
+    def test_a_slow_center_holds_up_nothing(self):
+        waited = []
+        ask = self.fake.get_json
+
+        def get_json(url):
+            waited.append(self.weather.wait(20))
+            return ask(url)
+
+        self.fake.get_json = get_json
+        self.poc()
+        self.assertEqual(waited, [True] * 3)
+        self.assertIn("High", self.copy())
+
+    def test_slow_weather_holds_up_nothing(self):
+        """The storage of the weather is open, with its lock, for all of the turn."""
+        waited = []
+        run_all = main.commands.run_all
+        tick = forecast_store.tick
+
+        def slow(*args):
+            waited.append(self.forecast.wait(20))
+            return run_all(*args)
+
+        def then(*args):
+            found = tick(*args)
+            self.forecast.set()
+            return found
+
+        with (
+            mock.patch.object(main.commands, "run_all", slow),
+            mock.patch.object(forecast_store, "tick", then),
+        ):
+            self.poc()
+        self.assertEqual(waited, [True])
+
+    def test_no_stored_result_has_a_word_of_the_center(self):
+        """Each table but the one of the copy, as text."""
+        said = self.poc()
+        self.assertIn("High", self.copy())
+        tables = self.db.execute(
+            "SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public'"
+        ).fetchall()
+        names = {x["t"] for x in tables} - {"forecast_copy"}
+        self.assertIn("page_results", names)
+        for name in sorted(names):
+            found = self.db.execute(f"SELECT x::text AS x FROM {name} x").fetchall()
+            text = " ".join(x["x"] for x in found) + said
+            for word in OURS:
+                self.assertNotIn(word, text, (name, word))
+
+    def test_the_log_names_no_level_and_no_place(self):
+        with self.assertLogs(level="DEBUG") as log:
+            self.assertEqual(self.run_loop(), [])
+        for word in (*OURS, SAMPLE.id, "High", "Low", "danger"):
+            self.assertNotIn(word, " ".join(log.output), word)
+
+    def test_off_leaves_no_row_and_takes_no_lock(self):
+        with self.assertNoLogs(level="DEBUG"):
+            self.assertEqual(self.run_loop(AVALANCHE_DATA=""), [])  # there is no table yet
+        self.assertIsNone(self.one("SELECT to_regclass('forecast_copy') AS t")["t"])
+        self.assertEqual(self.run_loop(), [])
+        self.assertIn("High", self.copy())
+        with forecast_loop.connect(URL) as other:  # a collector that is still on
+            rows = forecast_store.PostgresRows(other, SAMPLE)
+            with rows.locked(), self.assertNoLogs(level="DEBUG"):
+                self.assertEqual(self.run_loop(TERRAIN_CLASS=""), [])
+        self.assertIsNone(self.copy())
+
+    def test_the_page_reads_and_can_not_write(self):
+        import psycopg
+
+        with self.assertRaises(psycopg.errors.UndefinedTable):
+            forecast_page.inputs(ON, URL, DAY, NOW, SAMPLE)
+        self.fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+        self.assertEqual(self.run_loop(), [])
+        parts = forecast_page.inputs(ON, URL, DAY, NOW, SAMPLE)
+        self.assertEqual(the_page(parts)["places"][0]["rank"], 1)
+        with (
+            forecast_loop.connect(URL, read_only=True) as db,
+            self.assertRaises(psycopg.errors.ReadOnlySqlTransaction),
+        ):
+            db.execute("DELETE FROM forecast_copy")
+
+
+@unittest.skipUnless(URL, "no TEST_POSTGRES_URL")
+class Migration(unittest.TestCase):
+    """0005 on a database that has data, while the page of the version before reads."""
+
+    def setUp(self):
+        if "127.0.0.1" not in URL:
+            self.fail("the tests drop a schema, so they run on 127.0.0.1 only")
+        self.db = forecast_loop.connect(URL)
+        self.addCleanup(self.db.close)
+        self.db.execute("DROP SCHEMA public CASCADE")
+        self.db.execute("CREATE SCHEMA public")
+
+    def tables(self):
+        found = self.db.execute(
+            "SELECT table_name AS t, column_name AS c, data_type AS d, is_nullable AS n "
+            "FROM information_schema.columns WHERE table_schema = 'public'"
+        ).fetchall()
+        return {tuple(x.values()) for x in found}
+
+    def test_it_changes_nothing_that_is_there(self):
+        from ski_planner import poc, postgres
+
+        every = postgres.migrations()
+        before = [x for x in every if x[0] < 5]
+        run_at = "2026-12-31T04:57:00+00:00"
+        page = {"run_at": run_at, "schema": poc.SCHEMA, "days": []}
+        places = {"run_at": run_at, "schema": place_weather.SCHEMA, "places": [1]}
+        with (
+            mock.patch.object(postgres, "migrations", return_value=before),
+            postgres.PostgresStore(URL) as store,
+        ):
+            store.migrate()
+            store.save_page(page)
+            store.save_places(places)
+        self.db.execute(
+            "INSERT INTO people (area_lat, area_lon, limit_minutes) VALUES (47.04, -122.90, 240)"
+        )
+        old = self.tables()
+        people = self.db.execute("SELECT * FROM people ORDER BY id").fetchall()
+        # The old page is in the middle of a read, and holds its locks on its tables.
+        with forecast_loop.connect(URL, read_only=True) as reader, reader.transaction():
+            reader.execute("SELECT data FROM page_results").fetchall()
+            reader.execute("SELECT data FROM page_places").fetchall()
+            with postgres.PostgresStore(URL) as store:
+                store.db.execute("SET lock_timeout = '2s'")
+                self.assertEqual(store.migrate(), [5])
+                self.assertEqual(store.migrate(), [])
+            self.assertEqual(
+                reader.execute("SELECT data FROM page_results").fetchone()["data"], page
+            )
+        new = self.tables()
+        self.assertEqual({x[0] for x in new - old}, {"forecast_copy"})
+        self.assertEqual(old - new, set())
+        # Both pages read the same as before, and the next page is stored.
+        self.assertEqual(postgres.newest_page(URL, poc.SCHEMA), page)
+        self.assertEqual(postgres.stored_places(URL, place_weather.SCHEMA), places)
+        self.assertEqual(self.db.execute("SELECT * FROM people ORDER BY id").fetchall(), people)
+        self.assertEqual(self.db.execute("SELECT * FROM forecast_copy").fetchall(), [])
+
+    def test_it_does_not_need_to_know_a_number_that_is_missing(self):
+        """A number that comes to main later still runs, and runs once."""
+        from ski_planner import postgres
+
+        every = postgres.migrations()
+        late = (4, "CREATE TABLE late_one (n integer)")
+        with (
+            mock.patch.object(postgres, "migrations", return_value=[x for x in every if x[0] != 4]),
+            postgres.PostgresStore(URL) as store,
+        ):
+            self.assertEqual(store.migrate()[-1], 5)
+        with (
+            mock.patch.object(
+                postgres,
+                "migrations",
+                return_value=sorted([x for x in every if x[0] != 4] + [late]),
+            ),
+            postgres.PostgresStore(URL) as store,
+        ):
+            self.assertEqual(store.migrate(), [4])
+            self.assertEqual(store.migrate(), [])
+
+    def test_the_table_is_an_ordinary_one(self):
+        from ski_planner import postgres
+
+        with postgres.PostgresStore(URL) as store:
+            store.migrate()
+        row = self.db.execute(
+            "SELECT relpersistence::text AS p FROM pg_class WHERE relname = 'forecast_copy'"
+        ).fetchone()
+        self.assertEqual(row["p"], "p")
+
+
+if __name__ == "__main__":
+    logging.disable(logging.NOTSET)
+    unittest.main()

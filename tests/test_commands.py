@@ -502,6 +502,7 @@ class Command(unittest.TestCase):
             mock.patch.object(main, "Fetcher", lambda *_: self.fetcher),
             mock.patch.object(main, "Router", lambda *_: router_),
             mock.patch.object(main, "open_store", open_store),
+            mock.patch.object(main.forecast_loop, "turn"),
             mock.patch.object(main.signal, "signal"),
             contextlib.redirect_stdout(out),
         ):

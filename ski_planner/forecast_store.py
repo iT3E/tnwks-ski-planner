@@ -49,16 +49,6 @@ OPEN_MAX = timedelta(minutes=15)
 CLOCKS = timedelta(minutes=1)  # our own number: how far two clocks may differ
 RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
 
-# The one table. It is no migration yet: docs/backcountry-copy.md.
-TABLE = """
-CREATE TABLE forecast_copy (
-    center        text PRIMARY KEY,
-    data          jsonb NOT NULL,
-    delete_after  timestamptz NOT NULL,
-    open_since    timestamptz
-)
-"""
-
 
 @dataclass(frozen=True)
 class Row:
@@ -92,6 +82,9 @@ class Rows(Protocol):
         """Gives the new row with its version."""
 
     def remove(self, old: Row) -> None: ...
+
+    def clear(self) -> None:
+        """The setting is off: nothing stays, whoever wrote it."""
 
 
 @dataclass(frozen=True)
@@ -414,6 +407,9 @@ def tick(
     It holds the lock from the first read to the last write. If that lock fails,
     each write still needs the row as this turn knows it, so an old answer can not
     take the place of a newer one."""
+    if not setting.on:
+        rows.clear()
+        return None
     with rows.locked():
         return _turn(setting, rows, fetcher, wanted, now, keep, center)
 
@@ -428,10 +424,6 @@ def _turn(
     center: Center,
 ) -> dict | None:
     row = rows.read()
-    if not setting.on:
-        if row is not None:
-            rows.remove(row)
-        return None
     # Only one collector runs at a time, so an open update is one that broke off.
     kept = _of_row(row, now, keep, center, None, wanted)
     if row is None and wanted:
@@ -486,43 +478,59 @@ def for_page(
     return _of_row(read(), now, keep, center, OPEN_MAX).copy
 
 
+def has_table(db) -> bool:
+    found = db.execute("SELECT to_regclass('forecast_copy') IS NOT NULL AS found").fetchone()
+    return found["found"]
+
+
 class PostgresRows:
-    """TABLE holds one row for each center. db is a connection of psycopg with
-    autocommit and rows as dicts, as the one of PostgresStore. The lock is the one
-    of PostgresStore too: a session can take it more than once.
+    """The table forecast_copy. db is one connection of psycopg with autocommit and
+    rows as dicts, and it stays the same for a whole turn.
+
+    The lock is its own one. With the lock of PostgresStore, a slow center would
+    hold up the storage of the weather, and that storage would hold up this one.
+
+    The lock belongs to a session. So each write also needs the session that took
+    it: a pool that gives us another one makes the write fail with Changed.
 
     The version is xmin, the number that PostgreSQL gives to each change."""
 
+    KEY = "hashtext('tnwks-ski-planner-forecast')"
+    LOCK = f"SELECT pg_try_advisory_lock({KEY}) AS done, pg_backend_pid() AS session"
+    UNLOCK = f"SELECT pg_advisory_unlock({KEY})"
+    # With no lock there is no session to compare, and then the version is enough.
+    SAME = "pg_backend_pid() = coalesce(%s::int, pg_backend_pid())"
     READ = (
         "SELECT data, delete_after, open_since, xmin::text AS version "
         "FROM forecast_copy WHERE center = %s"
     )
     INSERT = (
         "INSERT INTO forecast_copy (data, delete_after, open_since, center) "
-        "VALUES (%s, %s, %s, %s) ON CONFLICT (center) DO NOTHING RETURNING xmin::text AS version"
+        f"SELECT %s::jsonb, %s::timestamptz, %s::timestamptz, %s::text WHERE {SAME} "
+        "ON CONFLICT (center) DO NOTHING RETURNING xmin::text AS version"
     )
     UPDATE = (
         "UPDATE forecast_copy SET data = %s, delete_after = %s, open_since = %s "
-        "WHERE center = %s AND xmin::text = %s RETURNING xmin::text AS version"
+        f"WHERE center = %s AND xmin::text = %s AND {SAME} RETURNING xmin::text AS version"
     )
-    DELETE = "DELETE FROM forecast_copy WHERE center = %s AND xmin::text = %s"
+    DELETE = f"DELETE FROM forecast_copy WHERE center = %s AND xmin::text = %s AND {SAME}"
 
     def __init__(self, db, center: Center = NWAC):
         self.db, self.center = db, center.id
+        self.session: int | None = None  # the one that has the lock
 
     @contextmanager
     def locked(self):
-        from ski_planner.postgres import LOCK
-
-        name = "pg_advisory_lock("
-        take = LOCK.replace(name, "pg_try_advisory_lock(") + " AS done"
-        if self.db.execute(take).fetchone()["done"] is not True:
+        took = self.db.execute(self.LOCK).fetchone()
+        if took["done"] is not True:
             raise Busy
+        self.session = took["session"]
         try:
             yield
         finally:
+            self.session = None
             if not self.db.closed:  # the lock ends with its session
-                self.db.execute(LOCK.replace(name, "pg_advisory_unlock("))
+                self.db.execute(self.UNLOCK)
 
     def read(self) -> Row | None:
         found = self.db.execute(self.READ, (self.center,)).fetchone()
@@ -533,13 +541,17 @@ class PostgresRows:
 
         values = (Jsonb(new.data), new.delete_after, new.open_since, self.center)
         if old is None:
-            done = self.db.execute(self.INSERT, values).fetchone()
+            done = self.db.execute(self.INSERT, (*values, self.session)).fetchone()
         else:
-            done = self.db.execute(self.UPDATE, (*values, old.version)).fetchone()
+            done = self.db.execute(self.UPDATE, (*values, old.version, self.session)).fetchone()
         if done is None:
             raise Changed
         return replace(new, version=done["version"])
 
     def remove(self, old: Row) -> None:
-        if self.db.execute(self.DELETE, (self.center, old.version)).rowcount != 1:
+        values = (self.center, old.version, self.session)
+        if self.db.execute(self.DELETE, values).rowcount != 1:
             raise Changed
+
+    def clear(self) -> None:
+        self.db.execute("DELETE FROM forecast_copy")

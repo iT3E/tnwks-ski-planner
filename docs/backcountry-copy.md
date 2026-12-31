@@ -3,22 +3,41 @@
 The reader ([backcountry-feed.md](backcountry-feed.md)) gives back a copy of the
 published forecast. `ski_planner/forecast_store.py` keeps this copy, and deletes it.
 
-**It is off, and nothing calls it yet.** It needs `AVALANCHE_DATA=on` and
-`TERRAIN_CLASS=on`. With one of them off, the collector deletes the row, and the page
-does not read it.
+**It is off.** It needs `AVALANCHE_DATA=on` and `TERRAIN_CLASS=on`. With one of them off
+there is no request, no row, no lock and no line in the log: the collector only deletes
+what is left. The page is not connected yet.
+
+`AVALANCHE_ZONES` has the published names of the forecast zones to read, with `;` between
+them. Empty is the default: then nothing is read, and the log says so once.
 
 ## Who calls what
 
 | Who | Call | What it does |
 | --- | --- | --- |
-| The collector, at its start and then at least each hour | `tick` | Deletes what is over, asks the center when 3 hours are over, stores the result |
-| The page, for each view | `for_page` | Reads the row and leaves out what is over. It never writes |
+| The collector (`forecast_loop.py`), at its start and then each hour | `tick` | Deletes what is over, asks the center when 3 hours are over, stores the result |
+| The page, for each view: not connected yet | `forecast_page.inputs`, which calls `for_page` | Reads the row and leaves out what is over. It never writes |
 
-The page gives `feed.levels`, `feed.zones_on_map` and `feed.ended` of this copy to the
-rules, as `levels`, `zones_on_map` and `ended` of `Inputs`.
+`forecast_page.inputs` gives the parts `levels`, `zones_on_map` and `ended` of `Inputs`.
+The page calls it inside the `load` of `view.view`, so that a fault of the storage leaves
+each place with no level.
 
-A copy in the memory of the page gets old. So the page calls `for_page` each time, and
+A copy in the memory of the page gets old. So the page calls it each time, and
 does not keep the result.
+
+## Beside the weather
+
+The weather has its own interval, up to some hours. The forecast does not wait for it:
+
+- The loop has a thread, a reader and a database session of its own. A center that is
+  slow or fails does not hold up the weather, the stored page or the score. Slow weather
+  does not hold up the forecast.
+- A turn asks for 10 minutes at most. The zones that are left then have no answer. This is
+  less than the 15 minutes after which an update counts as broken.
+- After a turn that fails, the next one comes after 10 minutes. The 3 hours between two
+  requests to the center stay.
+- When the collector stops, a turn gets 10 seconds to end. With no `INTERVAL_MINUTES`, the
+  command waits up to 15 minutes for its one turn.
+- With no `DATABASE_URI` nothing is read.
 
 ## What is stored
 
@@ -71,24 +90,20 @@ after its read. **So these times are our proposal:**
 
 ## What the database needs
 
-The table is `TABLE` in `forecast_store.py`. It is not a migration yet.
-
-```sql
-CREATE TABLE forecast_copy (
-    center        text PRIMARY KEY,
-    data          jsonb NOT NULL,
-    delete_after  timestamptz NOT NULL,
-    open_since    timestamptz
-);
-```
+The table is `forecast_copy`, from the migration `0005_forecast_copy.sql`. It is a new
+table only: no older table changes, so the page of the version before keeps working. A
+page that is new, on a database that does not have the table yet, gets an error of the
+storage, and then no place has a level.
 
 - The collector reads, writes and deletes. The page only reads.
-- One collector at a time. `tick` takes the lock of `PostgresStore` itself, and holds it
-  from the first read to the last write. When another session has the lock, `tick`
-  raises `Busy` and makes no request. The lock belongs to a session, so the connection
-  must not go through a pool that changes it between two statements.
-- Each write needs the row as this turn knows it. After a change by anybody else it
-  raises `Changed` and leaves the row alone.
+- One collector at a time. `tick` takes a lock and holds it from the first read to the
+  last write. When another session has the lock, `tick` raises `Busy` and makes no
+  request. It is not the lock of `PostgresStore`: with that one, a slow center would hold
+  up the storage of the weather.
+- The lock belongs to a session. So a turn has one connection and no pool, and each write
+  needs the session that took the lock.
+- Each write needs the row as this turn knows it. After a change by anybody else, or from
+  another session, it raises `Changed` and leaves the row alone.
 - The table is an ordinary one and not `UNLOGGED`: PostgreSQL empties such a table
   after a crash, and a High would be gone without a word.
 - **Backups.** A deleted row is gone for each query. The backups and the write-ahead log

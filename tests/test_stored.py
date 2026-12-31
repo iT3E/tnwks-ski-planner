@@ -178,6 +178,7 @@ class Order(unittest.TestCase):
         try:
             with (
                 mock.patch.object(main, "open_store", return_value=store),
+                mock.patch.object(main.forecast_loop, "turn"),
                 mock.patch.object(main.poc, "run", side_effect=collect),
                 mock.patch.object(main.commands, "run_all"),
                 mock.patch.object(place_weather, "PAUSE", pause),

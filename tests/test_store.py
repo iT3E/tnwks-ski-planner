@@ -218,7 +218,7 @@ class InPostgres(Contract, unittest.TestCase):
             db.execute("CREATE SCHEMA public")
         self.store = PostgresStore(URL)
         self.addCleanup(self.store.close)
-        self.assertEqual(self.store.migrate(), [1, 2, 3])
+        self.assertEqual(self.store.migrate(), [1, 2, 3, 5])
         for p in self.people_of_the_test():
             self.store.db.execute(
                 "INSERT INTO people (id, area_lat, area_lon, limit_minutes) "

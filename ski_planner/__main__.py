@@ -20,7 +20,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from . import commands, config, place_page, place_weather, poc, register, reports
+from . import commands, config, forecast_loop, place_page, place_weather, poc, register, reports
 from .fetch import Fetcher, Once
 from .router import Router
 from .web import api, preview, server, stored
@@ -219,6 +219,7 @@ def run_poc(settings: config.Config) -> int:
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     places, newest = register.load(), reports.Newest()
     backcountry = place_weather.Newest(stop.wait)
+    forecast = forecast_loop.Loop(settings, stop, log_stop).start()  # off by default
     while True:
         started = datetime.now(UTC)
         fetcher = Fetcher(poc.HOSTS, settings.version, settings.contact, poc.API_HOSTS)
@@ -247,9 +248,11 @@ def run_poc(settings: config.Config) -> int:
         }
         print(json.dumps({"command": "poc", **result, **numbers}), flush=True)
         if settings.interval is None:
+            forecast.finish()
             # One missing source is normal. With no vote at all the run failed.
             return 0 if result["votes"] else 1
         if stop.wait(poc.next_run(started, now, settings.interval)):
+            forecast.finish()
             return 0
 
 

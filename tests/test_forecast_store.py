@@ -11,6 +11,7 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
+from importlib.resources import files
 from unittest import mock
 
 import test_center_feed as base
@@ -34,6 +35,7 @@ from ski_planner.forecast_store import (
 )
 
 URL = os.environ.get("TEST_POSTGRES_URL", "")
+TABLE = files("ski_planner").joinpath("migrations/0005_forecast_copy.sql").read_text("utf-8")
 OBSERVER = "Sample Observer"
 TIMEOUT = SourceError("timeout")
 
@@ -84,6 +86,11 @@ class MemoryRows:
     def remove(self, old):
         self._do("remove")
         self._is_known(old)
+        self.row = None
+
+    def clear(self):
+        self._do("clear")
+        self.changes += 1
         self.row = None
 
 
@@ -252,8 +259,8 @@ class InPostgres(Contract, unittest.TestCase):
         self.addCleanup(self.db.close)
         self.addCleanup(other.close)
         self.db.execute("DROP TABLE IF EXISTS forecast_copy")
-        self.db.execute(forecast_store.TABLE)
-        self.addCleanup(self.db.execute, "DROP TABLE IF EXISTS forecast_copy")
+        self.db.execute(TABLE)
+        self.addCleanup(other.execute, "DROP TABLE IF EXISTS forecast_copy")
         self.rows, self.others = PostgresRows(self.db, SAMPLE), PostgresRows(other, SAMPLE)
 
     def test_the_database_refuses_the_signs_that_we_refuse(self):
@@ -271,17 +278,82 @@ class InPostgres(Contract, unittest.TestCase):
         self.rows.remove(self.rows.put(None, Row({"schema": 1}, self.END)))
         self.assertIsNotNone(other.read())
 
-    def test_the_lock_is_the_one_of_the_other_commands(self):
+    def test_the_lock_is_not_the_one_of_the_other_commands(self):
         from ski_planner.postgres import PostgresStore
 
+        done = []
+
+        def store_something():
+            with PostgresStore(URL) as store:  # it waits for its own lock only
+                done.append(store.db.execute("SELECT 1 AS n").fetchone()["n"])
+
+        low = (layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+        with PostgresStore(URL):
+            turn(self.rows, Fake(*low))
+        turn(After(self.rows, "put", store_something), Fake(*low), self.LATER)
+        self.assertEqual(done, [1])
+
+    # The lock and the writes belong to one session.
+    def holders(self):
+        """The sessions with an advisory lock, as another session sees it."""
+        found = self.others.db.execute(
+            "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted"
+        ).fetchall()
+        return [x["pid"] for x in found]
+
+    def test_one_session_from_the_first_read_to_the_last_write(self):
+        mine, seen = self.db.info.backend_pid, []
         fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
-        with PostgresStore(URL) as store:
-            with self.assertRaises(Busy):
-                turn(self.rows, fake)
-            self.assertEqual((fake.asked, self.rows.read()), ([], None))
-            turn(PostgresRows(store.db, SAMPLE), fake)  # it has the lock already
-            with self.assertRaises(Busy):  # and keeps it after that
-                turn(self.rows, fake)
+        ask = fake.get_json
+
+        def get_json(url):
+            seen.append(self.holders())
+            return ask(url)
+
+        fake.get_json = get_json
+        turn(self.rows, fake)
+        self.assertEqual(seen, [[mine]] * 3)
+        self.assertEqual((self.holders(), self.db.info.backend_pid), ([], mine))
+
+    def test_a_session_that_ends_in_a_turn_is_not_replaced(self):
+        import psycopg
+
+        look = base.NoAnswerLosesAHigh()
+        turn(self.rows, Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q))
+        fake = Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
+        ask, mine = fake.get_json, self.db.info.backend_pid
+
+        def get_json(url):
+            # It waits up to 5 seconds for the end of the session.
+            self.others.db.execute("SELECT pg_terminate_backend(%s, 5000)", (mine,))
+            return ask(url)
+
+        fake.get_json = get_json
+        with self.assertRaises(psycopg.OperationalError):
+            turn(self.rows, fake, self.LATER)
+        self.assertTrue(self.db.closed)
+        self.assertEqual(self.holders(), [])
+        self.assertEqual(self.others.read().open_since, self.LATER)
+        now = self.LATER + OPEN_MAX + HOUR / 60
+        look.assert_stops(page(self.others, now), now=now)
+
+    def test_no_write_from_another_session(self):
+        """As with a pool that gives each statement to any session."""
+        new = Row({"schema": 1}, self.END)
+        rows = PostgresRows(self.db, SAMPLE)
+        with rows.locked():
+            rows.db = self.others.db
+            with self.assertRaises(Changed):
+                rows.put(None, new)
+            rows.db = self.db
+            row = rows.put(None, new)
+            rows.db = self.others.db
+            for write in (partial(rows.put, row, new), partial(rows.remove, row)):
+                with self.assertRaises(Changed):
+                    write()
+            self.assertEqual(rows.read().version, row.version)
+            rows.db = self.db
+        self.assertEqual(self.holders(), [])
 
 
 class Fields(unittest.TestCase):
@@ -490,7 +562,7 @@ class Ends(unittest.TestCase):
             self.assertIsNone(page(rows, setting=off))
             self.assertEqual(rows.done, [])
             self.assertIsNone(turn(rows, None, setting=off))
-            self.assertEqual((rows.done, rows.row), (["read", "remove"], None))
+            self.assertEqual((rows.done, rows.row), (["clear"], None))
 
 
 class NoCopyTakesAHigh(unittest.TestCase):
