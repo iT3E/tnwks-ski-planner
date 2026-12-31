@@ -3,7 +3,8 @@ import { useEffect, useRef } from "react";
 import { Forecasts } from "@/components/forecasts";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import type { Call, Resort, Results, Row } from "@/lib/api";
+import { Why } from "@/components/why";
+import type { Call, Resort, Results, Row, Start } from "@/lib/api";
 import {
   confidenceText,
   duration,
@@ -55,6 +56,7 @@ export function PickPanel(props: {
   busy: boolean;
   now: number;
   names: Record<string, string>;
+  starts: Start[];
 }) {
   const { call, row, resort, data, now, opened } = props;
   const picked = call !== null && call.pick === resort.id;
@@ -185,6 +187,17 @@ export function PickPanel(props: {
         </span>
         <ExternalLink aria-label="Opens the page of the resort" className="ml-auto size-4 shrink-0 text-muted-foreground" />
       </a>
+
+      <Why
+        key={props.day + resort.id}
+        data={data}
+        resort={resort}
+        row={row}
+        call={call}
+        starts={props.starts}
+        now={now}
+        names={props.names}
+      />
     </div>
   );
 }
