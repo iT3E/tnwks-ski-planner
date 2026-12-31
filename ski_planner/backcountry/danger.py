@@ -85,6 +85,18 @@ class Touch:
 
 
 @dataclass(frozen=True)
+class MapZone:
+    """A zone on the map of its center, with the one level that the map has for
+    it. It is never a level of a place: it only shows that the zone still has
+    this name, and that the map does not have it as High."""
+
+    center: str
+    zone: str
+    danger: int = field(repr=False)
+    read_at: datetime
+
+
+@dataclass(frozen=True)
 class Published:
     """The published danger of a place. `danger` is None when one touched band
     has no level that counts, and `faults` says why."""
@@ -269,6 +281,20 @@ def zones_are_read(
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
             continue
     return all(touch.zone in live for touch in touches)
+
+
+def zones_are_on_map(touches: Sequence[Touch], on_map: Iterable[MapZone], now: datetime) -> bool:
+    """Each touched zone is on a map of each of its centers that was read in the
+    last 6 hours, with a level from Low to Considerable."""
+    found = {
+        (x.center, x.zone)
+        for x in on_map
+        if type(x.danger) is int
+        and NO_RATING < x.danger < HIGH
+        and _is_time(x.read_at)
+        and timedelta(0) <= age(x.read_at, now) <= LEVEL_MAX_AGE
+    }
+    return all((center, touch.zone) in found for touch in touches for center in touch.centers)
 
 
 def concerns(touches: Sequence[Touch], level: Level, *, proven: bool) -> bool:

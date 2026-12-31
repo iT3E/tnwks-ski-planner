@@ -141,12 +141,19 @@ Each one takes the careful side.
   So each High of the centers of the place counts then, also one that belongs to
   another place. When a center leaves out one zone and has a High in another one,
   no place has a rank.
+- That stop is smaller when the last answer of the map of the center, not older than
+  6 hours, has the touched zone with a level from Low to Considerable. Then only the
+  place itself has no level, and a High in a zone that another place of ours touches
+  does not stop the call. A High in a zone that no place knows still does: it can be
+  the new name, also when the old name is still on the map.
 - `Place.forecast` says if a center publishes a forecast there. Only `none` changes a
   rule: a High far away is not about this place. The place has no level, no class
   and no rank, and the page says that this does not mean less danger. `none` needs
   a source, a date, and the word that all of the place is outside each published
-  zone. With no proof, with a listed zone or with any other value, the place is
-  `not_known`, and each High stops the call.
+  zone. The source must be an https address with a host. The date must not be in the
+  future, and not before the last 1 October: that day is our own choice. With no such
+  proof, with a listed zone or with any other value, the place is `not_known`, and each
+  High stops the call.
 - A danger that is not a whole number, for example `"4"` or `4.0`, never counts as
   a level, and it does count as High.
 - A High with a line stands after the ranked places, and the others keep their
