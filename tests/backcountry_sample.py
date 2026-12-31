@@ -17,6 +17,7 @@ if (ROOT / "ski_planner").is_dir():  # in the image the package is on the path
 from ski_planner.backcountry.cautions import Vote, window
 from ski_planner.backcountry.danger import WORDS, Level, Touch
 from ski_planner.backcountry.place import Inputs, Place
+from ski_planner.backcountry.shared import BANDS
 from ski_planner.backcountry.terrain import Terrain
 from ski_planner.backcountry.view import Settings, view
 from ski_planner.rules import CENTERS
@@ -26,7 +27,6 @@ NOW = datetime(2027, 1, 16, 4, 0, tzinfo=UTC)  # 20:00 on the evening before
 ON = Settings(avalanche_data=True, terrain_class=True)
 SIZE = 11  # cells of 30 m: the place is in the middle, with the margin around it
 LINK = "https://example.org/sample-forecast"
-BANDS = ("below treeline", "near treeline", "above treeline")
 
 SAMPLE_ON = ROOT / "examples" / "backcountry-sample-on.json"
 SAMPLE_OFF = ROOT / "examples" / "backcountry-sample-off.json"
@@ -55,7 +55,7 @@ def place(name: str, bands=BANDS[:1]) -> Place:
     return Place(name, touches, LINK, bands_proven=True)
 
 
-def ground(v2: int = 1, v3: int = 1, slope: float = 20.0, runout: bool = False) -> Terrain:
+def ground(v2: int = 1, v3: int = 1, slope: float = 10.0, runout: bool = False) -> Terrain:
     middle = range(SIZE // 2 - 1, SIZE // 2 + 2)
     return Terrain(
         cell_m=30.0,
@@ -63,7 +63,8 @@ def ground(v2: int = 1, v3: int = 1, slope: float = 20.0, runout: bool = False) 
         v3=[[v3] * SIZE for _ in range(SIZE)],
         inside=[[r in middle and c in middle for c in range(SIZE)] for r in range(SIZE)],
         max_slope_deg=slope,
-        long_runout=runout,
+        runout_v2=False,
+        runout_v3=runout,
     )
 
 
