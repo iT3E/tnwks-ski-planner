@@ -62,10 +62,10 @@ PROGRAMS = {"scikit-image", "numpy", "scipy", "rasterio", "gdal", "numba", "pand
 # The inputs, as they were when we wrote this: the elevation files, and the pixels of
 # the tree canopy in the full square. So stage 3 has the inputs that stage 2 had.
 INPUTS = {
-    "dem_v2": "",
-    "dem_v3": "",
-    "canopy of 10 m": "",
-    "canopy of 30 m": "",
+    "dem_v2": "9dc27f099168f1558e0713090312143fb04e4fc82cb9529fd6685731463e7a04",
+    "dem_v3": "ccb58451e1af0ff38f0d5924c08ee22ee981f114a6eee5c2beca149c89db4a28",
+    "canopy of 10 m": "84862a7d7caa7769eae84b3eb92f7b1c404974d553b2054ae647ce8d85c595f0",
+    "canopy of 30 m": "df17ae472faf6f78693adf47e8f4b01afeb32486436c2d5f137191053d4f1b2f",
 }
 EVENTS = Path("/sys/fs/cgroup/memory.events")
 
