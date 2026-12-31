@@ -1,0 +1,12 @@
+/* The strip of the preview site. Only ski_planner/web/preview.py links it. */
+.preview-strip {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: #ffd400;
+  color: #1a1a1a;
+  font: 0.875rem/1.35 system-ui, sans-serif;
+  text-align: center;
+}

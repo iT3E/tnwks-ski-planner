@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from . import commands, config, poc, register, reports
 from .fetch import Fetcher, Once
 from .router import Router
-from .web import api, server
+from .web import api, preview, server
 
 log = logging.getLogger("ski_planner")
 
@@ -110,16 +110,28 @@ def store_run(settings, places, fetcher, newest, now: datetime) -> str:
         return "failed"
 
 
-def run_serve(settings: config.Config) -> int:
-    return server.run(
-        server.Server(
-            ("", settings.port),
-            api.Results(settings.results_dir),
-            Router(settings.router_url, settings.depart),
-            register.load().closures,
+def make_server(settings: config.Config, address: tuple[str, int]) -> server.Server:
+    places, samples = register.load(), settings.preview_dir
+    if samples:
+        return server.Server(
+            address,
+            preview.SampleResults(samples),
+            preview.SampleDrives(samples / preview.DRIVES, places.resorts),
+            places.closures,
             settings.assets_dir,
+            mark=preview.mark,
         )
+    return server.Server(
+        address,
+        api.Results(settings.results_dir),
+        Router(settings.router_url, settings.depart),
+        places.closures,
+        settings.assets_dir,
     )
+
+
+def run_serve(settings: config.Config) -> int:
+    return server.run(make_server(settings, ("", settings.port)))
 
 
 def run_poc(settings: config.Config) -> int:
