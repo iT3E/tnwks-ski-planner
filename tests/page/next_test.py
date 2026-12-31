@@ -52,6 +52,7 @@ SHEETS = {
         "next-change",
         "next-places",
         "next-route",
+        "next-ratings",
     ],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat", "next-slow"],
     "next-moves": [
@@ -371,6 +372,49 @@ class NextPage(unittest.TestCase):
         self.assertLessEqual(wide, 390, "the page scrolls to the side")
         page.go_back()
         expect(entry).to_be_visible()
+        self.clean()
+
+    def test_3d_each_published_rating_has_its_credit(self):
+        """Made up: no center, no zone and no rating here exists."""
+
+        def credit(rating):
+            line = f"Source: Example Avalanche Center. Published rating: {rating}. Issued 6:00 PM."
+            return {
+                "center": "Example Avalanche Center",
+                "rating": rating,
+                "issued_at": "2027-01-05T02:00:00Z",
+                "valid_from": "2027-01-05T02:00:00Z",
+                "valid_to": "2027-01-06T02:00:00Z",
+                "url": "https://example.org/forecast",
+                "line": line,
+            }
+
+        def made_up(route):
+            data = route.fetch().json()
+            row = {"places": [], "band": "above the trees"}
+            for day in data["days"]:
+                day["summary"]["good_until"] = "2099-01-01T00:00:00Z"
+                day["summary"]["items"] = []
+                day["summary"]["ratings_not_shown"] = [
+                    row | {"zone": "Example Zone 1", "credit": credit("Example rating A")},
+                    row | {"zone": "Example Zone 2", "credit": credit("Example rating B")},
+                    row | {"zone": "Example Zone 3", "credit": credit("X") | {"line": ""}},
+                ]
+            route.fulfill(json=data)
+
+        page = self.open(query="?detail=flat", before=lambda p: p.route("**/api/results", made_up))
+        self.day(page, SNOWY)
+        part = page.get_by_role("region", name="Automatic summary")
+        for rating in "AB":
+            line = part.get_by_text(credit(f"Example rating {rating}")["line"])
+            expect(line).to_be_visible()
+        links = part.get_by_role("link", name="Read the forecast of Example Avalanche Center")
+        expect(links).to_have_count(2)
+        expect(part.get_by_text("Example Zone 3")).to_have_count(0)
+        expect(part.get_by_text("1 published rating is not shown")).to_be_visible()
+        part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
+        self.shot(page, "next-ratings")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
         self.clean()
 
     def test_4_loading_and_errors(self):

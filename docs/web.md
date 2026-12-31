@@ -19,8 +19,13 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 Each day of the results has a `summary`, or `null` when it could not be made. Its
 shape is in [summary.md](summary.md). The server makes it again after a minute, because
 it depends on the time of the call. The new page shows it under the pick, and hides it
-after `good_until`, when it has no sentence, and when a sentence has no source. It
-shows no sentence with the data of an avalanche center.
+after `good_until`. A sentence with no source stays out.
+
+The data of an avalanche center is off on the server. When it is there, the page shows
+each published rating with the line and the link of its credit, without a tap: in a
+sentence, or in the list of `ratings_not_shown` under the sentences, also when there is
+no sentence. A rating whose credit is not complete is not shown, and the page says how
+many these are.
 
 ## Where the results come from
 
