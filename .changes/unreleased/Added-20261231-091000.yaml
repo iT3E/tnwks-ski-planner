@@ -1,0 +1,3 @@
+kind: Added
+body: 'Weather and drives for a private list of backcountry places, off until `PLACES_FILE` is set. It is weather only, with a link to the avalanche center'
+time: 2026-12-31T09:10:00.000000000Z

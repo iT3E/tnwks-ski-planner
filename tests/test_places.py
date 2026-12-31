@@ -1,0 +1,485 @@
+"""The backcountry places: the list, their weather, and the drives."""
+
+import json
+import logging
+import re
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+from urllib.parse import parse_qs, urlsplit
+
+import places_sample as sample
+from fakes import ROOT, FakeFetcher
+
+from ski_planner import __main__ as main
+from ski_planner import (
+    config,
+    open_meteo,
+    place_page,
+    place_weather,
+    places,
+    poc,
+    register,
+    rules,
+    skiday,
+    snotel,
+    units,
+)
+from ski_planner.fetch import SourceError
+from ski_planner.router import RouterError
+from ski_planner.web import api
+
+NOW, DAY = sample.NOW, sample.DAY
+EXAMPLE = sample.EXAMPLE.read_text("utf-8")
+ONE = """
+[[place]]
+id = "a-place"
+name = "A Place"
+lat = 47.123456
+lon = -121.654321
+height_ft = 6001
+center = "nwac"
+trailhead = { name = "A Trailhead", lat = 47.2, lon = -121.7 }
+"""
+
+
+def of(data, place_id):
+    return next(p for p in data["places"] if p["id"] == place_id)
+
+
+def strings(value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield k
+            yield from strings(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from strings(v)
+    elif isinstance(value, str):
+        yield value
+
+
+class List(unittest.TestCase):
+    def test_the_example_is_good_and_in_the_order_of_names(self):
+        found = places.parse(EXAMPLE)
+        self.assertEqual([p.name for p in found], sorted(p.name for p in found))
+        self.assertGreaterEqual(len(found), 3)
+
+    def test_each_wrong_field_is_refused_without_its_value(self):
+        wrong = {
+            'id = "a-place"': ('id = "A Secret"', "wrong_id"),
+            'name = "A Place"': ('name = " Secret"', "wrong_name"),
+            "lat = 47.123456": ("lat = 12.3456", "wrong_point"),
+            "lon = -121.654321": ("lon = nan", "wrong_point"),
+            "height_ft = 6001": ("height_ft = 60010", "wrong_height"),
+            'center = "nwac"': ('center = "secret"', "unknown_center"),
+            'trailhead = { name = "A Trailhead",': (
+                'trailhead = { nam = "Secret",',
+                "wrong_trailhead_fields",
+            ),
+        }
+        for old, (new, code) in wrong.items():
+            with self.subTest(code), self.assertRaises(places.PlaceError) as e:
+                places.parse(ONE.replace(old, new))
+            self.assertEqual(str(e.exception), f"place 1: {code}")
+        for extra, code in (
+            ('aspect = "up"', "wrong_aspect"),
+            ('station = "1; x"', "wrong_station"),
+            ('danger = "low"', "wrong_fields"),
+        ):
+            with self.subTest(code), self.assertRaisesRegex(places.PlaceError, code):
+                places.parse(ONE + extra)
+
+    def test_a_list_that_is_no_list_is_refused(self):
+        many = "".join(ONE.replace("a-place", f"p-{n}") for n in range(places.MAX_PLACES + 1))
+        for text, code in (
+            ("secret = [", "not_toml"),
+            ("", "wrong_top_level"),
+            ("place = []", "wrong_number_of_places"),
+            (many, "wrong_number_of_places"),
+            (ONE + ONE, "two_places_have_the_same_id"),
+        ):
+            with self.subTest(code), self.assertRaises(places.PlaceError) as e:
+                places.parse(text)
+            self.assertEqual(str(e.exception), code)
+
+    def test_a_center_is_a_plain_https_link(self):
+        for center in places.AVALANCHE_CENTERS.values():
+            self.assertTrue(center.url.startswith("https://"))
+            self.assertNotIn(urlsplit(center.url).hostname, poc.HOSTS)
+
+
+class Requests(unittest.TestCase):
+    def setUp(self):
+        self.listed = places.parse(ONE)
+        self.fetcher = FakeFetcher(sample.answers)
+        place_weather.read_forecasts(self.fetcher, self.listed, NOW)
+
+    def test_only_rounded_points_leave_and_no_name(self):
+        sent = " ".join(self.fetcher.urls)
+        for private in (
+            "47.12345",
+            "121.6543",
+            "1829",
+            "6001",
+            "Place",
+            "a-place",
+            "47.2",
+            "121.7",
+        ):
+            self.assertNotIn(private, sent)
+        query = parse_qs(urlsplit(self.fetcher.urls[1]).query)
+        self.assertEqual(
+            (query["latitude"], query["longitude"], query["elevation"]),
+            (["47.12"], ["-121.65"], ["1850"]),
+        )
+
+    def test_the_links_in_the_file_carry_the_rounded_point_too(self):
+        found = place_weather.read_forecasts(self.fetcher, self.listed, NOW)
+        data = place_weather.results(self.listed, found, {}, NOW)
+        for url in data["places"][0]["model_urls"].values():
+            self.assertIn("latitude=47.12&longitude=-121.65&", url)
+
+    def test_one_request_for_each_model_and_only_to_open_meteo(self):
+        voting = [m for m in open_meteo.MODELS if m.center in rules.CENTERS]
+        self.assertEqual(len(self.fetcher.urls), 2 * len(voting))
+        self.assertEqual({urlsplit(u).hostname for u in self.fetcher.urls}, {open_meteo.HOST})
+
+    def test_the_calls_stay_far_below_the_limit(self):
+        """Open-Meteo counts more than 10 values or 14 days as more calls."""
+        self.assertLessEqual(len(place_weather.HOURLY), 10)
+        days = place_weather.FORECAST_DAYS + place_weather.PAST_DAYS
+        voting = [m for m in open_meteo.MODELS if m.center in rules.CENTERS]
+        a_read = len(voting) * (places.MAX_PLACES * max(1, days / 14) + 1)
+        reads = timedelta(days=1) / place_weather.MIN_INTERVAL
+        resorts = 130 * (timedelta(days=1) / config.MIN_INTERVAL)
+        self.assertLess(a_read * reads + resorts, 5000)
+
+
+class Weather(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = sample.data()
+
+    def changed(self, change, only=None):
+        def answers(url):
+            parts = urlsplit(url)
+            if parts.hostname != open_meteo.HOST or parts.path.startswith("/data/"):
+                return sample.answers(url)
+            name = parse_qs(parts.query)["models"][0]
+            return sample.forecast(name, 3, change if only in (None, name) else lambda p, h, r: r)
+
+        return sample.data(answers)
+
+    def test_the_snow_is_the_snow_of_a_resort_at_the_same_point(self):
+        """The same answers through open_meteo.read give the same votes."""
+        listed = places.parse(EXAMPLE)
+        entry = register.load().resorts[0]
+        resorts = tuple(replace(entry, id=p.id) for p in listed)
+        compared = set()
+        for model in open_meteo.MODELS:
+            if model.center not in rules.CENTERS:
+                continue
+            found = open_meteo.read(FakeFetcher(sample.answers), model, resorts, NOW)
+            self.assertTrue(found)
+            for fact in found:
+                days = {d["date"]: d for d in of(self.data, fact.resort_id)["days"]}
+                vote = days.get(fact.ski_day.isoformat(), {"before": {"votes": {}}})
+                vote = vote["before"]["votes"].get(fact.center)
+                if vote and vote["model"] == fact.model:
+                    self.assertEqual(vote["snow_in"], float(units.snow_in(fact.value)))
+                    compared.add((fact.center, fact.ski_day, fact.resort_id))
+        self.assertEqual({c for c, _, _ in compared}, set(rules.CENTERS))
+        self.assertGreater(len(compared), 60)
+
+    def test_the_days_are_the_days_of_the_resort_page(self):
+        want = [d.isoformat() for d in skiday.days_to_call(NOW)[: poc.DAYS]]
+        for place in self.data["places"]:
+            self.assertEqual([d["date"] for d in place["days"]], want)
+
+    def test_low_and_high_are_the_centers_that_are_furthest_apart(self):
+        for place in self.data["places"]:
+            for day in place["days"]:
+                votes = [v["snow_in"] for v in day["before"]["votes"].values() if v]
+                snow = day["before"]["snow_in"]
+                self.assertEqual(
+                    (snow["low"], snow["high"], snow["centers"]),
+                    (min(votes), max(votes), len(votes)),
+                )
+                self.assertLessEqual(snow["low"], snow["median"])
+                self.assertLessEqual(snow["median"], snow["high"])
+
+    def test_a_value_says_how_many_centers_have_it(self):
+        day = self.data["places"][0]["days"][0]["before"]
+        self.assertEqual(day["snow_in"]["centers"], 5)
+        self.assertEqual(day["wind_at_height_mph"]["centers"], 4)  # not ECMWF
+        self.assertEqual(day["freezing_level_low_ft"]["centers"], 2)  # NOAA and DWD
+
+    def test_a_model_past_its_end_gives_no_vote(self):
+        last = self.data["places"][0]["days"][-1]["before"]["votes"]
+        self.assertIsNone(last["dwd"])  # 168 hours
+        self.assertIsNone(last["ukmo"])
+        self.assertIsNotNone(last["ecmwf"])
+
+    def test_the_outside_hours_are_7_to_17_in_the_mountains(self):
+        day = self.data["places"][0]["days"][1]["outside"]
+        self.assertEqual((day["from"], day["to"]), ("2027-01-01T15:00:00Z", "2027-01-02T01:00:00Z"))
+
+    def test_one_missing_hour_is_no_value_and_never_zero(self):
+        gap = 24 * 5 + 20  # 2026-12-31 20:00 UTC, in the 24 hours before 1 January
+        data = self.changed(lambda p, h, r: {**r, "precipitation": None} if h == gap else r)
+        day = data["places"][0]["days"][1]["before"]
+        self.assertIsNone(day["snow_in"])
+        self.assertEqual(set(day["votes"].values()), {None})
+        self.assertIsNotNone(day["wind_mph"])
+
+    def test_a_number_out_of_range_is_no_value(self):
+        data = self.changed(lambda p, h, r: {**r, "wind_speed_10m": 9999})
+        self.assertIsNone(data["places"][0]["days"][0]["before"]["wind_mph"])
+
+    def test_the_last_days(self):
+        recent = of(self.data, "mount-st-helens")["recent"]
+        self.assertEqual(
+            [d["date"] for d in recent["days"]], ["2026-12-28", "2026-12-29", "2026-12-30"]
+        )
+        self.assertEqual(recent["days"][0]["from"], recent["all"]["from"])
+        self.assertEqual(recent["days"][-1]["to"], recent["all"]["to"])
+        # The station gains 0.8 in of water a day: 20.32 mm is 20.32 cm of snow.
+        self.assertEqual([d["station_snow_in"] for d in recent["days"]], [8.0, 8.0, 8.0])
+        self.assertIsNone(of(self.data, "tumalo-mountain")["recent"]["days"][0]["station_snow_in"])
+
+    def test_the_last_days_are_whole_also_before_the_morning(self):
+        early = datetime(2026, 12, 31, 14, 30, tzinfo=UTC)  # 06:30 in the mountains
+        begin = skiday.window(place_weather.recent_days(early)[0])[0]
+        first = early.replace(hour=0, minute=0) - timedelta(days=place_weather.PAST_DAYS)
+        self.assertGreaterEqual(begin, first)
+
+    def test_a_change_of_temperature_is_a_difference(self):
+        warmer = self.changed(lambda p, h, r: {**r, "temperature_2m": -20 + h / 24})
+        found = warmer["places"][0]["recent"]["temp_change_f"]
+        self.assertEqual((found["median"], found["centers"]), (4, 5))  # 2 C
+
+    def test_the_hours(self):
+        hourly = self.data["places"][0]["hourly"]
+        for name in (
+            "snow_sum_in",
+            "temp_f",
+            "wind_mph",
+            "wind_at_height_mph",
+            "freezing_level_ft",
+        ):
+            self.assertEqual(len(hourly[name]), 72)
+        self.assertEqual(hourly["snow_sum_in"], sorted(hourly["snow_sum_in"]))
+
+    def test_the_wind_at_a_height(self):
+        levels = [(1400.0, 20.0), (3000.0, 60.0), (5500.0, 100.0)]
+        for height, want in ((500, 20), (1400, 20), (2200, 40), (3000, 60), (5500, 100)):
+            self.assertAlmostEqual(place_weather.wind_at(height, levels), want)
+        self.assertIsNone(place_weather.wind_at(5600, levels))
+        self.assertIsNone(place_weather.wind_at(2200, [(1400.0, None), *levels[1:]]))
+
+    def test_one_source_can_fail_alone(self):
+        def answers(url):
+            if "icon" in url or urlsplit(url).hostname == snotel.HOST:
+                return SourceError("http_500")
+            if "gfs" in url:
+                return {"hourly": "no"}
+            return sample.answers(url)
+
+        with self.assertLogs(level=logging.WARNING) as logs:
+            data = sample.data(answers)
+        place = of(data, "mount-st-helens")
+        self.assertIsNone(place["days"][0]["before"]["votes"]["dwd"])
+        self.assertEqual(place["days"][0]["before"]["snow_in"]["centers"], 4)
+        self.assertIsNone(place["recent"]["days"][0]["station_snow_in"])
+        self.assertNotIn("helens", " ".join(logs.output).lower())
+
+
+class WeatherOnly(unittest.TestCase):
+    """Section 4.1.3, rules 6 and 7."""
+
+    def setUp(self):
+        self.files = {"weather": sample.data(), "drives": sample.drives()}
+
+    def test_the_file_says_what_it_is(self):
+        data = self.files["weather"]
+        self.assertEqual(data["kind"], "weather_only")
+        self.assertIn("nothing about avalanche danger", data["notice"][0])
+        self.assertEqual(data["call"], "No call. Read the official forecast.")
+        for place in data["places"]:
+            self.assertTrue(place["avalanche_center"]["url"].startswith("https://"))
+
+    def test_there_is_no_rank_no_color_and_no_danger(self):
+        banned = re.compile(r"rank|colou?r|class|danger|level$|score|pick|caution|rating|best")
+        for name, data in self.files.items():
+            keys = {s for s in strings(data) if re.fullmatch(r"[a-z_0-9]+", s)}
+            with self.subTest(name):
+                self.assertEqual([k for k in keys if banned.search(k)], [])
+
+    def test_no_word_sounds_safe(self):
+        banned = re.compile(
+            r"\b(un)?safe|\bstable|\bgood\b|\bgreen\b|low risk|go ahead", re.IGNORECASE
+        )
+        for data in self.files.values():
+            self.assertEqual([s for s in strings(data) if banned.search(s)], [])
+
+    def test_the_order_does_not_follow_the_weather(self):
+        def turned(url):
+            parts = urlsplit(url)
+            if parts.hostname != open_meteo.HOST or parts.path.startswith("/data/"):
+                return sample.answers(url)
+            name = parse_qs(parts.query)["models"][0]
+            return sample.forecast(name, 3)[::-1]
+
+        want = [p["id"] for p in self.files["weather"]["places"]]
+        self.assertEqual([p["id"] for p in sample.data(turned)["places"]], want)
+
+
+class Step(unittest.TestCase):
+    """The step of the collector."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.list = self.folder / "list.toml"
+        self.list.write_text(ONE, encoding="utf-8")
+        self.file = self.folder / place_weather.FILE
+        self.newest = place_weather.Newest()
+
+    def update(self, answers=sample.answers, at=NOW, file=True):
+        self.fetcher = FakeFetcher(answers)
+        return self.newest.update(self.fetcher, self.list if file else None, self.folder, at)
+
+    def test_off_is_the_default_and_leaves_no_file(self):
+        self.assertIsNone(config.load({"RESULTS_DIR": str(self.folder)}).places_file)
+        self.assertEqual(self.update(), "written")
+        self.assertEqual(self.update(file=False), "off")
+        self.assertFalse(self.file.exists())
+        self.assertEqual(self.fetcher.urls, [])
+
+    def test_it_reads_again_after_three_hours_or_with_a_new_list(self):
+        self.assertEqual(self.update(), "written")
+        self.assertEqual(self.update(at=NOW + timedelta(hours=1)), "kept")
+        self.assertEqual(self.fetcher.urls, [])
+        self.assertEqual(self.update(at=NOW + timedelta(hours=3)), "written")
+        self.list.write_text(ONE.replace("A Place", "B Place"), encoding="utf-8")
+        self.assertEqual(self.update(at=NOW + timedelta(hours=4)), "written")
+
+    def test_no_forecast_keeps_the_old_file_with_its_time(self):
+        self.update()
+        before = self.file.read_bytes()
+        with self.assertLogs(level=logging.WARNING):
+            later = self.update(lambda url: SourceError("http_500"), NOW + timedelta(hours=3))
+        self.assertEqual((later, self.file.read_bytes()), ("no_forecast", before))
+        self.assertEqual(self.update(at=NOW + timedelta(hours=4)), "written")
+
+    def test_a_wrong_list_stops_nothing_and_names_nothing(self):
+        self.list.write_text(ONE.replace("6001", '"Secret"'), encoding="utf-8")
+        with self.assertLogs(level=logging.ERROR) as logs:
+            self.assertEqual(self.update(), "list_refused")
+        self.assertIn("place 1: wrong_height", logs.output[0])
+        self.assertNotIn("Secret", logs.output[0])
+        self.list.unlink()
+        with self.assertLogs(level=logging.ERROR) as logs:
+            self.assertEqual(self.update(), "list_refused")
+        self.assertNotIn(str(self.folder), logs.output[0])
+
+    def test_an_error_of_the_code_logs_only_its_class(self):
+        with (
+            mock.patch.object(place_weather, "results", side_effect=ValueError("A Place")),
+            self.assertLogs(level=logging.ERROR) as logs,
+        ):
+            self.assertEqual(self.update(), "failed")
+        self.assertNotIn("A Place", logs.output[0])
+
+
+class Command(unittest.TestCase):
+    def test_poc_writes_the_places_only_with_the_setting(self):
+        with tempfile.TemporaryDirectory() as name:
+            env = {"RESULTS_DIR": name, "PLACES_FILE": ""}
+            for file, want in (("", "off"), (str(sample.EXAMPLE), "written")):
+                fetcher = FakeFetcher(sample.answers)
+                with (
+                    mock.patch.object(main, "Fetcher", return_value=fetcher),
+                    mock.patch.object(main, "datetime", mock.Mock(now=lambda _: NOW)),
+                    mock.patch.object(main.poc, "run", return_value={"votes": ["ecmwf"]}),
+                    mock.patch.object(main.signal, "signal"),
+                    mock.patch("builtins.print") as out,
+                ):
+                    self.assertEqual(main.run_poc(config.load({**env, "PLACES_FILE": file})), 0)
+                self.assertEqual(json.loads(out.call_args.args[0])["places"], want)
+                self.assertEqual((Path(name) / place_weather.FILE).exists(), bool(file))
+
+
+class Page(unittest.TestCase):
+    def setUp(self):
+        self.listed = places.parse(EXAMPLE)
+        self.heads = [(p.trailhead.lat, p.trailhead.lon) for p in self.listed]
+        self.starts = [api.Start(47.0, -122.0, 180), api.Start(46.0, -122.0, 120)]
+        self.closures = register.load().closures
+
+    def ask(self, *minutes, day=DAY):
+        self.router = sample.FakeRouter(zip(self.heads, minutes, strict=True))
+        return place_page.drives(sample.data(), day, self.starts, self.router, self.closures)
+
+    def test_the_drive_goes_to_the_trailhead_with_the_day_and_the_closures(self):
+        self.ask(100, 100, 100)
+        self.assertEqual({end for _, end, _, _ in self.router.asked}, set(self.heads))
+        self.assertEqual({(day, c) for _, _, day, c in self.router.asked}, {(DAY, self.closures)})
+
+    def test_the_minutes_of_another_person_are_not_shown(self):
+        first, second = self.ask(160, 115, rules.NO_ROUTE)["drives"]
+        self.assertEqual(list(first["minutes"].values()), [160, 115, None])
+        self.assertIsNone(second["minutes"])
+        self.assertEqual(
+            list(second["state"].values()), ["over_the_limit", "close_to_the_limit", "no_route"]
+        )
+
+    def test_a_drive_that_nobody_knows(self):
+        first = self.ask(RouterError("http_500"), 100, 100)["drives"][0]
+        self.assertEqual(first["state"]["artist-point"], rules.NOT_KNOWN)
+        self.assertIsNone(first["minutes"]["artist-point"])
+
+    def test_the_closed_passes_and_the_status_that_nobody_reads_yet(self):
+        found = self.ask(100, 100, 100)
+        self.assertIn("Chinook Pass, SR 410", [c["name"] for c in found["closed_passes"]])
+        self.assertEqual(found["pass_status"], rules.NOT_KNOWN)
+
+    def test_no_start_is_in_the_answer(self):
+        self.assertNotIn("-122.0", json.dumps(self.ask(100, 100, 100)))
+
+    def test_a_day_that_is_not_in_the_file(self):
+        with self.assertRaisesRegex(api.BadRequest, "no_such_day"):
+            self.ask(100, 100, 100, day=DAY + timedelta(days=30))
+
+    def test_the_file_with_its_age(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            with self.assertRaises(api.NoResults):
+                place_page.load(folder, NOW)
+            poc.write(folder, sample.data(), place_weather.FILE)
+            self.assertFalse(place_page.load(folder, NOW + timedelta(hours=23))["too_old"])
+            self.assertTrue(place_page.load(folder, NOW + timedelta(hours=25))["too_old"])
+            poc.write(folder, {**sample.data(), "schema": 99}, place_weather.FILE)
+            with self.assertRaises(api.NoResults):
+                place_page.load(folder, NOW)
+
+
+class Samples(unittest.TestCase):
+    def test_the_sample_files_are_marked_and_match_the_code(self):
+        folder = ROOT / "examples"
+        if not folder.is_dir():  # the image test puts it beside the tests
+            folder = Path("/examples")
+        for file, make in sample.FILES.items():
+            with self.subTest(file):
+                found = (folder / file).read_text("utf-8")
+                self.assertEqual(found, sample.text(make()), "run tests/places_sample.py")
+                self.assertTrue(json.loads(found)["sample"].startswith("Sample data."))
+
+
+if __name__ == "__main__":
+    unittest.main()

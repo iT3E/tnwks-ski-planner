@@ -1,0 +1,51 @@
+{
+ "sample": "Sample data. No value here is a real forecast or a real drive.",
+ "date": "2027-01-01",
+ "depart_at": "06:00",
+ "drives": [
+  {
+   "minutes": {
+    "artist-point": 160,
+    "mount-st-helens": 115,
+    "tumalo-mountain": null
+   },
+   "state": {
+    "artist-point": "close_to_the_limit",
+    "mount-st-helens": "in_the_limit",
+    "tumalo-mountain": "no_route"
+   }
+  },
+  {
+   "minutes": null,
+   "state": {
+    "artist-point": "over_the_limit",
+    "mount-st-helens": "close_to_the_limit",
+    "tumalo-mountain": "no_route"
+   }
+  }
+ ],
+ "closed_passes": [
+  {
+   "name": "Chinook Pass, SR 410",
+   "url": "https://wsdot.wa.gov/travel/roads-bridges/mountain-pass-closure-and-opening-dates"
+  },
+  {
+   "name": "Cayuse Pass, SR 123",
+   "url": "https://wsdot.wa.gov/travel/roads-bridges/mountain-pass-closure-and-opening-dates"
+  },
+  {
+   "name": "Washington Pass, SR 20",
+   "url": "https://wsdot.wa.gov/about/news/2026/sr-20-north-cascades-highway-closed-season"
+  },
+  {
+   "name": "McKenzie Pass, OR 242",
+   "url": "https://www.oregon.gov/odot/regions/pages/mckenzie-highway.aspx"
+  }
+ ],
+ "pass_status": "not_known",
+ "notice": [
+  "Drives are without traffic. A drive in a storm takes longer.",
+  "The route avoids the passes that close each winter.",
+  "Nobody checked if the road to the trailhead is plowed or open."
+ ]
+}

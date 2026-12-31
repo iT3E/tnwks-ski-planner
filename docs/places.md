@@ -1,0 +1,114 @@
+# The backcountry places
+
+Weather for a list of places, and the drive to each trailhead. This is the weather
+part of section 4.1.3 of the design: **weather only**. The data says nothing
+about avalanche danger, holds no rank, no class and no color, and links to the
+public page of the avalanche center. The app sends no request to a center.
+
+It is off until `PLACES_FILE` is set. No route and no page uses it yet.
+
+## The list
+
+`PLACES_FILE` is the path of a TOML file outside the image. The app checks it
+before each read and refuses the whole file when one field is wrong. The log
+gets the number of the place and a code, and never a value.
+[places.example.toml](../ski_planner/places.example.toml) shows the form with
+well-known public places.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Small letters, digits and hyphens. Each one is there one time |
+| `name` | 60 characters at most |
+| `lat`, `lon`, `height_ft` | The point whose weather we show, in Washington or Oregon |
+| `center` | `nwac`, `coaa` or `wac`. The names and links are in `ski_planner/places.py` |
+| `trailhead` | `name`, `lat` and `lon` of the end of the drive |
+| `aspect` | Can be left out. `N`, `NE`, `E`, `SE`, `S`, `SW`, `W` or `NW` |
+| `station` | Can be left out. A SNOTEL station, as `909:WA:SNTL` |
+
+The real list is private. Keep it out of this repository, of the image and of
+pull requests. An encrypted Secret that is mounted as a file is a good home. The
+app reads the file again on each run, so a change needs no restart. When
+`PLACES_FILE` is empty again, the next run deletes `places.json`.
+
+## The read
+
+- **One request for each of seven models**, for all places together: ten values
+  for 15 days. Twenty places, the most that the list can hold, are about 160
+  calls. A read happens each 3 hours at most, so that is below 1,300 of the
+  10,000 calls a day that Open-Meteo permits for non-commercial use.
+- **A rounded point.** A request carries the point with two decimals, about 1 km,
+  and the height to 50 m. It carries no name. The exact point stays in the file.
+- **The votes** are those of the resorts: the same models, the same order in a
+  center, the same limits on the age and the length of a run, the same snow from
+  water and temperature, and the same rounding.
+- **The wind at the height of the place** is on a line between the pressure
+  levels of 850, 700 and 500 hPa. This is the wind in free air, and a ridge can
+  have more. Below about 5,000 feet it is the wind of the lowest level.
+- **Missing values.** On 2026-12-31 ECMWF gave no wind at a height, and only the
+  models of NOAA and DWD gave a freezing level. So each value says how many
+  centers it is from.
+- **No forecast at all** leaves the old file, and its `run_at` tells the age.
+
+## places.json
+
+The command `poc` writes it beside `results.json`, in US units.
+[places.sample.json](../examples/places.sample.json) is a sample with made-up
+weather. It has the field `sample`, and a real file never has it.
+
+A **spread** is `{"median", "low", "high", "centers"}`: the middle of the
+centers, the lowest and the highest center, and how many gave a value. It is
+`null` when no center did.
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | Always `weather_only` |
+| `call`, `notice` | Texts that the page shows with the places, as they are |
+| `run_at` | Time of the read, UTC |
+| `source` | Credit for the forecasts. The page shows it |
+| `places[]` | In the order of their names. The page keeps this order |
+
+A place has the fields of the list, and:
+
+| Field | Meaning |
+| --- | --- |
+| `forecast_height_ft` | The height that the temperature is for |
+| `avalanche_center` | `name` and `url`. The page shows the link on each place |
+| `station` | `name` and `url`, or `null` |
+| `model_urls` | For each model that answered, its public page for the rounded point |
+| `days[]` | The next 7 ski days, the same as for the resorts |
+| `days[].before` | A window: the 24 hours to 07:00 of the date, the new snow of the morning. `votes` has `snow_in`, `model`, `source_time` and `source_time_basis` of each center, or `null` |
+| `days[].outside` | A window: 07:00 to 17:00 of the date |
+| `recent.days[]` | A window for each of the last 3 days, the oldest one first. `station_snow_in` is measured, from the water at the station. All else is from the models |
+| `recent.all` | One window over these 72 hours |
+| `recent.temp_change_f` | A spread: the mean temperature of the last of these days minus the first |
+| `hourly` | The next 72 hours, or `null`. Each list has one value for each hour, at its end, the middle of the centers. `snow_sum_in` is the snow since `from` |
+
+A window has `from`, `to` and these spreads:
+
+| Field | Meaning |
+| --- | --- |
+| `snow_in` | New snow |
+| `temp_low_f`, `temp_high_f` | The coldest and the warmest hour |
+| `wind_mph` | The strongest hour, 10 m above the ground of the model |
+| `wind_at_height_mph` | The strongest hour at the height of the place |
+| `freezing_level_low_ft`, `freezing_level_high_ft` | The lowest and the highest hour, to 100 feet |
+
+## For the server and the page
+
+`ski_planner/place_page.py` has two functions:
+
+- `load(folder, now)` gives `places.json` with `old_after_hours`,
+  `too_old_after_hours` and `too_old`. When `too_old` is true, show no weather.
+- `drives(data, day, starts, router, closures)` gives the drives to the
+  trailheads, from our router, without the passes that close in winter.
+  [place-drives.sample.json](../examples/place-drives.sample.json) is a sample.
+  The first start is the person who asks. Only that one gets `minutes`. A
+  `state` is `in_the_limit`, `close_to_the_limit`, `over_the_limit`,
+  `no_route` or `not_known`. `pass_status` is `not_known` until a source gives it.
+
+Rules for the page:
+
+- Show `call` and `notice` with the list, and the link of the center on each place.
+- Sort by nothing, and mark no place as a choice.
+- Use no color that can read as a judgment: no green, yellow or red for snow,
+  wind, temperature or a drive.

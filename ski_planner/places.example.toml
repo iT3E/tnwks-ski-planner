@@ -1,0 +1,40 @@
+# An example of a place list: well-known public places, and nobody's plan.
+#
+# The real list never goes into this repository. PLACES_FILE names it, and
+# docs/places.md says where it can live. The code checks each field and refuses
+# a file with an unknown one.
+#
+# lat, lon and height_ft are the point whose weather the page shows. center is
+# nwac, coaa or wac. aspect and station can be left out.
+#
+# Points: public map and recreation pages, read on 2026-12-31.
+
+[[place]]
+id = "artist-point"
+name = "Artist Point"
+lat = 48.8464
+lon = -121.6919
+height_ft = 5100
+center = "nwac"
+station = "909:WA:SNTL"
+trailhead = { name = "Mt. Baker Ski Area", lat = 48.8620, lon = -121.6539 }
+
+[[place]]
+id = "mount-st-helens"
+name = "Mount St. Helens"
+lat = 46.1914
+lon = -122.1956
+height_ft = 8363
+aspect = "S"
+center = "nwac"
+station = "553:WA:SNTL"
+trailhead = { name = "Marble Mountain Sno-Park", lat = 46.1307, lon = -122.1698 }
+
+[[place]]
+id = "tumalo-mountain"
+name = "Tumalo Mountain"
+lat = 44.0052
+lon = -121.6426
+height_ft = 7779
+center = "coaa"
+trailhead = { name = "Dutchman Flat Sno-Park", lat = 44.0018, lon = -121.6656 }
