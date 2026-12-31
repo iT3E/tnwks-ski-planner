@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Camera, fit, startYaw, type View } from "./camera.ts";
+import { cells, MIDDLE, order, sortTrees, veil } from "./fringe.ts";
 import { areas, inside, liftPath, plant, runPath, spread } from "./land.ts";
 import { type About, decode, heightAt, type Mountain } from "./pack.ts";
 import { firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
@@ -140,4 +141,60 @@ test("a larger forest does not get more trees than that of Crystal Mountain", ()
   const wide = { ...land, about: { ...land.about, trees }, trees: new Uint8Array(nx * nx).fill(3) };
   const area = (nx * 6.25) ** 2;
   assert.ok(Math.abs(area / spread(wide) ** 2 - 14_300_000) < 1);
+});
+
+/** Land of 3 by 4 km, large enough for strips of the full width. */
+const large: About = { ...about, half_x: 1500, half_y: 2000, heights: { ...about.heights, nx: 301, ny: 401 } };
+
+test("the parts of the grid hold each cell one time", () => {
+  for (const [land, step] of [[large, 1], [large, 2], [about, 1], [about, 2]] as const) {
+    const { index, parts, row, inner } = cells(land, step);
+    const rows = Math.ceil((land.heights.ny - 1) / step) + 1;
+    const first = new Set<number>();
+    for (let at = 0; at < index.length; at += 6) first.add(index[at]);
+    assert.equal(index.length, (row - 1) * (rows - 1) * 6);
+    assert.equal(first.size, (row - 1) * (rows - 1));
+    assert.equal(parts.reduce((sum, part) => sum + part.count, 0), index.length);
+    // All corners of the middle lie inside its border.
+    const { from, count } = parts[MIDDLE];
+    assert.ok(count > 0);
+    for (const point of index.subarray(from, from + count)) {
+      const x = (point % row) * step * land.heights.cell - land.half_x;
+      const y = Math.floor(point / row) * step * land.heights.cell - land.half_y;
+      assert.ok(x >= inner.west && x <= inner.east && y >= inner.south && y <= inner.north);
+    }
+  }
+});
+
+test("the land fades only outside of the runs and lifts", () => {
+  for (const step of [1, 2]) {
+    const { inner } = cells(large, step);
+    assert.equal(inner.fade, 400);
+    assert.deepEqual([inner.west, inner.east, inner.south, inner.north], [-1100, 1100, -1600, 1600]);
+  }
+});
+
+test("each tree is in the part of the land under it", () => {
+  const { inner } = cells(large, 1);
+  const at = [[0, 0], [-1400, 1900], [1400, 0], [0, -1900], [0, 1900], [10, 10]];
+  const sorted = sortTrees(new Float32Array(at.flatMap(([x, y], k) => [x, y, 1, k])), inner);
+  assert.deepEqual(sorted.map((list) => [...list].filter((_, k) => k % 4 === 3)), [[0, 5], [1], [2], [3], [4]]);
+});
+
+test("the strips are drawn from the back to the front", () => {
+  const { inner } = cells(large, 1);
+  assert.deepEqual(order([0, 0], inner), { behind: [1, 2, 3, 4], before: [] });
+  // In the corner the west strip is the nearest one, so it comes last.
+  assert.deepEqual(order([-9000, -9000], inner), { behind: [2, 4], before: [3, 1] });
+  assert.deepEqual(order([9000, 0], inner), { behind: [1, 3, 4], before: [2] });
+});
+
+test("mist lies near the edge of the land only, and never on a run or lift", () => {
+  const line = Array.from({ length: 90 }, (_, k) => [-1000 + k * 10, -1500]);
+  const { data, nx, ny } = veil(large, line);
+  assert.deepEqual([nx, ny, data.length], [60, 80, 4800]);
+  const at = (x: number, y: number) => data[Math.floor((y + 2000) / 50) * nx + Math.floor((x + 1500) / 50)];
+  for (const [x, y] of line) for (const d of [-200, 0, 200]) assert.equal(at(x, y + d), 0);
+  assert.equal(at(1400, 1900), 255);
+  assert.equal(at(0, 500), 0, "the middle has none, also far from a line");
 });

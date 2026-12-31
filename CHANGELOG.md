@@ -3,6 +3,36 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.16.0 - 2026-12-31
+
+### Added
+
+* 3D maps of 14 more resorts on the new page.
+
+## v0.15.0 - 2026-12-31
+
+### Added
+
+* The rules for backcountry places: published danger, terrain class, cautions and rank, with their tests. They are off, and no page uses them yet
+* The new page shows the weather of the backcountry places, when a list is set.
+
+### Changed
+
+* The land of a 3D map ends in mist, with no cut side.
+
+## v0.14.0 - 2026-12-31
+
+### Added
+
+* Compare the resorts on the new page: new snow against the drive.
+* The new page shows the reasons behind a resort, their numbers and the source of each number.
+
+## v0.13.0 - 2026-12-31
+
+### Added
+
+* A page that runs apart from the collector can read the backcountry places from the database, and an empty PLACES_FILE removes them there
+
 ## v0.12.1 - 2026-12-31
 
 ### Fixed

@@ -18,6 +18,8 @@ EVERY_S = 60
 
 
 class StoredResults:
+    what = "results"
+
     def __init__(self, read: Callable[[str | None], Mapping | None]):
         """`read` gets the time of the results that we have, and gives newer ones
         or None."""
@@ -31,16 +33,18 @@ class StoredResults:
             raise api.NoResults("no_results")
         return self._data.get(datetime.now(UTC))
 
+    def _take(self, data: Mapping | None) -> None:
+        if data is not None:
+            self._data, self._run_at = api.Answer(data), data["run_at"]
+
     def refresh(self) -> None:
         try:
-            data = self._read(self._run_at)
-            if data is not None:
-                self._data, self._run_at = api.Answer(data), data["run_at"]
+            self._take(self._read(self._run_at))
         except Exception as e:
             # The text can hold the address of the database. One line for each
             # change, and not one for each minute.
             if not self._failed:
-                log.warning("no new results from the database: %s", type(e).__name__)
+                log.warning("no new %s from the database: %s", self.what, type(e).__name__)
             self._failed = True
         else:
             if self._failed:
@@ -51,3 +55,21 @@ class StoredResults:
         self.refresh()
         while not stop.wait(EVERY_S):
             self.refresh()
+
+
+class StoredPlaces(StoredResults):
+    """The backcountry places. They can also go away: an empty answer means that
+    the list is off, and then the memory keeps nothing of it."""
+
+    what = "places"
+
+    def get(self) -> dict:
+        data = self._data
+        if data is None:
+            raise api.NoResults("no_places")
+        return data
+
+    def _take(self, data: Mapping | None) -> None:
+        if data is None:
+            return
+        self._data, self._run_at = (dict(data), data["run_at"]) if data else (None, None)

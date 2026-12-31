@@ -1,6 +1,7 @@
 // The mountain of a resort in WebGL 2. It draws only when something moved, and
 // the chairs and the names lie on a second canvas on top.
 import { Camera, fit, startYaw, type View } from "./camera.ts";
+import { cells, type Inner, MIDDLE, MIST, order, type Part, sortTrees, veil } from "./fringe.ts";
 import { buffer, type GL, Program, texture } from "./gl.ts";
 import { areas, corridors, inside, liftPath, type Path, plant, runPath, spread } from "./land.ts";
 import { LIFT_COLOR, Overlay } from "./overlay.ts";
@@ -49,6 +50,13 @@ const rgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i
 const between = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
 const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
 
+interface Grid {
+  vao: WebGLVertexArrayObject;
+  parts: Part[];
+  row: number;
+  inner: Inner;
+}
+
 export class WebGLScene implements MapScene {
   private readonly gl: GL;
   private readonly canvas: HTMLCanvasElement;
@@ -84,11 +92,12 @@ export class WebGLScene implements MapScene {
   private visible = true;
   private touched = false;
 
-  private programs!: Record<"terrain" | "wall" | "tree" | "line", Program>;
-  private textures!: Record<"heights" | "light" | "ground" | "areas" | "trees" | "tracks", WebGLTexture>;
-  private grids = new Map<number, { vao: WebGLVertexArrayObject; count: number; row: number }>();
-  private walls!: { vao: WebGLVertexArrayObject; count: number };
-  private forest!: { vao: WebGLVertexArrayObject; count: number; gap: number };
+  private programs!: Record<"terrain" | "mist" | "tree" | "line", Program>;
+  private textures!: Record<"heights" | "light" | "ground" | "areas" | "trees" | "tracks" | "veil", WebGLTexture>;
+  private grids = new Map<number, Grid>();
+  /** The mist has no points in memory. */
+  private nothing!: WebGLVertexArrayObject;
+  private forest!: { parts: { vao: WebGLVertexArrayObject; count: number }[]; gap: number };
   private lines!: { vao: WebGLVertexArrayObject; count: number };
 
   constructor(
@@ -146,8 +155,8 @@ export class WebGLScene implements MapScene {
     const { FULL_VS } = shaders;
     this.programs = {
       terrain: new Program(gl, shaders.TERRAIN_VS, shaders.TERRAIN_FS),
-      wall: new Program(gl, shaders.WALL_VS, shaders.PLAIN_FS),
-      tree: new Program(gl, shaders.TREE_VS, shaders.PLAIN_FS),
+      mist: new Program(gl, shaders.MIST_VS, shaders.MIST_FS),
+      tree: new Program(gl, shaders.TREE_VS, shaders.TREE_FS),
       line: new Program(gl, shaders.LINE_VS, shaders.LINE_FS),
     };
     const bakeLight = new Program(gl, FULL_VS, shaders.LIGHT_FS);
@@ -166,7 +175,9 @@ export class WebGLScene implements MapScene {
     const lightSize = [Math.round((768 * half_x) / long), Math.round((768 * half_y) / long)];
     const most = Math.min(this.settings.ground, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
     const groundSize = [Math.round((most * half_x) / long), Math.round((most * half_y) / long)];
+    const mist = veil(land.about, [...this.runs, ...this.lifts].flatMap((path) => path.points));
     this.textures = {
+      veil: texture(gl, byte, mist.nx, mist.ny, mist.data),
       heights: texture(gl, [gl.R32F, gl.RED, gl.FLOAT], nx, ny, land.heights, gl.NEAREST),
       light: texture(gl, color, lightSize[0], lightSize[1], null),
       ground: texture(gl, color, groundSize[0], groundSize[1], null),
@@ -180,6 +191,7 @@ export class WebGLScene implements MapScene {
 
     const target = gl.createFramebuffer();
     const empty = gl.createVertexArray();
+    this.nothing = empty;
     const into = (made: WebGLTexture, [w, h]: number[]) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made, 0);
@@ -209,12 +221,13 @@ export class WebGLScene implements MapScene {
     gl.uniform1f(bakeShade.at("uTall"), this.tall);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
-    gl.bindVertexArray(this.forest.vao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, this.forest.count);
+    for (const part of this.forest.parts) {
+      gl.bindVertexArray(part.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, part.count);
+    }
     gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(target);
-    gl.deleteVertexArray(empty);
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, this.textures.ground);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -223,7 +236,6 @@ export class WebGLScene implements MapScene {
     if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     for (const p of [bakeLight, bakeGround, bakeShade]) gl.deleteProgram(p.id);
 
-    this.edge();
     this.draft();
     this.place();
     this.listen();
@@ -248,7 +260,7 @@ export class WebGLScene implements MapScene {
     program.use();
     const { half_x, half_y, heights } = land.about;
     gl.uniform4f(program.at("uLand"), half_x, half_y, heights.cell, this.camera.middle);
-    const units = { uHeights: "heights", uLight: "light", uGround: "ground", uAreas: "areas", uTrees: "trees", uTracks: "tracks" } as const;
+    const units = { uHeights: "heights", uLight: "light", uGround: "ground", uAreas: "areas", uTrees: "trees", uTracks: "tracks", uVeil: "veil" } as const;
     Object.entries(units).forEach(([name, key], unit) => {
       if (program.at(name)) program.texture(name, unit, textures[key]);
     });
@@ -275,66 +287,36 @@ export class WebGLScene implements MapScene {
     ring(5, 1, 0, 1);
     ring(7, 1, 0.04, 0.72);
     ring(7, 0.66, 0.4, 1);
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    buffer(gl, trees);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(0, 1);
-    buffer(gl, new Float32Array(cone));
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const cones = new Float32Array(cone);
+    const parts = sortTrees(trees, this.grid(1).inner).map((list) => {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      buffer(gl, list);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(0, 1);
+      buffer(gl, cones);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      return { vao, count: list.length / 4 };
+    });
     gl.bindVertexArray(null);
-    this.forest = { vao, count: trees.length / 4, gap };
-    this.canvas.dataset.trees = String(this.forest.count);
+    this.forest = { parts, gap };
+    this.canvas.dataset.trees = String(trees.length / 4);
   }
 
-  private grid(step: number) {
+  private grid(step: number): Grid {
     let found = this.grids.get(step);
     if (found) return found;
     const { gl } = this;
-    const { nx, ny } = this.land.about.heights;
-    const row = Math.ceil((nx - 1) / step) + 1;
-    const rows = Math.ceil((ny - 1) / step) + 1;
-    const index = new Uint32Array((row - 1) * (rows - 1) * 6);
-    for (let j = 0, at = 0; j < rows - 1; j++)
-      for (let i = 0; i < row - 1; i++) {
-        const o = j * row + i;
-        index.set([o, o + 1, o + row + 1, o, o + row + 1, o + row], at);
-        at += 6;
-      }
+    const { index, parts, row, inner } = cells(this.land.about, step);
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     buffer(gl, index, gl.ELEMENT_ARRAY_BUFFER);
     gl.bindVertexArray(null);
-    found = { vao, count: index.length, row };
+    found = { vao, parts, row, inner };
     this.grids.set(step, found);
     return found;
-  }
-
-  private edge(): void {
-    const { gl } = this;
-    const { half_x: x, half_y: y, heights } = this.land.about;
-    const points: number[] = [];
-    const wall = (ax: number, ay: number, bx: number, by: number, light: number) => {
-      points.push(ax, ay, 1, light, bx, by, 1, light, bx, by, 0, light);
-      points.push(ax, ay, 1, light, bx, by, 0, light, ax, ay, 0, light);
-    };
-    for (let v = -x; v < x; v += heights.cell) {
-      wall(v, -y, v + heights.cell, -y, 1.12);
-      wall(v, y, v + heights.cell, y, 0.74);
-    }
-    for (let v = -y; v < y; v += heights.cell) {
-      wall(x, v, x, v + heights.cell, 1.02);
-      wall(-x, v, -x, v + heights.cell, 0.7);
-    }
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    buffer(gl, new Float32Array(points));
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-    gl.bindVertexArray(null);
-    this.walls = { vao, count: points.length / 4 };
   }
 
   private draft(): void {
@@ -456,14 +438,15 @@ export class WebGLScene implements MapScene {
   }
 
   private aim(change: Partial<View>): void {
-    const { half_x, half_y } = this.land.about;
+    const { inner } = this.grid(this.settings.step);
     const goal = { ...this.goal, ...change };
     this.goal = {
       yaw: goal.yaw,
       pitch: between(goal.pitch, ...PITCH),
       far: between(goal.far, 1.1, this.widest),
-      x: between(goal.x, -half_x, half_x),
-      y: between(goal.y, -half_y, half_y),
+      // Over the clear land, so that nobody ends in an empty sky.
+      x: between(goal.x, inner.west, inner.east),
+      y: between(goal.y, inner.south, inner.north),
     };
     this.touched = true;
     this.options.onView({ yaw: this.goal.yaw, home: this.atHome() });
@@ -560,28 +543,54 @@ export class WebGLScene implements MapScene {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
 
-    const terrain = start(programs.terrain);
     const grid = this.grid(this.settings.step);
-    gl.uniform2i(terrain.at("uGrid"), grid.row, this.settings.step);
-    gl.uniform4fv(terrain.at("uShow"), LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)));
-    gl.uniform3fv(terrain.at("uLevels"), LEVELS.flatMap((l) => rgb(LEVEL_COLORS[l])));
-    gl.bindVertexArray(grid.vao);
-    gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0);
-
-    start(programs.wall);
-    gl.bindVertexArray(this.walls.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, this.walls.count);
-
-    if (this.forest.count) {
+    const { behind, before } = order(camera.over, grid.inner);
+    // A strip is mixed with what is on the screen, and the middle covers it.
+    const mixed = (part: number) => {
+      if (part === MIDDLE) gl.disable(gl.BLEND);
+      else gl.enable(gl.BLEND);
+      return part === MIDDLE ? 0 : grid.inner.fade;
+    };
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const ground = (parts: number[]) => {
+      if (!parts.length) return;
+      const terrain = start(programs.terrain);
+      gl.uniform2i(terrain.at("uGrid"), grid.row, this.settings.step);
+      gl.uniform4fv(terrain.at("uShow"), LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)));
+      gl.uniform3fv(terrain.at("uLevels"), LEVELS.flatMap((l) => rgb(LEVEL_COLORS[l])));
+      gl.bindVertexArray(grid.vao);
+      for (const part of parts) {
+        const { from, count } = grid.parts[part];
+        gl.uniform1f(terrain.at("uFade"), mixed(part));
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, from * 4);
+      }
+    };
+    const trees = (parts: number[]) => {
+      if (!parts.length) return;
       const tree = start(programs.tree);
       const thin = Math.min(1, (this.forest.gap / this.gap) ** 2);
       const near = this.view.far < 4.5 && this.detail < 2;
       gl.uniform1f(tree.at("uTall"), this.tall);
       gl.uniform1f(tree.at("uGrow"), Math.min(1.5, thin ** -0.35 * this.spread ** 0.7));
-      gl.bindVertexArray(this.forest.vao);
-      const count = Math.round(this.forest.count * thin);
-      gl.drawArraysInstanced(gl.TRIANGLES, near ? 15 : 0, near ? 42 : 15, count);
-    }
+      for (const part of parts) {
+        const count = Math.round(this.forest.parts[part].count * thin);
+        if (!count) continue;
+        gl.uniform1f(tree.at("uFade"), mixed(part));
+        gl.bindVertexArray(this.forest.parts[part].vao);
+        gl.drawArraysInstanced(gl.TRIANGLES, near ? 15 : 0, near ? 42 : 15, count);
+      }
+    };
+    // The mist also closes the view under the land, so it writes its depth.
+    const mist = start(programs.mist);
+    gl.enable(gl.BLEND);
+    gl.uniform1f(mist.at("uFade"), grid.inner.fade);
+    gl.uniform1f(mist.at("uWide"), MIST);
+    gl.bindVertexArray(this.nothing);
+    const across = shaders.MIST_CELLS;
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (across + 1) * 2, across);
+
+    ground([...behind, MIDDLE]);
+    trees([...behind, MIDDLE]);
 
     const line = start(programs.line);
     const chosen = this.choice ? this.choice.index + (this.choice.kind === "lift" ? LIFT_NUMBER : 0) : -1;
@@ -603,6 +612,8 @@ export class WebGLScene implements MapScene {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.lines.count);
     }
     gl.depthMask(true);
+    ground(before);
+    trees(before);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
   }

@@ -43,6 +43,11 @@ export class Camera {
     this.middle = middle;
   }
 
+  /** The point of the land under the eye, in meters on the plane of the resort. */
+  get over(): [number, number] {
+    return [this.eye[0] * 1000, -this.eye[2] * 1000];
+  }
+
   /** Nothing nearer than this is drawn, in kilometers. */
   get closest(): number {
     return this.near;
