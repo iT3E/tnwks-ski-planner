@@ -1,0 +1,105 @@
+// The answers of the server, as docs/web.md writes them. A value that is not
+// known is null, and never 0.
+
+export const CENTERS = ["ecmwf", "noaa", "canada", "dwd", "ukmo"] as const;
+export type Center = (typeof CENTERS)[number];
+
+export interface Resort {
+  id: string;
+  name: string;
+  state: string;
+  url: string;
+  base_ft: number;
+  mid_ft: number;
+  top_ft: number;
+}
+export interface Report {
+  state: "read" | "link_only";
+  url: string;
+  fields: {
+    open_status?: "open" | "closed" | "not_known";
+    time?: string | null;
+    read_at?: string | null;
+    lifts_open?: number | null;
+    trails_open?: number | null;
+    none_open?: "lifts" | "trails" | null;
+    none_open_time?: string | null;
+  };
+}
+export interface Row {
+  id: string;
+  votes: Record<Center, { snow_in: number } | null>;
+  votes_arrived: number;
+  median_in: number | null;
+  temp_f: number | null;
+  wind_mph: number | null;
+  snow_line_ft: number | null;
+  report: Report;
+}
+export interface Results {
+  run_at: string;
+  old_after_hours: number;
+  too_old_after_hours: number;
+  report_old_after_hours: number;
+  floor_in: number;
+  resorts: Resort[];
+  days: { date: string; resorts: Row[] }[];
+}
+
+export type Reason =
+  | "pick"
+  | "no_new_snow"
+  | "no_resort_in_limits"
+  | "no_open_resort"
+  | "drives_not_known"
+  | "no_forecast"
+  | "forecasts_too_old";
+export type DriveState = "in_the_limit" | "close_to_the_limit" | "over_the_limit" | "not_known";
+export interface Call {
+  date: string;
+  pick: string | null;
+  reason: Reason;
+  nearest: string | null;
+  confidence: "high" | "medium" | "low" | null;
+  confidence_before_steps: "high" | "medium" | "low" | null;
+  confidence_steps: string[];
+  backers: Center[];
+  votes_arrived: number;
+  runner_up: string | null;
+  drives: { state: Record<string, DriveState>; minutes?: Record<string, number | null> }[];
+  ranking: {
+    id: string;
+    rank: number | null;
+    removed: string | null;
+    backers: Center[];
+    median_in: number | null;
+  }[];
+}
+
+export interface Start {
+  name: string;
+  lat: number;
+  lon: number;
+  limit_min: number;
+}
+
+export async function readResults(signal?: AbortSignal): Promise<Results> {
+  const answer = await fetch("/api/results", { signal });
+  if (!answer.ok) throw new Error("no results");
+  return (await answer.json()) as Results;
+}
+
+/** The server makes the call. Only the points and the limits leave the browser. */
+export async function askCall(date: string, starts: Start[], signal: AbortSignal): Promise<Call> {
+  const answer = await fetch("/api/call", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      date,
+      starts: starts.map(({ lat, lon, limit_min }) => ({ lat, lon, limit_min })),
+    }),
+    signal,
+  });
+  if (!answer.ok) throw new Error("no call");
+  return (await answer.json()) as Call;
+}

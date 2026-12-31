@@ -37,9 +37,12 @@ TYPES = {
     ".json": "application/json",
     ".svg": "image/svg+xml",
     ".woff2": "font/woff2",
+    ".bin": "application/octet-stream",
     ".txt": "text/plain; charset=utf-8",
 }
-PACKED = {".html", ".css", ".js", ".mjs", ".json", ".svg", ".txt"}
+PACKED = {".html", ".css", ".js", ".mjs", ".json", ".svg", ".txt", ".bin"}
+# The build gives these files a name with a checksum, so they never change.
+LASTING = "/next/assets/"
 TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png", re.ASCII)
 
 HEADERS = {
@@ -71,11 +74,19 @@ class File:
 
 def load_files(static: Path, assets: Path) -> dict[str, File]:
     files = {}
-    for root, prefix in ((static, "/"), (assets / "vendor", "/vendor/")):
+    roots = (
+        (static, "/"),
+        (assets / "vendor", "/vendor/"),
+        (assets / "next", "/next/"),
+        (assets / "mountains", "/mountains/"),
+    )
+    for root, prefix in roots:
         for path in sorted(root.rglob("*")) if root.is_dir() else ():
             if path.is_file() and path.suffix in TYPES:
                 files[prefix + path.relative_to(root).as_posix()] = File(path)
-    files["/"] = files["/index.html"]
+    for folder in ("/", "/next/"):
+        if index := files.get(folder + "index.html"):
+            files[folder] = index
     index = assets / "tiles" / "index.json"
     if index.is_file():
         files["/tiles/index.json"] = File(index)
@@ -153,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(503, {"error": str(e)})
             return path
         if file := self.server.files.get(path):
-            self._file(file, lasting=path.startswith("/vendor/"))
+            self._file(file, lasting=path.startswith(("/vendor/", LASTING)))
             return "static"
         if tile := TILE.fullmatch(path):
             # Digits only, so the path stays inside the folder.

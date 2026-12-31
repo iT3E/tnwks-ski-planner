@@ -1,0 +1,35 @@
+import { useEffect, useState } from "react";
+import { load, type Mountain } from "@/scene/pack";
+
+export type MapState =
+  | { state: "loading" | "none" | "failed"; id: string | null }
+  | { state: "ready"; id: string; land: Mountain };
+
+const kept = new Map<string, Mountain>();
+
+/** The map of a resort. "none" says that we have no map data for it. */
+export function useMountain(id: string | null): MapState {
+  const [map, setMap] = useState<MapState>({ state: "loading", id });
+  useEffect(() => {
+    if (!id) return;
+    const known = kept.get(id);
+    if (known) {
+      setMap({ state: "ready", id, land: known });
+      return;
+    }
+    const stop = new AbortController();
+    setMap({ state: "loading", id });
+    load(id, stop.signal).then(
+      (land) => {
+        if (!land) return setMap({ state: "none", id });
+        kept.set(id, land);
+        setMap({ state: "ready", id, land });
+      },
+      () => {
+        if (!stop.signal.aborted) setMap({ state: "failed", id });
+      },
+    );
+    return () => stop.abort();
+  }, [id]);
+  return map.id === id ? map : { state: "loading", id };
+}

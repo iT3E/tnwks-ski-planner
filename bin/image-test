@@ -43,7 +43,8 @@ try:
         except OSError:
             time.sleep(0.2)
     tiles = json.load(urllib.request.urlopen(at + "/tiles/index.json"))["tiles"]
-    for path in ("/", "/api/results", "/vendor/maplibre-gl.mjs", f"/tiles/{tiles[-1]}.png"):
+    for path in ("/", "/api/results", "/vendor/maplibre-gl.mjs", f"/tiles/{tiles[-1]}.png",
+                 "/next/", "/mountains/index.json", "/mountains/crystal-mountain.bin"):
         assert urllib.request.urlopen(at + path).status == 200, path
 finally:
     server.terminate()
@@ -53,7 +54,8 @@ echo "::endgroup::"
 
 echo "::group::Unit tests, inside the image"
 run --network none --tmpfs /tmp:rw,size=64m \
-  -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -v "${PWD}/docs:/docs:ro" -w /tests \
+  -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -v "${PWD}/docs:/docs:ro" \
+  -v "${PWD}/tools:/tools:ro" -v "${PWD}/mountains:/mountains:ro" -w /tests \
   --entrypoint python3 "${image}" -m unittest discover -s /tests -t /tests
 echo "::endgroup::"
 

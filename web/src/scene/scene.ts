@@ -1,0 +1,719 @@
+// The mountain of a resort in WebGL 2. It draws only when something moved, and
+// the chairs and the names lie on a second canvas on top.
+import { Camera, fit, startYaw, type View } from "./camera.ts";
+import { buffer, type GL, Program, texture } from "./gl.ts";
+import {
+  areas,
+  corridors,
+  inside,
+  liftPath,
+  type Path,
+  plant,
+  runPath,
+} from "./land.ts";
+import { LIFT_COLOR, Overlay } from "./overlay.ts";
+import { heightAt, LEVELS, type Level, type Mountain } from "./pack.ts";
+import { type Detail, DETAILS, firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
+import * as shaders from "./shaders.ts";
+
+export interface Choice {
+  kind: "run" | "lift";
+  index: number;
+}
+export interface Options {
+  /** No movement that nobody asked for. */
+  still: boolean;
+  detail?: Detail["name"];
+  onChoose(choice: Choice | null): void;
+  onView(view: { yaw: number; home: boolean }): void;
+  onLost(): void;
+  /** The frames stay too slow, also with the lowest detail. */
+  onSlow(): void;
+}
+/** What the page can do with a map, in 3D or flat. */
+export interface MapScene {
+  choose(choice: Choice | null): void;
+  show(levels: ReadonlySet<Level>): void;
+  zoom(factor: number): void;
+  turn(yaw: number, pitch: number): void;
+  home(): void;
+  destroy(): void;
+}
+
+export const LEVEL_COLORS: Record<Level, string> = {
+  easy: "#16964a",
+  medium: "#2462f0",
+  hard: "#141e2c",
+  expert: "#141e2c",
+};
+const WIDTHS = [2.4, 2.4, 2, 1.7, 2, 0.9];
+const LIFT_KIND = 4;
+const TOWER_KIND = 5;
+const LIFT_NUMBER = 1000;
+const REACH = 24; // CSS pixels around a finger
+const PITCH: [number, number] = [0.32, 1.35];
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
+const between = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
+const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
+
+export class WebGLScene implements MapScene {
+  private readonly gl: GL;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly land: Mountain;
+  private readonly options: Options;
+  private readonly camera: Camera;
+  private readonly overlay: Overlay;
+  private readonly runs: Path[];
+  private readonly lifts: Path[];
+  private readonly watch = new Watch();
+  private readonly steps = new Steps();
+  /** There is no graphics chip behind this scene. */
+  readonly software: boolean;
+  private readonly stop = new AbortController();
+  private readonly size: ResizeObserver;
+  private readonly sight: IntersectionObserver;
+
+  private detail: number;
+  private start!: View;
+  private view!: View;
+  private goal!: View;
+  private widest = 10;
+  private shown = new Set<Level>(LEVELS);
+  private choice: Choice | null = null;
+  private pointers = new Map<number, { x: number; y: number }>();
+  private moved = 0;
+  private asked = 0;
+  private before = 0;
+  private drawn = 0;
+  private dirty = true;
+  private ready = false;
+  private visible = true;
+  private touched = false;
+
+  private programs!: Record<"terrain" | "wall" | "tree" | "line", Program>;
+  private textures!: Record<"heights" | "light" | "ground" | "areas" | "trees" | "tracks", WebGLTexture>;
+  private grids = new Map<number, { vao: WebGLVertexArrayObject; count: number; row: number }>();
+  private walls!: { vao: WebGLVertexArrayObject; count: number };
+  private forest!: { vao: WebGLVertexArrayObject; count: number; gap: number };
+  private lines!: { vao: WebGLVertexArrayObject; count: number };
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    over: HTMLCanvasElement,
+    land: Mountain,
+    options: Options,
+  ) {
+    const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, powerPreference: "high-performance" });
+    if (!gl) throw new Error("no WebGL 2");
+    this.gl = gl;
+    this.canvas = canvas;
+    this.land = land;
+    this.options = options;
+    const names = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = String(names ? gl.getParameter(names.UNMASKED_RENDERER_WEBGL) : "");
+    const memory = (navigator as { deviceMemory?: number }).deviceMemory;
+    this.detail = options.detail
+      ? DETAILS.findIndex((d) => d.name === options.detail)
+      : firstDetail(renderer, navigator.hardwareConcurrency, memory);
+    this.software = isSoftware(renderer);
+    canvas.dataset.renderer = renderer;
+
+    let high = 0;
+    for (const h of land.heights) if (h > high) high = h;
+    this.camera = new Camera(land, high * 0.45);
+    this.runs = land.about.runs.map((run) => runPath(land, run));
+    this.lifts = land.about.lifts.map((lift) => liftPath(land, lift));
+    this.overlay = new Overlay(over, land, this.lifts);
+
+    this.size = new ResizeObserver(() => this.resize());
+    this.sight = new IntersectionObserver(([one]) => {
+      this.visible = one.isIntersecting;
+      this.ask();
+    });
+    canvas.addEventListener(
+      "webglcontextlost",
+      (e) => {
+        e.preventDefault();
+        if (!this.stop.signal.aborted) options.onLost();
+      },
+      { signal: this.stop.signal },
+    );
+  }
+
+  private get settings(): Detail {
+    return DETAILS[this.detail];
+  }
+
+  /** Bake the land, step by step, so that the page stays quick. */
+  async build(): Promise<void> {
+    const { gl, land } = this;
+    const { nx, ny } = land.about.heights;
+    const { FULL_VS } = shaders;
+    this.programs = {
+      terrain: new Program(gl, shaders.TERRAIN_VS, shaders.TERRAIN_FS),
+      wall: new Program(gl, shaders.WALL_VS, shaders.PLAIN_FS),
+      tree: new Program(gl, shaders.TREE_VS, shaders.PLAIN_FS),
+      line: new Program(gl, shaders.LINE_VS, shaders.LINE_FS),
+    };
+    const bakeLight = new Program(gl, FULL_VS, shaders.LIGHT_FS);
+    const bakeGround = new Program(gl, FULL_VS, shaders.GROUND_FS);
+    const bakeShade = new Program(gl, shaders.SHADE_VS, shaders.SHADE_FS);
+    await this.pause();
+
+    const cover = land.about.trees ?? { cell: 10, nx, ny };
+    const tracks = corridors(land, cover.cell, cover.nx, cover.ny);
+    const mask = new Uint8Array(cover.nx * cover.ny);
+    if (land.trees) for (let i = 0; i < mask.length; i++) mask[i] = [0, 77, 173, 255][land.trees[i]];
+    const byte: [number, number, number] = [gl.R8, gl.RED, gl.UNSIGNED_BYTE];
+    const color: [number, number, number] = [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
+    const { half_x, half_y } = land.about;
+    const long = Math.max(half_x, half_y);
+    const lightSize = [Math.round((768 * half_x) / long), Math.round((768 * half_y) / long)];
+    const most = Math.min(this.settings.ground, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
+    const groundSize = [Math.round((most * half_x) / long), Math.round((most * half_y) / long)];
+    this.textures = {
+      heights: texture(gl, [gl.R32F, gl.RED, gl.FLOAT], nx, ny, land.heights, gl.NEAREST),
+      light: texture(gl, color, lightSize[0], lightSize[1], null),
+      ground: texture(gl, color, groundSize[0], groundSize[1], null),
+      trees: texture(gl, byte, cover.nx, cover.ny, mask),
+      tracks: texture(gl, byte, cover.nx, cover.ny, tracks),
+      areas: texture(gl, color, cover.nx, cover.ny, areas(land, cover.cell, cover.nx, cover.ny)),
+    };
+    await this.pause();
+    this.plant(tracks);
+    await this.pause();
+
+    const target = gl.createFramebuffer();
+    const empty = gl.createVertexArray();
+    const into = (made: WebGLTexture, [w, h]: number[]) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made, 0);
+      gl.viewport(0, 0, w, h);
+      gl.bindVertexArray(empty);
+    };
+    const bake = async (program: Program, made: WebGLTexture, size: number[], parts: number) => {
+      const rows = Math.ceil(size[1] / parts);
+      for (let k = 0; k < parts; k++) {
+        into(made, size);
+        this.common(program);
+        gl.disable(gl.DEPTH_TEST);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, k * rows, size[0], rows);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.flush();
+        await this.pause();
+      }
+    };
+    await bake(bakeLight, this.textures.light, lightSize, 2);
+    await bake(bakeGround, this.textures.ground, groundSize, 6);
+
+    into(this.textures.ground, groundSize);
+    this.common(bakeShade);
+    gl.uniform1f(bakeShade.at("uTall"), this.tall);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+    gl.bindVertexArray(this.forest.vao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, this.forest.count);
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(target);
+    gl.deleteVertexArray(empty);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.textures.ground);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const sharp = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    for (const p of [bakeLight, bakeGround, bakeShade]) gl.deleteProgram(p.id);
+
+    this.edge();
+    this.draft();
+    this.place();
+    this.listen();
+    this.ready = true;
+    this.size.observe(this.canvas);
+    this.sight.observe(this.canvas);
+    this.step(performance.now());
+  }
+
+  private async pause(): Promise<void> {
+    await frame();
+    if (this.stop.signal.aborted) throw new DOMException("stopped", "AbortError");
+  }
+
+  /** The height of a big tree in meters. A thinner forest has bigger trees. */
+  private get tall(): number {
+    return 17 + this.forest.gap * 0.75;
+  }
+
+  private common(program: Program): void {
+    const { gl, land, textures } = this;
+    program.use();
+    const { half_x, half_y, heights } = land.about;
+    gl.uniform4f(program.at("uLand"), half_x, half_y, heights.cell, this.camera.middle);
+    const units = { uHeights: "heights", uLight: "light", uGround: "ground", uAreas: "areas", uTrees: "trees", uTracks: "tracks" } as const;
+    Object.entries(units).forEach(([name, key], unit) => {
+      if (program.at(name)) program.texture(name, unit, textures[key]);
+    });
+  }
+
+  private plant(tracks: Uint8Array): void {
+    const { gl } = this;
+    const { gap } = this.settings;
+    const trees = plant(this.land, tracks, gap);
+    // Two cones, one on the other. From far away only the first is drawn.
+    const cone: number[] = [];
+    const ring = (sides: number, wide: number, low: number, top: number) => {
+      for (let k = 0; k < sides; k++) {
+        const a = (k / sides) * Math.PI * 2;
+        const b = ((k + 1) / sides) * Math.PI * 2;
+        cone.push(a, wide, low, b, wide, low, (a + b) / 2, 0, top);
+      }
+    };
+    ring(5, 1, 0, 1);
+    ring(7, 1, 0.04, 0.72);
+    ring(7, 0.66, 0.4, 1);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    buffer(gl, trees);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 1);
+    buffer(gl, new Float32Array(cone));
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    this.forest = { vao, count: trees.length / 4, gap };
+    this.canvas.dataset.trees = String(this.forest.count);
+  }
+
+  private grid(step: number) {
+    let found = this.grids.get(step);
+    if (found) return found;
+    const { gl } = this;
+    const { nx, ny } = this.land.about.heights;
+    const row = Math.ceil((nx - 1) / step) + 1;
+    const rows = Math.ceil((ny - 1) / step) + 1;
+    const index = new Uint32Array((row - 1) * (rows - 1) * 6);
+    for (let j = 0, at = 0; j < rows - 1; j++)
+      for (let i = 0; i < row - 1; i++) {
+        const o = j * row + i;
+        index.set([o, o + 1, o + row + 1, o, o + row + 1, o + row], at);
+        at += 6;
+      }
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    buffer(gl, index, gl.ELEMENT_ARRAY_BUFFER);
+    gl.bindVertexArray(null);
+    found = { vao, count: index.length, row };
+    this.grids.set(step, found);
+    return found;
+  }
+
+  private edge(): void {
+    const { gl } = this;
+    const { half_x: x, half_y: y, heights } = this.land.about;
+    const points: number[] = [];
+    const wall = (ax: number, ay: number, bx: number, by: number, light: number) => {
+      points.push(ax, ay, 1, light, bx, by, 1, light, bx, by, 0, light);
+      points.push(ax, ay, 1, light, bx, by, 0, light, ax, ay, 0, light);
+    };
+    for (let v = -x; v < x; v += heights.cell) {
+      wall(v, -y, v + heights.cell, -y, 1.12);
+      wall(v, y, v + heights.cell, y, 0.74);
+    }
+    for (let v = -y; v < y; v += heights.cell) {
+      wall(x, v, x, v + heights.cell, 1.02);
+      wall(-x, v, -x, v + heights.cell, 0.7);
+    }
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    buffer(gl, new Float32Array(points));
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    this.walls = { vao, count: points.length / 4 };
+  }
+
+  private draft(): void {
+    const { gl } = this;
+    const out: number[] = [];
+    const add = (points: [number, number, number][], kind: number, number: number) => {
+      let along = 0;
+      for (let i = 1; i < points.length; i++) {
+        const [a, b] = [points[i - 1], points[i]];
+        const next = along + Math.hypot(b[0] - a[0], b[1] - a[1]);
+        out.push(...a, ...b, kind, number, along, next);
+        along = next;
+      }
+    };
+    this.runs.forEach((path, i) => {
+      add(path.points, LEVELS.indexOf(this.land.about.runs[i].level), i);
+    });
+    this.lifts.forEach((path, i) => {
+      const n = path.points.length - 1;
+      path.points.forEach(([x, y, h], k) => {
+        if (k % 3 === 0 || k === n) add([[x, y, h], [x, y, heightAt(this.land, x, y)]], TOWER_KIND, LIFT_NUMBER + i);
+      });
+      add(path.points, LIFT_KIND, LIFT_NUMBER + i);
+    });
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    buffer(gl, new Float32Array(out));
+    [3, 3, 4].forEach((size, i) => {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, 40, i * 12);
+      gl.vertexAttribDivisor(i, 1);
+    });
+    gl.bindVertexArray(null);
+    this.lines = { vao, count: out.length / 10 };
+  }
+
+  // --- the camera ------------------------------------------------------------
+
+  /** Find the first view: from the base, with all lifts in the picture. */
+  private place(): void {
+    const all = (this.lifts.length ? this.lifts : this.runs).flatMap((p) => p.points);
+    const xs = all.map((p) => p[0]);
+    const ys = all.map((p) => p[1]);
+    const middle = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
+    const yaw = startYaw(this.land.about.lifts, (x, y) => heightAt(this.land, x, y));
+    const base: View = { yaw, pitch: 0.7, far: 8, x: middle(xs), y: middle(ys) };
+    const [w, h] = [this.canvas.clientWidth || 1, this.canvas.clientHeight || 1];
+    const room = { side: 30, top: this.overlay.top + 22, bottom: this.overlay.bottom + 12 };
+    const far = fit(this.camera, base, all, w, h, room);
+    this.widest = far * 1.7;
+    const turned = this.touched;
+    this.start = { ...base, far };
+    if (!turned) {
+      this.goal = { ...this.start };
+      const swing = this.view || this.options.still ? 0 : 0.45;
+      this.view = { ...this.start, yaw: yaw + swing, far: far * (1 + swing * 0.25) };
+    }
+  }
+
+  private resize(): void {
+    if (!this.canvas.clientWidth) return;
+    this.place();
+    this.dirty = true;
+    this.ask();
+  }
+
+  private ask(): void {
+    if (!this.asked && this.ready && !this.stop.signal.aborted)
+      this.asked = requestAnimationFrame((now) => this.step(now));
+  }
+
+  private step(now: number): void {
+    this.asked = 0;
+    const moving = this.ease(now);
+    if (moving || this.dirty) {
+      this.dirty = false;
+      this.draw();
+      this.overlay.aim(this.camera, this.label());
+      this.drawn = 0;
+      const middle = moving ? this.watch.frame(now) : null;
+      if (middle !== null) this.adapt(middle);
+      if (this.watch.middle) this.canvas.dataset.frameMs = this.watch.middle.toFixed(1);
+    } else this.watch.rest();
+    // The chairs are slow, so 30 pictures in a second are enough for them.
+    if (now - this.drawn > 30 || moving) {
+      this.drawn = now;
+      const chosen = this.choice?.kind === "lift" ? this.choice.index : -1;
+      this.overlay.draw(this.options.still ? 0 : now, chosen, this.pixels, this.choice !== null);
+    }
+    if (!this.canvas.dataset.ready) this.canvas.dataset.ready = String(Math.round(performance.now()));
+    if (moving || (!this.options.still && this.visible && !document.hidden)) this.ask();
+  }
+
+  /** Move the view a part of the way to its goal. */
+  private ease(now: number): boolean {
+    const time = this.before ? Math.min(0.1, (now - this.before) / 1000) : 0.016;
+    this.before = now;
+    const { view, goal } = this;
+    const part = this.options.still ? 1 : 1 - Math.exp(-time * (this.touched ? 14 : 3.2));
+    let left = 0;
+    for (const key of ["yaw", "pitch", "far", "x", "y"] as const) {
+      const rest = goal[key] - view[key];
+      const small = key === "x" || key === "y" ? 1 : 0.0008;
+      if (Math.abs(rest) <= small) view[key] = goal[key];
+      else {
+        view[key] += rest * part;
+        left++;
+      }
+    }
+    if (left) this.options.onView({ yaw: view.yaw, home: this.atHome() });
+    return left > 0;
+  }
+
+  private atHome(): boolean {
+    const { goal: g, start: s } = this;
+    return Math.abs(g.yaw - s.yaw) + Math.abs(g.pitch - s.pitch) + Math.abs(g.far - s.far) < 0.02;
+  }
+
+  private aim(change: Partial<View>): void {
+    const { half_x, half_y } = this.land.about;
+    const goal = { ...this.goal, ...change };
+    this.goal = {
+      yaw: goal.yaw,
+      pitch: between(goal.pitch, ...PITCH),
+      far: between(goal.far, 1.1, this.widest),
+      x: between(goal.x, -half_x, half_x),
+      y: between(goal.y, -half_y, half_y),
+    };
+    this.touched = true;
+    this.options.onView({ yaw: this.goal.yaw, home: this.atHome() });
+    this.dirty = true;
+    this.ask();
+  }
+
+  zoom(factor: number): void {
+    this.aim({ far: this.goal.far * factor });
+  }
+
+  turn(yaw: number, pitch: number): void {
+    this.aim({ yaw: this.goal.yaw + yaw, pitch: this.goal.pitch + pitch });
+  }
+
+  home(): void {
+    // The short way round, not each turn back again.
+    const whole = Math.PI * 2;
+    const yaw = this.start.yaw + Math.round((this.goal.yaw - this.start.yaw) / whole) * whole;
+    this.aim({ ...this.start, yaw });
+    this.touched = false;
+  }
+
+  show(levels: ReadonlySet<Level>): void {
+    this.shown = new Set(levels);
+    this.dirty = true;
+    this.ask();
+  }
+
+  choose(choice: Choice | null): void {
+    this.choice = choice;
+    if (choice && this.ready) {
+      const path = this.pathOf(choice).points;
+      const seen = path.some(([x, y, h]) => {
+        const [px, py] = this.camera.project(x, y, h);
+        return px > 20 && px < this.camera.width - 20 && py > 70 && py < this.camera.height - 60;
+      });
+      if (!seen) {
+        const [x, y] = path[path.length >> 1];
+        this.aim({ x, y });
+      }
+    }
+    this.dirty = true;
+    this.ask();
+  }
+
+  private pathOf(choice: Choice): Path {
+    return (choice.kind === "run" ? this.runs : this.lifts)[choice.index];
+  }
+
+  private label() {
+    const { choice } = this;
+    if (!choice) return null;
+    const points = this.pathOf(choice).points;
+    const [x, y] = points[points.length >> 1];
+    const name = (choice.kind === "run" && this.land.about.runs[choice.index].name) || "";
+    return { lift: choice.kind === "lift" ? choice.index : -1, name, at: [x, y] as [number, number] };
+  }
+
+  // --- drawing ---------------------------------------------------------------
+
+  private get pixels(): number {
+    return Math.min(this.settings.pixels, window.devicePixelRatio || 1);
+  }
+
+  private adapt(middle: number): void {
+    if (this.options.detail) return;
+    const next = this.steps.next(this.detail, middle);
+    if (next === "flat") this.options.onSlow();
+    if (next !== "lower") return;
+    this.detail++;
+    this.dirty = true;
+  }
+
+  private draw(): void {
+    const { gl, canvas, camera, programs } = this;
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    const [a, b] = [Math.round(w * this.pixels), Math.round(h * this.pixels)];
+    if (canvas.width !== a || canvas.height !== b) {
+      canvas.width = a;
+      canvas.height = b;
+    }
+    canvas.dataset.detail = this.settings.name;
+    camera.look(this.view, w, h);
+    const matrix = camera.matrix();
+    const start = (program: Program) => {
+      this.common(program);
+      gl.uniformMatrix4fv(program.at("uView"), false, matrix);
+      return program;
+    };
+    gl.viewport(0, 0, a, b);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+
+    const terrain = start(programs.terrain);
+    const grid = this.grid(this.settings.step);
+    gl.uniform2i(terrain.at("uGrid"), grid.row, this.settings.step);
+    gl.uniform4fv(terrain.at("uShow"), LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)));
+    gl.uniform3fv(terrain.at("uLevels"), LEVELS.flatMap((l) => rgb(LEVEL_COLORS[l])));
+    gl.bindVertexArray(grid.vao);
+    gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0);
+
+    start(programs.wall);
+    gl.bindVertexArray(this.walls.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, this.walls.count);
+
+    if (this.forest.count) {
+      const tree = start(programs.tree);
+      const thin = Math.min(1, (this.forest.gap / this.settings.gap) ** 2);
+      const near = this.view.far < 4.5 && this.detail < 2;
+      gl.uniform1f(tree.at("uTall"), this.tall);
+      gl.uniform1f(tree.at("uGrow"), Math.min(1.5, thin ** -0.35));
+      gl.bindVertexArray(this.forest.vao);
+      const count = Math.round(this.forest.count * thin);
+      gl.drawArraysInstanced(gl.TRIANGLES, near ? 15 : 0, near ? 42 : 15, count);
+    }
+
+    const line = start(programs.line);
+    const chosen = this.choice ? this.choice.index + (this.choice.kind === "lift" ? LIFT_NUMBER : 0) : -1;
+    gl.uniform2f(line.at("uSize"), a, b);
+    gl.uniform1f(line.at("uPixel"), this.pixels);
+    gl.uniform1f(line.at("uNear"), camera.closest);
+    gl.uniform1f(line.at("uDeep"), camera.deep);
+    gl.uniform1f(line.at("uChosen"), chosen);
+    gl.uniform1f(line.at("uScale"), camera.size);
+    gl.uniform1fv(line.at("uWidths"), WIDTHS);
+    gl.uniform3fv(line.at("uColors"), [...LEVELS.map((l) => LEVEL_COLORS[l]), LIFT_COLOR, "#8a3550"].flatMap(rgb));
+    gl.uniform1fv(line.at("uShown"), [...LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)), 1, 1]);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.bindVertexArray(this.lines.vao);
+    for (const halo of [1, 0]) {
+      gl.uniform1f(line.at("uHalo"), halo);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.lines.count);
+    }
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+  }
+
+  // --- fingers, mouse and keys -------------------------------------------------
+
+  private listen(): void {
+    const { canvas } = this;
+    const signal = this.stop.signal;
+    const place = (e: PointerEvent) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const over = this.overlay;
+    const on = <K extends keyof HTMLElementEventMap>(name: K, act: (e: HTMLElementEventMap[K]) => void) =>
+      over.element.addEventListener(name, act, { signal, passive: false });
+    on("pointerdown", (e) => {
+      if (e.button > 0) return;
+      over.element.setPointerCapture(e.pointerId);
+      if (!this.pointers.size) this.moved = 0;
+      this.pointers.set(e.pointerId, place(e));
+    });
+    on("pointermove", (e) => {
+      const from = this.pointers.get(e.pointerId);
+      if (!from) return;
+      const to = place(e);
+      const [dx, dy] = [to.x - from.x, to.y - from.y];
+      this.moved += Math.abs(dx) + Math.abs(dy);
+      const other = [...this.pointers].find(([id]) => id !== e.pointerId)?.[1];
+      if (other) {
+        const was = Math.hypot(from.x - other.x, from.y - other.y);
+        const is = Math.hypot(to.x - other.x, to.y - other.y);
+        this.slide(dx / 2, dy / 2, was > 10 && is > 10 ? was / is : 1);
+      } else if (this.moved > 5) this.turn(-dx * 0.0062, e.pointerType === "mouse" ? dy * 0.005 : 0);
+      this.pointers.set(e.pointerId, to);
+    });
+    on("pointerup", (e) => {
+      const last = this.pointers.size === 1 && this.pointers.has(e.pointerId);
+      this.pointers.delete(e.pointerId);
+      const p = place(e);
+      if (last && this.moved <= 6) this.options.onChoose(this.hit(p.x, p.y));
+    });
+    on("pointercancel", (e) => this.pointers.delete(e.pointerId));
+    on("wheel", (e) => {
+      // On a desk the page beside the map scrolls, so the wheel is free here.
+      if (!e.ctrlKey && !matchMedia("(min-width: 960px)").matches) return;
+      e.preventDefault();
+      this.zoom(Math.exp(between(e.deltaY, -60, 60) * 0.004));
+    });
+    on("keydown", (e) => {
+      const act: Record<string, () => void> = {
+        ArrowLeft: () => this.turn(-0.16, 0),
+        ArrowRight: () => this.turn(0.16, 0),
+        ArrowUp: () => this.turn(0, 0.1),
+        ArrowDown: () => this.turn(0, -0.1),
+        "+": () => this.zoom(0.8),
+        "=": () => this.zoom(0.8),
+        "-": () => this.zoom(1.25),
+        "0": () => this.home(),
+        Escape: () => this.options.onChoose(null),
+      };
+      if (e.ctrlKey || e.metaKey || e.altKey || !act[e.key]) return;
+      act[e.key]();
+      e.preventDefault();
+    });
+    document.addEventListener("visibilitychange", () => this.ask(), { signal });
+  }
+
+  /** Move the target with two fingers, and come nearer or go away. */
+  private slide(dx: number, dy: number, factor: number): void {
+    const { yaw, pitch, far, x, y } = this.goal;
+    const meters = (far * 1000 * 0.536) / this.camera.width;
+    const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+    const ahead = (dy * meters) / Math.sin(pitch);
+    this.aim({
+      far: far * factor,
+      x: x + s * dx * meters - c * ahead,
+      y: y - c * dx * meters - s * ahead,
+    });
+  }
+
+  private hit(x: number, y: number): Choice | null {
+    const lift = this.overlay.hit(x, y, REACH);
+    if (lift && lift.far < 12) return { kind: "lift", index: lift.lift };
+    let best: { index: number; far: number } | null = null;
+    this.runs.forEach((path, index) => {
+      if (!this.shown.has(this.land.about.runs[index].level)) return;
+      for (const [px, py, h] of path.points) {
+        const [sx, sy] = this.camera.project(px, py, h);
+        const far = Math.hypot(sx - x, sy - y);
+        if (far < (best?.far ?? REACH) && this.camera.sees(px, py, h)) best = { index, far };
+      }
+    });
+    const run = best as { index: number; far: number } | null;
+    if (run && (!lift || run.far < lift.far)) return { kind: "run", index: run.index };
+    if (lift) return { kind: "lift", index: lift.lift };
+    // No line is near, so look for an open bowl under the finger.
+    const spot = this.camera.ground(x, y);
+    const area = spot
+      ? this.land.about.runs.findIndex(
+          (r) => r.area && this.shown.has(r.level) && inside(r.points, ...spot),
+        )
+      : -1;
+    return area >= 0 ? { kind: "run", index: area } : null;
+  }
+
+  destroy(): void {
+    this.stop.abort();
+    cancelAnimationFrame(this.asked);
+    this.size.disconnect();
+    this.sight.disconnect();
+    // Give the memory of the graphics chip back now, not some time later.
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}
