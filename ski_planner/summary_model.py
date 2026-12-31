@@ -1,4 +1,4 @@
-"""The model step of the summary: OFF unless the settings name a local model.
+"""The model step of the summary: OFF unless the settings name a model.
 
 The model gets facts with short IDs and returns kinds and IDs. It writes no word
 that a person reads. This module checks each answer, and the first fault refuses
@@ -13,6 +13,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -24,9 +25,12 @@ from .config import ConfigError
 from .summary_facts import MISSING, VOTE, Fact, is_avalanche
 from .summary_rules import KINDS, MAX_ITEMS, Item, World, conflicts, fits, offers, required, select
 
-# The names of the gateway that run on our own machine. A name that is not here
-# is refused at the start, so no setting can send the facts to a hosted model.
+# The names of the gateway. A name that is in neither list is refused at the start,
+# before any request. The local ones run on our own machine.
 LOCAL_MODELS = ("gemma3:12b", "llama3.1:8b", "qwen3:8b")
+# The one hosted name. It is here only while the app has one user: take it out
+# before a second person uses the app.
+HOSTED_MODELS = ("claude-sonnet-bridge-infra",)
 
 TIME_LIMIT_S = 30.0  # the exit check of phase 7
 MAX_ANSWER_BYTES = 64 * 1024
@@ -34,6 +38,8 @@ MAX_TEXT = 4000
 MAX_TOKENS = 700
 MAX_FACTS = 30
 LEAST_ITEMS = 3
+# The code of an answer 429: no measure of the model, so nobody asks again.
+LIMIT_REACHED = "http_429"
 
 MODEL_KINDS = tuple(name for name, kind in KINDS.items() if kind.model)
 
@@ -55,8 +61,8 @@ def settings(env: Mapping[str, str] = os.environ) -> Settings | None:
     model = (env.get("SUMMARY_MODEL") or "").strip()
     if not model:
         return None
-    if model not in LOCAL_MODELS:
-        raise ConfigError("SUMMARY_MODEL is not a local model")
+    if model not in LOCAL_MODELS + HOSTED_MODELS:
+        raise ConfigError("SUMMARY_MODEL is not a model that the app may ask")
     url = (env.get("SUMMARY_MODEL_URL") or "").strip().rstrip("/")
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
@@ -166,10 +172,17 @@ def _pairs(pairs):
     return out
 
 
+# A hosted model can put its JSON into one code fence. Only the fence comes off, and
+# only when it is all of the answer. What is in it gets each check below.
+FENCE = re.compile(r"```json\n(.*)\n```", re.DOTALL)
+
+
 def check(text: str, q: Question, world: World) -> list[Item]:
     """The items of the answer, or Refused. Nothing is repaired."""
     if not isinstance(text, str) or len(text) > MAX_TEXT:
         raise Refused("too_long")
+    if fenced := FENCE.fullmatch(text):
+        text = fenced[1]
     try:
         data = json.loads(text, object_pairs_hook=_pairs)
     except (ValueError, RecursionError):

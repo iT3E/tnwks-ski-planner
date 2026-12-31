@@ -30,6 +30,9 @@ RUN_AT = sf.run_time(EXAMPLE)
 DAY = date(2026, 12, 31)
 CASES = {c["id"]: c for c in summary_eval.load()}
 LOCAL = model.Settings("gemma3:12b", "http://127.0.0.1:1", "test-key", 5)
+HOSTED = replace(LOCAL, model="claude-sonnet-bridge-infra")
+FACT_KINDS = {sf.FORECAST, sf.VOTE, sf.WIND, sf.SNOW_LINE, sf.MEASURED, *sf.REPORTED.values()}
+FACT_KINDS |= {sf.NONE_OPEN, sf.MISSING}
 
 
 def ids_of(q, world) -> dict[str, str]:
@@ -398,7 +401,7 @@ class Avalanche(unittest.TestCase):
 
 
 class ModelStep(unittest.TestCase):
-    def test_off_by_default_and_never_hosted(self):
+    def test_off_by_default_and_only_the_names_of_the_lists(self):
         self.assertIsNone(model.settings({}))
         self.assertIsNone(
             model.settings({"SUMMARY_MODEL_KEY": "k", "SUMMARY_MODEL_URL": "http://a"})
@@ -411,7 +414,17 @@ class ModelStep(unittest.TestCase):
         found = model.settings(good)
         self.assertEqual((found.url, found.seconds), ("http://gateway:4000", 30))
         self.assertNotIn("hidden-value", repr(found))
+        self.assertEqual(model.HOSTED_MODELS, (HOSTED.model,))
+        self.assertFalse(set(model.HOSTED_MODELS) & set(model.LOCAL_MODELS))
+        for name in model.LOCAL_MODELS + model.HOSTED_MODELS:
+            self.assertEqual(model.settings(good | {"SUMMARY_MODEL": name}).model, name)
         for wrong in (
+            {"SUMMARY_MODEL": "claude-haiku-bridge-infra"},
+            {"SUMMARY_MODEL": "claude-opus-bridge-infra"},
+            {"SUMMARY_MODEL": "claude-sonnet-bridge"},
+            {"SUMMARY_MODEL": "anthropic/claude-sonnet-bridge-infra"},
+            {"SUMMARY_MODEL": "CLAUDE-SONNET-BRIDGE-INFRA"},
+            {"SUMMARY_MODEL": "agents-infra-sonnet-bedrock"},
             {"SUMMARY_MODEL": "claude-sonnet"},
             {"SUMMARY_MODEL": "gpt-4o"},
             {"SUMMARY_MODEL_URL": "gateway"},
@@ -475,7 +488,6 @@ class ModelStep(unittest.TestCase):
                 model.check(json.dumps(answer), q, world)
         for given in (
             text + " ",
-            "\x60\x60\x60json\n" + text + "\n\x60\x60\x60",
             "[" * 3000,
             "x" * 5000,
             None,
@@ -485,6 +497,130 @@ class ModelStep(unittest.TestCase):
                 continue
             with self.subTest(str(given)[:9]), self.assertRaises(model.Refused):
                 model.check(given, q, world)
+
+    def test_one_code_fence_and_nothing_else(self):
+        world, text = good_answer()
+        q = model.question(world)
+        mark = "\x60" * 3
+        fence = f"{mark}json\n{text}\n{mark}"
+        plain = model.check(text, q, world)
+        self.assertEqual(model.check(fence, q, world), plain)
+        for name, given in {
+            "two fences": fence + "\n" + fence,
+            "two fences in one": f"{mark}json\n{fence}\n{mark}",
+            "text before": "Here it is:\n" + fence,
+            "text after": fence + "\nGood luck!",
+            "a line after": fence + "\n",
+            "not closed": f"{mark}json\n{text}",
+            "not opened": f"{text}\n{mark}",
+            "closed in the last line": f"{mark}json\n{text}{mark}",
+            "another language": f"{mark}python\n{text}\n{mark}",
+            "no language": f"{mark}\n{text}\n{mark}",
+            "nothing in it": f"{mark}json\n\n{mark}",
+            "text in it": f"{mark}json\nHere: {text}\n{mark}",
+        }.items():
+            with self.subTest(name), self.assertRaisesRegex(model.Refused, "^not_json$"):
+                model.check(given, q, world)
+        # The checks after the fence are the same ones.
+        data = json.loads(text)
+        for expect, answer in {
+            "wrong_shape": {**data, "note": "x"},
+            "unknown_id": {"items": [{**data["items"][0], "ids": ["f99"]}]},
+        }.items():
+            with self.subTest(expect), self.assertRaisesRegex(model.Refused, f"^{expect}$"):
+                model.check(f"{mark}json\n{json.dumps(answer)}\n{mark}", q, world)
+
+    def sent(self, world) -> tuple[str, dict]:
+        """What leaves the app for the hosted model: the text, and the same as data."""
+        bodies = []
+
+        def post(s, body):
+            bodies.append(body.decode())
+            return b"{}"
+
+        model.choose(world, HOSTED, post)
+        self.assertEqual(len(bodies), 1)
+        return bodies[0], json.loads(bodies[0])
+
+    def test_all_that_goes_to_the_hosted_model(self):
+        """A closed list. A new field must come here and into docs/summary.md."""
+        days = [date.fromisoformat(d["date"]) for d in EXAMPLE["days"]]
+        worlds = [sr.World(sf.from_results(EXAMPLE, d, RUN_AT), d) for d in days]
+        worlds += [summary_eval.world(c) for c in CASES.values()]
+        words = {"lifts", "trails", sf.NO_VOTE, sf.NO_REPORT, sf.NO_STATION}
+        fields = {"id", "fact", "value", "kinds", "place", "unit", "must"}
+        fields |= {"low", "high", "centers", "base_ft"}
+        seen = set()
+        for world in worlds:
+            _, body = self.sent(world)
+            q = model.question(world)
+            asked = json.loads(body["messages"][1].pop("content"))
+            self.assertEqual(
+                body,
+                {
+                    "model": HOSTED.model,
+                    "messages": [{"role": "system", "content": model.SYSTEM}, {"role": "user"}],
+                    "temperature": 0,
+                    "max_tokens": model.MAX_TOKENS,
+                    "stream": False,
+                    "disable_fallbacks": True,
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {
+                            "name": "summary",
+                            "strict": True,
+                            "schema": model.schema(q),
+                        },
+                    },
+                },
+            )
+            self.assertEqual(set(asked), {"max_items", "kinds", "facts"})
+            self.assertIs(type(asked["max_items"]), int)
+            for kind, about in asked["kinds"].items():
+                self.assertEqual(about, sr.KINDS[kind].about)
+            for row in asked["facts"]:
+                seen |= set(row)
+                self.assertRegex(row["id"], r"^f\d+$")
+                self.assertRegex(row.get("place", "p1"), r"^p\d+$")
+                self.assertIn(row["fact"], FACT_KINDS)
+                self.assertIn(row.get("unit", "in"), {"in", "mph", "ft"})
+                self.assertLessEqual(set(row["kinds"]), set(asked["kinds"]))
+                self.assertIs(row.get("must", True), True)
+                if isinstance(row["value"], str):
+                    self.assertIn(row["value"], words)
+                for name in {"value", "low", "high", "centers", "base_ft"} & set(row):
+                    if row[name] not in words:
+                        self.assertIn(type(row[name]), (int, float))
+        self.assertEqual(seen, fields)
+        docs = (ROOT / "docs" / "summary.md").read_text(encoding="utf-8")
+        for name in fields | {"max_items"}:
+            self.assertRegex(docs, rf"\x60(facts\[\]\.)?{name}\x60")
+
+    def test_nothing_private_goes_to_the_hosted_model(self):
+        """Each part of a fact that is not on the list holds a private text here."""
+        private = {
+            "source": "PERSON-NAME",
+            "link": "http://10.1.2.3/START-POINT",
+            "place_id": "PLACE-OF-A-PERSON",
+        }
+        extra = {"drive_minutes": 9871, "start": "START-POINT", "person": "PERSON-NAME"}
+        world, _ = good_answer()
+        ids = {f.id: f for f in world.facts}
+        found = [
+            replace(
+                f,
+                **{k: v for k, v in private.items() if k != "place_id"},
+                place_id=f.place_id and f"{private['place_id']}-{f.place_id}",
+                detail={**f.detail, **extra},
+                of=(),
+            )
+            for f in ids.values()
+        ]
+        text, body = self.sent(sr.World(found, world.day))
+        self.assertGreater(len(json.loads(body["messages"][1]["content"])["facts"]), 3)
+        for word in ("PERSON", "START", "drive", "9871", "10.1.2.3", "http", HOSTED.key):
+            self.assertNotIn(word, text)
+        self.assertNotIn("127.0.0.1", text)
 
     def test_the_input_holds_no_name_no_place_id_and_no_link(self):
         world = sr.World(sf.from_results(EXAMPLE, DAY, RUN_AT), DAY)
@@ -550,7 +686,7 @@ class ModelStep(unittest.TestCase):
             choose=lambda w: model.choose(w, LOCAL, lambda s, b: envelope(text)),
         )
         self.assertEqual(made["made_by"], "model")
-        self.assertIn("local model", made["label"])
+        self.assertIn("a model selected", made["label"])
         self.assertEqual(made["items"][0]["kind"], "most_snow")
 
     def test_the_word_check_refuses_all_of_an_answer(self):
@@ -622,6 +758,7 @@ class Gateway(unittest.TestCase):
         _, text = good_answer()
         for expect, act in {
             "http_500": lambda h: self.reply(h, b"{}", 500),
+            model.LIMIT_REACHED: lambda h: self.reply(h, b"{}", 429, **{"Retry-After": "1"}),
             "http_302": lambda h: self.reply(h, b"", 302, Location="/other"),
             "no_answer": lambda h: self.reply(h, b"<html>"),
             "other_model": lambda h: self.reply(h, envelope(text, "claude-sonnet")),
@@ -667,6 +804,52 @@ class ExitCheck(unittest.TestCase):
         self.assertFalse(good(self.rows(["missed_conflict"]))["passed"])
         self.assertFalse(good(self.rows(seconds=30.5))["passed"])
         self.assertFalse(good(self.rows()[:9])["passed"])
+
+    def test_a_limit_is_no_measure(self):
+        limit = model.LIMIT_REACHED
+        found = summary_eval.verdict(self.rows())
+        self.assertEqual((found["result"], found["passed"]), ("passed", True))
+        found = summary_eval.verdict(self.rows(["not_json", "not_json"]))
+        self.assertEqual((found["result"], found["passed"]), ("not_passed", False))
+        # Nine good answers and then the limit: not passed, and not a bad model.
+        rows = [*self.rows()[:9], summary_eval.Row("c9", limit, 1.0)]
+        for given in (summary_eval.verdict(rows), summary_eval.verdict([], limited=True)):
+            self.assertEqual((given["result"], given["passed"]), ("limit_reached", False))
+
+    def run_main(self, limit_at):
+        """The command with an answer 429 at one request. All else is not JSON."""
+        asked = []
+
+        def ask(s, q, post=None):
+            asked.append(s.model)
+            if len(asked) == limit_at:
+                raise model.Refused(model.LIMIT_REACHED)
+            return "no"
+
+        env = {
+            "SUMMARY_MODEL": HOSTED.model,
+            "SUMMARY_MODEL_URL": HOSTED.url,
+            "SUMMARY_MODEL_KEY": HOSTED.key,
+        }
+        with (
+            tempfile.TemporaryDirectory() as name,
+            mock.patch.dict("os.environ", env),
+            mock.patch.object(model, "ask", ask),
+            mock.patch("builtins.print") as out,
+        ):
+            folder = Path(name) / "readings"
+            code = summary_eval.main(["--blind", str(folder)])
+            return code, len(asked), json.loads(out.call_args.args[0]), folder.exists()
+
+    def test_the_command_stops_at_the_limit(self):
+        for limit_at, cases in ((1, 0), (2, 1), (5, 4), (11, 10)):
+            with self.subTest(limit_at):
+                code, asked, found, written = self.run_main(limit_at)
+                self.assertEqual((code, asked, written), (3, limit_at, False))
+                self.assertEqual((found["result"], found["cases"]), ("limit_reached", cases))
+        code, asked, found, written = self.run_main(None)
+        self.assertEqual((code, asked, written), (1, 11, True))
+        self.assertEqual(found["result"], "not_passed")
 
     def test_the_test_set(self):
         self.assertEqual(len(CASES), 10)

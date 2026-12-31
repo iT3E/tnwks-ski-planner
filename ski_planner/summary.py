@@ -24,7 +24,7 @@ SCHEMA = 1
 RULES, MODEL = "rules", "model"
 LABEL = {
     RULES: "Automatic summary",
-    MODEL: "Summary: a local model selected the facts, and code wrote the text",
+    MODEL: "Summary: a model selected the facts, and code wrote the text",
 }
 # The sentence gives the lowest and the highest center, not our middle.
 NAMES_CENTERS = ("centers_agree", "centers_conflict")

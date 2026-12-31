@@ -2,7 +2,7 @@
 
 Up to five sentences for a group that decides where to ski. Code writes each
 sentence from stored numbers, and each one has the link to its source. The fixed
-rules select the sentences. A local model can select them in their place, and that
+rules select the sentences. A model can select them in their place, and that
 step is off by default. No model ever writes a word that a person reads.
 
 | Module | What it does |
@@ -119,7 +119,7 @@ Off when `SUMMARY_MODEL` is empty. To take the model away, remove that setting.
 
 | Setting | Meaning |
 | --- | --- |
-| `SUMMARY_MODEL` | A name from `LOCAL_MODELS` in the code. Any other name stops with an error, so no setting can send the facts to a hosted model |
+| `SUMMARY_MODEL` | A name from `LOCAL_MODELS` or `HOSTED_MODELS` in the code. Any other name stops with an error before a request |
 | `SUMMARY_MODEL_URL` | The address of the model gateway, without `/v1` |
 | `SUMMARY_MODEL_KEY` | The key of this app for the gateway |
 | `SUMMARY_MODEL_SECONDS` | The time limit of the whole call, 30 by default |
@@ -133,16 +133,33 @@ summary.for_day(data, day, now, choose=choose)
 Call it from the collector and never from a request of a page: it can take all of the
 time limit. The page reads the stored result.
 
+**The hosted model.** `HOSTED_MODELS` has one name, `claude-sonnet-bridge-infra`. It is
+there only while the app has one user: take it out before a second person uses the app.
+With this name the input below leaves our machines.
+
 The model gets numbers with short IDs, such as `f1` at place `p1`. It gets no name, no
-real ID of a place, no link, no date, nothing about a person, and nothing from an
-avalanche center. When there is a published rating, code puts it before the items of the
+real ID of a place, no link, no date, nothing about a person or a drive, and nothing from
+an avalanche center. This is all of it, and a test holds the list:
+
+| Field | What it is |
+| --- | --- |
+| `max_items` | How many items the answer may have |
+| `kinds` | The kinds that fit, each with a fixed sentence of the code |
+| `facts[].id`, `place` | `f1`, `p1`: numbers in the order of the list |
+| `facts[].fact`, `unit`, `kinds`, `must` | The kind of the fact, its unit, the kinds that it fits, and if it must be used |
+| `facts[].value` | Inches, mph or feet, or a word: `lifts`, `trails`, `vote`, `report`, `station` |
+| `facts[].low`, `high`, `centers` | The lowest and the highest forecast, and how many there are |
+| `facts[].base_ft` | The height of the base, beside a snow line |
+
+The fixed instructions, the form of the answer and the limits of the call go with it. The
+key goes to the gateway only, in a header. When there is a published rating, code puts it before the items of the
 model.
 
 One fault refuses all of the answer, and the fixed rules stand:
 
 | Code in the log | Reason |
 | --- | --- |
-| `not_json`, `wrong_shape`, `too_long`, `cut` | Not the JSON that we asked for, or a field too many |
+| `not_json`, `wrong_shape`, `too_long`, `cut` | Not the JSON that we asked for, or a field too many. One `json` code fence around all of the answer is fine |
 | `unknown_kind`, `unknown_id` | A kind or an ID that was not in the input |
 | `does_not_fit` | The values do not fit the kind, or the place is not one of the best |
 | `missed_conflict` | One of the two largest conflicts is not there |
@@ -160,6 +177,14 @@ It needs the settings above. It asks about ten frozen cases, after one warm-up c
 passes with nine accepted answers, no missed conflict and 30 seconds or less for each.
 `readings.md` then has both summaries of each case with no label, for three readers, and
 `key.json` says which is which. A model goes on when two of the three prefer it.
+
+| `result` | Exit code | Meaning |
+| --- | --- | --- |
+| `passed` | 0 | Measured, and good enough |
+| `not_passed` | 1 | Measured, and not good enough |
+| `limit_reached` | 3 | The gateway said 429. The test stops at once, writes no readings, and says nothing about the model |
+
+Exit code 2 is a wrong setting.
 
 The cases are made up. Their good and bad answers are written by hand, and the unit tests
 check each one. No answer of a real model is in the set yet.
