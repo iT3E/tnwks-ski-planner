@@ -22,6 +22,7 @@ class MemoryStore:
         self.runs, self.reads, self.facts = {}, {}, {}
         self.the_drives, self.calls, self.publications = {}, {}, []
         self.scores, self.errors = {}, {}
+        self.scored_calls = {}
         self.pages = []
         self.places = None
 
@@ -106,6 +107,7 @@ class MemoryStore:
         return OldCall(
             id=new.id,
             ski_day=ski_day,
+            outcome=new.call.outcome,
             choices=dict(new.choices),
             medians={r.id: float(r.median_in) for r in new.call.rows if r.median_in is not None},
             raw_votes={(v.center, v.resort_id): v.raw_cm for v in new.votes if v.center in CENTERS},
@@ -115,6 +117,7 @@ class MemoryStore:
     def save_scores(self, call, scores, stations, at):
         for s in scores:
             self.scores[call.ski_day, s.picker] = s
+            self.scored_calls[call.ski_day, s.picker] = call.id
 
     def save_vote_errors(self, ski_day, errors):
         for (center, resort), pair in errors.items():

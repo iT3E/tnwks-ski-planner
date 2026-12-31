@@ -216,6 +216,39 @@ class Order(unittest.TestCase):
         asked.assert_not_called()
         self.assertEqual((len(store.pages), store.places), (1, None))
 
+    def store_run(self, store):
+        with tempfile.TemporaryDirectory() as name:
+            (Path(name) / "results.json").write_text(json.dumps(run_of(NEW)), encoding="utf-8")
+            settings = config.load({"RESULTS_DIR": name, "DATABASE_URI": "postgresql://x"})
+            with (
+                mock.patch.object(main, "open_store", return_value=store),
+                mock.patch.object(main.commands, "run_all") as rest,
+                self.assertLogs("ski_planner", "ERROR") as log,
+            ):
+                said = main.store_run(settings, (), None, None, datetime.now(UTC))
+        return said, rest, " ".join(log.output)
+
+    def test_a_failed_migration_still_stores_the_page_and_fails_the_run(self):
+        store = MemoryStore()
+        with mock.patch.object(store, "migrate", side_effect=RuntimeError("private")):
+            said, rest, log = self.store_run(store)
+        self.assertEqual((said, store.pages), ("failed", [run_of(NEW)]))
+        rest.assert_not_called()
+        self.assertIn("RuntimeError", log)
+        self.assertNotIn("private", log)
+
+    def test_a_failed_migration_and_no_table_for_the_page(self):
+        store = MemoryStore()
+        with (
+            mock.patch.object(store, "migrate", side_effect=RuntimeError),
+            mock.patch.object(store, "save_page", side_effect=LookupError),
+        ):
+            said, rest, log = self.store_run(store)
+        self.assertEqual(said, "failed")
+        rest.assert_not_called()
+        self.assertIn("RuntimeError", log)
+        self.assertIn("LookupError", log)
+
     def test_a_part_that_failed_is_tried_again_and_a_good_one_is_not(self):
         resorts = mock.Mock(side_effect=["failed", "stored"])
         listed = mock.Mock(side_effect=["failed", "stored"])

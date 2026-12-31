@@ -411,7 +411,7 @@ class PostgresStore:
         self, ski_day: date, cutoff: datetime, complete_since: datetime | None = None
     ) -> OldCall | None:
         row = self.db.execute(
-            "SELECT p.call_id, c.reference FROM call_publications p "
+            "SELECT p.call_id, c.outcome, c.reference FROM call_publications p "
             "JOIN calls c ON c.id = p.call_id WHERE p.ski_day = %s AND p.published_at < %s "
             "AND (%s::timestamptz IS NULL OR p.published_at >= %s AND c.reference "
             "AND EXISTS (SELECT FROM call_choices x WHERE x.call_id = c.id)) "
@@ -436,6 +436,7 @@ class PostgresStore:
         return OldCall(
             id=call,
             ski_day=ski_day,
+            outcome=row["outcome"],
             choices={r["picker"]: r["resort_id"] for r in choices},
             medians={r["resort_id"]: float(r["median_in"]) for r in medians},
             raw_votes={(r["center"], r["resort_id"]): float(r["raw_cm"]) for r in votes},

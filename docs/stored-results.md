@@ -40,7 +40,9 @@ new file with the next number.
 The view `current_calls` has the newest call of each day, and no row for a day whose
 newest call is of the reference (see below). `score_summary` has the averages of each
 method, apart for each `rules_version` and for the reference. To compare two methods,
-use `average_on_pick_days`.
+use `average_on_pick_days`. It also counts the days with no ratio, each under its
+reason: no pick, no station near the pick, no data at that station
+(`days_no_station_data`), and no new water at any station (`days_no_new_water`).
 
 ## A fact
 
@@ -81,10 +83,17 @@ nobody.
 - **When it starts.** A day has a score only when a call with starts was stored before
   20:00 Pacific on the evening before. Days before that have no score.
 - **Each drive must be known.** With one drive missing the rule would choose from fewer
-  resorts, so the call has the outcome `drives_not_known` and no choices. The score
-  takes the newest complete call of the 24 hours before that evening. With none, the day
-  has no row in `scores`. A day on which the rule chose nothing has a row with the
+  resorts, so the call has the outcome `drives_not_known` and no choices, and a
+  warning in the log names the resort. When the newest call before that evening is such a
+  call, the newest complete call of the 24 hours before the evening stands in. With none,
+  the day has no row in `scores`. A day on which the rule chose nothing has a row with the
   status `no_pick`.
+- **From when the 24 hours count.** From the first publication of the complete call. A
+  run with the same answer stores nothing new, so a call that did not change can be too
+  old to stand in, and that day has no score. A complete call that is itself the newest
+  one has no such limit: it was the answer of that evening.
+- **No forecast.** When the newest call has the outcome `no_forecast`, no older pick
+  stands in, and the day has no score.
 - **What the ratio says.** It is against the best of all measured stations, also those
   outside the 4 hours. So only the comparison between methods counts, not the level.
 - **How to know them.** `reference` is true in the rows of `people`, `calls` and
@@ -102,6 +111,10 @@ nobody.
 schema version, so a release with a new schema shows nothing half. A database that
 fails is asked again each 10 minutes until the next run, and no source is read
 again for that.
+
+When a migration fails, the run still tries to store the page: a migration is all or
+nothing, so the old tables are there. The run then ends as failed and stores no call
+and no score. The first start on an empty database has no table, so nothing is stored.
 
 No row is deleted, because the rows are the record of what the page showed. One
 run is about 220 KB, so 180 days of runs each 6 hours are about 160 MB before

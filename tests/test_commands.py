@@ -465,6 +465,42 @@ class ReferenceRuns:
         commands.decide(self.store, REGISTER, NoAnswerFor("white-pass"), NOW)
         self.assertIsNone(self.rule_score())
 
+    def test_a_complete_run_can_stand_in_for_24_hours(self):
+        """The number itself, on both sides: until 20:00 Pacific of 30 December."""
+        evening = datetime(2026, 12, 31, 4, 0, tzinfo=UTC)
+        self.run_at(evening - timedelta(hours=24, seconds=1), FAR)
+        self.forget_the_drives()
+        self.run_at(evening - timedelta(hours=1), NoAnswerFor("white-pass"))
+        self.assertIsNone(self.rule_score())
+
+    def test_a_complete_run_of_just_24_hours_before_still_counts(self):
+        evening = datetime(2026, 12, 31, 4, 0, tzinfo=UTC)
+        self.run_at(evening - timedelta(hours=24), FAR)
+        self.forget_the_drives()
+        self.run_at(evening - timedelta(hours=1), NoAnswerFor("white-pass"))
+        self.assertEqual(self.rule_score().resort_id, "white-pass")
+
+    def test_the_score_names_the_call_that_it_judged(self):
+        """The complete one, and not the newer one that lacks a drive."""
+        good = self.run_at(NOW, FAR)
+        self.forget_the_drives()
+        newer = self.run_at(NOW + timedelta(hours=6), NoAnswerFor("white-pass"))
+        self.assertNotEqual(good.id, newer.id)
+        self.rule_score()
+        self.assertEqual(self.scored_call(), good.id)
+
+    def test_no_forecast_keeps_its_own_outcome(self):
+        """Also when a drive is missing: the drive is not the reason."""
+        for way in (NoAnswerFor("white-pass"), FAR):
+            new = commands.decide(self.store, REGISTER, way, NOW)[0]
+            self.assertEqual((new.call.outcome, new.choices), (rules.NO_FORECAST, {}))
+
+    def test_no_older_pick_stands_in_for_a_missing_forecast(self):
+        self.assertEqual(self.run_at(NOW - timedelta(hours=13), FAR).call.pick, "white-pass")
+        new = commands.decide(self.store, REGISTER, FAR, NOW)[0]
+        self.assertEqual(new.call.outcome, rules.NO_FORECAST)
+        self.assertIsNone(self.rule_score())
+
     def test_a_run_asks_for_ten_minutes_and_the_next_one_goes_on(self):
         slow = Slow()
         with mock.patch.object(commands, "monotonic", lambda: slow.clock):
@@ -486,6 +522,37 @@ class ReferenceInMemory(ReferenceRuns, unittest.TestCase):
 
     def forget_the_drives(self):
         self.store.the_drives.clear()
+
+    def scored_call(self):
+        return self.store.scored_calls[DAY, "rule"]
+
+    def warnings_of(self, way):
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("ski_planner.commands", "WARNING") as log:
+            self.run_at(NOW, way)
+        return [r.getMessage() for r in log.records if "not complete" in r.getMessage()]
+
+    def test_a_warning_names_the_resort_that_has_no_drive(self):
+        said = self.warnings_of(NoAnswerFor("white-pass"))
+        self.assertEqual(
+            said[0], "day 2026-12-31: this run is not complete, no drive to white-pass"
+        )
+        for text in said:
+            for private in ("Olympia", "Yakima", "47.04", "46.6", REFERENCE[0].id):
+                self.assertNotIn(private, text)
+
+    def test_the_warning_is_short_when_no_resort_has_a_drive(self):
+        way = FakeRouter()
+        with mock.patch.object(way, "drive", side_effect=router.RouterError("timeout")):
+            said = self.warnings_of(way)
+        self.assertRegex(said[0], r"no drive to [a-z0-9-]+, [a-z0-9-]+, [a-z0-9-]+ and 15 more$")
+
+    def test_a_missing_drive_of_a_person_gives_no_such_warning(self):
+        self.store.the_people = PEOPLE
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("ski_planner.commands", "INFO") as log:
+            self.run_at(NOW, NoAnswerFor("white-pass"))
+        self.assertNotIn("not complete", " ".join(log.output))
 
     def test_the_log_of_a_day_with_no_complete_run(self):
         self.run_at(NOW, NoAnswerFor("white-pass"))
@@ -538,6 +605,23 @@ class RunAll(unittest.TestCase):
             self.run_all(FAR)
         self.assertEqual(self.store.scores, {})
         self.assertGreater(len(self.store.calls), self.before)
+
+    def test_the_log_has_both_errors_when_both_fail(self):
+        way = FakeRouter()
+        logging.disable(logging.NOTSET)
+        with (
+            mock.patch.object(self.store, "save_scores", side_effect=KeyError("private")),
+            mock.patch.object(way, "drive", side_effect=ZeroDivisionError("private")),
+            self.assertLogs("ski_planner", "ERROR") as log,
+        ):
+            try:
+                self.run_all(way)
+            except Exception as e:
+                main.log_stop(e)
+        said = " ".join(log.output)
+        self.assertIn("KeyError", said)
+        self.assertIn("ZeroDivisionError", said)
+        self.assertNotIn("private", said)
 
 
 class BothPaths(unittest.TestCase):
@@ -834,6 +918,12 @@ class ReferenceInPostgres(ReferenceRuns, unittest.TestCase):
 
     def forget_the_drives(self):
         self.store.db.execute("DELETE FROM drives")
+
+    def scored_call(self):
+        row = self.store.db.execute(
+            "SELECT call_id FROM scores WHERE ski_day = %s AND picker = 'rule'", (DAY,)
+        ).fetchone()
+        return row["call_id"]
 
 
 @unittest.skipUnless(os.environ.get("TEST_POSTGRES_URL"), "no TEST_POSTGRES_URL")

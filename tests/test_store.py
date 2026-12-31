@@ -388,7 +388,7 @@ class InPostgres(Contract, unittest.TestCase):
             "INSERT INTO call_publications (ski_day, call_id, published_at) "
             "VALUES ('2026-12-31', 'old', now())"
         )
-        self.assertEqual(self.store.migrate(), [4])
+        self.assertEqual(self.store.migrate(), [4, 6])
         self.assertEqual([p.reference for p in self.store.people()], [False])
         row = self.one("SELECT id, reference FROM current_calls")
         self.assertEqual((row["id"], row["reference"]), ("old", False))
@@ -431,6 +431,53 @@ class InPostgres(Contract, unittest.TestCase):
         self.store.publish(self.call("a", NOW))
         self.store.db.execute("DELETE FROM people WHERE id = %s", (FIRST,))
         self.assertEqual(self.one("SELECT count(*) AS n FROM call_drives")["n"], 2)
+
+    def test_a_lower_number_can_come_later(self):
+        """Number 5 is kept for a change that comes after 6."""
+        from ski_planner import postgres
+
+        later = sorted([*postgres.migrations(), (5, "CREATE TABLE of_number_5 (n integer)")])
+        with mock.patch.object(postgres, "migrations", lambda: later):
+            self.assertEqual(self.store.migrate(), [5])
+            self.assertEqual(self.store.migrate(), [])
+        self.assertEqual(self.one("SELECT count(*) AS n FROM of_number_5")["n"], 0)
+        self.one("SELECT count(days_no_new_water) AS n FROM score_summary")
+
+    def test_after_a_failed_migration_the_page_can_be_stored(self):
+        import psycopg
+
+        from ski_planner import postgres
+
+        bad = [*postgres.migrations(), (99, "CREATE TABLE half (n integer); SELECT no_such_thing")]
+        with (
+            mock.patch.object(postgres, "migrations", lambda: bad),
+            self.assertRaises(psycopg.Error),
+        ):
+            self.store.migrate()
+        self.assertIsNone(self.one("SELECT to_regclass('half') AS t")["t"])
+        self.store.save_page({"run_at": NOW.isoformat(), "schema": 1})
+        self.assertEqual(self.one("SELECT count(*) AS n FROM page_results")["n"], 1)
+
+    def test_the_summary_counts_each_day(self):
+        """A day with no data at the station of the pick, and one with no new water."""
+        water = {
+            DAY: {"s": None, "t": 20.0},
+            date(2027, 1, 1): {"s": 0.0, "t": 0.0},
+            date(2027, 1, 2): {"s": 5.0, "t": 20.0},
+        }
+        for day, measured in water.items():
+            self.store.publish(replace(self.call(f"d{day}", NOW), ski_day=day))
+            old = self.store.call_before(day, LATER)
+            found = rules.score(old.choices, {"white-pass": "s"}, measured)
+            self.store.save_scores(old, found, 2, LATER)
+        row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
+        self.assertEqual(
+            (row["days_scored"], row["days_no_station_data"], row["days_no_new_water"]), (1, 1, 1)
+        )
+        rows = self.store.db.execute("SELECT * FROM score_summary").fetchall()
+        for row in rows:
+            days = [row[k] for k in row if k.startswith("days_") and k != "days_no_pick_much_water"]
+            self.assertEqual(sum(days), 3, row["picker"])
 
     def test_the_summary_of_the_score(self):
         self.store.publish(self.call("a", NOW))

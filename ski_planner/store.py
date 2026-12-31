@@ -81,6 +81,7 @@ class OldCall:
 
     id: str
     ski_day: date
+    outcome: str
     choices: Mapping[str, str | None]
     medians: Mapping[str, float] = field(default_factory=dict)  # inches
     raw_votes: Mapping[tuple[str, str], float] = field(default_factory=dict)

@@ -34,6 +34,10 @@ DRIVES_MAX_TIME = timedelta(minutes=10)
 # How far before the evening a complete call of the reference may be and still get
 # the score, when the last runs before the evening did not know each drive.
 REFERENCE_MAX_AGE = timedelta(hours=24)
+
+# So many resorts with no drive get their name in a warning. With a router that is
+# down it is each of them, for each day.
+NAMED = 3
 # Stations can fill a gap later, so the score looks at the last days again.
 SCORE_DAYS = 3
 
@@ -59,6 +63,11 @@ def run_all(
     # The score first: it needs no router. If one of the two fails, the other runs.
     try:
         score(store, register, now)
+    except Exception as e:
+        # Only the last error gets out of here, and the calls can fail too. The
+        # class only, as in log_stop.
+        log.error("the score stopped: %s", type(e).__name__)
+        raise
     finally:
         decide(store, register, drive, now)
 
@@ -278,6 +287,14 @@ def decide(store: Store, register: Register, drive: router.Router, now: datetime
             # The rule chose from the resorts whose drives came, so its pick says
             # nothing about the rule. A later run with each drive is another call.
             call = rules.Call(rules.DRIVES_NOT_KNOWN, call.rows, best=call.best)
+            gone = sorted({resort for (_, resort), minutes in drives.items() if minutes is None})
+            more = f" and {len(gone) - NAMED} more" if len(gone) > NAMED else ""
+            log.warning(
+                "day %s: this run is not complete, no drive to %s%s",
+                day,
+                ", ".join(gone[:NAMED]),
+                more,
+            )
         # A day where the app lacked an input says nothing about the rule or
         # its rivals, so it stays out of the score.
         choices = {}
@@ -360,7 +377,9 @@ def score(store: Store, register: Register, now: datetime) -> dict[date, list[ru
             log.info("day %s: no call from the evening before, so no score", day)
             continue
         judged = call
-        if call.reference and not call.choices:
+        # Only a missing drive lets an older pick stand in: the forecast was there. With
+        # no forecast, the app had no answer that evening, and the day has no score.
+        if call.reference and call.outcome == rules.DRIVES_NOT_KNOWN:
             judged = store.call_before(day, cutoff, cutoff - REFERENCE_MAX_AGE) or call
         readings = store.station_readings(skiday.window(day)[0] - snotel.READING_MAX_GAP)
         water = {
