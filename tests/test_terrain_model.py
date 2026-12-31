@@ -532,7 +532,7 @@ class FaultsOfARun(unittest.TestCase):
         self.addCleanup(run.FLOW.clear)
         (self.folder / "w2").mkdir()
         zones = [[1] * 5 for _ in range(5)]
-        for passed, words in ((0, "left out start cells"), (1, "and then the classes")):
+        for passed, words in ((0, "left out start cells"), (1, "the classes began")):
             file = mock.MagicMock(shape=(5, 5), nodata=-9999)
             cells = file.read.return_value
             cells.tolist.side_effect = [zones, [[1, 1, 1, 1, 1]] * 4 + [[1] * 5]]
@@ -547,7 +547,9 @@ class FaultsOfARun(unittest.TestCase):
                 mock.patch.multiple(run, write=mock.DEFAULT, say=mock.DEFAULT),
                 mock.patch.object(run, "one"),
                 mock.patch.object(run, "child", child),
-                mock.patch.object(run.time, "monotonic", side_effect=SystemExit(words)),
+                mock.patch.object(
+                    run.time, "monotonic", side_effect=SystemExit("the classes began")
+                ),
                 self.assertRaisesRegex(SystemExit, words),
             ):
                 file.read.return_value.__gt__.return_value = mock.Mock(**{"sum.return_value": 9})
