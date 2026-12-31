@@ -173,3 +173,15 @@ def elevation(name: str, work: Path, cell_m: int, buffer_m: int) -> Path:
     path.write_bytes(get(f"{data['base']}/{file}", size))
     west, north, side = grid(FROZEN["square"], cell_m, buffer_m)
     out = np.full((side, side), NO_VALUE, "float32")
+    with rasterio.open(path) as source:
+        reproject(
+            rasterio.band(source, 1),
+            out,
+            dst_transform=from_origin(west, north, cell_m, cell_m),
+            dst_crs=FROZEN["square"]["crs"],
+            dst_nodata=NO_VALUE,
+            resampling=Resampling.bilinear,
+        )
+    if (out == NO_VALUE).any():
+        raise SystemExit(f"{name}: a cell has no elevation")
+    return write(work / f"{name}.tif", out, cell_m, buffer_m)
