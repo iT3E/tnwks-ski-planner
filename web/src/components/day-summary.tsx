@@ -72,6 +72,7 @@ export function TermLine({ line, strong }: { line: OutOfTerm; strong?: boolean }
  * that are or may be High are in Warnings, and nothing of them is here a second time.
  */
 export function DaySummary(props: {
+  date: string;
   summary: Summary | null | undefined;
   names: Record<string, string>;
   now: number;
@@ -80,14 +81,14 @@ export function DaySummary(props: {
   /** A resort is open. The weather gives way to it, and the avalanche ratings never do. */
   opened?: boolean;
 }) {
-  const { summary, names, day, opened } = props;
+  const { date, summary, names, day, opened } = props;
   const now = useClock([summary], props.now);
   const head = useId();
-  const items = summaryItems(summary, now).filter((item) => !opened || danger(item));
+  const items = summaryItems(summary, now, date).filter((item) => !opened || danger(item));
   const unsourced = opened ? 0 : summaryUnsourced(summary, now);
-  const { list: ratings, missing } = summaryRatings(summary, now);
-  const { other } = summaryHeld(summary, now, names);
-  const terms = summaryTerms(summary, now).other;
+  const { list: ratings, missing } = summaryRatings(summary, now, date);
+  const { other } = summaryHeld(summary, now, names, date);
+  const terms = summaryTerms(summary, now, date).other;
   const after = hasTop(summary) ? null : summaryAfter(summary, now);
   if (!summary) return null;
   const lines = items.length || unsourced || other.length || terms.length;

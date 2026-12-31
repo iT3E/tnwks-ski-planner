@@ -51,8 +51,9 @@ screen reader says it, and a person who has scrolled down gets a button to the t
 At `good_until` the sentences and the ratings go away, also in a page that stays open or
 on a device that slept. The page then shows `after_good_until` at the top or in the
 summary, where the ratings were, and nothing when it is `null`. An end that nobody can read
-is over. Each rating also has its own times: the page hides it before `valid_from` and from
-`valid_to` on, and one line says that a rating is not shown and since when. When the weather
+is over. Each rating also has its own times: the page hides it from `valid_to` on, and before
+`valid_from`. For a day to come, that start is compared with 7 AM of the shown day, so the
+rating for tomorrow is there today. One line says that a rating is not shown and why. When the weather
 is too old to show, the ratings of each day are still there, because they have their own
 times.
 

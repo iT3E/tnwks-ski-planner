@@ -8,6 +8,7 @@ draws in software here, so a frame takes far longer than on a phone.
 """
 
 import base64
+import contextlib
 import json
 import re
 import tempfile
@@ -16,14 +17,16 @@ import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
+import test_summary_state as server_form
 from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, example
 from playwright.sync_api import expect, sync_playwright
 from test_summary_ratings import CENTERS, LINK, both, fact, make
-from test_web import CLOSURES, DRY, PLACES, SNOWY
+from test_web import CLOSURES, DRY, EXAMPLE, PLACES, SNOWY
 
 from ski_planner import place_page, summary
-from ski_planner.web import api, server
+from ski_planner.web import api, preview, server
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = {
@@ -1076,20 +1079,57 @@ class NextPage(unittest.TestCase):
                 self.over(page)
                 self.clean()
 
-    def test_3o_a_rating_has_its_own_start_and_end(self):
-        def at(minutes):
-            return zulu(datetime.now(UTC) + timedelta(minutes=minutes))
+    def server_answer(self, answer, change=lambda data: None, size=PHONE, **faults):
+        """The page with an answer that the code of the server made from made-up ratings:
+        "answer" gives the levels of a day. The clock of the browser is that of the sample."""
+        moved = preview.moved(EXAMPLE.read_text(), make.NOW)
+        ratings = summary.Ratings(
+            make.ON,
+            lambda day, now: server_form.rules(answer(day), day, now),
+            server_form.NAMES,
+            CENTERS,
+        )
+        with mock.patch.multiple(summary, **faults) if faults else contextlib.nullcontext():
+            data = api.Answer(moved, ratings).get(make.NOW)
+        change(data)
+        dates = [d["date"] for d in data["days"]]
+        listed = json.loads(PLACES.read_text())
+        listed |= {"old_after_hours": 12, "too_old_after_hours": 24, "run_at": zulu(make.NOW)}
+        listed["places"] = listed["places"][:2]
+        for place, key in zip(listed["places"], "pq"):
+            place |= {"id": key, "name": "Example Place " + key.upper(), "routes": []}
+            place |= {"station": None, "avalanche_center": {"name": "Example Center", "url": LINK}}
+            for day, text in zip(place["days"], dates):
+                day["date"] = text
 
-        def terms(made):
-            made["items"] = None
-            made["ratings_not_usable"] = []
+        def before(page):
+            page.clock.install(time=make.NOW)
+            page.route("**/api/results", lambda route: route.fulfill(json=data))
+            page.route("**/api/places", lambda route: route.fulfill(json=listed))
+
+        page = self.open(query="?detail=flat", before=before, size=size, starts=[])
+        page.get_by_role("radio").first.wait_for()
+        return page, data
+
+    def test_3o_a_rating_has_its_own_start_and_end(self):
+        def at(hours):
+            return zulu(make.NOW + timedelta(hours=hours))
+
+        def terms(data):
             ends, starts = published("High", "Example Zone 5"), published("High", "Example Zone 6")
             low = published("Example rating A", "Example Zone 7")
-            ends["credit"]["valid_to"] = low["credit"]["valid_to"] = at(30)
-            starts["credit"]["valid_from"] = at(60)
-            made["ratings_not_shown"] = [ends, starts, low]
+            for row, begin, end in ((ends, -2, 0.5), (low, -2, 0.5), (starts, 14, 24)):
+                row["credit"] |= {"valid_from": at(begin), "valid_to": at(end)}
+            data["avalanche_state"] = "ok"
+            data["days"][0]["summary"] |= {
+                "good_until": at(20),
+                "items": [],
+                "ratings_not_usable": [],
+                "ratings_not_shown": [ends, starts, low],
+            }
 
-        page, part = self.with_ratings(terms)
+        page, _ = self.server_answer(lambda day: [], terms)
+        part = page.get_by_role("region", name="Automatic summary")
         high = self.high(page)
         starts = high.get_by_text("An avalanche rating is not shown now. Its valid time starts")
         ended = high.get_by_text("An avalanche rating is not shown now. Its valid time ended")
@@ -1100,18 +1140,127 @@ class NextPage(unittest.TestCase):
         expect(part.get_by_text("Example rating A").first).to_be_visible()
         self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
         self.shot(page, "next-term")
-        # No new answer: the page looks at the times by itself.
-        self.down = True
+        # The answer stays the same: the page looks at the times by itself.
         page.clock.fast_forward("00:31:00")
         expect(page.get_by_text("Example Zone 5")).to_have_count(0)
         expect(ended).to_be_visible()
         expect(starts).to_be_visible()
         expect(page.get_by_text("Example rating A")).to_have_count(0)
         expect(part.get_by_text("Its valid time ended")).to_be_visible()
-        page.clock.fast_forward("00:30:00")
+        page.clock.fast_forward("13:30:00")
         expect(high.get_by_text("Example Zone 6, near treeline")).to_be_visible()
         expect(starts).to_have_count(0)
-        self.clean(["503"])
+        self.clean()
+
+    def each_day(self, page, data, count=3):
+        """Each of the first days on the main page, and then on the backcountry screen."""
+        for places in (False, True):
+            if places:
+                page.get_by_role("button", name="Backcountry weather").click()
+                expect(page.get_by_role("article")).to_have_count(2)
+            for k in range(count):
+                page.get_by_role("radio").nth(k).click()
+                yield places, k, data["days"][k]["summary"]
+
+    def test_3u_an_answer_of_the_server(self):
+        """A published High on one day, a possible one on the next, and then none."""
+        later = {
+            "valid_from": make.NOW + 20 * server_form.HOUR,
+            "valid_to": make.NOW + 44 * server_form.HOUR,
+        }
+        old = {
+            "issued": make.NOW - 8 * server_form.HOUR,
+            "read_at": make.NOW - 7 * server_form.HOUR,
+        }
+        levels = {
+            make.DAY: [make.level("zone-p", 4)],
+            server_form.NEXT: [make.level("zone-p", 4, **later, **old)],
+        }
+
+        def listed(data):
+            """The same rating in the other place where the server can put it."""
+            made = data["days"][0]["summary"]
+            (item,) = [i for i in made["items"] if i["kind"] == "published_danger"]
+            made["items"].remove(item)
+            row = {"places": ["p"], "zone": "zone-p", "band": "below_treeline"}
+            made["ratings_not_shown"] = [row | {"conflict": False, "credit": item["credit"]}]
+
+        def third_fails(day):
+            if day == server_form.NEXT + timedelta(days=1):
+                raise ValueError
+            return levels.get(day, [])
+
+        box = "The avalanche information could not be loaded"
+        cases = (
+            ("ok", lambda day: levels.get(day, []), lambda data: None),
+            ("ok", lambda day: levels.get(day, []), listed),
+            ("missing", third_fails, lambda data: None),
+        )
+        for size in (PHONE, DESK):
+            for word, answer, change in cases:
+                with self.subTest(size=size["viewport"], state=word, change=change.__name__):
+                    page, data = self.server_answer(answer, change, size=size)
+                    self.assertEqual(data["avalanche_state"], word)
+                    high = self.high(page)
+                    published_high = high.get_by_text("Published rating: High", exact=True)
+                    possible = high.get_by_text("Not clear: a rating that we could not use")
+                    for places, k, made in self.each_day(page, data):
+                        # The box is there on each day, and the ratings that came with it.
+                        expect(page.get_by_role("region", name=box)).to_have_count(
+                            int(word == "missing")
+                        )
+                        expect(high).to_have_count(int(k < 2))
+                        expect(published_high).to_have_count(int(k == 0))
+                        if k == 1:
+                            expect(possible).to_be_visible()
+                            expect(high.get_by_text("Example Place P, zone-p")).to_be_visible()
+                            expect(high.get_by_text("not shown now")).to_have_count(0)
+                            self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                        rest = [
+                            r for r in made.get("ratings_not_usable", []) if not r["may_be_high"]
+                        ]
+                        if k == 2 and word == "ok":
+                            # Another call than "No call today", as the server sent it.
+                            self.assertTrue(rest)
+                            self.assertNotEqual(rest[0]["call"], "No call today")
+                        if not places:
+                            for row in rest:
+                                expect(
+                                    page.get_by_text(row["call"], exact=True).first
+                                ).to_be_visible()
+                    self.clean()
+
+    def test_3v_an_answer_after_a_fault(self):
+        """Ratings with no weather, weather with no ratings, or nothing at all."""
+        broken = mock.Mock(side_effect=ValueError)
+        levels = {make.DAY: [make.level("zone-p", 4)]}
+        cases = (
+            ("no weather", lambda day: levels.get(day, []), {"for_day": broken}, 1),
+            ("no ratings", broken, {}, 0),
+            (
+                "nothing",
+                lambda day: levels.get(day, []),
+                {"for_day": broken, "only_ratings": broken},
+                0,
+            ),
+        )
+        for name, answer, faults, count in cases:
+            with self.subTest(name):
+                with self.assertLogs("ski_planner", "WARNING"):
+                    page, data = self.server_answer(answer, **faults)
+                self.assertEqual(data["avalanche_state"], "missing")
+                made = data["days"][0]["summary"]
+                self.assertEqual(made is None, name == "nothing")
+                region = page.get_by_role("region", name="The avalanche information could not be")
+                for places, k, _ in self.each_day(page, data):
+                    expect(region).to_be_visible()
+                    expect(region.get_by_role("link")).not_to_have_count(0)
+                    expect(self.high(page)).to_have_count(count if k == 0 else 0)
+                    expect(page.get_by_role("heading", level=1)).to_be_visible()
+                    if name == "no ratings" and not places:
+                        weather = data["days"][k]["summary"]["items"][0]["text"]
+                        expect(page.get_by_text(weather, exact=True)).to_be_visible()
+                self.clean()
 
     def test_3p_the_avalanche_information_is_missing(self):
         name = "The avalanche information could not be loaded"

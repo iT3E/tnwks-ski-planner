@@ -5,6 +5,7 @@ import {
   ageOf,
   avalancheState,
   confidenceText,
+  dayStart,
   duration,
   hasTop,
   inches,
@@ -357,6 +358,19 @@ test("a rating is over at its own end and hidden before its own start", () => {
     ["09:59:59", "10:00:00", "17:59:59", "18:00:00"].map(at),
     ["early", null, null, "late"],
   );
+  // For a day to come, the start counts from 7 AM of that day.
+  assert.equal(new Date(dayStart("2027-01-06")).toISOString(), "2027-01-06T15:00:00.000Z");
+  assert.equal(new Date(dayStart("2027-04-06")).toISOString(), "2027-04-06T14:00:00.000Z");
+  const next = { valid_from: "2027-01-06T15:00:00Z", valid_to: "2027-01-07T15:00:00Z" };
+  const noon = { ...next, valid_from: "2027-01-06T20:00:00Z" };
+  assert.deepEqual(
+    [outOfTerm(next, NOW, "2027-01-06"), outOfTerm(next, NOW, "2027-01-05"), outOfTerm(next, NOW)],
+    [null, "early", "early"],
+  );
+  assert.equal(outOfTerm(noon, NOW, "2027-01-06"), "early");
+  assert.equal(outOfTerm(noon, Date.parse(noon.valid_from), "2027-01-06"), null);
+  // Its end does not wait for the day.
+  assert.equal(outOfTerm(term, Date.parse("2027-01-05T18:00:00Z"), "2027-01-06"), "late");
   // A time that nobody can read hides nothing.
   for (const bad of [null, undefined, {}, { valid_from: null, valid_to: "" }, { valid_from: "x", valid_to: "y" }])
     assert.equal(outOfTerm(bad as null, NOW), null);

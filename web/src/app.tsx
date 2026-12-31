@@ -190,6 +190,7 @@ export function App() {
             {data.days.map((d) => (
               <DaySummary
                 key={d.date}
+                date={d.date}
                 summary={d.summary}
                 names={spots}
                 now={now}
@@ -248,6 +249,7 @@ export function App() {
             )}
             <DaySummary
               key={day}
+              date={day}
               summary={data.days.find((d) => d.date === day)?.summary}
               names={spots}
               now={now}

@@ -127,7 +127,7 @@ export function Warnings(props: {
     props.now,
   );
   const rows = props.days.flatMap(({ date, summary }) => {
-    const parts = summaryTop(summary, now, props.names);
+    const parts = summaryTop(summary, now, props.names, date);
     return parts ? [{ date, parts }] : [];
   });
   const box = useRef<HTMLDivElement>(null);
