@@ -3,6 +3,7 @@
 !requirements.txt
 !mountains/
 !web/
+!examples/
 web/node_modules/
 web/dist/
 **/__pycache__/
