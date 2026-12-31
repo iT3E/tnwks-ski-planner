@@ -70,6 +70,7 @@ export function App() {
           name={resort?.name ?? null}
           named={call?.pick === shown && plan.starts.length > 0}
           map={map}
+          idle={plan.failed && !shown}
           choice={choice}
           onChoose={setChoice}
         />

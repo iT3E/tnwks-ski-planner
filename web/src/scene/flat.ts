@@ -121,7 +121,24 @@ export class FlatScene implements MapScene {
     g.imageSmoothingQuality = "high";
     const s = this.scale() * this.land.about.heights.cell;
     const [x, y] = this.at(-this.land.about.half_x, this.land.about.half_y);
-    g.drawImage(ground, x, y, ground.width * s, ground.height * s);
+    const [wide, tall] = [ground.width * s, ground.height * s];
+    g.drawImage(ground, x, y, wide, tall);
+    // Our land has an end. It fades into the sky there and is not cut off.
+    const fade = 28;
+    g.globalCompositeOperation = "destination-out";
+    for (const [x0, y0, x1, y1] of [
+      [x, y, x + fade, y],
+      [x + wide, y, x + wide - fade, y],
+      [x, y, x, y + fade],
+      [x, y + tall, x, y + tall - fade],
+    ]) {
+      const edge = g.createLinearGradient(x0, y0, x1, y1);
+      edge.addColorStop(0, "#000");
+      edge.addColorStop(1, "transparent");
+      g.fillStyle = edge;
+      g.fillRect(x - 1, y - 1, wide + 2, tall + 2);
+    }
+    g.globalCompositeOperation = "source-over";
     g.lineJoin = g.lineCap = "round";
     const line = (path: Path, color: string, wide: number) => {
       g.beginPath();

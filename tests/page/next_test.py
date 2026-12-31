@@ -43,6 +43,7 @@ SHEETS = {
     "next-states": ["next-no-pick", "next-no-map", "next-first", "next-loading"],
     "next-faults": ["next-error", "next-old", "next-zero", "next-flat"],
     "next-moves": ["next-near", "next-lift", "next-run", "next-turned"],
+    "next-full": ["next-below", "next-list", "next-list-more", "next-end"],
 }
 numbers: dict = {}
 
@@ -117,9 +118,9 @@ class NextPage(unittest.TestCase):
         index = [d["date"] for d in json.loads(self.file.read_text())["days"]].index(date)
         page.get_by_role("radio").nth(index).click()
 
-    def shot(self, page, name, full=False):
+    def shot(self, page, name):
         page.wait_for_timeout(500)
-        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86, full_page=full)
+        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86)
 
     def clean(self, faults=()):
         self.assertEqual(self.outside, [], "the page asked a third party")
@@ -147,8 +148,16 @@ class NextPage(unittest.TestCase):
         page = self.open()
         self.day(page, SNOWY)
         page.wait_for_selector(DRAWN, timeout=240_000)
+        # One picture of the whole page is too tall for a browser to open.
+        page.evaluate("scrollTo(0, 480)")
+        self.shot(page, "next-below")
         page.get_by_role("button", name="138 runs and 11 lifts").click()
-        self.shot(page, "next-full", full=True)
+        page.evaluate("scrollTo(0, 960)")
+        self.shot(page, "next-list")
+        page.evaluate("scrollTo(0, 1760)")
+        self.shot(page, "next-list-more")
+        page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+        self.shot(page, "next-end")
         page.get_by_role("button", name="Green Valley").first.click()
         expect(page.locator("[aria-live=polite]")).to_contain_text("4-seat chairlift")
         self.shot(page, "next-lift")
@@ -187,6 +196,7 @@ class NextPage(unittest.TestCase):
             before=lambda p: p.route("**/api/results", lambda r: r.fulfill(status=503, json={}))
         )
         expect(page.get_by_role("heading", level=1)).to_have_text("No forecast yet")
+        expect(page.get_by_text("Drawing the mountain")).to_have_count(0)
         self.shot(page, "next-error")
         page.unroute("**/api/results")
         page.get_by_role("button", name="Try again").click()

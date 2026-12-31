@@ -44,11 +44,13 @@ interface Props {
   /** The name is the title of the page, so the map does not repeat it. */
   named: boolean;
   map: MapState;
+  /** No resort will come, so the map says nothing. The page tells why. */
+  idle: boolean;
   choice: Choice | null;
   onChoose(choice: Choice | null): void;
 }
 
-export function MountainView({ name, named, map, choice, onChoose }: Props) {
+export function MountainView({ name, named, map, idle, choice, onChoose }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<MapScene | null>(null);
   const [drawn, setDrawn] = useState<"no" | "3d" | "flat" | "broken">("no");
@@ -148,6 +150,7 @@ export function MountainView({ name, named, map, choice, onChoose }: Props) {
   const zoom = useCallback((factor: number) => scene.current?.zoom(factor), []);
   const ready = drawn === "3d" || drawn === "flat";
   const [head, text] = (() => {
+    if (idle) return [null, null];
     if (land && choice) return wordsOf(land, choice);
     if (map.state === "none") return [name, "We have no map of this resort yet."];
     if (map.state === "failed") return [name, "The map did not load. Try again later."];
