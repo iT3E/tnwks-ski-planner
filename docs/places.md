@@ -5,7 +5,8 @@ part of section 4.1.3 of the design: **weather only**. The data says nothing
 about avalanche danger, holds no rank, no class and no color, and links to the
 public page of the avalanche center. The app sends no request to a center.
 
-It is off until `PLACES_FILE` is set. No route and no page uses it yet.
+It is off until `PLACES_FILE` is set. The new page shows the places only
+when the server has a `places.json`.
 
 ## The list
 
@@ -66,7 +67,8 @@ like. Write what the hazard is.
 The real list is private. Keep it out of this repository, of the image and of
 pull requests. An encrypted Secret that is mounted as a file is a good home. The
 app reads the file again on each run, so a change needs no restart. When
-`PLACES_FILE` is empty again, the next run deletes `places.json`.
+`PLACES_FILE` is empty again, the next run deletes `places.json`, and the places in
+the database too ([stored-results.md](stored-results.md)).
 
 ## The read
 
@@ -140,10 +142,14 @@ A window has `from`, `to` and these spreads:
 
 ## For the server and the page
 
-`ski_planner/place_page.py` has two functions:
+`ski_planner/place_page.py` has three functions:
 
 - `load(folder, now)` gives `places.json` with `old_after_hours`,
   `too_old_after_hours` and `too_old`. When `too_old` is true, show no weather.
+- `with_age(data, now)` gives the same for places from the database. A page that
+  runs apart from the collector gets them from `stored_places(uri)` in
+  `__main__.py`: its `keep_fresh` asks each minute, and its `get` raises
+  `NoResults` when the list is off.
 - `drives(data, day, starts, router, closures)` gives the drives to the
   trailheads, from our router, without the passes that close in winter.
   `ends`, `minutes` and `state` are by place and then by route. `ends` has the

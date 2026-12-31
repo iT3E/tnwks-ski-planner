@@ -473,7 +473,8 @@ class Newest:
             new = self.read_at is None or now - self.read_at >= MIN_INTERVAL
             if not new and listed == self.listed:
                 return "kept"
-            self.wait(PAUSE.total_seconds())
+            if self.wait(PAUSE.total_seconds()):
+                return "stopped"
             forecasts = read_forecasts(fetcher, listed, now)
             if not any(forecasts.values()):
                 # The old file stays and tells its age. The next run asks again.

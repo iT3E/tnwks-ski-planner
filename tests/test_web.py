@@ -11,18 +11,19 @@ import re
 import tempfile
 import threading
 import unittest
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
 import fakes  # noqa: F401
 
-from ski_planner import register, rules, summary
+from ski_planner import place_page, register, rules, summary
 from ski_planner.router import RouterError
-from ski_planner.web import api, assets, server
+from ski_planner.web import api, assets, server, stored
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "results.json"
+PLACES = EXAMPLE.parent / "places.sample.json"
 OLYMPIA = {"lat": 47.04, "lon": -122.9, "limit_min": 240}
 YAKIMA = {"lat": 46.6, "lon": -120.51, "limit_min": 240}
 NOW = datetime(2026, 12, 30, 23, 30, tzinfo=UTC)
@@ -31,6 +32,8 @@ CLOSURES = register.load().closures
 
 
 class StubRouter:
+    depart = time(6)
+
     def __init__(self, error=None):
         self.error = error
         self.asked = []
@@ -394,6 +397,44 @@ class Http(unittest.TestCase):
         connection.request(method, path, body, {**kind, **dict(headers)})
         answer = connection.getresponse()
         return answer, answer.read()
+
+    def test_the_backcountry_places(self):
+        def places():
+            answer, body = self.ask("GET", "/api/places")
+            self.assertEqual((answer.status, answer.headers["Cache-Control"]), (200, "no-store"))
+            return json.loads(body)
+
+        def drives(day):
+            question = json.dumps({"date": day, "starts": [OLYMPIA]})
+            answer, body = self.ask("POST", "/api/place-drives", question)
+            return answer.status, json.loads(body)
+
+        self.assertIsNone(places()["places"], "no folder is set")
+        self.server.places = place_page.PlacesFile(self.folder)
+        self.assertIsNone(places()["places"], "no list is set")
+        self.assertEqual(drives("2027-01-01"), (503, {"error": "no_places"}))
+        data = json.loads(PLACES.read_text())
+        (self.folder / "places.json").write_text(json.dumps(data))
+        self.server.now = lambda: datetime.fromisoformat(data["run_at"]) + timedelta(hours=1)
+        found = places()
+        self.assertEqual([p["id"] for p in found["places"]], [p["id"] for p in data["places"]])
+        self.assertFalse(found["too_old"])
+        status, answer = drives("2027-01-01")
+        self.assertEqual((status, answer["date"]), (200, "2027-01-01"))
+        self.assertEqual(set(answer["ends"]), {p["id"] for p in data["places"]})
+        self.assertEqual(drives("2030-01-01")[0], 400)
+        self.server.now = lambda: datetime.fromisoformat(data["run_at"]) + timedelta(hours=25)
+        self.assertTrue(places()["too_old"])
+        self.assertEqual(drives("2027-01-01"), (503, {"error": "forecasts_too_old"}))
+        self.assertEqual(self.ask("GET", "/api/place-drives")[0].status, 405)
+        # The same from the database, until the list is off.
+        answers = [data, {}]
+        self.server.places = stored.StoredPlaces(lambda have: answers.pop(0))
+        self.assertIsNone(places()["places"], "nothing is read yet")
+        self.server.places.refresh()
+        self.assertEqual(len(places()["places"]), len(data["places"]))
+        self.server.places.refresh()
+        self.assertIsNone(places()["places"], "the list is off")
 
     def post(self, starts=(OLYMPIA, YAKIMA), headers=(), **more):
         body = json.dumps({"date": SNOWY, "starts": list(starts), **more})
