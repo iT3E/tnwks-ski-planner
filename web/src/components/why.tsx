@@ -231,7 +231,6 @@ function Changes({ head, parts }: { head: string; parts: Part[] }) {
           >
             <span className="text-muted-foreground">
               {p.what}
-              {p.now && ", as now"}
             </span>
             <strong className="text-right font-semibold">{p.answer}</strong>
           </li>
@@ -297,7 +296,9 @@ export function Why(props: {
         <Reason
           head={known(minutes) ? duration(minutes) + " drive" : "Drive not known"}
           text={
-            (starts.length > 1 ? "From your first start: " : "Against your limit: ") +
+            (starts.length > 1 || !known(limit)
+              ? "From your first start: "
+              : "Your limit is " + duration(limit) + ": ") +
             stateText(call.drives[0]?.state[resort.id])
           }
           source={

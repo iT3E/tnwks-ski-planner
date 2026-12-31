@@ -154,6 +154,7 @@ export function otherLimit(call: Call, limit: number, names: Record<string, stri
       from.limit_min === to.limit_min
         ? "Limit of " + duration(from.limit_min)
         : "Limit of " + duration(from.limit_min) + " to " + duration(to.limit_min);
-    return [{ what, answer: answerOf(from, names), now: from.limit_min <= limit && limit <= to.limit_min }];
+    const now = from.limit_min <= limit && limit <= to.limit_min;
+    return [{ what: now ? what + ", as now" : what, answer: answerOf(from, names), now }];
   });
 }

@@ -65,6 +65,7 @@ test("the time of a model run, and that a time is our estimate", () => {
   const vote = { source_time: "2027-01-05T06:00:00Z", source_time_basis: "estimated" } as Vote;
   assert.match(runText(vote, NOW), /6 hours ago \(our estimate/);
   assert.equal(runText({ ...vote, source_time: null }, NOW), "not known");
+  assert.match(runText({ ...vote, source_time: "2027-01-05T11:00:00Z" }, NOW), /, 1 hour ago/);
 });
 
 test("a report shows numbers only when it is new, and no missing one as 0", () => {
@@ -92,6 +93,7 @@ test("what would change it: one line for each answer", () => {
   const limits = otherLimit(call, 65, NAMES);
   assert.deepEqual(limits.map((p) => p.now), [false, true]);
   assert.equal(limits[0]?.what, "Limit of 1 h");
+  assert.equal(limits[1]?.what, "Limit of 1 h 5 to 1 h 10, as now");
   assert.equal(limits[1]?.answer, "Alpha");
 });
 
