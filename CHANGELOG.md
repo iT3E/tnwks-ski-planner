@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.22.0 - 2026-12-31
+
+### Added
+
+* The daily score starts with two public towns, Olympia and Yakima, while the app has no person. No page shows their pick
+
 ## v0.21.0 - 2026-12-31
 
 ### Added
