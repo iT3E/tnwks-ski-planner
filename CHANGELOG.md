@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.5.0 - 2026-12-31
+
+### Added
+
+* With a database, the page reads its results from there and keeps the last good ones, so it can run apart from the collector
+
 ## v0.4.0 - 2026-12-31
 
 ### Added

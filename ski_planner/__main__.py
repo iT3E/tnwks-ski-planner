@@ -17,16 +17,18 @@ import resource
 import signal
 import sys
 import threading
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 from . import commands, config, place_weather, poc, register, reports
 from .fetch import Fetcher, Once
 from .router import Router
-from .web import api, preview, server
+from .web import api, preview, server, stored
 
 log = logging.getLogger("ski_planner")
 
 STORED = ("migrate", "collect", "decide", "score")
+STORE_AGAIN = timedelta(minutes=10)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -102,12 +104,37 @@ def store_run(settings, places, fetcher, newest, now: datetime) -> str:
     """The page file is there already, so a database that fails stops nothing."""
     try:
         with open_store(settings) as store:
+            # First the page, and then the parts that nobody looks at yet.
+            store.migrate()
+            file = settings.results_dir / poc.FILE
+            store.save_page(json.loads(file.read_text(encoding="utf-8")))
             way = Router(settings.router_url, settings.depart)
             commands.run_all(store, places, fetcher, newest, way, now)
         return "stored"
     except Exception as e:
         log_stop(e)
         return "failed"
+
+
+def store_until(stop: threading.Event, until: datetime, again: Callable[[], str]) -> str:
+    """The page of its own pod sees the database only, so one failure must not
+    cost it a whole interval. No source is asked again: Once has the answers."""
+    outcome = again()
+    while outcome == "failed" and datetime.now(UTC) + STORE_AGAIN < until:
+        if stop.wait(STORE_AGAIN.total_seconds()):
+            break
+        outcome = again()
+    return outcome
+
+
+def stored_results(uri: str) -> stored.StoredResults:
+    def read(after: str | None):
+        # Only here: with no database the app does not even load the library.
+        from .postgres import newest_page
+
+        return newest_page(uri, poc.SCHEMA, after)
+
+    return stored.StoredResults(read)
 
 
 def make_server(settings: config.Config, address: tuple[str, int]) -> server.Server:
@@ -123,7 +150,9 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
         )
     return server.Server(
         address,
-        api.Results(settings.results_dir),
+        stored_results(settings.database_uri)
+        if settings.database_uri
+        else api.Results(settings.results_dir),
         Router(settings.router_url, settings.depart),
         places.closures,
         settings.assets_dir,
@@ -131,7 +160,11 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
 
 
 def run_serve(settings: config.Config) -> int:
-    return server.run(make_server(settings, ("", settings.port)))
+    made = make_server(settings, ("", settings.port))
+    if isinstance(made.results, stored.StoredResults):
+        never = threading.Event()  # a daemon: it ends with the server
+        threading.Thread(target=made.results.keep_fresh, args=(never,), daemon=True).start()
+    return server.run(made)
 
 
 def run_poc(settings: config.Config) -> int:
@@ -146,12 +179,17 @@ def run_poc(settings: config.Config) -> int:
         if settings.database_uri:
             fetcher = Once(fetcher)
         result = poc.run(fetcher, places, settings.results_dir, started, newest)
-        if settings.database_uri:
-            result["database"] = store_run(settings, places, fetcher, newest, started)
         result["places"] = backcountry.update(
             fetcher, settings.places_file, settings.results_dir, started
         )
-        result["requests"] = dict(fetcher.requests)
+        if settings.database_uri:
+            until = started + (settings.interval or timedelta())
+            result["database"] = store_until(
+                stop,
+                until,
+                lambda at=started, f=fetcher: store_run(settings, places, f, newest, at),
+            )
+            result["requests"] = dict(fetcher.requests)
         now = datetime.now(UTC)
         used = resource.getrusage(resource.RUSAGE_SELF)
         numbers = {
