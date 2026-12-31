@@ -27,6 +27,13 @@ KEPT_BYTES = 13 * 4  # for each cell of a chunk
 WORK_BYTES = 20 * 8
 PROCESSES_V2 = 8
 
+# For the minutes. The code does not tell what the ground outside the trial is like,
+# so each part of it counts twice. Our own number.
+DENSER = 2
+# For each more flow tile of version 3.0, and each of its two scenarios: the files of
+# the tile and the start of the processes. Our own number, on the high side.
+TILE_MINUTES = 1
+
 # What version 3.0 writes in its log for each step, and our word for it.
 STEPS_V3 = {"1": "input", "2": "start zones", "3": "runout", "4": "classes", "5": "colors"}
 SCENARIOS = ("frequent", "extreme")
@@ -80,25 +87,67 @@ def flow_counts(said: str) -> dict:
     return {"release_cells": max(cells), "chunks": max(parts)} if cells and parts else {}
 
 
+def old_minutes(trial: dict, sides: dict) -> float:
+    """The first estimate: for version 3.0, the time grows with all cells of all flow
+    tiles, and for version 2.0 with the area."""
+    small, large = sides["v2"]
+    minutes = trial["v2"]["minutes"] * large**2 / small**2
+    small, large = (sum(flow_tiles(side)) for side in sides["v3"])
+    return minutes + trial["v3"]["minutes"] * large / small
+
+
+def more_work(small: int, large: int) -> float:
+    """How much more a grid has of all that grows with the ground, as start cells."""
+    return 1 + DENSER * (large**2 / small**2 - 1)
+
+
+def new_minutes(trial: dict, sides: dict) -> float | None:
+    """The estimate from what the code does. docs/terrain-model.md has the lines.
+    None without the minutes of the classes of version 2.0."""
+    v2, v3 = trial["v2"], trial["v3"]
+    if "classes_minutes" not in v2:
+        return None
+    # Version 2.0 compares the whole grid once for each patch of its map. All else
+    # grows with the cells or the start cells.
+    small, large = sides["v2"]
+    more = more_work(small, large)
+    patches = v2["classes_minutes"] * more * large**2 / small**2
+    minutes = max(0, v2["minutes"] - v2["classes_minutes"]) * more + patches
+    # Version 3.0 works on each start cell once, also where the tiles overlap. For
+    # each one, and for each chunk, it makes and adds arrays as large as the tile.
+    small, large = sides["v3"]
+    more = more_work(small, large)
+    tiles, one = flow_tiles(large), flow_tiles(small)
+    parts = PROCESSES * len(tiles) + v3["release_cells"] * more / CHUNK_CELLS
+    more = max(more, min(parts, MOST_CHUNKS * len(tiles)) / v3["chunks"])
+    minutes += v3["minutes"] * more * max(tiles) / max(one)
+    return minutes + 2 * TILE_MINUTES * (len(tiles) - len(one))
+
+
 def full_square(trial: dict, sides: dict) -> dict:
     """Minutes and memory of the full square, from the trial.
 
-    sides has the cells of one side, as (tile, full), for each version. The time
-    grows with the cells that the flow works on. A missing number is a fault."""
+    sides has the cells of one side, as (tile, full), for each version. The new
+    estimate decides, and the old one if the new one has no numbers. A missing
+    number of the memory is a fault."""
+    old, new = old_minutes(trial, sides), new_minutes(trial, sides)
+    minutes = {"minutes_old_estimate": math.ceil(old)}
+    if new is not None:
+        minutes["minutes_new_estimate"] = math.ceil(new)
+    minutes["new_estimate_decides"] = new is not None
+    minutes["minutes"] = math.ceil(old if new is None else new)
     small, large = sides["v2"]
-    minutes = trial["v2"]["minutes"] * large**2 / small**2
     memory = {
         "v2": trial["v2"]["peak_memory_mib"]
         + PROCESSES_V2 * WORK_BYTES * (large**2 - small**2) / 2**20
     }
     small, large = (flow_tiles(side) for side in sides["v3"])
     v3 = trial["v3"]
-    minutes += v3["minutes"] * sum(large) / sum(small)
     share = v3["release_cells"] / max(small)
     kept = chunks(share * max(large)) * max(large) - v3["chunks"] * max(small)
     work = (PROCESSES + 1) * WORK_BYTES * (max(large) - max(small))
     memory["v3"] = v3["peak_memory_mib"] + (kept * KEPT_BYTES + work) / 2**20
-    return {"minutes": round(minutes), "memory_mib": round(MARGIN * max(memory.values()))}
+    return {**minutes, "memory_mib": round(MARGIN * max(memory.values()))}
 
 
 def verdict(trial: dict, sides: dict, bar_mib: float) -> dict:

@@ -17,7 +17,9 @@ NAMES = {
     *("release_cells", "chunks", "full_square", "memory_mib", "limit_minutes"),
     *("limit_memory_mib", "may_miss_memory_bar", "cells", "equal", "ours_easier"),
     *("ours_harder", "public_unreadable", "share_equal", "no_value_of_ours"),
-    *("public_tiles_missing", "parts", "parts_expected"),
+    *("public_tiles_missing", "parts", "parts_expected", "more_than_minutes"),
+    *("classes_minutes", "minutes_old_estimate", "minutes_new_estimate"),
+    "new_estimate_decides",
 }
 
 
@@ -48,6 +50,9 @@ def main() -> int:
     target.write_text(json.dumps(result, indent=1) + "\n")
     if not result.get("finished"):
         print("**The run did not finish.** This is no pass and no fail.\n")
+        for version, one in result.get("versions", {}).items():
+            if "more_than_minutes" in one:
+                print(f"{version}: not finished, more than {one['more_than_minutes']} minutes.\n")
     print("| Count | Value |\n| --- | --- |")
     print("\n".join(f"| {name} | {value} |" for name, value in table))
     return 0

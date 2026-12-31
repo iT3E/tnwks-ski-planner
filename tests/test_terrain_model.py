@@ -119,7 +119,7 @@ class Run(unittest.TestCase):
 class Trial(unittest.TestCase):
     SIDES: ClassVar = {"v2": (600, 1400), "v3": (401, 668)}
     SMALL: ClassVar = {
-        "v2": {"minutes": 5.0, "peak_memory_mib": 2000},
+        "v2": {"minutes": 5.0, "classes_minutes": 0.1, "peak_memory_mib": 2000},
         "v3": {"minutes": 4.0, "peak_memory_mib": 2500, "release_cells": 8000, "chunks": 160},
     }
 
@@ -155,7 +155,7 @@ class Trial(unittest.TestCase):
     def test_a_small_need_passes_and_each_limit_stops(self):
         self.assertTrue(trial.verdict(self.SMALL, self.SIDES, 8192)["pass"])
         for version, values in (
-            ("v3", {"minutes": 25.0}),
+            ("v3", {"minutes": 40.0}),
             ("v2", {"minutes": 60.0}),
             ("v2", {"peak_memory_mib": 12000}),
             ("v3", {"peak_memory_mib": 12000}),
@@ -181,6 +181,62 @@ class Trial(unittest.TestCase):
         del found["v3"]["release_cells"]
         with self.assertRaises(KeyError):
             trial.verdict(found, self.SIDES, 8192)
+
+    def test_the_new_estimate_by_hand(self):
+        """Ground outside the trial counts twice: 1 + 2 x (area ratio - 1)."""
+        v2 = 1 + 2 * (1400**2 / 600**2 - 1)
+        v3 = 1 + 2 * (668**2 / 401**2 - 1)
+        self.assertAlmostEqual(trial.more_work(600, 1400), v2)
+        chunks = (4 * 9 + 8000 * v3 / 50) / 160  # more than the start cells here
+        by_hand = 4.9 * v2 + 0.1 * v2 * 1400**2 / 600**2
+        by_hand += 4.0 * chunks * 500**2 / 401**2 + 16
+        self.assertAlmostEqual(trial.new_minutes(self.SMALL, self.SIDES), by_hand)
+        # Many start cells: the trial has 500 chunks, and the 9 tiles at most 4500.
+        many = self.changed("v3", release_cells=10**6, chunks=500)
+        more = trial.new_minutes(many, self.SIDES) - trial.new_minutes(self.SMALL, self.SIDES)
+        self.assertAlmostEqual(more, 4.0 * (9 - chunks) * 500**2 / 401**2)
+
+    def test_the_old_estimate_stays_as_it_was(self):
+        old = 5.0 * 1400**2 / 600**2 + 4.0 * (500 + 500 + 468) ** 2 / 401**2
+        self.assertAlmostEqual(trial.old_minutes(self.SMALL, self.SIDES), old)
+
+    def test_each_start_cell_is_in_one_flow_tile(self):
+        """What a tile keeps, as splitAndMerge.py blanks its edges."""
+        size, edge = trial.FLOW_TILE_CELLS, trial.FLOW_OVERLAP_CELLS
+        for side in (401, 500, 501, 668, 901):
+            starts = [0]
+            while starts[-1] + size < side:
+                starts.append(starts[-1] + size - 2 * edge)
+            kept = []
+            for n, start in enumerate(starts):
+                end = min(start + size, side)
+                first = start + (edge if n else 0)
+                kept += range(first, end - (edge if n < len(starts) - 1 else 0))
+            self.assertEqual(kept, list(range(side)))
+            self.assertEqual(len(starts) ** 2, len(trial.flow_tiles(side)))
+
+    def test_which_estimate_decides(self):
+        limits = trial.MOST_MINUTES, trial.MOST_MEMORY_MIB, run.FROZEN["pass"]["min_share_equal"]
+        self.assertEqual(limits, (300, 12288, 0.95))
+        slow = self.changed("v3", minutes=19.2)
+        found = trial.verdict(slow, self.SIDES, 8192)
+        need = found["full_square"]
+        self.assertIs(need["new_estimate_decides"], True)
+        self.assertEqual(need["minutes"], need["minutes_new_estimate"])
+        self.assertLess(need["minutes_new_estimate"], need["minutes_old_estimate"])
+        report.rows({"finished": True, "frozen_version": "1", "stage": 2, **found})
+        # Without the minutes of the classes, the old one stands.
+        del slow["v2"]["classes_minutes"]
+        need = trial.verdict(slow, self.SIDES, 8192)["full_square"]
+        self.assertIs(need["new_estimate_decides"], False)
+        self.assertNotIn("minutes_new_estimate", need)
+        self.assertEqual(need["minutes"], need["minutes_old_estimate"])
+        # The new one also decides when it is the higher one.
+        patches = self.changed("v2", minutes=10.0, classes_minutes=5.0)
+        found = trial.verdict(patches, self.SIDES, 8192)
+        self.assertLess(found["full_square"]["minutes_old_estimate"], 300)
+        self.assertGreater(found["full_square"]["minutes"], 300)
+        self.assertIs(found["pass"], False)
 
     def test_the_trial_reads_no_public_map(self):
         def version_3(code, work):
@@ -401,6 +457,76 @@ class OneVersionBreaks(unittest.TestCase):
                         self.assertIs(one["finished"], True)
                         self.assertEqual(one["peak_memory_mib"], 1500)
                         self.assertIn("minutes", one)
+
+    def test_a_time_limit_leaves_the_minutes_so_far(self):
+        """The container ends with no word. What is in the file then is the result."""
+        seen = []
+
+        class Memory:
+            peak_mib = 1500.0
+            over = mock.Mock()
+            join = mock.Mock()
+
+            def __init__(self, each_minute):
+                self.each_minute = each_minute
+
+            def start(self):
+                self.each_minute(41)
+
+        with tempfile.TemporaryDirectory() as folder:
+            result, counts = Path(folder, "r.json"), Path(folder, "c.json")
+
+            def version(code, work):
+                run.FLOW.update(release_cells=8000, chunks=160)
+                seen.append(json.loads(result.read_text()))
+                return work
+
+            with (
+                mock.patch.object(run, "run_v3", version),
+                mock.patch.object(run, "run_v2", version),
+                mock.patch.object(run, "Memory", Memory),
+                mock.patch.object(run, "say"),
+            ):
+                found, finished = run.both(
+                    Path(folder), Path(folder, "w"), 2, result, lambda *_: {}
+                )
+            self.assertTrue(finished)
+            self.assertNotIn("more_than_minutes", json.dumps(found))
+            first, second = seen
+            self.assertEqual(first["versions"]["v3"]["more_than_minutes"], 41)
+            self.assertIs(second["finished"], False)
+            self.assertNotIn("pass", second)
+            self.assertIs(second["versions"]["v3"]["finished"], True)
+            self.assertEqual(second["versions"]["v2"], {"finished": False, "more_than_minutes": 41})
+            result.write_text(json.dumps(second))
+            words = [sys.executable, str(TOOL / "report.py"), str(result), str(counts)]
+            said = subprocess.run(words, capture_output=True, text=True, check=True).stdout
+            self.assertIn("v2: not finished, more than 41 minutes.", said)
+            self.assertIn("no pass and no fail", said)
+            self.assertNotIn("v3: not finished", said)
+
+    def test_a_version_is_in_the_result_from_its_start(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(run, "Memory") as memory:
+            memory.return_value.peak_mib = 1.0
+            run.measured(lambda code, work: work, Path("a"), Path(folder, "w"), {}, seen.append)
+        self.assertEqual(seen, [{"more_than_minutes": 0}])
+
+    def test_the_memory_thread_tells_each_minute(self):
+        times = iter([0, 30, 61, 90, 130, 131])
+        told, psutil = [], mock.Mock()
+        psutil.Process.return_value.children.return_value = []
+        psutil.Process.return_value.memory_info.return_value.rss = 2**20
+        memory = run.Memory(told.append)
+        memory.over = mock.Mock()
+        memory.over.wait.side_effect = [False] * 5 + [True]
+        with (
+            mock.patch.dict(sys.modules, psutil=psutil),
+            mock.patch.object(run.time, "monotonic", lambda: next(times)),
+            mock.patch.object(run, "EVENTS", Path("/no/such/file")),
+        ):
+            memory.run()
+        self.assertEqual((told, memory.peak_mib), ([1, 2], 1.0))
 
     def test_the_log_has_the_version_and_the_step_and_no_value(self):
         said = self.ended("v3", KeyError("class 4 at 45.1"))[2]

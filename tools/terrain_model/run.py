@@ -48,7 +48,7 @@ NO_VALUE = -9999
 CORES = 4
 MOST_COUNTED = 20000  # version 2.0 has no class for a count above this
 AGENT = "ski-planner-terrain-check/1"
-FLOW: dict[str, int] = {}  # the counts of the flow of the last version
+FLOW: dict[str, float] = {}  # what the last version tells of its run
 NOW = {"step": "", "made_up": False}
 EVENTS = Path("/sys/fs/cgroup/memory.events")
 
@@ -331,7 +331,10 @@ def run_v2(code: Path, work: Path) -> Path:
         "SZ": str(zones),
         **asked["classes"],
     }
+    started = time.monotonic()
     child(CLASSES_V2, model, json.dumps(given))
+    # Rounded up: a second here is about a minute in the full square.
+    FLOW["classes_minutes"] = math.ceil((time.monotonic() - started) / 60 * 100) / 100
     return out / "ates_gen.tif"
 
 
@@ -440,18 +443,27 @@ class Memory(threading.Thread):
     Shared pages count for each process, so this makes it higher, never lower.
 
     A pool of processes waits forever for one that the kernel ended. So a kill
-    ends the run here."""
+    ends the run here.
 
-    def __init__(self):
+    each_minute gets the full minutes so far. A time limit ends the container with
+    no word, and then this is all that is left."""
+
+    def __init__(self, each_minute=lambda minutes: None):
         super().__init__(daemon=True)
         self.peak_mib = 0.0
+        self.each_minute = each_minute
         self.over = threading.Event()
 
     def run(self):
         import psutil
 
         me = psutil.Process()
+        started, told = time.monotonic(), 0
         while not self.over.wait(1):
+            minutes = int((time.monotonic() - started) / 60)
+            if minutes > told:
+                told = minutes
+                self.each_minute(minutes)
             total = 0
             for process in (me, *me.children(recursive=True)):
                 try:
@@ -464,24 +476,33 @@ class Memory(threading.Thread):
                 os._exit(3)
 
 
-def measured(run, code: Path, work: Path, needed: dict) -> Path:
+def measured(run, code: Path, work: Path, needed: dict, save) -> Path:
     """The raster of one version. Its minutes and its highest memory go into
-    needed, also when it breaks."""
+    needed, also when it breaks. While it runs, each full minute is saved."""
+
+    def each_minute(minutes: int) -> None:
+        save({**needed, "more_than_minutes": minutes})
+
     work.mkdir(parents=True)
-    memory = Memory()
+    each_minute(0)
+    memory = Memory(each_minute)
     memory.start()
     started = time.monotonic()
     try:
         return run(code, work)
     finally:
         memory.over.set()
+        memory.join()  # it must not save after this
         needed["minutes"] = round((time.monotonic() - started) / 60, 1)
         needed["peak_memory_mib"] = round(memory.peak_mib)
 
 
 def keep(path: Path | None, result: dict) -> None:
     if path:
-        path.write_text(json.dumps(result))
+        # In one move: a time limit can end the container at any moment.
+        part = path.with_suffix(".part")
+        part.write_text(json.dumps(result))
+        part.replace(path)
 
 
 def words_of(error: BaseException) -> str:
@@ -498,10 +519,15 @@ def both(code: Path, work: Path, stage: int, result: Path | None, then) -> tuple
     found = {}
     for version, run in (("v3", run_v3), ("v2", run_v2)):
         one = found[version] = {"finished": False}
+
+        def save(now: dict, version=version) -> None:
+            versions = {**found, version: now}
+            keep(result, {"stage": stage, "finished": False, "versions": versions})
+
         FLOW.clear()
         NOW["step"] = "start"
         try:
-            raster = measured(run, code / version, work / version, one)
+            raster = measured(run, code / version, work / version, one, save)
             one.update(FLOW)
             NOW["step"] = "result"
             one.update(then(version, raster))
@@ -509,7 +535,7 @@ def both(code: Path, work: Path, stage: int, result: Path | None, then) -> tuple
         except (Exception, SystemExit) as error:  # noqa: BLE001  the other one still runs
             say(f"{version} BROKE. Step: {NOW['step']}\n{words_of(error)}")
         say(f"{version}: {json.dumps(one)}")
-        keep(result, {"stage": stage, "finished": False, "versions": found})
+        save(one)
     return found, all(x["finished"] for x in found.values())
 
 

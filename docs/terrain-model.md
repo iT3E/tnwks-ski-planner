@@ -72,9 +72,41 @@ Some faults of the two programs are silent. The check looks for them:
 - The flow of v2.0 can leave out the start zones at the east edge. Then `parts` is less
   than `parts_expected` in the result.
 
-The numbers of stage 2 are an estimate (`trial.py`). For v3.0, the flow program
-cuts the full square into 9 tiles that overlap, and the small tile is only one, so
-the full square has about 13 times the work and not 3 times.
+### The minutes of the full square
+
+Stage 2 gives two estimates (`trial.py`), and `new_estimate_decides` says which one
+counts. They tell if stage 3 can end in time. They say nothing about the terrain. The
+limits did not change. The new estimate was written after version 3.0 had needed about
+19 minutes for the tile, and **before anybody knew the minutes of version 2.0**.
+
+- **Old:** version 3.0 cuts the full square into 9 flow tiles that overlap, so all their
+  cells are 13.4 times those of the trial. For version 2.0, the area is 5.4 times as large.
+- **New:** from what the programs do at the frozen versions, as in the table.
+
+| What the code does | Where | In the estimate |
+| --- | --- | --- |
+| v3.0: a flow tile blanks the start cells at its edges, and the next one starts there. So each start cell runs once, although the tiles overlap | AvaFrame `splitAndMerge.py` 143-162, `com4FlowPy.py` 491-493 | Start cells grow with the area (2.8 times), and not with the 9 tiles |
+| v3.0: each start cell makes one array of the size of the tile, and adds it at the end | AvaFrame `flowCore.py` 509, 677, 682-683 | All of its time counts 1.55 times: 500 x 500 cells and not 401 x 401 |
+| v3.0: each chunk has its own arrays, and they are merged one by one. A chunk has 50 start cells, with 4 to 500 chunks for a tile | AvaFrame `flowCore.py` 231-257, 295-344, 787-802 | The higher of start cells and chunks |
+| v3.0: each tile has its own files and processes | AvaFrame `flowCore.py` 231, 347; `splitAndMerge.py` 213-215 | 1 minute for each more tile and scenario: 16 minutes. Our own number |
+| v3.0: start zones and classes go over the grid, or over each zone once | v3.0 `praUtils.py` 151-186, `praSegmentation.py` 251-295, `atesPostProcess.py` 59-79 | They grow with the area. We count them as the flow, which is more |
+| v2.0: the flow has one grid and no tiles, and no large array for a start cell | v2.0 `flow_core.py` 300-383 | Grows with the start cells |
+| v2.0: the wind shelter goes over each cell | v2.0 `PRA_AutoATES-v2.0.py` 181-185 | Grows with the area |
+| v2.0: for each patch of its map it compares the whole grid | v2.0 `AutoATES_classifier.py` 329-332 | Patches times cells. Stage 2 measures this step alone (`classes_minutes`). The old estimate was too low here |
+
+**What the code cannot tell** is the ground outside the trial: it can have more start cells,
+or longer paths. The edge of the trial also cuts some paths short. So all ground outside
+the trial counts twice (`DENSER`). This is our own number. The old estimate had no such
+part for version 2.0.
+
+With this, version 3.0 counts about 7 to 8 times its minutes on the tile, plus 16. With more
+than 25,000 start cells in the trial it is more, up to 14 times: the trial has 500 chunks
+at most, and the code does not tell how much of the time the merging takes. Version 2.0
+counts 9.9 times, and its classes 54 times. Without `classes_minutes` there is no new
+estimate, and the old one counts.
+
+When the time limit ends a version, the result says "not finished, more than N minutes".
+That is no pass.
 
 ## What can lower the match
 
