@@ -48,10 +48,25 @@ The wrapper with `sample` and `note` is in the samples only.
 | `more_conflicts` | How many conflicts are not in the list. The page can say "and 3 more" |
 | `places_not_shown` | Places with at least one rating in one of the next two lists |
 | `ratings_not_shown` | Each published rating that counts and that no sentence shows, the highest danger first: `places`, `zone`, `band`, `conflict` and `credit`. The page must show each one with the line and the link of its credit, also when `items` is empty |
-| `ratings_not_usable` | Each rating that does not count: `places`, `zone`, `band`, `reason`, `text`, `may_be_high` and `credit`. The page must show `text` for each one, and first those with `may_be_high`. `credit` is `null`, or the credit of a High that a reader may still see |
+| `ratings_not_usable` | Each rating that may not show, those with `may_be_high` first. See below |
+| `after_good_until` | `null`, or what to show in place of the ratings after `good_until`: `text`, and `official_forecasts` with one link or more |
+
+The fields of a row in `ratings_not_usable`. The page never shows a rating for such a row,
+and no field names it.
+
+| Field | Meaning |
+| --- | --- |
+| `places`, `zone`, `band` | Where. `places` is empty, and the others are `null`, when nobody can tell |
+| `may_be_high` | `true` when the center may have published High or Extreme |
+| `text` | The warning to show first when `may_be_high` is `true`, or else `null` |
+| `call` | "No call today", for the place |
+| `reasons` | One reason or more, each with `code` and `text`. For a backcountry place they are the reasons in the [answer of the backcountry rules](backcountry.md) |
+| `official_forecast` | The link to the official forecast, or `null` when no center is known |
+| `source` | `null`, or for a rating that may be High and is not over: `center`, `issued_at`, `valid_from`, `valid_to`, `read_at` and `url` |
 
 The page shows `label` over the list, and at least one source beside each
-sentence. When `items` is empty, it shows no summary.
+sentence. When `items` is empty, it shows no sentences, but it still shows the lists of the
+ratings. After `good_until` it shows `after_good_until` in the place of both.
 
 ## The kinds
 
@@ -104,15 +119,23 @@ valid to, link, and the time of the last good read. The details `zone` and `band
 
 - `backcountry/danger.py` decides if a rating counts, as for the backcountry places. One with
   no credit, an old read or issue, a wrong time, or a word that is not on the published scale
-  is in no sentence. It is in `ratings_not_usable` with the reason. The summary asks through
-  `backcountry/view.py` only: `judge`, `number_of` and `refused_words`. `judge` says nothing
-  while the settings are off.
-- A rating of another day is left out: one that is past its end, or that starts when the ski
-  day is over.
+  is in no sentence.
+- A rating of a backcountry place shows only when the answer of the backcountry rules has a
+  line for that place and day. Give that answer to `summary.build` as `answer`. With no line,
+  or no answer, the rating is in `ratings_not_usable` with the reasons of the place.
+  `result_of` in `backcountry/view.py` is the only code that decides this.
+- The summary asks the rules through `backcountry/view.py` only: `judge`, `number_of`,
+  `refused_words` and `result_of`. `judge` says nothing while the settings are off.
+- The name and the link of a center come from the fixed list in `places.py`. A rating of a
+  center that is not in it has no credit, so it does not count.
+- A rating of another day never counts: one that is past its end, or that starts when the ski
+  day is over. It is in `ratings_not_usable` when its place, zone and band have no other
+  rating for the day.
 - The highest danger comes first. Each rating that counts and has no sentence is in
   `ratings_not_shown`.
 - Two different ratings for one place, zone and band are a conflict. Both sentences say so.
-  A sentence also says when a rating that may be High could not be used beside it.
+  A sentence also says when another rating for the same place may be High and could not be
+  used.
 - Such data is off by default. It needs both settings of the [backcountry
   rules](backcountry.md), `AVALANCHE_DATA` and `TERRAIN_CLASS`. There is no setting of its own.
 - A fact that is computed from it is dropped, over any number of steps. Say it in our words

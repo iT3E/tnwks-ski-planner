@@ -14,7 +14,7 @@
    "items": [
     {
      "kind": "published_danger",
-     "text": "Example Avalanche Center published Considerable for Example Place (Example Zone, above the trees). Read the full forecast before you go.",
+     "text": "Example Avalanche Center published Considerable for Example Place (Example Zone, above the trees). Read the official forecast.",
      "conflict": false,
      "places": [
       "p-1"
@@ -89,7 +89,13 @@
    "more_conflicts": 0,
    "places_not_shown": [],
    "ratings_not_shown": [],
-   "ratings_not_usable": []
+   "ratings_not_usable": [],
+   "after_good_until": {
+    "text": "The ratings here are out of date. Read the official forecast",
+    "official_forecasts": [
+     "https://example.org/forecast"
+    ]
+   }
   }
  }
 }

@@ -11,12 +11,20 @@ Pure functions: no network, no clock, no database.
 import hashlib
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from ski_planner.backcountry.view import Judged, Level, Settings, judge, number_of
+from ski_planner.backcountry.view import (
+    Judged,
+    Level,
+    Result,
+    Settings,
+    judge,
+    number_of,
+    result_of,
+)
 
 from . import facts, places, rules, units
 
@@ -112,9 +120,9 @@ def level(fact: Fact) -> Level:
     """The rating of the fact, as the rules of the backcountry places read it."""
     c = fact.credit
     number = c and number_of(c.rating)
-    if fact.kind == DANGER and (c is None or fact.of or fact.value != c.rating):
-        # Not what a center published. As a text it never counts, but a "High" in
-        # it still says that the rating may be high.
+    if fact.kind == DANGER and (number is None or fact.of or fact.value != c.rating):
+        # Not a word that a center published. As a text it never counts, but a
+        # "High" or a 4 in it still says that the rating may be high.
         number = str(fact.value)
     return Level(
         center=fact.source.removeprefix(AVALANCHE),
@@ -136,9 +144,42 @@ def judged(fact: Fact, day: date, now: datetime, setting: Settings) -> Judged | 
     return judge(setting, level(fact), day, now)
 
 
-def usable(found: Iterable[Fact], day: date, now: datetime, setting: Settings = OFF) -> list[Fact]:
+def center_of(fact: Fact, centers: Mapping[str, places.Center]) -> places.Center | None:
+    """The center in the fixed list, by the source of the fact."""
+    if not fact.source.startswith(AVALANCHE):
+        return None
+    return centers.get(fact.source.removeprefix(AVALANCHE))
+
+
+def with_the_name_of_the_center(fact: Fact, centers: Mapping[str, places.Center]) -> Fact:
+    """The name comes from the fixed list only. With no name there, the credit is not
+    complete, so the rating does not count."""
+    if fact.credit is None:
+        return fact
+    center = center_of(fact, centers)
+    return replace(fact, credit=replace(fact.credit, center=center.name if center else ""))
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """A rating that no sentence may show. The rating is not in the text of the object."""
+
+    fact: Fact = field(repr=False)
+    judged: Judged
+    result: Result
+    reasons: tuple[dict, ...]
+
+
+def usable(
+    found: Iterable[Fact],
+    day: date,
+    now: datetime,
+    setting: Settings = OFF,
+    answer: Mapping | None = None,
+) -> list[Fact]:
     """The facts that a summary may use. Avalanche data needs both settings of
-    the backcountry rules, and a rating that counts there. A fact that is computed from it
+    the backcountry rules, a rating that counts there, and a place that has a line in
+    the finished answer of the backcountry view. A fact that is computed from it
     goes away, over any number of steps. So does a fact that names an origin that
     is not in the list: nobody can tell where it comes from."""
     found = list(found)
@@ -149,19 +190,39 @@ def usable(found: Iterable[Fact], day: date, now: datetime, setting: Settings = 
             return False
         if not is_avalanche(f):
             return True
-        found = judged(f, day, now, setting)
-        return found is not None and found.reason is None
+        said = judged(f, day, now, setting)
+        if said is None or said.reason:
+            return False
+        return result_of(answer, f.place_id, day, now).until is not None
 
     return [f for f in found if shown(f)]
 
 
-def not_usable(
-    found: Iterable[Fact], day: date, now: datetime, setting: Settings = OFF
-) -> list[tuple[Fact, Judged]]:
-    """The ratings that do not count, and why. One that says nothing about this day
-    is not left out of this summary, so it is not here."""
-    pairs = ((f, judged(f, day, now, setting)) for f in found if f.kind == DANGER)
-    return [(f, j) for f, j in pairs if j is not None and j.reason and not j.apart]
+def spot(fact: Fact) -> tuple:
+    return fact.place_id, fact.detail.get("zone"), fact.detail.get("band")
+
+
+def left_out(
+    found: Iterable[Fact],
+    day: date,
+    now: datetime,
+    setting: Settings = OFF,
+    answer: Mapping | None = None,
+) -> list[LeftOut]:
+    """Each rating that usable() leaves out, and why. One of another day is here only
+    when its place, zone and band has no reading for this day. So it does not end
+    without a word."""
+    pairs = [(f, judged(f, day, now, setting)) for f in found if f.kind == DANGER]
+    pairs = [(f, said) for f, said in pairs if said is not None]
+    read = {spot(f) for f, said in pairs if not said.apart}
+    out = []
+    for f, said in pairs:
+        result = result_of(answer, f.place_id, day, now)
+        if (said.apart and spot(f) in read) or (said.reason is None and result.until):
+            continue
+        own = ({"code": said.reason, "text": said.text},) if said.reason else ()
+        out.append(LeftOut(f, said, result, own or result.reasons))
+    return out
 
 
 def _clear_origins(found: Iterable[Fact]) -> set[str]:

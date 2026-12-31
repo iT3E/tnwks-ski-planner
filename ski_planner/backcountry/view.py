@@ -175,7 +175,11 @@ def _not_placed(row: Row, now: datetime) -> dict | None:
 
 def _until(row: Row) -> datetime:
     published = row.line.published
-    return min(utc(published.read_at) + danger.LEVEL_MAX_AGE, utc(published.valid_to))
+    return min(
+        utc(published.read_at) + danger.LEVEL_MAX_AGE,
+        min(utc(x.issued) for x in published.used) + danger.ISSUE_MAX_AGE,
+        utc(published.valid_to),
+    )
 
 
 def _rank_until(row: Row, ski_day: date) -> datetime:
@@ -265,6 +269,35 @@ def _caution(caution: Caution) -> dict:
 # --- for the summary ----------------------------------------------------------
 # No other module reaches past this one. This part only passes on what danger.py,
 # words.py and forbidden_words.py say. It has no rule of its own.
+
+HIGH_NOT_PLACED = words.HIGH_NOT_PLACED
+NO_CALL_TODAY = words.NO_CALL_TODAY
+
+
+@dataclass(frozen=True)
+class Result:
+    """What the finished answer of view() says about one place."""
+
+    until: datetime | None  # a rating may show until then. None: no rating may show
+    reasons: tuple[dict, ...]  # why no rating may show, each with code and text
+    official_forecast: str | None
+
+
+def result_of(answer: Mapping | None, place_id: str | None, day: date, now: datetime) -> Result:
+    """The one spot that says if a rating of a place may show: only where the place
+    has a line, so the danger never stands without the class. With no answer, or
+    one of another day or for another place, nothing may show."""
+    rows = answer.get("places", ()) if answer else ()
+    place = next((p for p in rows if p["id"] == place_id), {})
+    line = place.get("line")
+    until = None
+    if line and answer["state"] == "on" and answer["ski_day"] == day.isoformat():
+        end = datetime.fromisoformat(line["remove_after"])
+        until = end if utc(end) > utc(now) else None
+    reasons = () if until else tuple(place.get("reasons") or ())
+    if not until and not reasons:
+        reasons = ({"code": danger.NOT_READ, "text": words.REASONS[danger.NOT_READ]},)
+    return Result(until, reasons, place.get("official_forecast"))
 
 
 @dataclass(frozen=True)

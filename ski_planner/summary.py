@@ -13,8 +13,9 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from ski_planner.backcountry.view import Judged, Settings
+from ski_planner.backcountry.view import HIGH_NOT_PLACED, NO_CALL_TODAY, Settings
 
+from . import places as places_
 from . import skiday
 from . import summary_facts as sf
 from . import summary_model as model
@@ -23,6 +24,9 @@ from . import summary_rules as sr
 log = logging.getLogger(__name__)
 
 SCHEMA = 1
+OUT_OF_DATE = "The ratings here are out of date. Read the official forecast"
+# The parts of a credit that say the rating, or that belong to a sentence.
+RATING_WORDS = ("rating", "line", "ours")
 RULES, MODEL = "rules", "model"
 LABEL = {
     RULES: "Automatic summary",
@@ -124,23 +128,29 @@ def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
     return out
 
 
-def _ratings_not_usable(refused: list[tuple[sf.Fact, Judged]]) -> list[dict]:
-    """Each rating that does not count, with the reason. The rating is not in it. Only
-    one that may be High and that a reader can see as it is comes with its credit."""
+def _ratings_not_usable(
+    left: list[sf.LeftOut], centers: Mapping[str, places_.Center]
+) -> list[dict]:
+    """Each rating that may not show, with the reasons, and those that may be High
+    first. The rating is in no field. Only one that may be High has its source, as on
+    the page of the backcountry rules."""
     out = []
-    for f, judged in refused:
-        credit = None
-        if judged.may_be_high and judged.may_be_shown:
-            credit = _credit(f.credit)
-            del credit["ours"]
+    for x in left:
+        f, high = x.fact, x.judged.may_be_high
+        center = sf.center_of(f, centers)
+        source = None
+        if high and x.judged.may_be_shown:
+            source = {k: v for k, v in _credit(f.credit).items() if k not in RATING_WORDS}
         row = {
             "places": [f.place_id] if f.place_id else [],
             "zone": f.detail.get("zone"),
             "band": f.detail.get("band"),
-            "reason": judged.reason,
-            "text": judged.text,
-            "may_be_high": judged.may_be_high,
-            "credit": credit,
+            "may_be_high": high,
+            "text": HIGH_NOT_PLACED if high else None,
+            "call": NO_CALL_TODAY,
+            "reasons": list(x.reasons),
+            "official_forecast": center.url if center else x.result.official_forecast,
+            "source": source,
         }
         out.append(row)
     return sorted(
@@ -150,6 +160,15 @@ def _ratings_not_usable(refused: list[tuple[sf.Fact, Judged]]) -> list[dict]:
             *(str(r[k] or "") for k in ("places", "zone", "band")),
         ),
     )
+
+
+def _after_good_until(rows: list[dict], left: list[dict], bad: list[dict]) -> dict | None:
+    """What the page shows in place of the ratings when their time is over."""
+    links = [r["credit"]["url"] for r in (*rows, *left) if r["credit"]]
+    links += [r["official_forecast"] for r in bad if r["official_forecast"]]
+    if not (bad or links):
+        return None
+    return {"text": OUT_OF_DATE, "official_forecasts": list(dict.fromkeys(links))}
 
 
 def _good_until(rows: list[dict], world: sr.World, run_at: datetime) -> datetime:
@@ -176,6 +195,7 @@ def _empty(day: date, run_at: datetime | None, reason: str) -> dict:
         "places_not_shown": [],
         "ratings_not_shown": [],
         "ratings_not_usable": [],
+        "after_good_until": None,
     }
 
 
@@ -186,14 +206,18 @@ def build(
     run_at: datetime,
     now: datetime,
     setting: Settings = sf.OFF,
+    answer: Mapping | None = None,
+    centers: Mapping[str, places_.Center] = places_.AVALANCHE_CENTERS,
     choose: Callable[[sr.World], model.Outcome] | None = None,
 ) -> dict:
     """The summary of any facts. Avalanche data is off by default: it needs both
-    settings of the backcountry rules. choose is the model step; None is off."""
-    found = list(found)
-    good = sf.usable(found, day, now, setting)
-    refused = sf.not_usable(found, day, now, setting)
-    world = sr.World(good, day, [f for f, judged in refused if judged.may_be_high])
+    settings of the backcountry rules. answer is the finished answer of their view for
+    the same day: a rating shows only where its place has a line there. choose is the
+    model step; None is off."""
+    found = [sf.with_the_name_of_the_center(f, centers) for f in found]
+    good = sf.usable(found, day, now, setting, answer)
+    refused = sf.left_out(found, day, now, setting, answer)
+    world = sr.World(good, day, [x.fact for x in refused if x.judged.may_be_high])
     too_old = now - run_at > sf.FORECAST_LIFE
     # Old weather makes no sentence. The ratings have their own times.
     items, made_by = [] if too_old else sr.select(world), RULES
@@ -212,17 +236,23 @@ def build(
                 log.warning("summary %s: fixed rules stand, word_check", day)
     rows = [row for i in items if (row := _row(i, world, names))]
     left = _ratings_not_shown(rows, world)
-    bad = _ratings_not_usable(refused)
+    bad = _ratings_not_usable(refused, centers)
     # When a rating of the answer must go.
-    ends = [sf.judged(f, day, now, setting).until for f in world.of(sf.DANGER)]
-    ends += [j.until for _, j in refused if j.may_be_high and j.may_be_shown]
+    ends = []
+    for f in world.of(sf.DANGER):
+        ends.append(sf.judged(f, day, now, setting).until)
+        ends.append(sf.result_of(answer, f.place_id, day, now).until)
+    ends += [x.judged.until for x in refused if x.judged.may_be_high and x.judged.may_be_shown]
     unnamed = {
         # The page must name these. A summary never drops a rating in silence.
         "places_not_shown": sorted({p for r in (*left, *bad) for p in r["places"]}),
         "ratings_not_shown": left,
         "ratings_not_usable": bad,
+        "after_good_until": _after_good_until(rows, left, bad),
     }
     if not rows:
+        if bad and not too_old:
+            ends.append(run_at + sf.FORECAST_LIFE)
         until = _iso(min(ends)) if ends else None
         reason = TOO_OLD if too_old else NOTHING
         return {**_empty(day, run_at, reason), "good_until": until, **unnamed}

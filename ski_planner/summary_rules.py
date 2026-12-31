@@ -33,6 +33,7 @@ from .summary_facts import (
     Fact,
     is_avalanche,
     level,
+    spot,
 )
 
 SUMMARY_VERSION = "1"
@@ -325,11 +326,13 @@ def _w_danger(found, world, name) -> str:
     beside = ""
     if differs(found, world):
         beside += " Another rating for this zone and band is different. The higher one counts."
-    if _spots(found) & _spots(world.maybe_high):
-        beside += " We could not use another rating for this zone and band, and it may be higher."
+    # Only the place counts here: the zone or the band can be what is missing. A
+    # rating with no place can be about each place.
+    if {f.place_id for f in world.maybe_high} & {None, *(f.place_id for f in found)}:
+        beside += " We could not use another rating for this place, and it may be higher."
     return (
         f"{f.credit.center} published {f.credit.rating} for {places}"
-        f"{f' ({where})' if where else ''}.{beside} Read the full forecast before you go."
+        f"{f' ({where})' if where else ''}.{beside} Read the official forecast."
     )
 
 
@@ -421,14 +424,10 @@ def required(world: World, room: int = MAX_ITEMS) -> list[Item]:
     return out[: min(MAX_CONFLICTS, room)]
 
 
-def _spots(found: Sequence[Fact]) -> set[tuple]:
-    return {(f.place_id, f.detail.get("zone"), f.detail.get("band")) for f in found}
-
-
 def differs(found: Sequence[Fact], world: World) -> bool:
     """Another published rating for the same place, zone and band is not the same."""
-    here = _spots(found)
-    return len({level(f).danger for f in world.of(DANGER) if _spots([f]) & here}) > 1
+    here = {spot(f) for f in found}
+    return len({level(f).danger for f in world.of(DANGER) if spot(f) in here}) > 1
 
 
 def ratings(world: World) -> list[tuple[Fact, ...]]:
@@ -524,7 +523,10 @@ def select(world: World) -> list[Item]:
 
 
 def write(item: Item, world: World, names: Mapping[str, str]) -> str | None:
-    """The sentence, or None when the word check refuses it."""
+    """The sentence, or None when a place has no name or the word check refuses it."""
+    for f in world.get(item):
+        if f.place_id not in names and (f.place_id is not None or f.kind == DANGER):
+            return None
     text = KINDS[item.kind].write(
         world.get(item), world, lambda f: " ".join(names[f.place_id].split())[:60]
     )
