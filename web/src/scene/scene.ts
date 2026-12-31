@@ -1,7 +1,7 @@
 // The mountain of a resort in WebGL 2. It draws only when something moved, and
 // the chairs and the names lie on a second canvas on top.
 import { Camera, fit, startYaw, type View } from "./camera.ts";
-import { cells, type Inner, MIDDLE, order, type Part, sortTrees } from "./fringe.ts";
+import { cells, type Inner, MIDDLE, MIST, order, type Part, sortTrees } from "./fringe.ts";
 import { buffer, type GL, Program, texture } from "./gl.ts";
 import { areas, corridors, inside, liftPath, type Path, plant, runPath, spread } from "./land.ts";
 import { LIFT_COLOR, Overlay } from "./overlay.ts";
@@ -92,9 +92,11 @@ export class WebGLScene implements MapScene {
   private visible = true;
   private touched = false;
 
-  private programs!: Record<"terrain" | "tree" | "line", Program>;
+  private programs!: Record<"terrain" | "mist" | "tree" | "line", Program>;
   private textures!: Record<"heights" | "light" | "ground" | "areas" | "trees" | "tracks", WebGLTexture>;
   private grids = new Map<number, Grid>();
+  /** The mist has no points in memory. */
+  private nothing!: WebGLVertexArrayObject;
   private forest!: { parts: { vao: WebGLVertexArrayObject; count: number }[]; gap: number };
   private lines!: { vao: WebGLVertexArrayObject; count: number };
 
@@ -153,6 +155,7 @@ export class WebGLScene implements MapScene {
     const { FULL_VS } = shaders;
     this.programs = {
       terrain: new Program(gl, shaders.TERRAIN_VS, shaders.TERRAIN_FS),
+      mist: new Program(gl, shaders.MIST_VS, shaders.MIST_FS),
       tree: new Program(gl, shaders.TREE_VS, shaders.TREE_FS),
       line: new Program(gl, shaders.LINE_VS, shaders.LINE_FS),
     };
@@ -186,6 +189,7 @@ export class WebGLScene implements MapScene {
 
     const target = gl.createFramebuffer();
     const empty = gl.createVertexArray();
+    this.nothing = empty;
     const into = (made: WebGLTexture, [w, h]: number[]) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made, 0);
@@ -222,7 +226,6 @@ export class WebGLScene implements MapScene {
     gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(target);
-    gl.deleteVertexArray(empty);
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, this.textures.ground);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -575,6 +578,15 @@ export class WebGLScene implements MapScene {
         gl.drawArraysInstanced(gl.TRIANGLES, near ? 15 : 0, near ? 42 : 15, count);
       }
     };
+    // The mist also closes the view under the land, so it writes its depth.
+    const mist = start(programs.mist);
+    gl.enable(gl.BLEND);
+    gl.uniform1f(mist.at("uFade"), grid.inner.fade);
+    gl.uniform1f(mist.at("uWide"), MIST);
+    gl.bindVertexArray(this.nothing);
+    const across = shaders.MIST_CELLS;
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (across + 1) * 2, across);
+
     ground([...behind, MIDDLE]);
     trees([...behind, MIDDLE]);
 

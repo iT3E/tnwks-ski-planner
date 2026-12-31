@@ -1,12 +1,15 @@
-// The land has an end, because we have the heights of a piece only. It fades into the
-// sky there: the outer strips are drawn half seen through, over what is behind them.
+// The land has an end, because we have the heights of a piece only. It fades into a
+// bank of mist there: the outer strips are drawn half seen through, over what is behind.
 // No run and no lift stands in a strip.
 
 import type { About } from "./pack.ts";
 
 /** Meters from the edge to the land that is fully clear. mountains.py leaves 420 m
  * of land around the runs and lifts. */
-const REACH = 360;
+const REACH = 400;
+
+/** Meters from the edge of the land to the end of the mist around it. */
+export const MIST = 1500;
 
 /** The middle, and then the strips in the west, east, south and north. */
 export const MIDDLE = 0;

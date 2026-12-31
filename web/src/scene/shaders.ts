@@ -44,6 +44,12 @@ float noise(vec2 p) {
 }
 `;
 
+/** uFade is the width of the strip that fades, uWide that of the mist around it. */
+const FADE_SIZE = `
+uniform float uFade;
+uniform float uWide;
+`;
+
 /** How clear the land is: 0 at its edge, with round corners and no straight border, and
  * 1 where the strip ends. uFade is the width of the strip, or 0 in the middle. */
 const FADE = `
@@ -52,7 +58,7 @@ float clear(vec2 m) {
   if (uFade <= 0.0) return 1.0;
   vec2 left = max(uFade - (uLand.xy - abs(m)), 0.0) / uFade;
   float t = clamp(1.0 - length(left), 0.0, 1.0);
-  t -= 1.3 * t * (1.0 - t) * noise(m / 240.0);
+  t -= 0.9 * t * (1.0 - t) * noise(m / 420.0);
   return t * t * (3.0 - 2.0 * t);
 }
 `;
@@ -204,6 +210,44 @@ void main() {
   oColor = vec4(color, 1.0) * clear(vM);
 }`;
 
+/** A bank of mist around the foot of the land, because we do not know the land there.
+ * It begins under the land that fades, sinks to the lowest height, and ends in the sky.
+ * It has no vertices in memory: each instance is one row of cells. */
+export const MIST_CELLS = 64;
+export const MIST_VS = `${HEAD}${LAND}${FADE_SIZE}
+uniform mat4 uView;
+out vec2 vM;
+// Small cells where the land fades, large ones along the middle.
+float axis(int k, float side) {
+  int n = min(k, ${MIST_CELLS} - k);
+  float m = n < 8 ? -side - uWide * (1.0 - float(n) / 8.0)
+          : n < 12 ? -side + uFade * float(n - 8) / 4.0
+          : mix(-side + uFade, 0.0, float(n - 12) / ${(MIST_CELLS / 2 - 12).toFixed(1)});
+  return k * 2 > ${MIST_CELLS} ? -m : m;
+}
+void main() {
+  vM = vec2(axis(gl_VertexID / 2, uLand.x), axis(gl_InstanceID + gl_VertexID % 2, uLand.y));
+  vec2 q = clamp(vM, -uLand.xy, uLand.xy);
+  float h = heightAt(q);
+  for (int k = 0; k < 4; k++)
+    h = min(h, heightAt(clamp(q + 90.0 * vec2(k < 2 ? -1 : 1, k % 2 == 0 ? -1 : 1), -uLand.xy, uLand.xy)));
+  vec2 left = uLand.xy - abs(q);
+  float inside = min(left.x, left.y);
+  float away = length(vM - q) / uWide;
+  h = mix(h, 0.0, smoothstep(0.0, 0.5, away)) - 15.0 - 0.6 * inside;
+  gl_Position = uView * vec4(place(vM, h), 1.0);
+}`;
+export const MIST_FS = `${HEAD}uniform vec4 uLand;${NOISE}${FADE_SIZE}
+in vec2 vM;
+out vec4 oColor;
+void main() {
+  vec2 out_ = abs(vM) - uLand.xy;
+  if (max(out_.x, out_.y) < -uFade) discard;
+  float n = 0.65 * noise(vM / 900.0) + 0.35 * noise(vM / 310.0);
+  float a = 1.0 - smoothstep(0.35, 1.0, length(max(out_, 0.0)) / uWide + 0.35 * (n - 0.5));
+  if (a < 0.01) discard;
+  oColor = vec4(mix(vec3(0.875, 0.92, 0.955), vec3(0.965, 0.98, 0.99), n), 1.0) * a;
+}`;
 export const TREE_VS = `${HEAD}${LAND}${NOISE}${FADE}
 layout(location = 0) in vec4 iTree; // x, y, size, a random number
 layout(location = 1) in vec3 aCone; // angle, radius, height
