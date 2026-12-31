@@ -83,6 +83,23 @@ IN_BOUNDS = {
     "way/147068147": "Bear Pits: steepseeker.com, and double black on zrankings.com",
     "way/388926561": "Niagaras: steepseeker.com",
     "way/391399428": "Snorting Elk Bowl: expert on mountainmap.com",
+    # Stevens Pass: a run line with this name on the resort's own winter trail map
+    "way/386643147": "Wild Katz: trail map of the resort",
+    "way/1350600826": "Roller Coaster: trail map of the resort",
+    "way/386644888": "Rock Garden: trail map of the resort",
+    "way/386644640": "Cloud 9: trail map of the resort",
+    "way/386647632": "Bobby Chute: trail map of the resort",
+    "way/386647505": "Nancy Chute: trail map of the resort",
+    "way/386647555": "Solitude: trail map of the resort",
+    "way/1144609744": "Parachute 2: trail map of the resort",
+    "way/386638941": "Corona Bowl: trail map of the resort",
+    # Summit at Snoqualmie: a designated run on the resort's own Alpental map
+    "way/127125770": "Snake Dance: trail map of the resort",
+    "way/130432051": "Rip Cord: trail map of the resort",
+    "way/130432055": "Show Off: trail map of the resort",
+    "way/130432057": "Revenge: trail map of the resort",
+    "way/130432058": "Free Fall: trail map of the resort",
+    "way/130432059": "Nose Dive: trail map of the resort",
 }
 GONE = ("disused", "abandoned", "proposed", "construction", "razed", "demolished", "removed")
 

@@ -22,6 +22,7 @@ from test_web import CLOSURES, DRY, SNOWY
 
 from ski_planner.web import api, server
 
+ROOT = Path(__file__).resolve().parents[2]
 PHONE = {
     "viewport": {"width": 390, "height": 844},
     "device_scale_factor": 3,
@@ -45,6 +46,9 @@ SHEETS = {
     "next-moves": ["next-near", "next-lift", "next-run", "next-turned"],
     "next-full": ["next-below", "next-resorts", "next-opened", "next-list", "next-end"],
 }
+MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
+SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
+SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
 NO_NAME = """const real = WebGL2RenderingContext.prototype.getParameter;
 WebGL2RenderingContext.prototype.getParameter = function (name) {
   return name === 0x9246 ? "Test chip" : real.call(this, name);
@@ -77,24 +81,24 @@ class NextPage(unittest.TestCase):
 
     @classmethod
     def sheets(cls):
-        """Four pictures side by side, to look at them faster."""
+        """Pictures side by side in rows, to look at them faster."""
         page = cls.browser.new_page(
-            viewport={"width": 1590, "height": 844}, device_scale_factor=1.5
+            viewport={"width": 1990, "height": 844}, device_scale_factor=1.5
         )
         for name, parts in SHEETS.items():
-            page.set_viewport_size({"width": 400 * len(parts) - 10, "height": 844})
             files = [SHOTS / f"{part}.jpg" for part in parts]
             tags = "".join(
-                '<img style="width:390px;height:844px" src="data:image/jpeg;base64,'
+                f'<img style="width:{656 if f.stem.startswith("desk-") else 390}px" '
+                'src="data:image/jpeg;base64,'
                 + base64.b64encode(f.read_bytes()).decode()
                 + '">'
                 for f in files
                 if f.is_file()
             )
             page.set_content(
-                f'<body style="margin:0;display:flex;gap:10px;background:#777">{tags}</body>'
+                f'<body style="margin:0;display:flex;flex-wrap:wrap;gap:10px;background:#777">{tags}</body>'
             )
-            page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=84)
+            page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=84, full_page=True)
 
     def open(self, size=PHONE, starts=STARTS[:1], query="?detail=medium", before=None, still=True):
         context = self.browser.new_context(
@@ -404,6 +408,47 @@ class NextPage(unittest.TestCase):
         )
         print(json.dumps(numbers, indent=1))
         self.assertLess(numbers["sent_total"], 900_000)
+
+    def test_9_every_map(self):
+        """Each map on the phone and on the desk, with its size and its frame time."""
+        numbers["maps"] = {}
+        for name in MAPS:
+            copy = json.loads((ROOT / f"mountains/{name}.osm.json").read_text())
+            label = f"{len(copy['runs'])} runs and {len(copy['lifts'])} lifts"
+            for kind, size in (("map", PHONE), ("desk", DESK | {"device_scale_factor": 1})):
+                with self.subTest(name, kind=kind):
+                    sent = []
+                    page = self.open(
+                        size=size,
+                        query=f"?detail=medium#resort={name}",
+                        before=lambda p, sent=sent: p.on("requestfinished", sent.append),
+                    )
+                    page.wait_for_selector(DRAWN, timeout=240_000)
+                    self.shot(page, f"{kind}-{name}")
+                    expect(page.get_by_role("button", name=label)).to_have_count(1)
+                    if kind == "map":
+                        numbers["maps"][name] = self.turn(page) | {
+                            "sent": sum(
+                                r.sizes()["responseBodySize"]
+                                for r in sent
+                                if f"/mountains/{name}" in r.url
+                            )
+                        }
+                    self.clean()
+                    page.context.close()
+        print(json.dumps(numbers["maps"], indent=1))
+
+    def turn(self, page):
+        box = page.locator("[data-map]").bounding_box()
+        x, y = box["x"] + 150, box["y"] + 200
+        page.mouse.move(x, y)
+        page.mouse.down()
+        for k in range(25):
+            page.mouse.move(x + 3 * k, y)
+            time.sleep(0.02)
+        page.mouse.up()
+        page.wait_for_timeout(500)
+        return page.evaluate("({...document.querySelector('[data-map] canvas').dataset})")
 
 
 if __name__ == "__main__":
