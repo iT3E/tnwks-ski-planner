@@ -13,7 +13,7 @@ import random
 import unittest
 import unittest.mock
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from itertools import chain
 from pathlib import Path
@@ -1463,6 +1463,18 @@ class EachHighIsFound(unittest.TestCase):
         for rating in ("3", "Low", "40", "0.4"):
             level = replace(self.LOW, danger=None, rating=rating)
             self.assertFalse(danger.may_be_high(level, DAY, NOW), rating)
+
+    def test_a_high_with_a_date_that_no_clock_can_hold(self):
+        """The change to UTC fails for these dates. The High still counts."""
+        west = timezone(timedelta(hours=-8))
+        east = timezone(timedelta(hours=8))
+        last, first = datetime(9999, 12, 31, 23, tzinfo=west), datetime(1, 1, 1, tzinfo=east)
+        for changes in ({"valid_to": last}, {"valid_from": first}, {"issued": first}):
+            high = make.level("zone-p", 4, **changes)
+            self.assert_stops(two_places([high]), msg=changes)
+            # The other zone keeps its line.
+            items = {x["id"]: x for x in page(P_AND_Q, two_places([high]))["places"]}
+            self.assertIsNotNone(items["q"]["line"], changes)
 
     def test_high_and_extreme_by_number_only(self):
         for value in (4, 5, 4.0, 5.0, "4", "5", " 4 ", "4.0", "5 - Extreme", Decimal(4)):

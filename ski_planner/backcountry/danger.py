@@ -105,7 +105,13 @@ def ski_hours(ski_day: date) -> tuple[datetime, datetime]:
 
 
 def _is_time(value: object) -> bool:
-    return isinstance(value, datetime) and value.utcoffset() is not None
+    if not isinstance(value, datetime) or value.utcoffset() is None:
+        return False
+    try:
+        utc(value)
+    except OverflowError:  # a year that UTC cannot hold
+        return False
+    return True
 
 
 def credit_is_complete(level: Level) -> bool:
