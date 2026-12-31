@@ -72,6 +72,18 @@ SHEETS = {
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
 SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
 SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
+# Seen from behind and low, and from far away: no angle shows a cut side of the land.
+EDGES = (
+    "crystal-mountain",
+    "timberline",
+    "white-pass",
+    "willamette-pass",
+    "summit-at-snoqualmie",
+    "stevens-pass",
+)
+for view in ("turned", "out"):
+    SHEETS["next-moves"] += [f"map-{name}-{view}" for name in EDGES]
+    SHEETS["next-faults"] += [f"desk-{name}-{view}" for name in EDGES]
 NO_NAME = """const real = WebGL2RenderingContext.prototype.getParameter;
 WebGL2RenderingContext.prototype.getParameter = function (name) {
   return name === 0x9246 ? "Test chip" : real.call(this, name);
@@ -122,7 +134,7 @@ class NextPage(unittest.TestCase):
                 if f.is_file()
             )
             page.set_content(
-                f'<body style="margin:0;display:flex;flex-wrap:wrap;gap:10px;background:#777">{tags}</body>'
+                f'<body style="margin:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;background:#777">{tags}</body>'
             )
             page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=84, full_page=True)
 
@@ -153,9 +165,9 @@ class NextPage(unittest.TestCase):
         index = [d["date"] for d in json.loads(self.file.read_text())["days"]].index(date)
         page.get_by_role("radio").nth(index).click()
 
-    def shot(self, page, name):
+    def shot(self, page, name, clip=None):
         page.wait_for_timeout(500)
-        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86)
+        page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=86, clip=clip)
 
     def clean(self, faults=()):
         self.assertEqual(self.outside, [], "the page asked a third party")
@@ -186,11 +198,11 @@ class NextPage(unittest.TestCase):
         # One picture of the whole page is too tall for a browser to open.
         page.evaluate("scrollTo(0, 480)")
         self.shot(page, "next-below")
-        page.get_by_role("button", name="141 runs and 11 lifts").click()
+        page.get_by_role("button", name="142 runs and 11 lifts").click()
         expect(page.get_by_text("5 short connectors with no name")).to_have_count(1)
         expect(page.get_by_text("1 open bowl with no name")).to_have_count(1)
         expect(page.get_by_text("Run with no name")).to_have_count(0)
-        page.get_by_role("button", name="141 runs and 11 lifts").evaluate(
+        page.get_by_role("button", name="142 runs and 11 lifts").evaluate(
             "(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)"
         )
         self.shot(page, "next-list")
@@ -689,9 +701,31 @@ class NextPage(unittest.TestCase):
                                 if f"/mountains/{name}" in r.url
                             )
                         }
+                    if name in EDGES:
+                        self.edges(page, f"{kind}-{name}")
                     self.clean()
                     page.context.close()
         print(json.dumps(numbers["maps"], indent=1))
+
+    def edges(self, page, name):
+        """The other side of the mountain from the lowest angle, and all of it from far away."""
+        for view, keys in (
+            ("turned", ["0"] + ["ArrowRight"] * 18 + ["ArrowDown"] * 12),
+            ("out", ["0"] + ["ArrowRight"] * 5 + ["-"] * 4),
+        ):
+            page.evaluate(
+                """(keys) => {
+                  const map = [...document.querySelectorAll("[data-map] canvas")].at(-1);
+                  for (const key of keys)
+                    map.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+                }""",
+                keys,
+            )
+            page.wait_for_timeout(2500)
+            # Only the map on the phone: the browser takes no sheet over 8192 pixels.
+            phone = name.startswith("map-")
+            clip = page.locator("[data-map]").bounding_box() if phone else None
+            self.shot(page, f"{name}-{view}", clip)
 
     def turn(self, page):
         """Turn the map a step in each frame and take the middle time of a frame.

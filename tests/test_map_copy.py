@@ -35,13 +35,18 @@ class MapCopy(unittest.TestCase):
     def test_the_copy_of_crystal_has_the_exceptions_and_no_other_backcountry(self):
         copy = json.loads((ROOT / "mountains/crystal-mountain.osm.json").read_text())
         runs = {r["id"]: r for r in copy["runs"]}
-        self.assertEqual(len(runs), 141)
+        self.assertEqual(len(runs), 142)
         self.assertEqual(
             {runs[key]["name"]: runs[key]["level"] for key in tool.IN_BOUNDS.keys() & runs.keys()},
-            {"Bear Pits": "expert", "Niagaras": "expert", "Snorting Elk Bowl": "expert"},
+            {
+                "Bear Pits": "expert",
+                "I-5": "hard",
+                "Niagaras": "expert",
+                "Snorting Elk Bowl": "expert",
+            },
         )
         out = {x["id"]: x["name"] for x in copy["left_out"]}
-        self.assertIn("I-5", out.values())
+        self.assertIn("O-Meadows", out.values())
         self.assertFalse(out.keys() & runs.keys())
 
     def test_each_exception_is_a_run_with_the_name_of_its_reason(self):
