@@ -286,10 +286,12 @@ class NextPage(unittest.TestCase):
         page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
         self.shot(page, "next-end")
         page.get_by_role("button", name="Green Valley").first.click()
-        expect(page.locator("[aria-live=polite]")).to_contain_text("4-seat chairlift")
+        expect(page.locator("[aria-live=polite]:not([data-news])")).to_contain_text(
+            "4-seat chairlift"
+        )
         self.shot(page, "next-lift")
         page.get_by_role("button", name="Snorting Elk").first.click()
-        expect(page.locator("[aria-live=polite]")).to_contain_text("drops")
+        expect(page.locator("[aria-live=polite]:not([data-news])")).to_contain_text("drops")
         self.shot(page, "next-run")
         self.clean()
 
@@ -606,7 +608,7 @@ class NextPage(unittest.TestCase):
         made = {key: made[key] for key in (*fields, "places_not_shown")}
         for row in made["ratings_not_usable"]:
             if row["source"]:
-                row["source"] |= term()
+                row["source"] |= term() | {"read_at": zulu(datetime.now(UTC) - timedelta(hours=1))}
         change(made)
         until = until or datetime.now(UTC) + timedelta(hours=9)
 
@@ -1243,9 +1245,9 @@ class NextPage(unittest.TestCase):
         no_anchor = """const real = CSS.supports.bind(CSS);
         CSS.supports = (...a) => a[0] !== "overflow-anchor" && real(...a);
         addEventListener("DOMContentLoaded", () => {
-          const s = document.createElement("style");
-          s.textContent = "* { overflow-anchor: none !important }";
-          document.head.append(s);
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync("* { overflow-anchor: none !important }");
+          document.adoptedStyleSheets = [sheet];
         });"""
         for size, name in ((PHONE, "next-news"), (DESK, "desk-news")):
             for script in ("", no_anchor):
@@ -1258,6 +1260,8 @@ class NextPage(unittest.TestCase):
                     held = row.get_by_role("button")
                     held.evaluate("(e) => e.focus({ preventScroll: true })")
                     before = row.bounding_box()["y"]
+                    way = page.evaluate("getComputedStyle(document.body).overflowAnchor")
+                    self.assertEqual(way, "none" if script else "auto")
                     self.on = True
                     page.clock.fast_forward("00:11:00")
                     high = self.high(page)

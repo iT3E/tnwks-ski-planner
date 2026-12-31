@@ -173,7 +173,7 @@ export function Forecast({ url, children }: { url: string; children: React.React
       href={url}
       target="_blank"
       rel="noreferrer"
-      className="flex min-h-11 w-fit items-center font-semibold break-all text-blue underline underline-offset-2"
+      className="flex min-h-11 w-fit items-center font-semibold [overflow-wrap:anywhere] text-blue underline underline-offset-2"
     >
       {children}
     </a>
