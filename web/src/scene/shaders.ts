@@ -44,6 +44,21 @@ float noise(vec2 p) {
 }
 `;
 
+/** The mist, and how much of it lies on the land. */
+const MIST_COLOR = `
+uniform sampler2D uVeil;
+vec4 mistAt(vec2 m) {
+  float n = 0.65 * noise(m / 900.0) + 0.35 * noise(m / 310.0);
+  return vec4(mix(vec3(0.875, 0.92, 0.955), vec3(0.965, 0.98, 0.99), n), n);
+}
+vec3 veiled(vec3 color, vec2 m) {
+  float v = textureLod(uVeil, (m + uLand.xy) / (2.0 * uLand.xy), 0.0).r;
+  if (v <= 0.0) return color;
+  vec4 mist = mistAt(m);
+  return mix(color, mist.rgb, smoothstep(0.0, 1.0, v * (1.4 - 0.8 * mist.a)));
+}
+`;
+
 /** uFade is the width of the strip that fades, uWide that of the mist around it. */
 const FADE_SIZE = `
 uniform float uFade;
@@ -189,7 +204,7 @@ void main() {
   vM = vec2(at) * uLand.z - uLand.xy;
   gl_Position = uView * vec4(place(vM, cellAt(at)), 1.0);
 }`;
-export const TERRAIN_FS = `${HEAD}uniform vec4 uLand;${NOISE}${FADE}
+export const TERRAIN_FS = `${HEAD}uniform vec4 uLand;${NOISE}${MIST_COLOR}${FADE}
 in vec2 vM;
 out vec4 oColor;
 uniform sampler2D uGround;
@@ -207,13 +222,13 @@ void main() {
     float a = k == 0 ? area.r : k == 1 ? area.g : k == 2 ? area.b : area.a;
     color = mix(color, uLevels[k], a * (0.09 + 0.34 * hatch));
   }
-  oColor = vec4(color, 1.0) * clear(vM);
+  oColor = vec4(veiled(color, vM), 1.0) * clear(vM);
 }`;
 
 /** A bank of mist around the foot of the land, because we do not know the land there.
  * It begins under the land that fades, sinks to the lowest height, and ends in the sky.
  * It has no vertices in memory: each instance is one row of cells. */
-export const MIST_CELLS = 64;
+export const MIST_CELLS = 48;
 export const MIST_VS = `${HEAD}${LAND}${FADE_SIZE}
 uniform mat4 uView;
 out vec2 vM;
@@ -237,18 +252,18 @@ void main() {
   h = mix(h, 0.0, smoothstep(0.0, 0.5, away)) - 15.0 - 0.6 * inside;
   gl_Position = uView * vec4(place(vM, h), 1.0);
 }`;
-export const MIST_FS = `${HEAD}uniform vec4 uLand;${NOISE}${FADE_SIZE}
+export const MIST_FS = `${HEAD}uniform vec4 uLand;${NOISE}${MIST_COLOR}${FADE_SIZE}
 in vec2 vM;
 out vec4 oColor;
 void main() {
   vec2 out_ = abs(vM) - uLand.xy;
   if (max(out_.x, out_.y) < -uFade) discard;
-  float n = 0.65 * noise(vM / 900.0) + 0.35 * noise(vM / 310.0);
-  float a = 1.0 - smoothstep(0.35, 1.0, length(max(out_, 0.0)) / uWide + 0.35 * (n - 0.5));
+  vec4 mist = mistAt(vM);
+  float a = 1.0 - smoothstep(0.35, 1.0, length(max(out_, 0.0)) / uWide + 0.35 * (mist.a - 0.5));
   if (a < 0.01) discard;
-  oColor = vec4(mix(vec3(0.875, 0.92, 0.955), vec3(0.965, 0.98, 0.99), n), 1.0) * a;
+  oColor = vec4(mist.rgb, 1.0) * a;
 }`;
-export const TREE_VS = `${HEAD}${LAND}${NOISE}${FADE}
+export const TREE_VS = `${HEAD}${LAND}${NOISE}${MIST_COLOR}${FADE}
 layout(location = 0) in vec4 iTree; // x, y, size, a random number
 layout(location = 1) in vec3 aCone; // angle, radius, height
 uniform mat4 uView;
@@ -270,7 +285,7 @@ void main() {
   color = mix(color, vec3(0.90, 0.94, 0.98) * (0.72 + 0.28 * sun), 0.24 * aCone.z * fract(iTree.w * 3.7));
   // Many trees over each other hide more than one, so they go before the ground does.
   float a = clear(iTree.xy);
-  vColor = vec4(color, 1.0) * a * a;
+  vColor = vec4(veiled(color, iTree.xy), 1.0) * a * a;
   gl_Position = uView * vec4(place(m, heightAt(iTree.xy) - 2.0 + size * aCone.z), 1.0);
 }`;
 export const TREE_FS = `${HEAD}
