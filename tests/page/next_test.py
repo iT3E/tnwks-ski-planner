@@ -924,8 +924,8 @@ class NextPage(unittest.TestCase):
 
         def no_time(made):
             made["ratings_not_usable"] = made["ratings_not_usable"][:3]
-            source = made["ratings_not_usable"][2]["source"]
-            made["ratings_not_usable"][2]["source"] = source | {"issued_at": None, "url": other}
+            row = next(r for r in made["ratings_not_usable"] if r["zone"] == "Example Zone 2")
+            row["source"] = row["source"] | {"issued_at": None, "url": other}
 
         page, _ = self.with_ratings(no_time)
         self.check_high(page, issued=1)
