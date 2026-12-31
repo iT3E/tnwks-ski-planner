@@ -6,9 +6,10 @@ loaded, so no danger, class, caution or rank exists that could leak.
 
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 
+from ski_planner import forbidden_words
 from ski_planner.backcountry import check, danger, terrain, words
 from ski_planner.backcountry import place as places_
 from ski_planner.backcountry.cautions import Caution
@@ -259,3 +260,53 @@ def _caution(caution: Caution) -> dict:
         "votes": caution.votes,
         "ours": "Our own caution",
     }
+
+
+# --- for the summary ----------------------------------------------------------
+# No other module reaches past this one. This part only passes on what danger.py,
+# words.py and forbidden_words.py say. It has no rule of its own.
+
+
+@dataclass(frozen=True)
+class Judged:
+    """What the rules say about one reading. The danger is not in the text of the
+    object, so that a log cannot show it."""
+
+    apart: bool  # it says nothing about this ski day
+    reason: str | None  # why it does not count. None: it counts
+    text: str | None  # the fixed text of the reason
+    may_be_high: bool = field(repr=False)
+    may_be_shown: bool  # a reader can see the rating as it is, with its credit
+    until: datetime | None  # no reader may see it after this time
+
+
+def judge(setting: Settings, level: Level, ski_day: date, now: datetime) -> Judged | None:
+    """None while the settings are off. That is never the same as "it counts"."""
+    if not setting.on:
+        return None
+    reason = danger.fault(level, ski_day, now)
+    shown = danger.may_be_shown(level, now)
+    ends = [utc(level.valid_to)] if shown else []
+    if reason is None:
+        ends.append(utc(level.read_at) + danger.LEVEL_MAX_AGE)
+        ends.append(utc(level.issued) + danger.ISSUE_MAX_AGE)
+    return Judged(
+        apart=danger.is_apart(level, ski_day, now),
+        reason=reason,
+        text=None if reason is None else words.REASONS[reason],
+        may_be_high=danger.may_be_high(level, ski_day, now),
+        may_be_shown=shown,
+        until=min(ends, default=None),
+    )
+
+
+def number_of(rating: object) -> int | None:
+    """The number of a published word, or None when it is not on the scale."""
+    scale = {word.lower(): number for number, word in danger.WORDS.items()}
+    scale["no rating"] = danger.NO_RATING
+    return scale.get(rating.strip().lower()) if isinstance(rating, str) else None
+
+
+def refused_words(text: str) -> list[str]:
+    """The parts that a text on a backcountry place may not have."""
+    return forbidden_words.refused_in_backcountry(text)

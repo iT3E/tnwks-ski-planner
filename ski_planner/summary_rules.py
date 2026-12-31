@@ -13,8 +13,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from ski_planner.backcountry.view import refused_words
+
 from . import facts, forbidden_words, rules, skiday
 from .summary_facts import (
+    BACKCOUNTRY,
     DANGER,
     FORECAST,
     MEASURED,
@@ -525,9 +528,12 @@ def write(item: Item, world: World, names: Mapping[str, str]) -> str | None:
     text = KINDS[item.kind].write(
         world.get(item), world, lambda f: " ".join(names[f.place_id].split())[:60]
     )
+    found = world.get(item)
+    strict = any(f.kind == DANGER or f.place_kind == BACKCOUNTRY for f in found)
+    refused = refused_words if strict else forbidden_words.refused
     # The words of the center are its own, and they stay as published.
     ours = text
-    for f in world.get(item):
+    for f in found:
         if f.credit:
             ours = ours.replace(f"{f.credit.center} published {f.credit.rating} for", "")
-    return None if forbidden_words.refused(ours) else text
+    return None if refused(ours) else text

@@ -13,12 +13,12 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from ski_planner.backcountry.view import Judged, Settings
+
 from . import skiday
 from . import summary_facts as sf
 from . import summary_model as model
 from . import summary_rules as sr
-from .backcountry import danger, words
-from .backcountry.view import Settings
 
 log = logging.getLogger(__name__)
 
@@ -124,25 +124,22 @@ def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
     return out
 
 
-def _ratings_not_usable(refused: list[sf.Fact], day: date, now: datetime) -> list[dict]:
+def _ratings_not_usable(refused: list[tuple[sf.Fact, Judged]]) -> list[dict]:
     """Each rating that does not count, with the reason. The rating is not in it. Only
     one that may be High and that a reader can see as it is comes with its credit."""
     out = []
-    for f in refused:
-        # A rating that counts by itself is here when it is computed from something.
-        reason = sf.fault(f, day, now) or danger.UNREADABLE
-        high = sf.may_be_high(f, now)
+    for f, judged in refused:
         credit = None
-        if high and f.value == f.credit.rating and danger.may_be_shown(sf.level(f), now):
+        if judged.may_be_high and judged.may_be_shown:
             credit = _credit(f.credit)
             del credit["ours"]
         row = {
             "places": [f.place_id] if f.place_id else [],
             "zone": f.detail.get("zone"),
             "band": f.detail.get("band"),
-            "reason": reason,
-            "text": words.REASONS[reason],
-            "may_be_high": high,
+            "reason": judged.reason,
+            "text": judged.text,
+            "may_be_high": judged.may_be_high,
             "credit": credit,
         }
         out.append(row)
@@ -153,14 +150,6 @@ def _ratings_not_usable(refused: list[sf.Fact], day: date, now: datetime) -> lis
             *(str(r[k] or "") for k in ("places", "zone", "band")),
         ),
     )
-
-
-def _ratings_end(world: sr.World, not_usable: list[dict]) -> list[datetime]:
-    """When a rating of the answer must go: its end, or a read that is too old."""
-    ends = [datetime.fromisoformat(r["credit"]["valid_to"]) for r in not_usable if r["credit"]]
-    for f in world.of(sf.DANGER):
-        ends += [f.credit.valid_to, f.credit.read_at + danger.LEVEL_MAX_AGE]
-    return ends
 
 
 def _good_until(rows: list[dict], world: sr.World, run_at: datetime) -> datetime:
@@ -203,8 +192,8 @@ def build(
     settings of the backcountry rules. choose is the model step; None is off."""
     found = list(found)
     good = sf.usable(found, day, now, setting)
-    refused = sf.not_usable(found, good) if setting.on else []
-    world = sr.World(good, day, [f for f in refused if sf.may_be_high(f, now)])
+    refused = sf.not_usable(found, day, now, setting)
+    world = sr.World(good, day, [f for f, judged in refused if judged.may_be_high])
     too_old = now - run_at > sf.FORECAST_LIFE
     # Old weather makes no sentence. The ratings have their own times.
     items, made_by = [] if too_old else sr.select(world), RULES
@@ -223,8 +212,10 @@ def build(
                 log.warning("summary %s: fixed rules stand, word_check", day)
     rows = [row for i in items if (row := _row(i, world, names))]
     left = _ratings_not_shown(rows, world)
-    bad = _ratings_not_usable(refused, day, now)
-    ends = _ratings_end(world, bad)
+    bad = _ratings_not_usable(refused)
+    # When a rating of the answer must go.
+    ends = [sf.judged(f, day, now, setting).until for f in world.of(sf.DANGER)]
+    ends += [j.until for _, j in refused if j.may_be_high and j.may_be_shown]
     unnamed = {
         # The page must name these. A summary never drops a rating in silence.
         "places_not_shown": sorted({p for r in (*left, *bad) for p in r["places"]}),

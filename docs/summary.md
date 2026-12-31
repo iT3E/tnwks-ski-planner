@@ -103,8 +103,12 @@ with `avalanche:`, and a `Credit`: center, published rating, issue time, valid f
 valid to, link, and the time of the last good read. The details `zone` and `band` are optional.
 
 - `backcountry/danger.py` decides if a rating counts, as for the backcountry places. One with
-  no credit, an old read, a wrong time, or a word that is not on the published scale is in no
-  sentence. It is in `ratings_not_usable` with the reason.
+  no credit, an old read or issue, a wrong time, or a word that is not on the published scale
+  is in no sentence. It is in `ratings_not_usable` with the reason. The summary asks through
+  `backcountry/view.py` only: `judge`, `number_of` and `refused_words`. `judge` says nothing
+  while the settings are off.
+- A rating of another day is left out: one that is past its end, or that starts when the ski
+  day is over.
 - The highest danger comes first. Each rating that counts and has no sentence is in
   `ratings_not_shown`.
 - Two different ratings for one place, zone and band are a conflict. Both sentences say so.
@@ -119,7 +123,8 @@ valid to, link, and the time of the last good read. The details `zone` and `band
 - The item has a `credit` with `center`, `rating`, `issued_at`, `valid_from`, `valid_to`,
   `read_at`, `url`, `line` and `ours`. The page must show `line` with the link, and `ours`, which
   says that the sentence is ours.
-- The words of each sentence pass the shared list in `forbidden_words.py`.
+- The words of each sentence pass the shared lists in `forbidden_words.py`. A sentence about a
+  backcountry place must pass the stricter one too.
 
 ## The model step
 

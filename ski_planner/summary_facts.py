@@ -16,9 +16,9 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
+from ski_planner.backcountry.view import Judged, Level, Settings, judge, number_of
+
 from . import facts, places, rules, units
-from .backcountry import danger
-from .backcountry.view import Settings
 
 VOTE = "vote"  # one center, one place
 FORECAST = "forecast"  # the middle of the votes, with the lowest and the highest
@@ -49,8 +49,6 @@ AVALANCHE_HOSTS = SHARED_HOSTS + tuple(
     urlsplit(c.url).hostname.removeprefix("www.") for c in places.AVALANCHE_CENTERS.values()
 )
 OFF = Settings()
-# The published words, as the rules of the backcountry places number them.
-LEVELS = {word.lower(): n for n, word in danger.WORDS.items()} | {"no rating": danger.NO_RATING}
 
 
 @dataclass(frozen=True)
@@ -110,32 +108,32 @@ def is_avalanche(fact: Fact) -> bool:
     )
 
 
-def level(fact: Fact) -> danger.Level:
+def level(fact: Fact) -> Level:
     """The rating of the fact, as the rules of the backcountry places read it."""
     c = fact.credit
-    word = c.rating.strip().lower() if isinstance(c.rating, str) else ""
-    return danger.Level(
+    number = c and number_of(c.rating)
+    if fact.kind == DANGER and (c is None or fact.of or fact.value != c.rating):
+        # Not what a center published. As a text it never counts, but a "High" in
+        # it still says that the rating may be high.
+        number = str(fact.value)
+    return Level(
         center=fact.source.removeprefix(AVALANCHE),
         zone=str(fact.detail.get("zone") or ""),
         band=str(fact.detail.get("band") or ""),
-        danger=LEVELS.get(word),
-        issued=c.issued,
-        valid_from=c.valid_from,
-        valid_to=c.valid_to,
-        read_at=c.read_at,
-        center_name=c.center,
-        rating=c.rating,
-        link=c.link,
+        danger=number,
+        issued=c and c.issued,
+        valid_from=c and c.valid_from,
+        valid_to=c and c.valid_to,
+        read_at=c and c.read_at,
+        center_name=c.center if c else "",
+        rating=c.rating if c else "",
+        link=c.link if c else "",
     )
 
 
-def fault(fact: Fact, day: date, now: datetime) -> str | None:
-    """Why the avalanche data does not count, or None. backcountry/danger.py decides."""
-    if fact.credit is None:
-        return danger.NO_CREDIT
-    if fact.kind == DANGER and fact.value != fact.credit.rating:
-        return danger.UNREADABLE
-    return danger.fault(level(fact), day, now)
+def judged(fact: Fact, day: date, now: datetime, setting: Settings) -> Judged | None:
+    """What the backcountry rules say about it, or None while they are off."""
+    return judge(setting, level(fact), day, now)
 
 
 def usable(found: Iterable[Fact], day: date, now: datetime, setting: Settings = OFF) -> list[Fact]:
@@ -151,19 +149,19 @@ def usable(found: Iterable[Fact], day: date, now: datetime, setting: Settings = 
             return False
         if not is_avalanche(f):
             return True
-        return setting.on and not fault(f, day, now)
+        found = judged(f, day, now, setting)
+        return found is not None and found.reason is None
 
     return [f for f in found if shown(f)]
 
 
-def not_usable(found: Iterable[Fact], kept: Iterable[Fact]) -> list[Fact]:
-    """The ratings that usable() left out."""
-    kept = {id(f) for f in kept}
-    return [f for f in found if f.kind == DANGER and id(f) not in kept]
-
-
-def may_be_high(fact: Fact, now: datetime) -> bool:
-    return fact.credit is not None and danger.may_be_high(level(fact), now)
+def not_usable(
+    found: Iterable[Fact], day: date, now: datetime, setting: Settings = OFF
+) -> list[tuple[Fact, Judged]]:
+    """The ratings that do not count, and why. One that says nothing about this day
+    is not left out of this summary, so it is not here."""
+    pairs = ((f, judged(f, day, now, setting)) for f in found if f.kind == DANGER)
+    return [(f, j) for f, j in pairs if j is not None and j.reason and not j.apart]
 
 
 def _clear_origins(found: Iterable[Fact]) -> set[str]:

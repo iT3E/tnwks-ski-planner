@@ -19,7 +19,7 @@ from ski_planner import forbidden_words, places, summary, summary_eval
 from ski_planner import summary_facts as sf
 from ski_planner import summary_model as model
 from ski_planner import summary_rules as sr
-from ski_planner.backcountry import view
+from ski_planner.backcountry import danger, view
 from ski_planner.config import ConfigError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -440,18 +440,19 @@ class Avalanche(unittest.TestCase):
             "no read time": (self.credited(low, read_at=None), "unreadable"),
             "read in the future": (self.credited(low, read_at=now + hour), "unreadable"),
             "issued in the future": (self.credited(low, issued=now + hour), "unreadable"),
-            "expired": (
-                self.credited(low, valid_from=now - 20 * hour, valid_to=now - hour),
-                "expired",
-            ),
             "for a season": (
                 self.credited(low, valid_from=now - 1440 * hour, valid_to=now + 2160 * hour),
                 "valid_too_long",
             ),
             "ends at noon": (self.credited(low, valid_to=now + 17 * hour), "ends_too_early"),
             "starts at noon": (self.credited(low, valid_from=now + 17 * hour), "starts_too_late"),
-            "no credit": (replace(low, credit=None), "without_credit"),
+            "no credit": (replace(low, credit=None), "unreadable"),
             "rating changed": (replace(low, value="Moderate"), "unreadable"),
+            "issued 73 hours ago": (
+                self.credited(low, issued=now - 73 * hour),
+                "issued_too_long_ago",
+            ),
+            "computed": (replace(low, of=(self.fact().id,)), "unreadable"),
             "no rating": (self.rated("No Rating", "Zone A", "all"), "no_rating"),
         }
         for word in ("0", "1", "Safe", "Low danger", "4 - High", "", "None"):
@@ -471,15 +472,66 @@ class Avalanche(unittest.TestCase):
         now, hour = samples.RUN_AT, timedelta(hours=1)
         high = self.rated("High", "Zone B", "all")
         old = self.credited(high, read_at=now - 30 * hour)
-        over = self.credited(high, valid_from=now - 20 * hour, valid_to=now - hour)
         low = self.credited(self.rated("Low", "Zone A", "all"), read_at=now - 30 * hour)
-        rows = self.build(low, over, old, self.rated("4 - High", "Zone C", "all"))
+        rows = self.build(low, old, self.rated("4 - High", "Zone C", "all"))
         rows = rows["ratings_not_usable"]
-        self.assertEqual([r["may_be_high"] for r in rows], [True, True, False, False])
+        self.assertEqual([r["may_be_high"] for r in rows], [True, True, False])
         self.assertEqual([r["zone"] for r in rows[:2]], ["Zone B", "Zone C"])
         # With a whole credit that still holds, the reader sees the rating too.
         self.assertEqual(rows[0]["credit"]["rating"], "High")
-        self.assertEqual([r["credit"] for r in rows[1:]], [None] * 3)
+        self.assertEqual([r["credit"] for r in rows[1:]], [None] * 2)
+
+    def test_a_high_with_no_credit_or_a_changed_one_is_marked(self):
+        """The credit does not say High, and the fact does."""
+        high = self.rated("High", "Zone A", "all")
+        for fact in (replace(high, credit=None), self.credited(high, rating="Low")):
+            (row,) = self.build(fact)["ratings_not_usable"]
+            self.assertEqual((row["may_be_high"], row["credit"]), (True, None))
+            low = self.rated("Low", "Zone A", "all")
+            (item,) = self.build(low, fact)["items"]
+            self.assertIn("could not use another rating", item["text"])
+
+    def test_a_high_that_starts_at_noon_is_marked(self):
+        """It is of this ski day, so it is not left out as one of another day."""
+        noon = samples.RUN_AT + timedelta(hours=17)
+        late = self.credited(self.rated("High", "Zone A", "all"), valid_from=noon)
+        (row,) = self.build(late)["ratings_not_usable"]
+        self.assertEqual((row["reason"], row["may_be_high"]), ("level_starts_too_late", True))
+
+    def test_a_rating_of_another_day_is_left_out(self):
+        now, hour = samples.RUN_AT, timedelta(hours=1)
+        high = self.rated("High", "Zone A", "all")
+        over = self.credited(high, valid_from=now - 20 * hour, valid_to=now - hour)
+        end = danger.ski_hours(self.day)[1]
+        tomorrow = self.credited(high, valid_from=end, valid_to=end + 24 * hour)
+        for other in (over, tomorrow):
+            made = self.build(other)
+            for name in ("items", "ratings_not_shown", "ratings_not_usable", "places_not_shown"):
+                self.assertEqual(made[name], [], name)
+            (item,) = self.build(self.rated("Low", "Zone A", "all"), other)["items"]
+            self.assertFalse(item["conflict"])
+            self.assertNotIn("another rating", item["text"].lower())
+
+    def test_the_summary_ends_when_the_issue_is_too_old(self):
+        now = samples.RUN_AT
+        fact = self.credited(self.fact(), issued=now - timedelta(hours=70))
+        made = self.build(fact)
+        self.assertEqual(len(made["items"]), 1)
+        until = datetime.fromisoformat(made["good_until"])
+        self.assertEqual(until, now + timedelta(hours=2))
+
+    def test_backcountry_places_have_the_stricter_word_list(self):
+        for word in ("Conditions are good", "Settled snowpack"):
+            with self.subTest(word):
+                self.assertEqual(forbidden_words.refused(word), [])
+                self.assertTrue(view.refused_words(word))
+                made = self.build(self.rated("High", word, "all"))
+                self.assertEqual(made["items"], [])
+                self.assertEqual([r["zone"] for r in made["ratings_not_shown"]], [word])
+                names = {"p-1": word}
+                self.assertEqual(self.build(*samples.weather("p-1"), names=names)["items"], [])
+                resort = [replace(f, place_kind=sf.RESORT) for f in samples.weather("p-1")]
+                self.assertTrue(self.build(*resort, names=names)["items"])
 
     def test_two_ratings_for_one_band_are_a_conflict(self):
         low, high = (self.rated(w, "Zone A", "all") for w in ("Low", "High"))
