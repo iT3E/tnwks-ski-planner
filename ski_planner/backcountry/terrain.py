@@ -1,0 +1,140 @@
+"""The terrain class of a place (sections 4.1.3 and 5.3, ADR-106).
+
+The class of a cell is the harder one of the two versions of the terrain model.
+Simple terrain close to harder terrain counts as challenging. The class of a
+place is its hardest cell. Each step can only make a class harder, and a cell
+with no value gives the place no class.
+"""
+
+import math
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from functools import lru_cache
+
+SIMPLE, CHALLENGING, COMPLEX = 1, 2, 3
+NAMES = {SIMPLE: "simple", CHALLENGING: "challenging", COMPLEX: "complex"}
+
+# The codes of the source. Its fourth and hardest class has a name that is also
+# a word of the danger scale, so here it is only a number, and it shows as
+# complex. Version 2.0 has no code for "no avalanche terrain": a cell with no
+# value is outside its zones.
+V2_CODES = (1, 2, 3, 4)
+V3_NO_AVALANCHE_TERRAIN = 0
+V3_CODES = (V3_NO_AVALANCHE_TERRAIN, 1, 2, 3, 4)
+
+MARGIN_M = 120.0  # section 4.1.3: less than 120 m from harder terrain
+
+Rows = Sequence[Sequence[int | None]]
+
+
+@dataclass(frozen=True)
+class Terrain:
+    """The cells of both versions on one grid, and which cells are the place.
+
+    The grid reaches past the place by the margin or more. `max_slope_deg` and
+    `long_runout` are for the cautions, over the cells of the place.
+    """
+
+    cell_m: float
+    v2: Rows = field(repr=False)
+    v3: Rows = field(repr=False)
+    inside: Sequence[Sequence[bool]] = field(repr=False)
+    max_slope_deg: float | None = field(repr=False)
+    long_runout: bool | None = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Found:
+    """`value` is None when the place has no class."""
+
+    value: int | None = field(repr=False)
+    cells: int
+    cells_no_data: int
+    cells_differ: int  # the two versions do not agree (rule 5)
+
+
+NOTHING = Found(None, 0, 0, 0)
+
+
+def cell_class(v2: int | None, v3: int | None) -> int | None:
+    """The harder one of the two versions, or None when one has no value."""
+    if type(v2) is not int or v2 not in V2_CODES:
+        return None
+    if type(v3) is not int or v3 not in V3_CODES:
+        return None
+    return min(max(v2, v3), COMPLEX)
+
+
+@lru_cache(maxsize=8)
+def _near(cell_m: float) -> tuple[tuple[int, int], ...]:
+    """The cells whose nearest edge is less than the margin away. With cells of
+    30 m that is four cells to each side, as the design says."""
+    reach = math.ceil(MARGIN_M / cell_m) + 1
+    steps = range(-reach, reach + 1)
+
+    def gap(step: int) -> float:
+        return max(abs(step) - 1, 0) * cell_m
+
+    return tuple(
+        (row, col)
+        for row in steps
+        for col in steps
+        if (row, col) != (0, 0) and math.hypot(gap(row), gap(col)) < MARGIN_M
+    )
+
+
+def with_margin(classes: Rows, cells: Iterable[tuple[int, int]], cell_m: float) -> list[int | None]:
+    """The classes of these cells. Simple terrain near harder terrain becomes
+    challenging. A near cell with no value, or past the edge of the grid, could
+    be harder, so it counts too."""
+    near = _near(cell_m)
+    height = len(classes)
+
+    def harder(row: int, col: int) -> bool:
+        if not (0 <= row < height and 0 <= col < len(classes[row])):
+            return True
+        value = classes[row][col]
+        return value is None or value > SIMPLE
+
+    return [
+        CHALLENGING
+        if classes[r][c] == SIMPLE and any(harder(r + dr, c + dc) for dr, dc in near)
+        else classes[r][c]
+        for r, c in cells
+    ]
+
+
+def _shapes_match(terrain: Terrain) -> bool:
+    shapes = {
+        tuple(len(line) for line in rows) for rows in (terrain.v2, terrain.v3, terrain.inside)
+    }
+    return len(shapes) == 1 and len(set(next(iter(shapes)))) == 1
+
+
+def is_number(value: object) -> bool:
+    return isinstance(value, int | float) and type(value) is not bool and math.isfinite(value)
+
+
+def place_class(terrain: Terrain | None) -> Found:
+    """The hardest class of any cell inside the area of the place."""
+    if terrain is None or not is_number(terrain.cell_m) or terrain.cell_m <= 0:
+        return NOTHING
+    if not _shapes_match(terrain):
+        return NOTHING
+    merged = [
+        [cell_class(a, b) for a, b in zip(row2, row3, strict=True)]
+        for row2, row3 in zip(terrain.v2, terrain.v3, strict=True)
+    ]
+    inside = [
+        (r, c) for r, line in enumerate(terrain.inside) for c, is_in in enumerate(line) if is_in
+    ]
+    values = with_margin(merged, inside, terrain.cell_m)
+    no_data = values.count(None)
+    differ = sum(
+        1
+        for r, c in inside
+        if merged[r][c] is not None
+        and min(terrain.v2[r][c], COMPLEX) != min(terrain.v3[r][c], COMPLEX)
+    )
+    value = None if no_data or not values else max(values)
+    return Found(value, len(values), no_data, differ)
