@@ -108,15 +108,23 @@ model.SZ = given.pop("SZ")
 model.AutoATES(**given)
 """
 # AvaFrame takes half of the cores that this function names (CPUPercent = 50). With
-# twice the number it starts one process for each core of the job. From 200 start
-# cells on, the chunks and so the result are the same (docs/terrain-model.md).
+# twice the number it starts one process for each core of the job. The other lines set
+# the most chunks, and stop when child() has not set the memory (trial.SETTINGS_V3).
+# What this does to the result: docs/terrain-model.md.
 RUN_V3 = (
     CORES_SET
     + f"""
 multiprocessing.cpu_count = lambda: {2 * CORES}
+if os.environ.get("MALLOC_MMAP_THRESHOLD_") != "{trial.RETURN_FROM_BYTES}":
+    sys.exit("the memory is not set")
+MOST_CHUNKS = {trial.MOST_CHUNKS}
 """
     + """
 sys.path.insert(0, os.getcwd())
+import avaframe.com4FlowPy.flowCore as flow_of_v3
+def options(*words, real=flow_of_v3.calculateMultiProcessingOptions, **named):
+    return real(*words, **{**named, "maxChunks": MOST_CHUNKS})
+flow_of_v3.calculateMultiProcessingOptions = options
 from autoates.comAutoATES.comAutoATES import load_config, runAutoATES
 runAutoATES(config=load_config(sys.argv[1]))
 """
@@ -196,7 +204,7 @@ def get(address: str, size: int | None = None) -> bytes:
     return body
 
 
-def child(code: str, folder: Path, *words: str) -> subprocess.CompletedProcess:
+def child(code: str, folder: Path, *words: str, env=None) -> subprocess.CompletedProcess:
     """Run in its own process. On a fault, the place of it (trial.fault). What it says
     goes into files, so that its counts can be read while it runs (so_far)."""
     with tempfile.TemporaryDirectory() as place:
@@ -207,6 +215,7 @@ def child(code: str, folder: Path, *words: str) -> subprocess.CompletedProcess:
                 cwd=folder,
                 stdout=out,
                 stderr=err,
+                env={**os.environ, **(env or {})},
                 check=False,
             )
         done.stderr, done.stdout = (x.read_text(errors="replace") for x in NOW["said"])
@@ -449,7 +458,8 @@ def run_v3(code: Path, work: Path) -> Path:
     percent = write(work / "canopy.tif", canopy(*size), *size)
     text = (code / asked["settings"].split()[0]).read_text()
     step("version 3.0: all steps")
-    done = child(RUN_V3, code, settings_v3(text, work, dem, percent))
+    memory = {"MALLOC_MMAP_THRESHOLD_": str(trial.RETURN_FROM_BYTES)}
+    done = child(RUN_V3, code, settings_v3(text, work, dem, percent), env=memory)
     trial.fault_v3(FLOW, CORES, grid(FROZEN["square"], *size)[2])
     step("version 3.0: its record of the run")
     record = json.loads(one(work, "run_*_manifest.json").read_text())
@@ -642,7 +652,7 @@ def cpu() -> str:
 
 def head(stage: int) -> dict:
     speed = {"speed": NOW["speed"]} if NOW["speed"] else {}
-    return {"stage": stage, "cpu": cpu(), **speed}
+    return {"stage": stage, "cpu": cpu(), "settings": trial.SETTINGS_V3, **speed}
 
 
 def not_finished(stage: int, versions: dict) -> dict:

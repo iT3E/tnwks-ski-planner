@@ -23,7 +23,8 @@ NAMES = {
     *("flow_minutes", "flow_minutes_high", "start_cells", "other_steps", "classes"),
     *("machine_factor", "minutes_before_factor", "patches", "speed", "speed_seconds"),
     *("speed_mark", "cpu", "seconds", "share"),
-    *("finished_runs", "all_chunks", "chunks_expected"),
+    *("finished_runs", "all_chunks", "chunks_expected", "clean_up", "clean_up_minutes"),
+    *("unseen_mib", "settings", "most_chunks", "return_from_bytes"),
     "classes_minutes",
 }
 # The only texts, and what each may have.

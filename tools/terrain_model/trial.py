@@ -11,14 +11,21 @@ import re
 MOST_MINUTES = 300
 MOST_MEMORY_MIB = 12 * 1024
 MARGIN = 1.1  # on the memory. Our own number
+# What the sample cannot show, 0.7 GiB (unseen_mib)
+LEAST_UNSEEN_MIB = 717
 
 # AvaFrame 1.13, com4FlowPy, with the settings that version 3.0 gives it. It cuts
 # the grid into tiles that overlap, and the start cells of a tile into chunks.
 FLOW_TILE_CELLS = 15000 // 30
 FLOW_OVERLAP_CELLS = 6000 // 30
 CHUNK_CELLS = 50
-MOST_CHUNKS = 500
 PROCESSES = 4
+# Two settings for the memory of the computer, not of the model. The parent process keeps
+# the results of all chunks of a tile, and its own number of 500 needs more than 8 GiB.
+# Freed memory goes back at once: each piece above this number of bytes.
+MOST_CHUNKS = 200
+RETURN_FROM_BYTES = 65536
+SETTINGS_V3 = {"most_chunks": MOST_CHUNKS, "return_from_bytes": RETURN_FROM_BYTES}
 # From here on, the chunks of a flow tile are the same with 2 and with 4 processes.
 SAME_CHUNKS_FROM = CHUNK_CELLS * PROCESSES
 
@@ -127,7 +134,7 @@ def fault_of_sample(version: str, runs: list, side: int, counts: dict) -> None:
         for part in run:
             if len(part["seconds"]) != min(part["cells"], KEPT[version]):
                 raise SystemExit(f"{version}: a part of the sample is missing")
-            if any(x <= 0 for x in part["seconds"]):
+            if any(x <= 0 for x in part["seconds"]) or (part["cells"] and part["clean_up"] <= 0):
                 raise SystemExit(f"{version}: a time of the sample is wrong")
     if version == "v2" and len(runs[0]) != counts["parts"]:
         raise SystemExit("v2: the sample has other parts than the program")
@@ -177,6 +184,7 @@ def flow_minutes(runs: list) -> dict:
     ]
     minutes = sum(map(wall, parts)) / 60
     few = [x for run in runs for part in run for x in part["seconds"]]
+    clean_up = sum(wall([part["clean_up"] for part in run]) for run in runs) / 60
     return {
         "flow_runs": len(runs),
         "all_release_cells": sum(part["cells"] for run in runs for part in run),
@@ -184,17 +192,31 @@ def flow_minutes(runs: list) -> dict:
         "sample_minutes": round(sum(few) / PROCESSES / 60, 2),
         "flow_minutes": round(minutes, 1),
         "flow_minutes_high": round(minutes * high / mean, 1),
+        "clean_up_minutes": round(clean_up, 2),
     }
+
+
+def unseen_mib(version: str, runs: list) -> int:
+    """The memory that the sample cannot show. Version 3.0 keeps one array of 4 bytes for
+    each cell of the flow tile, for each start cell, until its chunk ends. So: the start
+    cells of the largest chunk, in all processes at once. Never less than 0.7 GiB."""
+    found = 0.0
+    if version == "v3":
+        most = max(part["cells"] for run in runs for part in run)
+        found = most * FLOW_TILE_CELLS**2 * 4 / 2**20 * PROCESSES
+    return max(LEAST_UNSEEN_MIB, math.ceil(found))
 
 
 def forecast(version: str, found: dict) -> dict:
     """The minutes of one version in the full square, before the machine factor. A
     missing number is a fault."""
     classes = found["classes_minutes"] if version == "v2" else 0.0
-    other = found["minutes"] - found["sample_minutes"] - classes
+    clean_up = found["clean_up_minutes"]
+    other = found["minutes"] - found["sample_minutes"] - clean_up - classes
     if other <= 0:
         raise SystemExit(f"{version}: the minutes do not add up")
-    parts = {"start_cells": found["flow_minutes_high"], "other_steps": ONCE_COUNTS * other}
+    parts = {"start_cells": found["flow_minutes_high"], "clean_up": ONCE_COUNTS * clean_up}
+    parts["other_steps"] = ONCE_COUNTS * other
     if version == "v2":
         patches = max(MOST_PATCHES, found["patches"]) * found["patch_ms"] / 1000 / 60
         if patches <= 0:
@@ -209,7 +231,8 @@ def verdict(found: dict, bar_mib: float) -> dict:
     parts = {version: forecast(version, found[version]) for version in ("v3", "v2")}
     before = round(sum(sum(x.values()) for x in parts.values()), 1)
     minutes = math.ceil(MACHINE * before)
-    memory = math.ceil(MARGIN * max(found[version]["peak_memory_mib"] for version in parts))
+    peaks = {version: MARGIN * found[version]["peak_memory_mib"] for version in parts}
+    memory = math.ceil(max(peaks[version] + found[version]["unseen_mib"] for version in parts))
     return {
         "versions": found,
         "full_square": {
@@ -228,6 +251,8 @@ def verdict(found: dict, bar_mib: float) -> dict:
 def speed(before: dict, seconds: float, mark: str) -> dict:
     """The forecast of stage 2, for the machine that needed so many seconds for the same
     start cells. before is the result of stage 2."""
+    if before["settings"] != SETTINGS_V3:
+        raise SystemExit("stage 2 had other settings for version 3.0")
     there = before["versions"]["v2"]
     if mark != there["speed_mark"]:
         raise SystemExit("the speed check had other start cells than stage 2")

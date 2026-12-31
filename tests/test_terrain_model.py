@@ -136,7 +136,7 @@ class Trial(unittest.TestCase):
         self.assertEqual(len(trial.flow_tiles(668)), 9)
         self.assertEqual(sum(trial.flow_tiles(668)), (500 + 500 + 468) ** 2)
         counts = [trial.chunks(n) for n in (0, 3, 100, 8000, 10**6)]
-        self.assertEqual(counts, [1, 3, 4, 160, 500])
+        self.assertEqual(counts, [1, 3, 4, 160, 200])
 
     def test_the_log_gives_the_counts_and_nothing_else(self):
         said = "12:00 Number of release cells: 900\nused Cores/Processes/Chunks: 4/4/18\n"
@@ -170,7 +170,8 @@ class Trial(unittest.TestCase):
         head = run.RUN_V3.split("sys.path.insert")[0]
         empty = "import sys, types\nsys.modules['psutil'] = types.ModuleType('psutil')\n"
         words = [sys.executable, "-c", empty + head + say]
-        said = subprocess.run(words, capture_output=True, text=True, check=True).stdout
+        env = {**os.environ, "MALLOC_MMAP_THRESHOLD_": "65536"}
+        said = subprocess.run(words, capture_output=True, text=True, check=True, env=env).stdout
         self.assertEqual(said.split(), ["8", "4", "4"])
         self.assertEqual(math.floor(8 * 0.5), run.CORES)
         # Version 2.0 starts as many as it is told.
@@ -183,7 +184,7 @@ class Trial(unittest.TestCase):
         def chunks(cells, processes):
             if cells <= processes:
                 return max(cells, 1)
-            return min(max(processes, int(cells / 50)), 500)
+            return min(max(processes, int(cells / 50)), 200)
 
         for cells in [*range(trial.SAME_CHUNKS_FROM, 3000), 10**4, 10**5, 10**6]:
             self.assertEqual(chunks(cells, 2), chunks(cells, 4))
@@ -253,9 +254,14 @@ def runAutoATES(config=None, config_path=None):
     path.write_text(json.dumps({"status": "started"}))
     logging.info("Step 3: Running avalanche runout simulation...")
     logging.info("→ Running extreme runout")
+    from avaframe.com4FlowPy import flowCore
+    cells = int(Path("cells").read_text())
+    used = flowCore.calculateMultiProcessingOptions(
+        cells, 4, procPerCPU=1, maxChunks=500, chunkSize=50
+    )
     for _ in range(18):
-        logging.info("Number of release cells: 8000")
-        logging.info("Multiprocessing starts, used Cores/Processes/Chunks: 4/4/160")
+        logging.info("Number of release cells: %i" % cells)
+        logging.info("Multiprocessing starts, used Cores/Processes/Chunks: 4/%i/%i" % used)
         logging.info("finished   tile 1 of 9")
     for scenario in ("frequent", "extreme"):
         (folder / "PRA").mkdir(exist_ok=True)
@@ -274,10 +280,21 @@ def runAutoATES(config=None, config_path=None):
 """
 
 
+# AvaFrame 1.13, flowCore.py 787-802.
+CHUNKS_V3 = """
+import math
+def calculateMultiProcessingOptions(nRel, nCPU, procPerCPU=1, maxChunks=500, chunkSize=50):
+    processes = nCPU * procPerCPU
+    if nRel <= processes:
+        return processes, max(1, math.ceil(nRel))
+    return processes, min(maxChunks, max(processes, int(nRel / chunkSize)))
+"""
+
+
 class WhatTheModelsLeave(unittest.TestCase):
     """The parts of the two programs that we read, as they are at the frozen commits."""
 
-    def version_3(self, outputs) -> Path:
+    def version_3(self, outputs, cells=8000) -> Path:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.addCleanup(run.FLOW.clear)
@@ -288,6 +305,9 @@ class WhatTheModelsLeave(unittest.TestCase):
         (package / "comAutoATES.py").write_text(STAND_IN_V3, "utf-8")
         (package / "autoATESCfg.ini").write_text("[General]\n[Input]\n")
         (code / "psutil.py").write_text("")
+        (code / "avaframe" / "com4FlowPy").mkdir(parents=True)
+        (code / "avaframe" / "com4FlowPy" / "flowCore.py").write_text(CHUNKS_V3)
+        (code / "cells").write_text(str(cells))
         (code / "outputs.json").write_text(json.dumps(outputs))
         with (
             mock.patch.object(run, "elevation", return_value=work / "a.tif"),
@@ -311,6 +331,29 @@ class WhatTheModelsLeave(unittest.TestCase):
                 for x in trial.SCENARIOS
             ],
         )
+
+    def test_version_3_has_200_chunks_at_most(self):
+        """The largest flow tile of the full square. The program alone would take 500."""
+        with mock.patch.object(trial, "fault_v3") as looked:
+            self.version_3(record()["outputs"], cells=35346)
+        self.assertEqual((run.FLOW["chunks"], run.FLOW["all_chunks"]), (200, 3600))
+        self.assertEqual(run.FLOW["chunks_expected"], 3600)
+        looked.assert_called_once()
+        self.assertEqual(trial.SETTINGS_V3, {"most_chunks": 200, "return_from_bytes": 65536})
+
+    def test_version_3_does_not_start_without_the_setting_for_the_memory(self):
+        real = run.child
+        with (
+            mock.patch.object(run, "child", lambda *words, env: real(*words)),
+            self.assertRaisesRegex(SystemExit, "exit code 1"),
+        ):
+            self.version_3(record()["outputs"])
+        real = subprocess.run
+        with mock.patch.object(run.subprocess, "run", side_effect=real) as started:
+            self.version_3(record()["outputs"])
+        given = started.call_args.kwargs["env"]
+        self.assertEqual(given["MALLOC_MMAP_THRESHOLD_"], "65536")
+        self.assertEqual(given["PATH"], os.environ["PATH"])
 
     def calls(self) -> list:
         return [x.args for x in self.proof.call_args_list]
@@ -456,7 +499,7 @@ class FaultsOfARun(unittest.TestCase):
         code = self.folder / "code"
         (code / "PRA").mkdir(parents=True)
 
-        def child(text, *_):
+        def child(text, *_, env=None):
             if text == run.ZONES_V2:
                 (self.folder / "w2" / "model" / "PRA" / "PRA_binary.tif").touch()
             elif text == run.FLOW_V2:
@@ -692,6 +735,9 @@ def calculation(args):
         while time.perf_counter() < end:
             pass
         at += 1
+    end = time.perf_counter() + 0.1  # the clean-up of version 3.0
+    while time.perf_counter() < end:
+        pass
     return seen
 flow.split_release, flow.get_start_idx, flow.calculation = split_release, get_start_idx, calculation
 flow_sample.install(flow, "calculation", 1, 5, 7, {folder!r}, {each})
@@ -727,6 +773,12 @@ class Sample(unittest.TestCase):
         self.assertEqual(cells, [[50] * 4, [3, 0, 0, 0]])
         self.assertEqual([len(part["seconds"]) for part in runs[0]], [5] * 4)
         self.assertEqual([len(part["seconds"]) for part in runs[1]], [3, 0, 0, 0])
+        # What comes after the last start cell is not in its time. (It is the one with the
+        # lowest place.)
+        for part in (*runs[0], runs[1][0]):
+            self.assertGreaterEqual(part["clean_up"], 0.1)
+            self.assertLess(part["seconds"][0], part["clean_up"])
+        self.assertEqual([part["clean_up"] for part in runs[1][1:]], [0.0] * 3)
         # The time of each start cell is its own.
         for part in runs[0]:
             for seconds, place in zip(part["seconds"], part["places"], strict=True):
@@ -883,6 +935,7 @@ class Speed(unittest.TestCase):
         "stage": 2,
         "finished": True,
         "pass": True,
+        "settings": trial.SETTINGS_V3,
         "full_square": {"minutes_before_factor": 200.0},
         "versions": {"v2": {"speed_seconds": 160.0, "speed_mark": "a" * 16}},
     }
@@ -900,6 +953,8 @@ class Speed(unittest.TestCase):
             trial.speed(self.BEFORE, 160.0, "b" * 16)
         with self.assertRaisesRegex(SystemExit, "no time"):
             trial.speed(self.BEFORE, 0.0, "a" * 16)
+        with self.assertRaisesRegex(SystemExit, "other settings"):
+            trial.speed({**self.BEFORE, "settings": {"most_chunks": 500}}, 160.0, "a" * 16)
         for name in ("versions", "full_square"):
             with self.assertRaises(KeyError):
                 trial.speed({k: v for k, v in self.BEFORE.items() if k != name}, 1.0, "a" * 16)
@@ -973,7 +1028,8 @@ class Speed(unittest.TestCase):
 
 
 def few(cells, *seconds):
-    return {"cells": cells, "seconds": list(seconds), "places": list(range(len(seconds)))}
+    one = {"cells": cells, "seconds": list(seconds), "places": list(range(len(seconds)))}
+    return {**one, "clean_up": 0.6 if cells else 0.0}
 
 
 class Forecast(unittest.TestCase):
@@ -990,6 +1046,7 @@ class Forecast(unittest.TestCase):
     def found(self, **changes):
         """Both versions, with round numbers."""
         one = {"flow_minutes_high": 100.0, "sample_minutes": 3.0, "peak_memory_mib": 4000}
+        one |= {"clean_up_minutes": 0.5, "unseen_mib": 717}
         v2 = {**one, "minutes": 10.0, "classes_minutes": 2.0}
         v2 |= {"patch_ms": 3.0, "patches": 900}
         v3 = {**one, "minutes": 5.0, "flow_minutes_high": 20.0}
@@ -1002,16 +1059,17 @@ class Forecast(unittest.TestCase):
     def test_the_rule_by_hand(self):
         found = trial.verdict(self.found(), 8192)
         need = found["full_square"]
-        # 2 x (10 - 3 - 2), and 100,000 patches of 3 ms are 5 minutes.
-        self.assertEqual(need["v2"], {"start_cells": 100.0, "other_steps": 10.0, "classes": 5.0})
-        self.assertEqual(need["v3"], {"start_cells": 20.0, "other_steps": 4.0})
+        # 2 x (10 - 3 - 0.5 - 2), and 100,000 patches of 3 ms are 5 minutes.
+        v2 = {"start_cells": 100.0, "clean_up": 1.0, "other_steps": 9.0}
+        self.assertEqual(need["v2"], {**v2, "classes": 5.0})
+        self.assertEqual(need["v3"], {"start_cells": 20.0, "clean_up": 1.0, "other_steps": 3.0})
         self.assertEqual((need["minutes_before_factor"], need["machine_factor"]), (139.0, 1.25))
         self.assertEqual(need["minutes"], 174)  # 173.75
-        self.assertEqual(need["memory_mib"], 4400)
+        self.assertEqual(need["memory_mib"], 5117)  # 1.1 x 4000 + 717
         self.assertIs(found["pass"], True)
         # A slow class step counts twice, and more patches than 100,000 count all.
         slow = trial.forecast("v2", self.found(v2_minutes=20.0, v2_classes_minutes=12.0)["v2"])
-        self.assertEqual(slow, {"start_cells": 100.0, "other_steps": 10.0, "classes": 24.0})
+        self.assertEqual(slow, {**v2, "classes": 24.0})
         many = trial.forecast("v2", self.found(v2_patches=200000)["v2"])
         self.assertEqual(many["classes"], 10.0)
         self.assertEqual((trial.MACHINE, trial.ONCE_COUNTS, trial.MOST_PATCHES), (1.25, 2, 100000))
@@ -1026,7 +1084,7 @@ class Forecast(unittest.TestCase):
         self.assertIs(trial.verdict(self.found(v2_flow_minutes_high=201.1), 8192)["pass"], False)
         # Stage 3 passes only below 8,192 MiB, so stage 2 does not pass with more.
         for version in ("v2", "v3"):
-            for peak, passes in ((7446, True), (7448, False), (11000, False)):
+            for peak, passes in ((6794, True), (6795, False), (7400, False)):
                 found = trial.verdict(self.found(**{f"{version}_peak_memory_mib": peak}), 8192)
                 self.assertIs(found["pass"], passes, peak)
                 self.assertEqual(found["full_square"]["limit_memory_mib"], 8192)
@@ -1078,6 +1136,21 @@ class Forecast(unittest.TestCase):
         self.assertEqual((found["flow_minutes"], found["flow_minutes_high"]), (120.0, 120.0))
         self.assertEqual((found["sample_cells"], found["all_release_cells"]), (144, 14400))
 
+    def test_the_clean_up_counts_once_for_each_part(self):
+        found = trial.flow_minutes([[few(50, *[1.0] * 4)] * 200] * 18)
+        # 200 parts of 0.6 s in 16 packs of 13 or fewer: the first process has 4 packs.
+        self.assertEqual(found["clean_up_minutes"], round(18 * 52 * 0.6 / 60, 2))
+        self.assertEqual(found["flow_minutes"], 18 * 52 * 50 / 60)
+
+    def test_what_the_sample_cannot_show(self):
+        """One array of 500 x 500 x 4 bytes for each start cell of the largest chunk, in 4
+        processes. 35,346 start cells in 200 chunks are 177 in one: 676 MiB."""
+        for most, mib in ((177, 717), (188, 718), (377, 1439)):
+            runs = [[few(50), few(most)], [few(20)]]
+            self.assertEqual(trial.unseen_mib("v3", runs), mib)
+        self.assertEqual(math.ceil(177 * 500 * 500 * 4 / 2**20 * 4), 676)
+        self.assertEqual(trial.unseen_mib("v2", [[few(20000)]]), 717)
+
     def test_a_range_that_is_too_wide(self):
         uneven = [[few(1000, *[1.0] * 9, 30.0) for _ in range(16)]]
         with self.assertRaisesRegex(SystemExit, "too wide"):
@@ -1101,6 +1174,9 @@ class Forecast(unittest.TestCase):
         def zero(runs):
             runs[-1][3]["seconds"][0] = 0.0
 
+        def unclean(runs):
+            runs[-1][3]["clean_up"] = 0.0
+
         def other(runs):
             for one in runs:
                 one[0]["cells"] += 1
@@ -1113,7 +1189,7 @@ class Forecast(unittest.TestCase):
             runs[-1][0]["cells"] += last["cells"]
 
         for version, side in self.SIDES.items():
-            for change in (gone, cut, lost, zero, other, empty, merged):
+            for change in (gone, cut, lost, zero, unclean, other, empty, merged):
                 runs = copy.deepcopy(self.runs(version))
                 change(runs)
                 with (
@@ -1632,6 +1708,7 @@ class Gate(unittest.TestCase):
         "stage": 2,
         "finished": True,
         "pass": True,
+        "settings": trial.SETTINGS_V3,
         "full_square": {"minutes_before_factor": 200.0},
         "versions": {"v2": {"speed_seconds": 160.0, "speed_mark": "a" * 16}},
     }
@@ -1639,7 +1716,8 @@ class Gate(unittest.TestCase):
     def test_the_counts_of_stage_2_have_what_the_speed_check_needs(self):
         self.assertIsNone(gate.refusal_of_counts(self.COUNTS))
         self.assertTrue(gate.refusal_of_counts({}))
-        wrong = [{"stage": 3}, {"finished": False}, {"pass": False}, {"full_square": {}}]
+        wrong = [{"settings": None}, {"settings": {**trial.SETTINGS_V3, "most_chunks": 500}}]
+        wrong += [{"stage": 3}, {"finished": False}, {"pass": False}, {"full_square": {}}]
         wrong += [{"versions": {}}, {"versions": {"v2": {"speed_seconds": 160.0}}}]
         wrong += [{"versions": {"v2": {"speed_seconds": 0, "speed_mark": "a"}}}]
         for change in wrong:

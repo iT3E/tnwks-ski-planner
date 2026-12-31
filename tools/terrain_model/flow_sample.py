@@ -21,7 +21,12 @@ NOW: dict = {}
 
 
 class Clocked(list):
-    """Both programs read the row of a start cell once, when they begin with it."""
+    """Both programs read the row of a start cell once, when they begin with it. Before
+    each one, and after the last one, they ask how many there are."""
+
+    def __len__(self):
+        NOW["end"] = time.perf_counter()
+        return super().__len__()
 
     def __getitem__(self, at):
         NOW["times"].append(time.perf_counter())
@@ -68,13 +73,15 @@ def work(args):
     stay = np.flatnonzero(args[NOW["release_at"]] > 0)
     NOW["times"] = []
     found = NOW["work"](args)
-    NOW["times"].append(time.perf_counter())
+    done = time.perf_counter()
     if len(stay):
-        times = NOW["times"]
+        # What comes after the last start cell runs once for the part, not once for each
+        # start cell. Version 3.0 cleans up its memory there.
+        times = [*NOW["times"], NOW["end"]]
         seconds = [b - a for a, b in itertools.pairwise(times)]
         name = f"{NOW['name']}-{NOW['first'][int(stay[0])]:03d}.json"
         timed = dict(zip(NOW["places"], seconds, strict=True))
-        (NOW["folder"] / name).write_text(json.dumps(timed))
+        (NOW["folder"] / name).write_text(json.dumps([timed, done - NOW["end"]]))
     return found
 
 
@@ -89,16 +96,17 @@ def install(flow, name: str, release_at: int, kept: int, seed: int, folder: str,
 
 
 def read(folder: Path) -> list[list[dict]]:
-    """For each flow run and each part: its start cells, and the places and the seconds
-    of the few, in the order of their places."""
+    """For each flow run and each part: its start cells, the places and the seconds of the
+    few, in the order of their places, and the seconds of the clean-up after them."""
     runs = []
     for plan in sorted(folder.glob("[0-9][0-9][0-9].json")):
         parts = []
         for part, cells in enumerate(json.loads(plan.read_text())):
             path = folder / f"{plan.stem}-{part:03d}.json"
-            timed = json.loads(path.read_text()) if path.exists() else {}
+            timed, clean_up = json.loads(path.read_text()) if path.exists() else ({}, 0.0)
             places = sorted(map(int, timed))
             seconds = [timed[str(place)] for place in places]
-            parts.append({"cells": cells, "places": places, "seconds": seconds})
+            one = {"cells": cells, "places": places, "seconds": seconds}
+            parts.append({**one, "clean_up": clean_up})
         runs.append(parts)
     return runs

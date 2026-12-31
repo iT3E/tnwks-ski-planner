@@ -14,6 +14,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import trial
+
 WORKFLOW = ".github/workflows/terrain-check.yaml"
 FILES = ("tools/terrain_model", WORKFLOW)
 TITLE = "Terrain check, stage "
@@ -57,6 +59,8 @@ def refusal_of_counts(counts: dict) -> str | None:
     passed = counts.get("stage") == 2 and counts.get("finished") is True
     if not passed or counts.get("pass") is not True:
         return "the counts of this stage 2 are no pass"
+    if counts.get("settings") != trial.SETTINGS_V3:
+        return "this stage 2 had other settings for version 3.0"
     need = counts.get("full_square", {}).get("minutes_before_factor")
     timed = counts.get("versions", {}).get("v2", {})
     if not need or not timed.get("speed_seconds") or not timed.get("speed_mark"):

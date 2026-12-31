@@ -110,7 +110,7 @@ def counts_of_sample(version: str, raster: Path, few: Path) -> dict:
     side = run.grid(run.FROZEN["square"], asked["cell_m"], asked["buffer_m"])[2]
     runs = flow_sample.read(few)
     trial.fault_of_sample(version, runs, side, run.FLOW)
-    found = trial.flow_minutes(runs)
+    found = {**trial.flow_minutes(runs), "unseen_mib": trial.unseen_mib(version, runs)}
     if version == "v3":
         return found
     each = trial.SPEED_EACH
