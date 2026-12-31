@@ -14,6 +14,7 @@ High is kept: see possible_high in center_feed.py.
 """
 
 import re
+import unicodedata
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -23,6 +24,7 @@ from ski_planner.backcountry.danger import (
     DAY_END,
     HIGH,
     ISSUE_MAX_AGE,
+    LEVEL_MAX_AGE,
     NO_RATING,
     WORDS,
     Level,
@@ -30,6 +32,7 @@ from ski_planner.backcountry.danger import (
     ski_hours,
     sounds_high,
 )
+from ski_planner.backcountry.place import Ended
 from ski_planner.skiday import MOUNTAIN_TIME
 
 
@@ -43,12 +46,24 @@ BANDS = ("lower", "middle", "upper")
 BAND_NAMES = dict(zip(BANDS, shared.BANDS, strict=True))
 NO_RATING_WORD = "No rating"
 NO_RATING_CODES = (-1, 0)
+MAP_MAX_AGE = LEVEL_MAX_AGE  # how long the rules use a level of the map
 # What a value of a stored copy can raise. One bad reading never hides another.
 BAD_ITEM = (FeedError, KeyError, TypeError, AttributeError, ValueError, OverflowError)
 # Longer texts are prose, and "high" in prose is no rating.
 LONGEST_RATING = 40
-NO_RATING_KEYS = ("id", "name", "url", "link", "author")
+LONGEST_TEXT = 300  # our own number, for a name or a link
+# The whole list. Another name with "id" in it can hold a level: "rating_id".
+NO_RATING_KEYS = ("id", "zone_id", "center_id", "name", "url", "link", "author")
 DAYS = ("current", "tomorrow")
+# A field with one of these in its name can hold a level. The app of the center names
+# no other field of a forecast like this, but the danger and its text.
+LEVEL_NAMES = ("danger", "rating", "upper", "middle", "lower", "alpine", "treeline")
+DANGER_TEXT = "danger_level_text"
+# Only the digits 0 to 9, and nothing after the date but a time.
+FULL_DATE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"([T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?"
+)
 
 
 @dataclass(frozen=True)
@@ -72,6 +87,10 @@ class Zone:
         """A whole number of the scale, or a number for "No rating"."""
         return type(self.highest) is int and self.highest in (*NO_RATING_CODES, *WORDS)
 
+    @property
+    def is_below_high(self) -> bool:
+        return type(self.highest) is int and NO_RATING < self.highest < HIGH
+
 
 def _map(value: object) -> Mapping:
     if not isinstance(value, Mapping):
@@ -89,6 +108,13 @@ def _text(value: object) -> str:
     if not isinstance(value, str) or not value.strip():
         raise FeedError("credit_missing")
     return value.strip()
+
+
+def can_be_stored(text: str) -> bool:
+    """A name or a link that the storage takes. PostgreSQL refuses a NUL and half
+    of a sign, and the whole copy with it. No name or link needs a control sign."""
+    is_odd = any(unicodedata.category(sign) in ("Cc", "Cs") for sign in text)
+    return len(text) <= LONGEST_TEXT and not is_odd
 
 
 def time_of(value: object) -> datetime:
@@ -134,11 +160,13 @@ def _rating(value: object) -> dict:
 
 # This one and _holds_high do not call themselves: an answer can have very many
 # levels of brackets.
-def _dicts(answer: object) -> Iterator[Mapping]:
+def _dicts(answer: object, *, with_tomorrow: bool = True) -> Iterator[Mapping]:
     to_do = [answer]
     while to_do:
         part = to_do.pop()
         if isinstance(part, Mapping):
+            if not with_tomorrow and part.get("valid_day") == "tomorrow":
+                continue
             yield part
             to_do.extend(part.values())
         elif isinstance(part, list):
@@ -149,8 +177,9 @@ def _is_on_danger(key: object) -> bool:
     return "danger" in str(key).lower()
 
 
-def _is_about_the_row(key: object) -> bool:
-    return key in NO_RATING_KEYS or str(key).endswith("_id")
+def _names_a_level(key: object) -> bool:
+    name = str(key).lower().replace("operating", "")
+    return any(part in name for part in LEVEL_NAMES)
 
 
 def _holds_high(value: object) -> bool:
@@ -160,7 +189,7 @@ def _holds_high(value: object) -> bool:
         if isinstance(part, Mapping):
             # A rating for the day after is not read, also not here.
             if part.get("valid_day") != "tomorrow":
-                to_do.extend(v for key, v in part.items() if not _is_about_the_row(key))
+                to_do.extend(v for key, v in part.items() if key not in NO_RATING_KEYS)
         elif isinstance(part, list):
             to_do.extend(part)
         elif isinstance(part, str) and len(part) > LONGEST_RATING:
@@ -172,10 +201,49 @@ def _holds_high(value: object) -> bool:
 
 def may_hold_high(answer: object) -> bool:
     """For an answer that nobody can read: is there a High or an Extreme in it?
-    All that stands under a name with "danger" counts. When no name has that
-    word, the danger has a new name, and then all values count."""
-    under = [v for d in _dicts(answer) for key, v in d.items() if _is_on_danger(key)]
-    return any(_holds_high(v) for v in under) if under else _holds_high(answer)
+    All that stands under one of LEVEL_NAMES counts. When no name has "danger", it
+    has a new name, and then all values count."""
+    parts = _dicts(answer, with_tomorrow=False)
+    fields = [(key, value) for part in parts for key, value in part.items()]
+    if not any(_is_on_danger(key) for key, _ in fields):
+        return _holds_high(answer)
+    return any(_holds_high(value) for key, value in fields if _names_a_level(key))
+
+
+def _is_understood(value: object) -> bool:
+    is_level = type(value) is int and value in (*NO_RATING_CODES, *WORDS)
+    return is_level or says_nothing_on_danger(value)
+
+
+def has_unknown_level(answer: object) -> bool:
+    """For an answer that nobody can read: does a value that we do not understand
+    stand where a level can be? "four" is one, an empty band is not. An answer with
+    no danger at all is one too, but not a summary, which never has bands."""
+    if not isinstance(answer, Mapping):
+        return True
+    fields = [
+        (key, value)
+        for part in _dicts(answer, with_tomorrow=False)
+        for key, value in part.items()
+        if part is not answer or key != DANGER_TEXT or not isinstance(value, str)
+    ]
+    if "danger" not in answer and not any(_names_a_level(key) for key, _ in fields):
+        return answer.get("product_type") != "summary"
+    to_do = [value for key, value in fields if _names_a_level(key)]
+    while to_do:
+        part = to_do.pop()
+        if isinstance(part, Mapping):
+            if part.get("valid_day") == "tomorrow":
+                continue
+            for key, value in part.items():
+                is_day = key == "valid_day" and value in DAYS
+                if key not in NO_RATING_KEYS and not is_day:
+                    to_do.append(value)
+        elif isinstance(part, list):
+            to_do.extend(part)
+        elif not _is_understood(part):
+            return True
+    return False
 
 
 def highs_on_map(layer: object, center: Center) -> set[str]:
@@ -188,27 +256,30 @@ def highs_on_map(layer: object, center: Center) -> set[str]:
             continue
         if any(_is_on_danger(key) and _holds_high(value) for key, value in about.items()):
             name = about.get("name")
-            found.add(name if isinstance(name, str) else "")
+            found.add(name if isinstance(name, str) and can_be_stored(name) else "")
     return found
 
 
 def says_nothing_on_danger(value: object) -> bool:
     """A field that we do not know may stay beside the bands only when its value
-    can not be a level: it is empty, true or false, a full date, or a text with no
-    digit and no word of the scale. All else can be a band with a new name."""
+    can not be a level: it is empty, true or false, or a full date. This is the
+    whole list. Any other text is refused, because a level has too many spellings:
+    "four", "IV", "red", or "High" with a letter that only looks like one."""
     if value is None or type(value) is bool or value in ("", [], {}):
         return True
     if not isinstance(value, str):
         return False
-    if re.match(r"\d{4}-\d\d-\d\d", value):
-        try:
-            datetime.fromisoformat(value)
-        except ValueError:
-            return False
-        return True
-    scale = {word.lower() for word in WORDS.values()}
-    has_digit = any(sign.isdigit() for sign in value)
-    return not has_digit and not scale & set(re.findall("[a-z]+", value.lower()))
+    return not value.strip() or _is_full_date(value)
+
+
+def _is_full_date(text: str) -> bool:
+    if not FULL_DATE.fullmatch(text):
+        return False
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:  # month 13
+        return False
+    return True
 
 
 def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> dict:
@@ -233,21 +304,32 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
     if len(current) != 1:
         raise FeedError("no_single_current_rating")
     for key, value in current[0].items():
-        if key in (*BANDS, "valid_day") or _is_about_the_row(key):
+        if key in (*BANDS, "valid_day", *NO_RATING_KEYS):
             continue
         if not says_nothing_on_danger(value):
             raise FeedError("band_not_known")
+    # The same for a level at another place of the answer.
+    others = {key: value for key, value in product.items() if key != "danger"}
+    about = others.get(DANGER_TEXT)
+    if isinstance(about, str):  # a normal field, with words for people
+        del others[DANGER_TEXT]
+    for part in _dicts(others):
+        for key, value in part.items():
+            if _names_a_level(key) and not says_nothing_on_danger(value):
+                raise FeedError("level_not_known")
     issued, expires = time_of(product.get("published_time")), time_of(product.get("expires_time"))
     if expires <= issued:
         raise FeedError("time_unreadable")
     link = _text(mine[0].get("url"))
-    if not link.startswith("https://"):
+    if not link.startswith("https://") or not can_be_stored(link):
         raise FeedError("credit_missing")
     ratings = {band: _rating(current[0].get(band)) for band in BANDS}
     # The map of the center shows one level for each zone. If it is higher than
     # each band here, one of the two is not up to date, and we do not choose: no
     # band has a level then. The level of the map stays, so a High stops the call.
     highest = max((r["danger"] or 0 for r in ratings.values()), default=0)
+    if highest < HIGH and _holds_high(about):
+        raise FeedError("level_not_known")
     map_danger = None
     if zone.highest > highest:
         map_danger = zone.highest
@@ -273,15 +355,30 @@ def last_ski_day(issued: datetime) -> date:
     return local.date() + timedelta(days=1) if is_evening else local.date()
 
 
+def high_ends(item: Mapping) -> datetime:
+    """How long a High of a forecast can count: to its end time, or 72 hours after
+    its issue time when that is earlier, because an end time can be wrong. The one
+    place for this limit, also for what stays in the storage."""
+    issued, expires = time_of(item["issued"]), time_of(item["expires"])
+    try:
+        return min(expires, issued + ISSUE_MAX_AGE)
+    except OverflowError:  # the last days that a clock can hold
+        return expires
+
+
+def possible_ends(item: Mapping) -> datetime:
+    """The same for a High with no issue time: 72 hours after its read time."""
+    return time_of(item["read_at"]) + ISSUE_MAX_AGE
+
+
 def has_high(item: Mapping, now: datetime) -> bool:
     """A reading that may hold a High or Extreme that is not over, and that is
     not older than the rules let it count."""
     try:
         ratings = [item["ratings"][band] for band in BANDS]
         values = [item["map_danger"], *(r[key] for r in ratings for key in ("danger", "rating"))]
-        if age_of(item["issued"], now) > ISSUE_MAX_AGE:
-            return False
-        return time_of(item["expires"]) > now and any(map(sounds_high, values))
+        is_over = high_ends(item) < now or time_of(item["expires"]) <= now
+        return not is_over and any(map(sounds_high, values))
     except BAD_ITEM:
         return False
 
@@ -298,6 +395,22 @@ def is_answer(item: Mapping, now: datetime) -> bool:
         and item["map_danger"] is None
         and time_of(item["issued"]) <= now < time_of(item["expires"])
     )
+
+
+def is_calm(item: Mapping, seen_at: object, now: datetime) -> bool:
+    """A forecast that came out after a High was last seen, and that has no High:
+    each band and the map have a level below it. The map and the bands may differ,
+    so this can give no level. It only says that the old High is over. A band with
+    no rating, or one that nobody can read, could still hold it."""
+    try:
+        levels = [item["ratings"][band]["danger"] for band in BANDS]
+        if item["map_danger"] is not None:
+            levels.append(item["map_danger"])
+        is_low = all(x is not None and NO_RATING < x < HIGH for x in levels)
+        issued = time_of(item["issued"])
+        return is_low and time_of(seen_at) < issued <= now < time_of(item["expires"])
+    except BAD_ITEM:
+        return False
 
 
 def is_newer(item: Mapping, old: Mapping) -> bool:
@@ -387,6 +500,18 @@ def zones_on_map(copy: Mapping | None) -> list[MapZone]:
         try:
             at = time_of(item["read_at"])
             found.append(MapZone(item["center"], item["zone"], item["danger"], at))
+        except BAD_ITEM:
+            continue
+    return found
+
+
+def ended(copy: Mapping | None) -> list[Ended]:
+    """The readings that the storage has deleted at their end, for Inputs.ended."""
+    found = []
+    for item in (copy or {}).get("ended") or ():
+        try:
+            band, at = BAND_NAMES[item["band"]], time_of(item["ended"])
+            found.append(Ended(item["center"], item["zone"], band, at))
         except BAD_ITEM:
             continue
     return found
