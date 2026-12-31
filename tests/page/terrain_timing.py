@@ -60,6 +60,8 @@ def look(over: threading.Event) -> None:
 trial.KEPT["v3"] = KEPT
 sample.few_only(WORK)
 hook = LOOP.replace("PATH", repr(str(TIMES)))
+hook += '\nimport avaframe.com4FlowPy.flowCore as capped\noptions = capped.calculateMultiProcessingOptions\ncapped.calculateMultiProcessingOptions = lambda *a, **k: options(*a, **{**k, "maxChunks": CAP})\n'.replace("CAP", sys.argv[4])
+trial.MOST_CHUNKS = int(sys.argv[4])
 code = sample.after(run.RUN_V3, "import load_config, runAutoATES\n", "# HERE\n")
 code = code.replace("# HERE\n", "")
 at = code.index("runAutoATES(config=")

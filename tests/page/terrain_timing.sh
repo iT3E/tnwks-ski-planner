@@ -26,9 +26,11 @@ contained() {
 }
 nproc
 contained 6 /tools/terrain_model/inside.sh install 2>&1 | tail -3
-contained 7 -c 'python /timing/terrain_timing.py 4 4 a'
+contained 2 -c 'python /timing/terrain_hill.py'
 echo "exit code $?"
-contained 6 -c 'export MALLOC_MMAP_THRESHOLD_=65536; python /timing/terrain_timing.py 4 2 b'
+contained 5 -c 'export MALLOC_MMAP_THRESHOLD_=65536; python /timing/terrain_timing.py 4 2 f 200'
 echo "exit code $?"
-contained 8 -c 'python /timing/terrain_timing.py 2 2 c'
+contained 6 -c 'export MALLOC_MMAP_THRESHOLD_=65536; python /timing/terrain_timing.py 2 2 d 500'
+echo "exit code $?"
+contained 8 -c 'export MALLOC_MMAP_THRESHOLD_=65536; python /timing/terrain_timing.py 1 2 e 500'
 echo "exit code $?"
