@@ -3,6 +3,13 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.14.0 - 2026-12-31
+
+### Added
+
+* Compare the resorts on the new page: new snow against the drive.
+* The new page shows the reasons behind a resort, their numbers and the source of each number.
+
 ## v0.13.0 - 2026-12-31
 
 ### Added
