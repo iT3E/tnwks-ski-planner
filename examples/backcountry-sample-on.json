@@ -364,7 +364,7 @@
       "reasons": [
         {
           "code": "level_read_too_old",
-          "text": "No official danger level: the last read is more than 6 hours old"
+          "text": "The official danger level is missing: the last read is more than 6 hours old"
         }
       ],
       "cautions": [],
