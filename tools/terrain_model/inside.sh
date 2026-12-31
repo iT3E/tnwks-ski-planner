@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # In the container of runner.sh: install the pinned packages, or run a stage.
-#   inside.sh install | tile | full
+#   inside.sh install | check | tile | full
 set -euo pipefail
 
 avaframe=https://files.pythonhosted.org/packages/b7/8e/becfa6e9d0cfda4b613a4583f480fd6b5973e7abdfdd05657c0133c0c898/avaframe-1.13-cp312-cp312-manylinux_2_34_x86_64.whl

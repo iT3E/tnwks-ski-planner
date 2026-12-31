@@ -50,7 +50,11 @@ fi
 
 # A tile that needs an hour is already over the stop rule for the full square.
 case "$stage" in
-  2) contained 60 tile ;;
+  2)
+    # Some minutes on a made-up hill, before the long part.
+    contained 20 check
+    contained 60 tile
+    ;;
   3) contained 325 full ;;
   *) echo "Unknown stage."; exit 1 ;;
 esac

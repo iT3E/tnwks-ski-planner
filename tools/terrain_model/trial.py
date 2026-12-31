@@ -27,13 +27,20 @@ KEPT_BYTES = 13 * 4  # for each cell of a chunk
 WORK_BYTES = 20 * 8
 PROCESSES_V2 = 8
 
+# What version 3.0 writes in its log for each step, and our word for it.
+STEPS_V3 = {"1": "input", "2": "start zones", "3": "runout", "4": "classes", "5": "colors"}
+SCENARIOS = ("frequent", "extreme")
+RUNOUT_FILES = ("zDelta", "routFluxSum", "fpTravelAngleMax")
+
 # The end of a fault may be shown for these. Of all others, only the name.
 PLAIN_FAULTS = {
     "FileNotFoundError",
+    "HTTPError",
     "ImportError",
     "MemoryError",
     "ModuleNotFoundError",
     "PermissionError",
+    "URLError",
 }
 
 
@@ -107,6 +114,64 @@ def verdict(trial: dict, sides: dict, bar_mib: float) -> dict:
         },
         "pass": need["minutes"] <= MOST_MINUTES and need["memory_mib"] <= MOST_MEMORY_MIB,
     }
+
+
+def step_v3(said: str) -> str:
+    """The step in which version 3.0 stopped, in our words. Empty if unknown."""
+    parts = re.split(r"\bStep ([1-5]): ", said)
+    if len(parts) < 3:
+        return ""
+    scenarios = re.findall(r"(?:Running|Computing) (frequent|extreme) ", parts[-1], re.IGNORECASE)
+    words = [f"step {parts[-2]} of 5", STEPS_V3[parts[-2]]]
+    return ", ".join(words + [x.lower() for x in scenarios[-1:]])
+
+
+def raster_v3(record: dict) -> str:
+    """The path of the classes, from the record that version 3.0 writes of its run
+    (run_*_manifest.json). It does not return the path.
+
+    When the runout of one scenario breaks, version 3.0 only logs it, and makes the
+    classes from the other one. Such a result is not the model, so it is a fault."""
+    outputs = record.get("outputs") or {}
+    wrong = []
+    if record.get("status") != "completed" or not outputs:
+        wrong.append("its record of the run has no end")
+    else:
+        for scenario in SCENARIOS:
+            zones = (outputs.get("pra") or {}).get(scenario)
+            runout = (outputs.get("runout") or {}).get(scenario) or {}
+            if not zones:
+                wrong.append(f"no start zones, {scenario}")
+            if not runout:
+                wrong.append(f"no runout, {scenario}")
+            elif runout.get("status") != "success":
+                wrong.append(f"the runout broke, {scenario}")
+            elif not all(runout.get(name) for name in RUNOUT_FILES):
+                wrong.append(f"the runout has no result, {scenario}")
+        if not outputs.get("ates_raster"):
+            wrong.append("no classes were made")
+    if wrong:
+        raise SystemExit("version 3.0: " + "; ".join(wrong))
+    return outputs["ates_raster"]
+
+
+def parts_v2(said: str, processes: int) -> dict:
+    """The parts of the start zones in the flow of version 2.0: made and expected.
+
+    The program only prints a fault, and ends as if all was well. Without a forest
+    that it can read, it goes on with no forest. Both are a fault here.
+
+    With fewer parts than expected, it has left out the start zones at the east
+    edge. That is how the program is, so it is a count for the reader."""
+    if "Calculation finished" not in said:
+        raise SystemExit("version 2.0: the flow ended with no result")
+    if "Forest Layer ok!" not in said:
+        raise SystemExit("version 2.0: the flow did not read the forest")
+    made = re.search(r"(\d+) Processes started", said)
+    most = re.search(r"Max\. Nr\. of Processes = (\d+)", said)
+    if not made or not most:
+        raise SystemExit("version 2.0: the flow does not say its parts")
+    return {"parts": int(made[1]), "parts_expected": min(4 * processes, int(most[1]))}
 
 
 def fault(said: str) -> str:

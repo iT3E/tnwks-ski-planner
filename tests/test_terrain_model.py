@@ -3,6 +3,7 @@
 import configparser
 import copy
 import json
+import math
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ sys.path.insert(0, str(TOOL))
 
 import compare
 import gate
+import made_up
 import report
 import run
 import trial
@@ -188,6 +190,7 @@ class Trial(unittest.TestCase):
         before = copy.deepcopy(run.FROZEN)
         with (
             tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(run, "classes"),
             mock.patch.object(run, "run_v3", version_3),
             mock.patch.object(run, "run_v2", lambda code, work: work),
             mock.patch.object(run, "say"),
@@ -219,6 +222,241 @@ class Trial(unittest.TestCase):
     def test_a_kill_for_memory_is_seen(self):
         self.assertEqual(run.killed("low 0\noom 2\noom_kill 1\noom_group_kill 0\n"), 1)
         self.assertEqual(run.killed("oom 2\noom_kill 0\n"), 0)
+
+
+def record(**changes) -> dict:
+    """The record that version 3.0 writes at the end of a run, at the frozen commit."""
+    runout = {"status": "success", "scenario": "x", "res_dir": "/w"}
+    runout |= dict.fromkeys(trial.RUNOUT_FILES, "/w/a.tif")
+    outputs = {
+        "ates_raster": "/w/ATES/ATES_classification.tif",
+        "pra": {x: {"pra_sieve": "/w/b.tif"} for x in trial.SCENARIOS},
+        "runout": {x: dict(runout) for x in trial.SCENARIOS},
+    }
+    return {"status": "completed", "outputs": {**outputs, **changes}}
+
+
+# What comAutoATES.py does at the frozen commit: it takes _outputs out of the result
+# before it returns, and writes it into run_*_manifest.json in the output folder.
+STAND_IN_V3 = """
+import json, logging, sys
+from pathlib import Path
+def load_config(path):
+    import configparser
+    found = configparser.ConfigParser()
+    found.read(path)
+    return found
+def runAutoATES(config=None, config_path=None):
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+    folder = Path(config["General"]["working_dir"])
+    path = folder / "run_20261231_185129_manifest.json"
+    path.write_text(json.dumps({"status": "started"}))
+    logging.info("Step 3: Running avalanche runout simulation...")
+    logging.info("→ Running extreme runout")
+    logging.info("Number of release cells: 8000")
+    logging.info("Multiprocessing starts, used Cores/Processes/Chunks: 4/4/160")
+    result = {"status": "success", "_outputs": json.loads(Path("outputs.json").read_text())}
+    if result["_outputs"] == "exit":
+        sys.exit(1)
+    if result["_outputs"]["runout"]["extreme"]["status"] == "failed":
+        try:
+            raise ValueError("class 4 at 45.1")
+        except ValueError as error:
+            logging.error(f"extreme runout failed: {error}", exc_info=True)
+    outputs = result.pop("_outputs", {})
+    path.write_text(json.dumps({"status": "completed", "outputs": outputs}))
+    return result
+"""
+
+
+class WhatTheModelsLeave(unittest.TestCase):
+    """The parts of the two programs that we read, as they are at the frozen commits."""
+
+    def version_3(self, outputs) -> Path:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(run.FLOW.clear)
+        code, work = Path(folder.name, "code"), Path(folder.name, "work")
+        package = code / "autoates" / "comAutoATES"
+        package.mkdir(parents=True)
+        work.mkdir()
+        (package / "comAutoATES.py").write_text(STAND_IN_V3, "utf-8")
+        (package / "autoATESCfg.ini").write_text("[General]\n[Input]\n")
+        (code / "psutil.py").write_text("")
+        (code / "outputs.json").write_text(json.dumps(outputs))
+        with (
+            mock.patch.object(run, "elevation", return_value=work / "a.tif"),
+            mock.patch.object(run, "canopy"),
+            mock.patch.object(run, "write", return_value=work / "b.tif"),
+            mock.patch.object(run, "say"),
+        ):
+            return run.run_v3(code, work)
+
+    def test_version_3_gives_its_classes(self):
+        found = self.version_3(record()["outputs"])
+        self.assertEqual(found, Path("/w/ATES/ATES_classification.tif"))
+        self.assertEqual(run.FLOW, {"release_cells": 8000, "chunks": 160})
+
+    def test_version_3_goes_on_when_one_runout_breaks_and_we_do_not(self):
+        runout = record()["outputs"]["runout"]
+        runout["extreme"] = {"status": "failed", "scenario": "extreme"}
+        with self.assertRaises(SystemExit) as caught:
+            self.version_3(record(runout=runout)["outputs"])
+        said = str(caught.exception)
+        self.assertIn("version 3.0: the runout broke, extreme\n", said)
+        self.assertIn("comAutoATES.py, line ", said)
+        self.assertTrue(said.endswith("ValueError"))
+        self.assertNotIn("class 4", said)
+
+    def test_the_step_of_a_program_that_only_exits(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.version_3("exit")
+        self.assertIn("exit code 1\nstep 3 of 5, runout, extreme\n", str(caught.exception))
+        self.assertEqual(trial.step_v3("x - Step 4: Running ATES"), "step 4 of 5, classes")
+        self.assertEqual(trial.step_v3("Step 9: class 4"), "")
+
+    def test_a_record_that_is_not_whole(self):
+        self.assertEqual(trial.raster_v3(record()), "/w/ATES/ATES_classification.tif")
+        whole = record()["outputs"]
+        no_file = copy.deepcopy(whole["runout"])
+        del no_file["frequent"]["zDelta"]
+        cases = (
+            ({}, "has no end"),
+            ({"status": "started"}, "has no end"),
+            ({**record(), "status": "failed"}, "has no end"),
+            (record(ates_raster=None), "no classes were made"),
+            (record(runout={}, ates_raster=None), "no runout, extreme; no classes were made"),
+            (record(runout={"extreme": whole["runout"]["extreme"]}), "no runout, frequent"),
+            (record(runout=no_file), "the runout has no result, frequent"),
+            (record(pra={"extreme": {"pra_sieve": "x"}}), "no start zones, frequent"),
+        )
+        for found, words in cases:
+            with self.subTest(words), self.assertRaisesRegex(SystemExit, words):
+                trial.raster_v3(found)
+
+    SAID = (
+        "DEM and Release Layer ok!\nForest Layer ok!\nThere are 9 Bytes of Memory avaiable"
+        " and 9 Bytes needed per process. \nMax. Nr. of Processes = 900\n"
+        "16 Processes started.\n\rCalculating Startcell: 1 of 9\rCalculation finished\n...\n"
+    )
+
+    def test_the_flow_of_version_2_ends_as_if_all_was_well(self):
+        self.assertEqual(trial.parts_v2(self.SAID, 4), {"parts": 16, "parts_expected": 16})
+        left_out = trial.parts_v2(self.SAID.replace("16 Pro", "15 Pro"), 4)
+        self.assertEqual(left_out, {"parts": 15, "parts_expected": 16})
+        little = self.SAID.replace("= 900", "= 3").replace("16 Pro", "3 Pro")
+        self.assertEqual(trial.parts_v2(little, 4)["parts_expected"], 3)
+        for gone in ("Calculation finished", "Forest Layer ok!", "Processes started"):
+            with self.subTest(gone), self.assertRaisesRegex(SystemExit, "version 2.0"):
+                trial.parts_v2(self.SAID.replace(gone, ""), 4)
+
+
+class OneVersionBreaks(unittest.TestCase):
+    def ended(self, broken, fault, stage="tile"):
+        """main() with one version that breaks: exit code, result and what it says."""
+
+        def works(code, work):
+            run.FLOW.update(release_cells=8000, chunks=160)
+            return work
+
+        def breaks(code, work):
+            run.step("version x: flow")
+            raise fault
+
+        both = {"v2": works, "v3": works, broken: breaks}
+        said = []
+        share = compare.summary([1, 2], [1, 2], 0.95)
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(run, "run_v3", both["v3"]),
+            mock.patch.object(run, "run_v2", both["v2"]),
+            mock.patch.object(run, "classes"),
+            mock.patch.object(run, "check", return_value=share),
+            mock.patch.object(run, "Memory"),
+            mock.patch.object(run, "say", said.append),
+            mock.patch("builtins.print"),
+        ):
+            run.Memory.return_value.peak_mib = 1500.0
+            result, counts = Path(folder, "r.json"), Path(folder, "c.json")
+            words = ["run.py", "--code", folder, "--work", folder + "/w", "--stage", stage]
+            with mock.patch.object(sys, "argv", [*words, "--result", str(result)]):
+                code = run.main()
+            with mock.patch.object(sys, "argv", ["report.py", str(result), str(counts)]):
+                self.assertEqual(report.main(), 0)
+            return code, json.loads(counts.read_text()), "\n".join(said)
+
+    def test_the_other_one_stays_and_it_is_no_pass(self):
+        for stage in ("tile", "full"):
+            for broken, other in (("v3", "v2"), ("v2", "v3")):
+                for fault in (KeyError("class 4"), SystemExit("exit code 1"), MemoryError()):
+                    with self.subTest(stage=stage, broken=broken, fault=type(fault)):
+                        code, found, _ = self.ended(broken, fault, stage)
+                        self.assertEqual(code, 1)
+                        self.assertIs(found["finished"], False)
+                        self.assertNotIn("pass", found)
+                        self.assertNotIn("full_square", found)
+                        self.assertIs(found["versions"][broken]["finished"], False)
+                        self.assertNotIn("pass", found["versions"][broken])
+                        one = found["versions"][other]
+                        self.assertIs(one["finished"], True)
+                        self.assertEqual(one["peak_memory_mib"], 1500)
+                        self.assertIn("minutes", one)
+
+    def test_the_log_has_the_version_and_the_step_and_no_value(self):
+        said = self.ended("v3", KeyError("class 4 at 45.1"))[2]
+        self.assertIn("v3 BROKE. Step: version x: flow\n", said)
+        self.assertIn("KeyError", said)
+        self.assertNotIn("class 4", said)
+
+
+class MadeUpHill(unittest.TestCase):
+    def test_the_hill_has_what_both_versions_need(self):
+        for cell in (10, 30):
+            side = (made_up.SIZE_M + 2 * made_up.BUFFER_M) // cell
+            hill, trees = made_up.heights(side, cell), made_up.trees(side, cell)
+            steep = [0] * side
+            for row in range(1, side - 1):
+                for col in range(1, side - 1):
+                    down = (hill[row - 1][col] - hill[row + 1][col]) / (2 * cell)
+                    east = (hill[row][col - 1] - hill[row][col + 1]) / (2 * cell)
+                    if math.degrees(math.atan(math.hypot(down, east))) > 35:
+                        steep[col] += 1
+                        self.assertEqual(trees[row][col], 0)
+            # Start zones in each column, of nearly the same size.
+            self.assertGreaterEqual(min(steep[1:-1]), 90 // cell)
+            self.assertLessEqual(max(steep) - min(steep[1:-1]), 1)
+            self.assertGreater(sum(x > 0 for row in trees for x in row), 500)
+            self.assertGreater(min(map(min, hill)), 0)
+
+    def test_it_is_far_from_the_real_square_and_changes_no_setting(self):
+        before, seen = copy.deepcopy(run.FROZEN), []
+
+        def both(code, work, stage, result, then):
+            self.assertTrue(run.NOW["made_up"])
+            self.assertIsNone(result)
+            seen.append(copy.deepcopy(run.FROZEN))
+            raise RuntimeError
+
+        with mock.patch.object(run, "both", both), self.assertRaises(RuntimeError):
+            run.made_up_hill(Path("a"), Path("b"))
+        self.assertEqual(run.FROZEN, before)
+        self.assertFalse(run.NOW["made_up"])
+        (now,) = seen
+        self.assertGreater(before["square"]["west"] - now["square"]["west"], 50000)
+        for version in ("v2", "v3"):
+            now[version]["buffer_m"] = before[version]["buffer_m"]
+        now["square"] = before["square"]
+        self.assertEqual(now, before)
+
+    def test_a_check_that_fails_ends_with_1(self):
+        with mock.patch.object(run, "say"), mock.patch.object(run, "made_up_hill") as hill:
+            with mock.patch.object(run, "sources", side_effect=OSError("x")):
+                self.assertEqual(run.quick_check(Path("a"), Path("b")), 1)
+            hill.assert_not_called()
+            with mock.patch.object(run, "sources"):
+                for finished, code in ((True, 0), (False, 1)):
+                    hill.return_value = finished
+                    self.assertEqual(run.quick_check(Path("a"), Path("b")), code)
 
 
 class Report(unittest.TestCase):
@@ -345,8 +583,12 @@ class Runner(unittest.TestCase):
         report.rows(result)
 
     def test_the_other_stages(self):
-        self.assertEqual(self.started("2")[:2], (0, ["install", "tile"]))
+        self.assertEqual(self.started("2")[:2], (0, ["install", "check", "tile"]))
         self.assertEqual(self.started("3")[:2], (0, ["install", "full"]))
+
+    def test_a_failed_check_stops_before_the_long_part(self):
+        code, runs, _, result = self.started("2", 'case "$*" in *" check") exit 1;; esac')
+        self.assertEqual((code, runs, result), (1, ["install", "check"], None))
 
     def test_a_broken_install_starts_nothing_and_has_no_result(self):
         code, runs, _, result = self.started("3", "exit 7")

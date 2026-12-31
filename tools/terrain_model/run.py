@@ -11,10 +11,18 @@ line nor the log has the class of a place. A failed download ends the run.
 
 With --stage tile it runs both versions on one small tile, does not compare it
 with the public map, and tells what the full square would need (trial.py).
+
+With --stage check it looks if each source answers, and runs both versions from
+start to end on a made-up hill (made_up.py). It takes some minutes and has no
+result: a fault of a program shows here, and not after the long part.
+
+A version that breaks does not stop the other one. The minutes and the memory of
+both stay in the result, which is then not finished: no pass and no fail.
 """
 
 import argparse
 import configparser
+import copy
 import io
 import json
 import math
@@ -24,12 +32,14 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 import compare
+import made_up
 import trial
 
 HERE = Path(__file__).resolve().parent
@@ -38,7 +48,8 @@ NO_VALUE = -9999
 CORES = 4
 MOST_COUNTED = 20000  # version 2.0 has no class for a count above this
 AGENT = "ski-planner-terrain-check/1"
-FLOW: dict[str, int] = {}  # the counts of the last flow of version 3.0
+FLOW: dict[str, int] = {}  # the counts of the flow of the last version
+NOW = {"step": "", "made_up": False}
 EVENTS = Path("/sys/fs/cgroup/memory.events")
 
 # Both are started with the number of cores of the job. Else they would start
@@ -84,7 +95,7 @@ RUN_V3 = (
     + """
 sys.path.insert(0, os.getcwd())
 from autoates.comAutoATES.comAutoATES import load_config, runAutoATES
-print("RASTER", runAutoATES(config=load_config(sys.argv[1]))["_outputs"]["ates_raster"])
+runAutoATES(config=load_config(sys.argv[1]))
 """
 )
 
@@ -144,16 +155,25 @@ def say(text: str) -> None:
     print(time.strftime("%H:%M:%S"), text, flush=True)
 
 
-def get(address: str, size: int | None = None) -> bytes:
+def step(text: str) -> None:
+    NOW["step"] = text
+    say(text)
+
+
+def opened(address: str):
     request = urllib.request.Request(address, headers={"User-Agent": AGENT})
-    with urllib.request.urlopen(request, timeout=300) as answer:
+    return urllib.request.urlopen(request, timeout=300)
+
+
+def get(address: str, size: int | None = None) -> bytes:
+    with opened(address) as answer:
         body = answer.read()
     if size is not None and len(body) != size:
         raise SystemExit(f"{address}: {len(body)} bytes, expected {size}")
     return body
 
 
-def child(code: str, folder: Path, *words: str) -> str:
+def child(code: str, folder: Path, *words: str) -> subprocess.CompletedProcess:
     """Run in its own process. On a fault, the place of it (trial.fault)."""
     done = subprocess.run(
         [sys.executable, "-c", code, *words],
@@ -163,9 +183,10 @@ def child(code: str, folder: Path, *words: str) -> str:
         check=False,
     )
     if done.returncode:
-        raise SystemExit(f"exit code {done.returncode}\n{trial.fault(done.stderr)}")
+        where = [trial.step_v3(done.stderr), trial.fault(done.stderr)]
+        raise SystemExit("\n".join([f"exit code {done.returncode}", *filter(None, where)]))
     FLOW.update(trial.flow_counts(done.stderr + done.stdout))
-    return done.stdout
+    return done
 
 
 def elevation(name: str, work: Path, cell_m: int, buffer_m: int) -> Path:
@@ -175,6 +196,10 @@ def elevation(name: str, work: Path, cell_m: int, buffer_m: int) -> Path:
     from rasterio.transform import from_origin
     from rasterio.warp import Resampling, reproject
 
+    if NOW["made_up"]:
+        side = grid(FROZEN["square"], cell_m, buffer_m)[2]
+        hill = np.array(made_up.heights(side, cell_m), "float32")
+        return write(work / f"{name}.tif", hill, cell_m, buffer_m)
     data = FROZEN["data"][name]
     ((file, size),) = data["files"].items()
     path = work / Path(file).name
@@ -222,6 +247,8 @@ def canopy(cell_m: int, buffer_m: int):
 
     data = FROZEN["data"]["canopy"]
     west, north, side = grid(FROZEN["square"], cell_m, buffer_m)
+    if NOW["made_up"]:
+        return np.array(made_up.trees(side, cell_m), "int16")
     edge = side * cell_m
     code = FROZEN["square"]["crs"].split(":")[1]
     rule = {"mosaicMethod": "esriMosaicAttribute", "where": f"name = '{data['layer']}'"}
@@ -261,32 +288,38 @@ def run_v2(code: Path, work: Path) -> Path:
     size = asked["cell_m"], asked["buffer_m"]
     model = work / "model"
     shutil.copytree(code, model)
+    # The commit has the start zones of another place in the file that we read.
+    zones = model / "PRA" / "PRA_binary.tif"
+    zones.unlink(missing_ok=True)
+    step("version 2.0: input")
     dem = elevation("dem_v2", work, *size)
     trees = canopy(*size)
     percent = write(work / "canopy.tif", trees, *size)
     share = np.vectorize(canopy_share, otypes=["float32"])(trees)
     forest = write(work / "forest.tif", share, *size)
 
-    say("version 2.0: start zones")
+    step("version 2.0: start zones")
     s = asked["start_zone"]
     numbers = ("radius_cells", "prob", "wind_dir", "wind_tolerance", "cutoff", "sieve_cells")
     words = [s["forest_type"], str(dem), str(percent), *(str(s[n]) for n in numbers)]
     child(ZONES_V2, model, "PRA/PRA_AutoATES-v2.0.py", *words)
-    zones = model / "PRA" / "PRA_binary.tif"
+    if not zones.exists():
+        raise SystemExit("version 2.0: no start zones were made")
 
-    say("version 2.0: flow")
+    step("version 2.0: flow")
     f = asked["flow"]
     flow = work / "flow"
     flow.mkdir()
     words = [str(x) for x in (f["alpha"], f["exponent"], flow, dem, zones)]
     words += [f"forest={forest}", f"flux={f['flux']}", f"max_z={f['max_z']}"]
-    child(FLOW_V2, model / "FlowPy_detrainment", *words)
+    done = child(FLOW_V2, model / "FlowPy_detrainment", *words)
+    FLOW.update(trial.parts_v2(done.stdout, CORES))
     with rasterio.open(one(flow, "res_*/cell_counts.tif")) as file:
         counts = np.minimum(file.read(1), MOST_COUNTED).astype("int16")
     with rasterio.open(one(flow, "res_*/FP_travel_angle.tif")) as file:
         angle = file.read(1).astype("int16")
 
-    say("version 2.0: classes")
+    step("version 2.0: classes")
     out = work / "classes"
     out.mkdir()
     given = {
@@ -305,12 +338,34 @@ def run_v2(code: Path, work: Path) -> Path:
 def run_v3(code: Path, work: Path) -> Path:
     asked = FROZEN["v3"]
     size = asked["cell_m"], asked["buffer_m"]
+    step("version 3.0: input")
     dem = elevation("dem_v3", work, *size)
     percent = write(work / "canopy.tif", canopy(*size), *size)
     text = (code / asked["settings"].split()[0]).read_text()
-    say("version 3.0: all steps")
-    said = child(RUN_V3, code, settings_v3(text, work, dem, percent))
-    return Path([x for x in said.splitlines() if x.startswith("RASTER ")][-1].split(" ", 1)[1])
+    step("version 3.0: all steps")
+    done = child(RUN_V3, code, settings_v3(text, work, dem, percent))
+    step("version 3.0: its record of the run")
+    try:
+        return Path(trial.raster_v3(json.loads(one(work, "run_*_manifest.json").read_text())))
+    except SystemExit as error:
+        # It logs the fault of a runout and goes on, so the place is in the log.
+        place = trial.fault(done.stderr) if "Traceback" in done.stderr else ""
+        raise SystemExit(f"{error}\n{place}".rstrip()) from None
+
+
+def tile_of_map(version: str, zoom: int, column: int, row: int) -> bytes:
+    """One picture of the public map. For the made-up hill, a made-up one."""
+    if not NOW["made_up"]:
+        tiles = FROZEN["data"]["public_map"]["tiles"]
+        return get(f"{tiles}/{version}/{zoom}/{column}/{row}.png")
+    from PIL import Image
+
+    picture = Image.new("RGBA", (256, 256))
+    for n, color in enumerate(compare.COLORS):
+        picture.paste((*color, 255), (40 * n, 0, 40 * n + 40, 256))
+    body = io.BytesIO()
+    picture.save(body, "PNG")
+    return body.getvalue()
 
 
 def public(version: str, cells: list) -> tuple[list[int], int]:
@@ -329,7 +384,7 @@ def public(version: str, cells: list) -> tuple[list[int], int]:
         column, row, x, y = pixel(*at, zoom)
         if (column, row) not in tiles:
             try:
-                body = get(f"{data['tiles']}/{version}/{zoom}/{column}/{row}.png")
+                body = tile_of_map(version, zoom, column, row)
                 tiles[column, row] = Image.open(io.BytesIO(body)).convert("RGBA").load()
             except urllib.error.HTTPError as error:
                 if error.code != 404:
@@ -341,17 +396,32 @@ def public(version: str, cells: list) -> tuple[list[int], int]:
     return found, missing
 
 
-def check(version: str, raster: Path) -> dict:
+def classes(version: str, raster: Path) -> tuple:
+    """The classes, and the value for none. A raster on another grid, or with no
+    class at all, is a fault."""
     import rasterio
+    from rasterio.transform import from_origin
 
     asked = FROZEN[version]
-    size = asked["cell_m"], asked["buffer_m"]
-    cells = inside(FROZEN["square"], *size)
-    side = grid(FROZEN["square"], *size)[2]
+    west, north, side = grid(FROZEN["square"], asked["cell_m"], asked["buffer_m"])
+    expected = from_origin(west, north, asked["cell_m"], asked["cell_m"])
     with rasterio.open(raster) as file:
-        values, empty = file.read(1), file.nodata
-    if values.shape != (side, side):
+        values, empty, place = file.read(1), file.nodata, file.transform
+    away = max(abs(getattr(place, n) - getattr(expected, n)) for n in "abcdef")
+    if values.shape != (side, side) or away > 0.001:
         raise SystemExit(f"{version}: the result has another grid")
+    known = values != NO_VALUE
+    if empty is not None:
+        known &= values != empty
+    if not known.any():
+        raise SystemExit(f"{version}: the result has no class in any cell")
+    return values, empty
+
+
+def check(version: str, raster: Path) -> dict:
+    asked = FROZEN[version]
+    cells = inside(FROZEN["square"], asked["cell_m"], asked["buffer_m"])
+    values, empty = classes(version, raster)
     ours = [int(values[r, c]) for r, c, *_ in cells]
     ours = [None if v in (empty, NO_VALUE) else v for v in ours]
     theirs, missing = public(version, cells)
@@ -394,18 +464,19 @@ class Memory(threading.Thread):
                 os._exit(3)
 
 
-def measured(run, code: Path, work: Path) -> tuple[Path, dict]:
-    """The raster of one version, with its minutes and its highest memory."""
+def measured(run, code: Path, work: Path, needed: dict) -> Path:
+    """The raster of one version. Its minutes and its highest memory go into
+    needed, also when it breaks."""
     work.mkdir(parents=True)
     memory = Memory()
     memory.start()
     started = time.monotonic()
-    raster = run(code, work)
-    memory.over.set()
-    return raster, {
-        "minutes": round((time.monotonic() - started) / 60, 1),
-        "peak_memory_mib": round(memory.peak_mib),
-    }
+    try:
+        return run(code, work)
+    finally:
+        memory.over.set()
+        needed["minutes"] = round((time.monotonic() - started) / 60, 1)
+        needed["peak_memory_mib"] = round(memory.peak_mib)
 
 
 def keep(path: Path | None, result: dict) -> None:
@@ -413,57 +484,159 @@ def keep(path: Path | None, result: dict) -> None:
         path.write_text(json.dumps(result))
 
 
-def small_tile(code: Path, work: Path) -> dict:
+def words_of(error: BaseException) -> str:
+    """What the public log may say of a fault. SystemExit has our own words."""
+    if isinstance(error, SystemExit):
+        return str(error)
+    return trial.fault("".join(traceback.format_exception(error)))
+
+
+def both(code: Path, work: Path, stage: int, result: Path | None, then) -> tuple[dict, bool]:
+    """Both versions, and if both came to the end. then gets the raster of each and
+    gives back its counts. What is there is printed and kept after each version: a
+    later one can break or run into the time limit."""
+    found = {}
+    for version, run in (("v3", run_v3), ("v2", run_v2)):
+        one = found[version] = {"finished": False}
+        FLOW.clear()
+        NOW["step"] = "start"
+        try:
+            raster = measured(run, code / version, work / version, one)
+            one.update(FLOW)
+            NOW["step"] = "result"
+            one.update(then(version, raster))
+            one["finished"] = True
+        except (Exception, SystemExit) as error:  # noqa: BLE001  the other one still runs
+            say(f"{version} BROKE. Step: {NOW['step']}\n{words_of(error)}")
+        say(f"{version}: {json.dumps(one)}")
+        keep(result, {"stage": stage, "finished": False, "versions": found})
+    return found, all(x["finished"] for x in found.values())
+
+
+def counts_of_tile(version: str, raster: Path) -> dict:
+    """No comparison, and nothing of the classes. Only that they are there."""
+    classes(version, raster)
+    if version == "v3" and "release_cells" not in FLOW:
+        raise SystemExit("version 3.0: its log has no counts of the flow")
+    return {}
+
+
+def small_tile(code: Path, work: Path, result: Path | None = None) -> dict:
     """The trial. The settings stay: only the place and the size are others."""
     full = FROZEN["square"]
-    found = {}
     FROZEN["square"] = trial.tile(full)
     try:
-        for version, run in (("v3", run_v3), ("v2", run_v2)):
-            found[version] = measured(run, code / version, work / version)[1]
-            if version == "v3":
-                found[version].update(FLOW)
-            say(f"{version}: {json.dumps(found[version])}")
-        sides = {
-            version: tuple(
-                grid(square, FROZEN[version]["cell_m"], FROZEN[version]["buffer_m"])[2]
-                for square in (FROZEN["square"], full)
-            )
-            for version in found
-        }
+        found, finished = both(code, work, 2, result, counts_of_tile)
     finally:
         FROZEN["square"] = full
+    if not finished:
+        return {"stage": 2, "finished": False, "versions": found}
+    sides = {
+        version: tuple(
+            grid(square, FROZEN[version]["cell_m"], FROZEN[version]["buffer_m"])[2]
+            for square in (trial.tile(full), full)
+        )
+        for version in found
+    }
     return {"stage": 2, **trial.verdict(found, sides, FROZEN["pass"]["memory_limit_mib"])}
 
 
 def full_square(code: Path, work: Path, result: Path | None) -> dict:
-    found = {}
-    for version, run in (("v3", run_v3), ("v2", run_v2)):
-        raster, needed = measured(run, code / version, work / version)
-        found[version] = {**check(version, raster), **needed}
-        # Printed and kept at once: a later version can run into the time limit.
-        say(f"{version}: {json.dumps(found[version])}")
-        keep(result, {"stage": 3, "finished": False, "versions": found})
+    found, finished = both(code, work, 3, result, check)
+    if not finished:
+        return {"stage": 3, "finished": False, "versions": found}
     peak = max(x["peak_memory_mib"] for x in found.values())
     return {"stage": 3, **compare.verdict(found, peak, FROZEN["pass"]["memory_limit_mib"])}
+
+
+def sources() -> None:
+    """Does each source answer? It reads no file to the end, and of the public map
+    only that some pictures are there, not what they show."""
+    from PIL import Image
+    from rasterio.warp import transform
+
+    for name in ("dem_v2", "dem_v3"):
+        step(f"source {name}")
+        data = FROZEN["data"][name]
+        ((file, size),) = data["files"].items()
+        with opened(f"{data['base']}/{file}") as answer:
+            said = answer.headers.get("Content-Length")
+        if said is not None and int(said) != size:
+            raise SystemExit(f"{name}: {said} bytes, expected {size}")
+    square = FROZEN["square"]
+    at = [square["size_m"] * share for share in (0.25, 0.5, 0.75)]
+    east = [square["west"] + x for x in at for _ in at]
+    north = [square["south"] + y for _ in at for y in at]
+    places = list(zip(*transform(square["crs"], "EPSG:4326", east, north), strict=True))
+    for version, zoom in FROZEN["data"]["public_map"]["zoom"].items():
+        step(f"source public map, {version}")
+        there = 0
+        for column, row in {pixel(*place, zoom)[:2] for place in places}:
+            try:
+                picture = Image.open(io.BytesIO(tile_of_map(version, zoom, column, row)))
+            except urllib.error.HTTPError as error:
+                if error.code != 404:
+                    raise
+                continue
+            if picture.size != (256, 256):
+                raise SystemExit("the pictures of the public map have another size")
+            there += 1
+        if not there:
+            raise SystemExit("the public map has no picture in the square")
+
+
+def counts_of_hill(version: str, raster: Path) -> dict:
+    """The same way as in the full square, with a made-up public map."""
+    counts_of_tile(version, raster)
+    found = check(version, raster)
+    if not found["cells"] or found["public_unreadable"]:
+        raise SystemExit(f"{version}: the made-up public map was not read")
+    return {}
+
+
+def made_up_hill(code: Path, work: Path) -> bool:
+    """Both versions from start to end, with their own settings."""
+    kept = copy.deepcopy(FROZEN)
+    FROZEN["square"] = made_up.square(FROZEN["square"])
+    for version in ("v2", "v3"):
+        FROZEN[version] = {**FROZEN[version], "buffer_m": made_up.BUFFER_M}
+    NOW["made_up"] = True
+    try:
+        return both(code, work, 2, None, counts_of_hill)[1]
+    finally:
+        NOW["made_up"] = False
+        FROZEN.update(kept)
+
+
+def quick_check(code: Path, work: Path) -> int:
+    try:
+        sources()
+    except (Exception, SystemExit) as error:  # noqa: BLE001  the log is public
+        say(f"BROKE. Step: {NOW['step']}\n{words_of(error)}")
+        return 1
+    finished = made_up_hill(code, work)
+    say("The quick check has passed." if finished else "The quick check has failed.")
+    return 0 if finished else 1
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--code", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--stage", choices=("tile", "full"), default="full")
+    parser.add_argument("--stage", choices=("check", "tile", "full"), default="full")
     parser.add_argument("--result", type=Path, help="a file for the counts")
     given = parser.parse_args()
     code, work = given.code.resolve(), given.work.resolve()
+    if given.stage == "check":
+        return quick_check(code, work)
     if given.stage == "tile":
-        found = small_tile(code, work)
+        found = small_tile(code, work, given.result)
     else:
         found = full_square(code, work, given.result)
     found = {"frozen_version": FROZEN["version"], "finished": True, **found}
     keep(given.result, found)
     print("RESULT", json.dumps(found), flush=True)
-    return 0 if found["pass"] else 1
+    return 0 if found["finished"] and found["pass"] else 1
 
 
 if __name__ == "__main__":

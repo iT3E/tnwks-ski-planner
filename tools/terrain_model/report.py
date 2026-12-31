@@ -17,7 +17,7 @@ NAMES = {
     *("release_cells", "chunks", "full_square", "memory_mib", "limit_minutes"),
     *("limit_memory_mib", "may_miss_memory_bar", "cells", "equal", "ours_easier"),
     *("ours_harder", "public_unreadable", "share_equal", "no_value_of_ours"),
-    "public_tiles_missing",
+    *("public_tiles_missing", "parts", "parts_expected"),
 }
 
 
