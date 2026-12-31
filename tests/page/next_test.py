@@ -9,6 +9,7 @@ draws in software here, so a frame takes far longer than on a phone.
 
 import base64
 import json
+import re
 import tempfile
 import threading
 import time
@@ -49,6 +50,8 @@ SHEETS = {
         "next-turned",
         "next-summary",
         "next-sources",
+        "next-compare",
+        "next-chosen",
     ],
     "next-full": ["next-below", "next-resorts", "next-opened", "next-list", "next-end"],
 }
@@ -185,7 +188,7 @@ class NextPage(unittest.TestCase):
         page = self.open()
         self.day(page, SNOWY)
         section = page.get_by_role("region", name="All resorts")
-        rows = section.get_by_role("button")
+        rows = section.get_by_role("listitem").get_by_role("button")
         resorts = json.loads(self.file.read_text())["resorts"]
         expect(rows).to_have_count(len(resorts))
         expect(rows.first).to_contain_text("Crystal Mountain")
@@ -214,6 +217,37 @@ class NextPage(unittest.TestCase):
         expect(name).to_have_text("Crystal Mountain")
         wide = page.evaluate("document.documentElement.scrollWidth")
         self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        self.clean(["CONTEXT_LOST"])
+
+    def test_2f_snow_against_drive(self):
+        page = self.open()
+        self.day(page, SNOWY)
+        part = page.get_by_role("region", name="All resorts")
+        part.get_by_role("button", name="Compare").click()
+        chart = part.get_by_role("slider", name="Resorts by drive time")
+        expect(chart).to_have_attribute("aria-valuetext", re.compile("Crystal Mountain, .* inches"))
+        self.assertGreater(part.locator("[data-dot]").count(), 10)
+        part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 60)")
+        self.shot(page, "next-compare")
+        chart.focus()
+        page.keyboard.press("Home")
+        first = chart.get_attribute("aria-valuetext")
+        page.keyboard.press("ArrowRight")
+        self.assertNotEqual(chart.get_attribute("aria-valuetext"), first)
+        # A tap on a dot shows the numbers of its resort, or of one on top of it.
+        dot = part.locator("[data-dot='white-pass']").bounding_box()
+        x, y = dot["x"] + dot["width"] / 2, dot["y"] + dot["height"] / 2
+        for _ in range(4):
+            page.touchscreen.tap(x, y)
+            if "White Pass" in chart.get_attribute("aria-valuetext"):
+                break
+        expect(part.get_by_role("button", name=re.compile("White Pass.*Open"))).to_be_visible()
+        self.shot(page, "next-chosen")
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        wide = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(wide, 390, "the page scrolls to the side")
+        part.get_by_role("button", name=re.compile("White Pass.*Open")).click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("White Pass")
         self.clean(["CONTEXT_LOST"])
 
     def test_2d_the_summary(self):
@@ -255,6 +289,7 @@ class NextPage(unittest.TestCase):
 
     def test_2c_the_list_with_no_start(self):
         page = self.open(starts=[])
+        expect(page.get_by_role("button", name="Compare")).to_have_count(0)
         rows = page.get_by_role("region", name="All resorts").get_by_role("button")
         rows.nth(3).click()
         expect(page.get_by_text("Add your start to see the drive and the pick.")).to_be_visible()
