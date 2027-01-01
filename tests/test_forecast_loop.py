@@ -791,8 +791,12 @@ class InPostgres(BesideTheWeather):
             forecast_page.inputs(ON, URL, DAY, NOW, SAMPLE)
         self.fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
         self.assertEqual(self.run_loop(), [])
-        parts = forecast_page.inputs(ON, URL, DAY, NOW, SAMPLE)
-        self.assertEqual(the_page(parts)["places"][0]["rank"], 1)
+        # Nobody has checked the clock yet. The next turn stores the check.
+        for check, rank in ((None, None), (right(NOW), 1)):
+            forecast_loop.turn(self.settings(), check)
+            parts = forecast_page.inputs(ON, URL, DAY, NOW, SAMPLE)
+            self.assertEqual(the_page(parts)["places"][0]["rank"], rank)
+        self.assertEqual(len(self.fake.asked), 3)
         with (
             forecast_loop.connect(URL, read_only=True) as db,
             self.assertRaises(psycopg.errors.ReadOnlySqlTransaction),
