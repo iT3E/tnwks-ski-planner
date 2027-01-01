@@ -29,6 +29,66 @@ found.fault    # None, or why it is not known
 Lists, tuples and arrays of the standard library are good for each list. An input of a wrong kind
 gives "not known", with the fault of that input.
 
+## The files
+
+Two readers turn files into this input. They are off too: no code calls them. They open one file,
+send no request and need the standard library only. No real file is in this repository.
+
+### Elevation
+
+`ski_planner/elevation_file.py` reads a GeoTIFF into a `Ground`. The terrain tool has a reader, but it
+needs rasterio and numpy, is made for one fixed square, and does not check the unit or the datum.
+
+```python
+found = elevation_file.load(path, known_points, limit_m, Stated(height_unit=METRES), box)
+found.ground  # or None
+found.fault   # None, or why it is not known
+```
+
+The file must say each of these things. For what it does not say, the caller can give the words of
+the source in `Stated`. When both speak and do not agree, the file is refused.
+
+| What | Rule | Fault |
+| --- | --- | --- |
+| Grid | UTM, north half, in metres, square cells, not turned. A grid in degrees is refused | `grid_not_known` |
+| Datum | WGS 84, or NAD83(2011), which is moved to WGS 84 (EPSG 8970). Only "NAD83" is not enough: the source must say that it is the version of 2011 | `datum_not_known` |
+| Corner | The edge or the middle of the first cell | `corner_not_known` |
+| Direction of the rows | From the north, or from the south when the file has it in its matrix. Then the rows are turned. A negative size of a cell is refused, because programs do not agree on it | `row_direction_not_known` |
+| Unit of the heights | Metres, feet or US survey feet. All that the file says on it must agree. A scale or an offset is refused | `height_unit_not_known` |
+| "No data" value | The declared one. A mask is refused | `no_data_value_not_known` |
+
+A cell with the "no data" value has no height, and a place that touches it is "not known". The same is true for a
+cell with a height of 0 or less, over 4,400 m, or of 9999 in the unit of the file, declared or not.
+
+**Known points.** A file can say a wrong thing about itself. So the caller gives three or more
+points with a known height, in WGS 84 and metres. If one of them misses by more than `limit_m`, the
+file is refused (`known_point_missed`). `limit_m` has no default. The points must also be able to find
+a fault: if they fit as well with the rows upside down, or with feet for metres, the answer is
+`known_points_prove_nothing`. A point outside the file or beside a hole is refused too.
+
+The reader knows files with no packing, LZW and Deflate, in strips or tiles, with 16, 32 or 64 bits.
+Others give `elevation_form_not_known`. A made-up grid of 24 x 24 km with cells of 10 m takes about
+5 seconds and 50 MB. With a box it reads only the blocks that the box needs. 25 million cells is the
+most.
+
+### Areas
+
+`ski_planner/area_file.py` reads the drawn areas, a JSON file with `schema` 2. The widths there are in
+feet (`width_ft`), on each side of the line, and here they become metres. Each of these makes the area
+`area_broken`, and nothing is repaired:
+
+- a width with an other name, two names or none, or one that is no number over 0
+- a line with one point, or a slope that is no ring or touches itself
+- a missing list of lines or slopes, a name that is there two times, or an other version of the
+  method
+
+Only that area is broken. The others stay good. An entry of `no_corridor` gives `area_missing`. A file
+with an other `schema`, without one of its lists, or with an area that has no ID or the ID of an other
+one gives no area at all.
+
+A place can have more than one area. Then the caller must take all of them, and one with a fault
+makes the place "not known".
+
 ## The rules
 
 - A cell of the grid belongs to the area as soon as the area touches it. So the area can be up to
@@ -92,9 +152,14 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
 3. **Real outlines.** Nothing reads them yet. Neighbours whose common border does not fit, also
    by 1 or 2 cm, or a ring that touches itself, would make places "not known". Only the first real
    outlines can show if that happens.
-4. **The elevation** of each place. Nothing loads it yet. A source in NAD 83 is 1 to 2 m off from
-   WGS 84, so it must be changed first. This module can not see a wrong "no data" value of 0 or a
-   grid that is upside down: both give a wrong band. So the loader must take the "no data" value,
-   the direction of the rows and the unit from the file, and compare some points with known heights.
+4. **The elevation** of each place. The reader was never tried on a real file.
+   - Nobody has decided the limit for the known points, and there are no points yet.
+   - The points do not find all faults. On flat ground they do not see a shift of half a cell, and
+     a hole that is filled with a height that can be real is not seen at all.
+   - The common elevation of 10 m is a grid in degrees. A person must first change it to UTM.
+   - WGS 84 and NAD83(2011) move against each other by about 2 cm a year. The change is the one
+     of 2010, so it is some tenths of a metre off now.
 5. **The hook.** `ratings_page.rule_places` must turn each `Touched` into a `Touch`, and set
-   `bands_proven` only when there is no fault. A reader of the areas must change feet to metres.
+   `bands_proven` only when there is no fault.
+   It must take all areas of a place. The file of the areas also has a text on the parts of a way
+   that an area does not cover. No code reads it, and what it means for the answer is open.

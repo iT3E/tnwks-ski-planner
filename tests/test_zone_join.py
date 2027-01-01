@@ -891,7 +891,9 @@ class ItIsOff(Case):
                 self.assertEqual(self.ask(area, near=near), "near_not_decided", near)
 
     def test_nobody_calls_it(self):
+        """The two loaders use its types. Nobody else does, and nobody uses a loader."""
         package = Path(zone_join.__file__).parent
+        loaders = {"area_file.py", "elevation_file.py"}
         for path in sorted(package.rglob("*.py")):
             names = set()
             for node in ast.walk(ast.parse(path.read_text())):
@@ -899,7 +901,18 @@ class ItIsOff(Case):
                     names |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
                 elif isinstance(node, ast.Import):
                     names |= {a.name for a in node.names}
-            self.assertNotIn("ski_planner.zone_join", names, path.name)
+            off = {"ski_planner.area_file", "ski_planner.elevation_file"}
+            if path.parent != package or path.name not in loaders:
+                off.add("ski_planner.zone_join")
+            self.assertFalse(names & off, path.name)
+
+    def test_the_fault_of_one_input(self):
+        good = leg((100, 200), (300, 700))
+        self.assertIsNone(zone_join.fault_of(good))
+        self.assertIsNone(zone_join.fault_of(ground()))
+        self.assertEqual(zone_join.fault_of(replace(good, legs=[])), "area_broken")
+        self.assertEqual(zone_join.fault_of(replace(ground(), cell_m=0.0)), "ground_broken")
+        self.assertEqual(zone_join.fault_of(None), "area_broken")
 
     def test_it_has_no_way_out(self):
         allowed = {"math", "bisect", "collections.abc", "dataclasses", "numbers"}

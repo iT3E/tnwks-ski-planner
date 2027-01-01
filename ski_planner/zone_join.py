@@ -165,6 +165,16 @@ def join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None = NEAR) -
         return Joined(fault=str(fault))
 
 
+def fault_of(thing: Area | Ground) -> str | None:
+    """The fault that join gives for this input alone. The loaders ask it, so that each rule
+    on an input is in one place."""
+    try:
+        _Grid(thing) if isinstance(thing, Ground) else _shapes(thing)
+    except _NotKnown as fault:
+        return str(fault)
+    return None
+
+
 def _join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None) -> tuple[Touched, ...]:
     if not isinstance(near, Near) or not all(
         _is_number(x) and x > 0 for x in (near.distance_m, near.height_m)
