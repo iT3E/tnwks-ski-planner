@@ -1,11 +1,13 @@
 """The summary: its facts, the fixed rules, the model step and its test set."""
 
 import json
+import random
 import re
 import sys
 import tempfile
 import threading
 import time
+import traceback
 import unittest
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -819,11 +821,11 @@ class ModelStep(unittest.TestCase):
         )
         good = {
             "SUMMARY_MODEL": "gemma3:12b",
-            "SUMMARY_MODEL_URL": "http://gateway:4000/",
+            "SUMMARY_MODEL_URL": "http://10.10.91.142:4000/",
             "SUMMARY_MODEL_KEY": "hidden-value",
         }
         found = model.settings(good)
-        self.assertEqual((found.url, found.seconds), ("http://gateway:4000", 30))
+        self.assertEqual((found.url, found.seconds), ("http://10.10.91.142:4000", 30))
         self.assertNotIn("hidden-value", repr(found))
         self.assertEqual(model.HOSTED_MODELS, (HOSTED.model,))
         self.assertFalse(set(model.HOSTED_MODELS) & set(model.LOCAL_MODELS))
@@ -838,8 +840,6 @@ class ModelStep(unittest.TestCase):
             {"SUMMARY_MODEL": "agents-infra-sonnet-bedrock"},
             {"SUMMARY_MODEL": "claude-sonnet"},
             {"SUMMARY_MODEL": "gpt-4o"},
-            {"SUMMARY_MODEL_URL": "gateway"},
-            {"SUMMARY_MODEL_URL": "http://a:b@gateway"},
             {"SUMMARY_MODEL_KEY": ""},
             {"SUMMARY_MODEL_KEY": "a\nb"},
             {"SUMMARY_MODEL_SECONDS": "nan"},
@@ -847,6 +847,120 @@ class ModelStep(unittest.TestCase):
         ):
             with self.subTest(wrong), self.assertRaises(ConfigError):
                 model.settings(good | wrong)
+
+    def test_the_key_goes_to_the_gateway_only(self):
+        env = {"SUMMARY_MODEL": "gemma3:12b", "SUMMARY_MODEL_KEY": "hidden-value"}
+        self.assertEqual(model.GATEWAY, ("http", "10.10.91.142", 4000))
+        # In two parts, as the secret scan takes a password in an address for a real one.
+        with_a_user = [
+            f"http://{user}@{host}"
+            for user, host in (
+                ("10.10.91.142", "example.org:4000"),
+                ("10.10.91.142:4000", "example.org"),
+                ("10.10.91.142:4000", "example.org:4000"),
+                ("example.org", "10.10.91.142:4000"),
+                ("a:b", "10.10.91.142:4000"),
+                (":b", "10.10.91.142:4000"),
+                ("", "10.10.91.142:4000"),
+                ("example.org:4000#", "10.10.91.142:4000"),
+            )
+        ]
+        for same in (
+            "http://10.10.91.142:4000",
+            "http://10.10.91.142:4000/",
+            " http://10.10.91.142:4000 ",
+            "HTTP://10.10.91.142:4000",
+        ):
+            with self.subTest(same):
+                found = model.settings(env | {"SUMMARY_MODEL_URL": same})
+                self.assertEqual(found.url, "http://10.10.91.142:4000")
+        for wrong in (
+            "",
+            "10.10.91.142:4000",
+            "//10.10.91.142:4000",
+            "https://10.10.91.142:4000",
+            "ftp://10.10.91.142:4000",
+            "http://gateway.example.org:4000",
+            "http://GATEWAY.EXAMPLE.ORG:4000",
+            "http://10.10.91.142.example.org:4000",
+            "http://example.org.10.10.91.142:4000",
+            "http://110.10.91.142:4000",
+            "http://10.10.91.14:4000",
+            "http://10.10.91.143:4000",
+            "http://127.0.0.1:4000",
+            "http://[::ffff:10.10.91.142]:4000",
+            "http://10.10.91.142.:4000",
+            "http://10.10.91.142",
+            "http://10.10.91.142:",
+            "http://10.10.91.142:80",
+            "http://10.10.91.142:40000",
+            "http://10.10.91.142:port",
+            "http://10.10.91.142:99999",
+            "http://[10.10.91.142:4000",
+            "http://10.10.91.142:4000/v1",
+            "http://10.10.91.142:4000//example.org",
+            "http://10.10.91.142:4000/?to=example.org",
+            "http://10.10.91.142:4000?to=example.org",
+            "http://10.10.91.142:4000#example.org",
+            "http://example.org:4000/http://10.10.91.142:4000",
+            "http://example.org:4000?http://10.10.91.142:4000",
+            *with_a_user,
+        ):
+            with self.subTest(wrong):
+                with self.assertRaises(ConfigError) as caught:
+                    model.settings(env | {"SUMMARY_MODEL_URL": wrong})
+                # The whole text, so no part of the address can be in it.
+                text = "SUMMARY_MODEL_URL is not the address of the gateway"
+                self.assertEqual(str(caught.exception), text)
+                self.assertIsNone(caught.exception.__cause__)
+                self.assertTrue(
+                    caught.exception.__context__ is None or caught.exception.__suppress_context__
+                )
+
+    def test_a_host_with_a_name_is_compared_as_a_whole_too(self):
+        env = {"SUMMARY_MODEL": "gemma3:12b", "SUMMARY_MODEL_KEY": "k"}
+        with mock.patch.object(model, "GATEWAY", ("http", "gateway", 4000)):
+            for same in ("http://gateway:4000", "http://GateWay:4000/"):
+                with self.subTest(same):
+                    found = model.settings(env | {"SUMMARY_MODEL_URL": same})
+                    self.assertEqual(found.url, "http://gateway:4000")
+            for wrong in (
+                "http://gateway.:4000",
+                "http://gateway.example.org:4000",
+                "http://my-gateway:4000",
+                "http://gateway@example.org:4000",
+                "http://10.10.91.142:4000",
+            ):
+                with self.subTest(wrong), self.assertRaises(ConfigError):
+                    model.settings(env | {"SUMMARY_MODEL_URL": wrong})
+
+    def test_no_other_setting_widens_the_address(self):
+        env = {
+            "SUMMARY_MODEL": "gemma3:12b",
+            "SUMMARY_MODEL_KEY": "k",
+            "SUMMARY_MODEL_URL": "http://example.org:4000",
+            "GATEWAY": "http://example.org:4000",
+            "SUMMARY_MODEL_GATEWAY": "http://example.org:4000",
+            "LITELLM_URL": "http://example.org:4000",
+        }
+        with mock.patch.dict("os.environ", env), self.assertRaises(ConfigError):
+            model.settings()
+
+    def test_the_test_command_asks_no_other_host(self):
+        env = {
+            "SUMMARY_MODEL": "gemma3:12b",
+            "SUMMARY_MODEL_KEY": "hidden-value",
+            "SUMMARY_MODEL_URL": "http://gateway.example.org:4000",
+        }
+        with (
+            mock.patch.dict("os.environ", env),
+            mock.patch.object(model, "ask", side_effect=model.Refused("no")) as ask,
+            mock.patch("builtins.print") as out,
+        ):
+            self.assertEqual(summary_eval.main([]), 2)
+        ask.assert_not_called()
+        self.assertNotIn("example.org", str(out.call_args_list))
+        self.assertNotIn("hidden-value", str(out.call_args_list))
 
     def test_each_frozen_answer(self):
         seen = set()
@@ -1322,7 +1436,30 @@ class Gateway(unittest.TestCase):
     def ask(self, act, seconds=5.0):
         url, seen = self.serve(act)
         world, _ = good_answer()
-        return model.choose(world, replace(LOCAL, url=url, seconds=seconds)), seen
+        here = ("http", "127.0.0.1", int(url.rsplit(":", 1)[1]))
+        with mock.patch.object(model, "GATEWAY", here):
+            return model.choose(world, replace(LOCAL, url=url, seconds=seconds)), seen
+
+    def test_settings_made_by_hand_reach_no_other_address(self):
+        _, text = good_answer()
+        url, seen = self.serve(lambda h: self.reply(h, envelope(text)))
+        port = int(url.rsplit(":", 1)[1])
+        world, _ = good_answer()
+        for gateway, given in (
+            (("http", "127.0.0.1", port + 1), url),
+            (("http", "localhost", port), url),
+            (("https", "127.0.0.1", port), url),
+            (("http", "127.0.0.1", port), url + "/other"),
+            (("http", "127.0.0.1", port), url.replace("//", "//user@")),
+        ):
+            s = replace(LOCAL, url=given)
+            with self.subTest(given, gateway=gateway), mock.patch.object(model, "GATEWAY", gateway):
+                self.assertEqual(model.choose(world, s).refused, "other_address")
+                with self.assertRaises(model.Refused) as caught:
+                    model._post(s, b"{}")
+                # The code alone: no address and no key.
+                self.assertEqual(str(caught.exception), "other_address")
+        self.assertEqual(seen, [])
 
     def test_a_good_answer(self):
         _, text = good_answer()
@@ -1413,6 +1550,7 @@ class ExitCheck(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as name,
             mock.patch.dict("os.environ", env),
+            mock.patch.object(model, "GATEWAY", ("http", "127.0.0.1", 1)),
             mock.patch.object(model, "ask", ask),
             mock.patch("builtins.print") as out,
         ):
@@ -1421,11 +1559,17 @@ class ExitCheck(unittest.TestCase):
             return code, len(asked), json.loads(out.call_args.args[0]), folder.exists()
 
     def test_the_command_stops_at_the_limit(self):
-        for limit_at, cases in ((1, 0), (2, 1), (5, 4), (11, 10)):
+        for limit_at, cases in ((1, 0), (2, 1), (3, 2)):
             with self.subTest(limit_at):
                 code, asked, found, written = self.run_main(limit_at)
                 self.assertEqual((code, asked, written), (3, limit_at, False))
                 self.assertEqual((found["result"], found["cases"]), ("limit_reached", cases))
+        # Two wrong answers already rule a pass out, so the limit does not hide that.
+        for limit_at, cases in ((4, 3), (11, 10)):
+            with self.subTest(limit_at):
+                code, asked, found, written = self.run_main(limit_at)
+                self.assertEqual((code, asked, written), (1, limit_at, True))
+                self.assertEqual((found["result"], found["cases"]), ("not_passed", cases))
         code, asked, found, written = self.run_main(None)
         self.assertEqual((code, asked, written), (1, 11, True))
         self.assertEqual(found["result"], "not_passed")
@@ -1451,13 +1595,54 @@ class ExitCheck(unittest.TestCase):
         rows, outcomes = summary_eval.measure(cases, choose)
         self.assertTrue(summary_eval.verdict(rows)["passed"])
         with tempfile.TemporaryDirectory() as folder:
-            summary_eval.blind(cases, outcomes, Path(folder))
+            summary_eval.blind(cases, outcomes, Path(folder), random.Random(1))
             text = (Path(folder) / "readings.md").read_text(encoding="utf-8")
             key = json.loads((Path(folder) / "key.json").read_text(encoding="utf-8"))
         self.assertEqual(len(key), 10)
-        self.assertEqual({tuple(sorted(v.values())) for v in key.values()}, {("model", "rules")})
-        self.assertEqual(len({v["A"] for v in key.values()}), 2)
+        makers = {tuple(sorted("+".join(v.values()).split("+"))) for v in key.values()}
+        self.assertEqual(makers, {("model", "rules")})
+        self.assertGreater(len({v["A"] for v in key.values()}), 1)
         self.assertNotRegex(text.lower(), r"model|automatic")
+
+        def key_of_a_run():
+            with tempfile.TemporaryDirectory() as folder:
+                summary_eval.blind(cases, outcomes, Path(folder))
+                return (Path(folder) / "key.json").read_text(encoding="utf-8")
+
+        # A text that can not be made leaves out its case, and the others are there. The error
+        # has a text of its own, which must be in no file and in no output.
+        one, two, *rest = CASES
+        real, secret = summary.for_day, "a private text"
+
+        def for_day(data, *args, **kwargs):
+            if data == summary_eval.results(CASES[two]) and not kwargs.get("choose"):
+                raise ValueError(secret)
+            return real(data, *args, **kwargs)
+
+        broken = {**outcomes, one: model.Outcome([object()], None, 1.0)}
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(summary, "for_day", for_day),
+        ):
+            summary_eval.blind(cases, broken, Path(folder))
+            text = (Path(folder) / "readings.md").read_text(encoding="utf-8")
+            key = json.loads((Path(folder) / "key.json").read_text(encoding="utf-8"))
+            with self.assertRaises(summary_eval.NotWritten) as caught:
+                summary_eval.texts(CASES[two], {"model": outcomes}, random.Random(1))
+        self.assertEqual(key[one], {"failed-by": {"model": "AttributeError"}})
+        self.assertEqual(key[two], {"failed-by": {"rules": "ValueError"}})
+        self.assertEqual(list(key), list(CASES))
+        for case in rest:
+            self.assertEqual(sorted("+".join(key[case].values()).split("+")), ["model", "rules"])
+        for case in (one, two):
+            self.assertIn(f"## {case}\n\nNo text of this case could be made.\n", text)
+        self.assertNotRegex(text.lower(), r"model|automatic")
+        trace = "".join(traceback.format_exception(caught.exception))
+        for said in (text, json.dumps(key), trace):
+            self.assertNotIn(secret, said)
+
+        # Two runs can have the same order by chance. Twelve can not.
+        self.assertGreater(len({key_of_a_run() for _ in range(12)}), 1)
 
 
 class Samples(unittest.TestCase):

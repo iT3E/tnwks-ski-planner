@@ -44,6 +44,10 @@ LOCAL_MODELS = ("gemma3:12b", "llama3.1:8b", "qwen3:8b")
 # before a second person uses the app.
 HOSTED_MODELS = ("claude-sonnet-bridge-infra",)
 
+# The one address that gets the key and the facts: scheme, host and port. It is fixed
+# here on purpose, and no setting widens it. A new address needs a change of this line.
+GATEWAY = ("http", "10.10.91.142", 4000)
+
 TIME_LIMIT_S = 30.0  # the exit check of phase 7
 MAX_ANSWER_BYTES = 64 * 1024
 MAX_TEXT = 4000
@@ -68,6 +72,37 @@ class Settings:
     seconds: float = TIME_LIMIT_S
 
 
+def gateway_url() -> str:
+    scheme, host, port = GATEWAY
+    return f"{scheme}://{host}:{port}"
+
+
+def only_the_gateway(s: Settings) -> None:
+    """Right before each request with the key. So Settings made by hand, and not by
+    settings(), can not send it to another address. The error does not repeat it."""
+    if s.url != gateway_url():
+        raise Refused("other_address")
+
+
+def _gateway(url: str) -> str:
+    """The address of the gateway, built from GATEWAY and never from the setting. Any
+    other address is refused by its parsed parts. The error does not repeat it."""
+    try:
+        parts = urlsplit(url)
+        found = (parts.scheme, parts.hostname, parts.port)
+    except ValueError:  # its text can hold the address
+        found = None
+    if (
+        found != GATEWAY
+        or "@" in parts.netloc
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+    ):
+        raise ConfigError("SUMMARY_MODEL_URL is not the address of the gateway")
+    return gateway_url()
+
+
 def settings(env: Mapping[str, str] = os.environ) -> Settings | None:
     """None: the step is off. To take the model away, remove SUMMARY_MODEL."""
     model = (env.get("SUMMARY_MODEL") or "").strip()
@@ -75,10 +110,7 @@ def settings(env: Mapping[str, str] = os.environ) -> Settings | None:
         return None
     if model not in LOCAL_MODELS + HOSTED_MODELS:
         raise ConfigError("SUMMARY_MODEL is not a model that the app may ask")
-    url = (env.get("SUMMARY_MODEL_URL") or "").strip().rstrip("/")
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
-        raise ConfigError("SUMMARY_MODEL_URL is not the address of the gateway")
+    url = _gateway((env.get("SUMMARY_MODEL_URL") or "").strip())
     key = (env.get("SUMMARY_MODEL_KEY") or "").strip()
     if not key or not key.isascii() or not key.isprintable():
         raise ConfigError("SUMMARY_MODEL_KEY is not set")
@@ -273,6 +305,7 @@ def request_body(model: str, q: Question) -> dict:
 
 def _post(s: Settings, body: bytes) -> bytes:
     """One request. It follows no redirect, so the key goes to one host only."""
+    only_the_gateway(s)
     parts = urlsplit(s.url)
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = kind(parts.hostname, parts.port, timeout=s.seconds)
