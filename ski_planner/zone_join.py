@@ -21,6 +21,7 @@ BELOW, NEAR_TREELINE, ABOVE = BANDS
 FEET, METRES = "ft", "m"  # the units of the limits
 
 NEAR_NOT_DECIDED = "near_not_decided"
+NEAR_TOO_WIDE = "near_wider_than_the_grid"
 AREA_BROKEN = "area_broken"
 OUTLINE_BROKEN = "outline_broken"
 GROUND_BROKEN = "ground_broken"
@@ -51,6 +52,12 @@ _LEAST_CELL_M, _MOST_CELL_M = 1.0, 100.0
 # line of more than 9 degrees is bent so much that it can come to the wrong side of the
 # place. The bend goes down with the square of the length.
 _LONG_DEGREES = 1.0
+# So far around the place an outline is in short pieces. A long piece must bend less than this.
+_MARGIN_DEGREES = 0.1
+# An outline that goes farther from the middle of the grid is none of a center. About 90
+# degrees from there, close to the equator, the grid has no good numbers: a line would have
+# no end, or it would be lost.
+_FAR_DEGREES = 45.0
 
 Ring = Sequence[Sequence[float]]  # [longitude, latitude], as in GeoJSON
 Line = tuple[float, float, float, float]  # in cells: column and row, two times
@@ -187,7 +194,7 @@ def _join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None) -> tupl
     cells = grid.cells(shapes)
     heights = {(r, c): grid.heights(r, c) for r, row in cells.items() for c in row}
     if grid.reach(near.distance_m) > max(grid.rows, grid.columns):
-        raise _NotKnown(NEAR_NOT_DECIDED)  # wider than all of the grid
+        raise _NotKnown(NEAR_TOO_WIDE)
     parts = grid.parts(zones, shapes, near.distance_m)
     # Ground outside each outline counts from the same distance as a zone does.
     _check_cover(grid, parts, _grown(cells, grid.reach(near.distance_m)))
@@ -427,6 +434,8 @@ class _Grid:
         middle = utm.middle(self._ground.utm_zone)
         ground, old = self._ground, None
         for i, (lon, lat) in enumerate(points):
+            if box and abs(lon - middle) > _FAR_DEGREES:
+                raise _NotKnown(OUTLINE_BROKEN)
             steps = 1
             if i:
                 lon0, lat0 = points[i - 1]
@@ -480,9 +489,9 @@ class _Grid:
         west, south, east, north = _box([p for points, _, _ in shapes for p in points])
         most = max(side for _, side, _ in shapes) + near_m + 3 * self._ground.cell_m
         up = most / 110000
-        # 0.1 degrees more: a long line that is bent on the grid must not get in.
-        side = up / math.cos(math.radians(north + up)) + 0.1
-        box = (west - side, south - up - 0.1, east + side, north + up + 0.1)
+        # A margin: a long line that is bent on the grid must not get in.
+        side = up / math.cos(math.radians(north + up)) + _MARGIN_DEGREES
+        box = (west - side, south - up - _MARGIN_DEGREES, east + side, north + up + _MARGIN_DEGREES)
         return [
             _Part(i, [line for ring in rings for line in self._lines(ring, box)])
             for i, rings in zones.parts

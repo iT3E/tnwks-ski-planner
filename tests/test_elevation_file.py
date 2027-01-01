@@ -386,9 +386,22 @@ class System(Case):
     def test_the_zone(self):
         for geo in ({1024: 2}, {3072: 4326}, {3072: 32710}, {3072: 32767}, {3072: None}):
             self.assertEqual(self.fault(tiff(geo=geo)), "grid_not_known", geo)
-        self.assertEqual(self.fault(tiff(geo={3076: 9003})), "grid_not_known")
         self.assertEqual(self.fault(tiff(tags={34735: None})), "grid_not_known")
         self.assertEqual(self.fault(tiff(geo={3072: 32611})), "known_points_not_usable")
+
+    def test_the_unit_of_the_grid(self):
+        silent = {3076: None}
+        for geo in (silent, {3076: 9002}, {3076: 9003}, {3076: 32767}, {3076: 9036}):
+            self.assertEqual(self.fault(tiff(geo=geo)), "grid_unit_not_known", geo)
+        self.same(self.good(tiff(geo=silent), stated=Stated(grid_unit=METRES)))
+        for geo, unit in ((silent, FEET), (silent, "km"), ({}, FEET), ({3076: 9002}, METRES)):
+            found = self.fault(tiff(geo=geo), stated=Stated(grid_unit=unit))
+            self.assertEqual(found, "grid_unit_not_known", (geo, unit))
+
+    def test_a_cell_in_feet_that_is_called_metres(self):
+        feet = CELL / 0.3048  # 32.8, a size that a cell in metres can have too
+        found = self.fault(tiff(tags={33550: (12, [feet, feet, 0.0])}))
+        self.assertEqual(found, "known_point_missed")
 
     def test_the_datum(self):
         old, new = tiff(geo={3072: 26910}), tiff(geo={3072: 6339})
@@ -397,8 +410,11 @@ class System(Case):
             self.assertEqual(self.fault(data, stated=Stated(datum=datum)), "datum_not_known")
         self.assertEqual(self.fault(tiff(geo={2048: 4269})), "datum_not_known")
         self.good(tiff(geo={2048: 4326}))
-        grounds = [self.good(new, limit_m=3), self.good(new, stated=Stated(NAD83_2011), limit_m=3)]
-        grounds.append(self.good(old, stated=Stated(NAD83_2011), limit_m=3))
+        grounds = [
+            self.good(new, limit_m=3),
+            self.good(new, stated=Stated(datum=NAD83_2011), limit_m=3),
+        ]
+        grounds.append(self.good(old, stated=Stated(datum=NAD83_2011), limit_m=3))
         for ground in grounds:
             # The ground is 1 to 2 m to the west and a little to the north.
             self.assertAlmostEqual(ground.west_m - WEST, -1.3, delta=0.1)

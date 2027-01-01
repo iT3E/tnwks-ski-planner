@@ -3,6 +3,7 @@
 import ast
 import math
 import random
+import signal
 import unittest
 from array import array
 from collections import deque
@@ -208,6 +209,16 @@ class TheZones(Case):
                 self.assertEqual(self.far(lon - off, 46.9, border), "l", (lon, off))
                 self.assertEqual(self.far(lon + off, 46.9, border), "r", (lon, off))
 
+    def test_a_long_piece_bends_less_than_the_margin(self):
+        middle, half = utm.middle(UTM), zone_join._LONG_DEGREES / 2
+        for lat in range(42, 50):
+            for slant in (-half, 0, half):
+                (x0, y0), (x1, y1), (x, y) = (
+                    to_grid(middle + k * half, lat + k * slant) for k in (-1, 1, 0)
+                )
+                bend = math.hypot((x0 + x1) / 2 - x, (y0 + y1) / 2 - y)
+                self.assertLess(bend, zone_join._MARGIN_DEGREES * 111000 / 2)
+
     def test_long_borders_in_one_piece(self):
         for length in (7.2, 9, 11, 13):
             border = ([-122 - length / 2, 45.0], [-122 + length / 2, 45.0])
@@ -327,6 +338,33 @@ class TheGroundOutside(Case):
 
 
 class TheOutlines(Case):
+    def test_an_outline_around_a_part_of_the_world(self):
+        """Without the limit: an error at 0, no end at 0.000001 and 1, and at 2 the zone is lost."""
+
+        def stop(*_):
+            raise AssertionError("no end")
+
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, stop))
+        self.addCleanup(signal.alarm, 0)
+        area = leg((450, 300), (550, 300))
+        for south in (0.0, 0.000001, 1.0, 2.0, 3.0):
+            ring = [[-130.0, south], [-20.0, south], [-20.0, 60.0], [-130.0, 60.0]]
+            with self.subTest(south=south):
+                signal.alarm(5)
+                found = self.ask(area, [A, B, zone("c", [*ring, ring[0]])])
+                self.assertEqual(found, "outline_broken")
+
+    def test_how_far_an_outline_can_go(self):
+        area, middle = leg((450, 300), (550, 300)), utm.middle(UTM)
+        for east, want in ((44.9, {"a", "b", "c"}), (45.1, None)):
+            ring = [[middle - 7, 20.0], [middle + east, 20.0], [middle + east, 60.0]]
+            ring += [[middle - 7, 60.0], ring[0]]
+            found = self.ask(area, [A, B, zone("c", ring)])
+            if want:
+                self.assertEqual({name for name, _ in found}, want)
+            else:
+                self.assertEqual(found, "outline_broken")
+
     def broken(self, *zones):
         here = leg((100, 200), (300, 700))
         self.assertEqual(self.zones(here), "a")
@@ -553,7 +591,22 @@ class TheElevation(Case):
             no_cells = mock.patch.object(zone_join, "_grown", side_effect=AssertionError)
             with self.subTest(distance=distance), no_cells:
                 found = self.ask(area, near=Near(distance, TINY))
-                self.assertEqual(found, "near_not_decided")
+                self.assertEqual(found, "near_wider_than_the_grid")
+
+    def test_a_grid_that_is_not_square(self):
+        whole = [zone("a", box(-9000, -9000, 9000, 9000))]
+        for rows, columns, line in (
+            (60, 140, ((1200, 300), (1250, 350))),
+            (140, 60, ((300, 1200), (350, 1250))),
+        ):
+            on = replace(ground(), heights=[[1000.0] * columns for _ in range(rows)])
+            for distance in (TINY, 1000.0):  # wider than the short side, not than the long one
+                near = Near(distance, TINY)
+                self.assertEqual(self.ask(leg(*line), whole, on, near), {("a", BELOW)})
+            other = [(y, x) for x, y in line]  # past the short side
+            self.assertEqual(self.ask(leg(*other), whole, on), "elevation_missing")
+            near = Near(1500.0, TINY)
+            self.assertEqual(self.ask(leg(*line), whole, on, near), "near_wider_than_the_grid")
 
     def test_other_kinds_of_lists(self):
         here, good = leg((450, 300), (550, 300)), ground()

@@ -23,7 +23,7 @@ found.fault    # None, or why it is not known
 | Slopes | One ring each. The last point can be left out. An area with a slope also needs a leg |
 | `Zone` | The center, the name, and the parts as in a GeoJSON MultiPolygon: the outer ring, and then the holes. The last point of a ring is its first one |
 | `Limits` | For one zone: below `low` is below treeline, over `high` is above treeline, and between them is near treeline. The unit is required, `FEET` or `METRES`, as the source states it. The module changes it to metres, in one place |
-| `Ground` | Heights in metres on a UTM grid (WGS 84), rows from north to south. The terrain tool uses the same kind of grid. It must reach one cell past the area |
+| `Ground` | Heights in metres on a UTM grid (WGS 84), rows from north to south. The terrain tool uses the same kind of grid. It must reach one cell past the area, and it must be larger than the distance of `Near` |
 | `Near` | A distance and a height in metres, each over 0. So close to an edge counts as both sides |
 
 Lists, tuples and arrays of the standard library are good for each list. An input of a wrong kind
@@ -50,7 +50,8 @@ the source in `Stated`. When both speak and do not agree, the file is refused.
 
 | What | Rule | Fault |
 | --- | --- | --- |
-| Grid | UTM, north half, in metres, square cells, not turned. A grid in degrees is refused | `grid_not_known` |
+| Grid | UTM, north half, square cells, not turned. A grid in degrees is refused | `grid_not_known` |
+| Unit of the grid | Metres. A cell size in feet can look like one in metres, so a unit that is missing is refused too | `grid_unit_not_known` |
 | Datum | WGS 84, or NAD83(2011), which is moved to WGS 84 (EPSG 8970). Only "NAD83" is not enough: the source must say that it is the version of 2011 | `datum_not_known` |
 | Corner | The edge or the middle of the first cell | `corner_not_known` |
 | Direction of the rows | From the north, or from the south when the file has it in its matrix. Then the rows are turned. A negative size of a cell is refused, because programs do not agree on it | `row_direction_not_known` |
@@ -111,8 +112,9 @@ makes the place "not known".
 
 | Fault | When |
 | --- | --- |
-| `near_not_decided` | There is no `Near`, one of its two values is not a number over 0, or its distance is wider than the whole grid |
-| `outline_broken` | Lines of one part cross or touch, a ring is open, a hole is outside its ring or in another hole, a value is no longitude or latitude, a name is missing, or a zone is of a wrong kind. **One broken outline makes the map not known for each place**, because nobody can say where that zone is |
+| `near_not_decided` | There is no `Near`, or one of its two values is not a number over 0 |
+| `near_wider_than_the_grid` | The distance of `Near` is wider than the whole grid. The place needs a larger grid |
+| `outline_broken` | Lines of one part cross or touch, a ring is open, a hole is outside its ring or in another hole, a value is no longitude or latitude, a name is missing, a zone is of a wrong kind, or an outline close to the place goes more than 45 degrees from the middle of the grid. **One broken outline makes the map not known for each place**, because nobody can say where that zone is |
 | `area_broken` | A line or a slope of the area has no good form, or there is no leg. With the legs lost, an answer for a slope alone would look complete |
 | `ground_broken` | The grid has no form that can be read, it is more than 7 degrees from the middle of its UTM zone, its corner is no place on a UTM grid, or its cells are under 1 m or over 100 m |
 | `outside_the_outlines` | A piece of the area, or ground near it, is in no outline |

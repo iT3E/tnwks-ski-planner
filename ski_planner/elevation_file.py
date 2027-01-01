@@ -25,6 +25,7 @@ from ski_planner import utm, zone_join
 FILE_BROKEN = "elevation_file_broken"
 FORM = "elevation_form_not_known"  # a good file, but of a form that we do not read
 GRID = "grid_not_known"
+GRID_UNIT = "grid_unit_not_known"
 DATUM = "datum_not_known"
 CORNER = "corner_not_known"
 ROWS = "row_direction_not_known"
@@ -67,6 +68,7 @@ class Stated:
     """What the metadata of the source says. It fills a gap, and it never wins over the file."""
 
     datum: str | None = None
+    grid_unit: str | None = None
     height_unit: str | None = None
     corner: str | None = None
     no_data: float | None = None
@@ -177,8 +179,12 @@ class _Grid:
 
     def _system(self, keys: dict, stated: Stated) -> tuple[int, str]:
         code = keys.get(3072)
-        if keys.get(1024) != 1 or code not in _ZONES or keys.get(3076, 9001) != 9001:
+        if keys.get(1024) != 1 or code not in _ZONES:
             raise _NotKnown(GRID)
+        # The size of a cell in feet can look like one in metres, so the file or the source must
+        # say it. A grid in feet is known and not read.
+        said = {_LENGTHS.get(keys[3076], "")} if 3076 in keys else set()
+        _only(said, stated.grid_unit, (METRES,), GRID_UNIT)
         zone, datum = _ZONES[code]
         if 2048 in keys and _DEGREES.get(keys[2048], "") != datum:
             raise _NotKnown(DATUM)
