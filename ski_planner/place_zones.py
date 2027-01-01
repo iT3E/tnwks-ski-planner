@@ -10,10 +10,11 @@ then no place is known."""
 import hashlib
 import json
 import logging
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, replace
 
-from ski_planner import elevation_file, place_join, place_weather, zone_join
+from ski_planner import elevation_file, place_join, place_weather, places, zone_join
 from ski_planner.backcountry.view import Place, Settings, Touch
 from ski_planner.places import AVALANCHE_CENTERS, BANDS
 
@@ -23,6 +24,7 @@ KNOWN, INCOMPLETE, NOT_KNOWN = "known", "incomplete", "not_known"
 COLUMNS = ("place_id", "state", "touches", "sources_not_read", "faults", "listed", "versions")
 _INSERT = f"INSERT INTO place_zones ({', '.join(COLUMNS)}) VALUES (%s, %s, %s::jsonb, %s, %s::jsonb, %s, %s::jsonb)"
 _SELECT = f"SELECT {', '.join(COLUMNS)} FROM place_zones"
+_DELETE = "DELETE FROM place_zones WHERE place_id = ANY(%s::text[])"
 
 
 def has_table(db) -> bool:
@@ -40,14 +42,19 @@ def form_of(listed: Mapping) -> str:
     return hashlib.sha256(json.dumps(form, sort_keys=True).encode()).hexdigest()
 
 
+def form_of_place(place: places.Place) -> str:
+    return form_of(place_weather.as_listed(place))
+
+
 def rows_of(inputs: place_join.Inputs) -> list[dict]:
-    """One row for each place, with its reasons when it is not known. Then nobody takes it for a
-    place that the join did not look at."""
-    rows = {}
-    for place, found in zip(inputs.places, place_join.join_places(inputs), strict=True):
+    """One row for each place that gets an answer, with its reasons when it is not known. Then
+    nobody takes it for a place that the join did not look at."""
+    listed = {place.id: place for place in inputs.places}
+    rows = []
+    for found in place_join.join_places(inputs):
         state = KNOWN if found.is_known else INCOMPLETE if found.is_incomplete else NOT_KNOWN
-        rows[place.id] = {
-            "place_id": place.id,
+        row = {
+            "place_id": found.place_id,
             "state": state,
             "touches": [asdict(t) for t in found.touches],
             "sources_not_read": found.sources_not_read,
@@ -55,28 +62,37 @@ def rows_of(inputs: place_join.Inputs) -> list[dict]:
                 "place": list(found.faults),
                 "routes": {r.route_id: r.fault for r in found.routes if r.fault},
             },
-            "listed": form_of(place_weather.as_listed(place)),
+            "listed": form_of_place(listed[found.place_id]),
             "versions": asdict(found.versions),
         }
-    return list(rows.values())
+        # As the storage gives it back: a list where the code has a tuple.
+        rows.append(json.loads(json.dumps(row)))
+    return rows
 
 
-def store(setting: Settings, db, inputs: place_join.Inputs) -> None:
-    """All answers of one run go in together, or none. The rows of the last run go, and with them
-    each place that left the list."""
+class OldError(Exception):
+    """The map has changed while the join was at work."""
+
+
+def store(
+    setting: Settings, db, rows: Collection[Mapping], is_of_now: Callable[[], bool] = lambda: True
+) -> None:
+    """All these rows go in together, or none. Each one takes the place of the old row of its
+    place, and no other row changes. is_of_now has the last word, in the same transaction."""
     if not setting.on:
         clear(db)
         return
-    rows = rows_of(inputs)
     with db.transaction():
-        db.execute("DELETE FROM place_zones")
+        db.execute(_DELETE, ([row["place_id"] for row in rows],))
         for row in rows:
             values = [row[name] for name in COLUMNS]
             db.execute(
                 _INSERT, [json.dumps(v) if isinstance(v, dict | list) else v for v in values]
             )
-    counts = {state: sum(r["state"] == state for r in rows) for state in (KNOWN, INCOMPLETE)}
-    log.info("place zones: %s of %s places", counts, len(rows))
+        if not is_of_now():
+            raise OldError
+    states = Counter(row["state"] for row in rows)
+    log.info("place zones: new answers: %s", dict(sorted(states.items())))
 
 
 # --- the loop deletes -----------------------------------------------------------
@@ -86,15 +102,28 @@ def clear(db) -> None:
     db.execute("DELETE FROM place_zones")
 
 
-def tidy(setting: Settings, db, listed: Callable[[], Collection[str] | None]) -> None:
-    """listed gives the IDs of the places, or None when nobody can read the list. Then the rows
-    stay: the page takes no row of a place that it does not have."""
+def tidy(setting: Settings, db, wanted: Callable[[], Mapping[str, Mapping] | None]) -> None:
+    """wanted gives what the answer of each place must rest on, by its ID. A row that rests on
+    something else goes at once, and so does the row of a place that is not there. None: nobody
+    can read the list. Then the rows stay, and the page looks at each one by itself."""
     if not has_table(db):
         return
     if not setting.on:
         clear(db)
-    elif (ids := listed()) is not None:
-        db.execute("DELETE FROM place_zones WHERE place_id <> ALL(%s::text[])", (list(ids),))
+    elif (now := wanted()) is not None:
+        rows = {row["place_id"]: row for row in db.execute(_SELECT).fetchall()}
+        if old := [k for k, row in rows.items() if k not in now or not fits(row, now[k])]:
+            db.execute(_DELETE, (old,))
+
+
+def old_ones(db, wanted: Mapping[str, Mapping]) -> list[str]:
+    """The places with no answer, or with one that is not from these inputs and this code."""
+    rows = {row["place_id"]: row for row in db.execute(_SELECT).fetchall()}
+    return [
+        place
+        for place, want in wanted.items()
+        if place not in rows or not (_has_numbers(rows[place]) and fits(rows[place], want))
+    ]
 
 
 # --- the page reads -------------------------------------------------------------
@@ -112,11 +141,9 @@ def read(setting: Settings, uri: str) -> dict[str, Mapping]:
         return {row["place_id"]: row for row in db.execute(_SELECT).fetchall()}
 
 
-def _is_of_now(row: Mapping, listed: Mapping) -> bool:
-    """The answer is for this form of the place, and from the rule and the numbers of this code.
-    The page does not have the files of the areas, the outlines and the elevation. So whoever
-    calls store must do it after each change of them."""
-    now = {
+def _numbers_now() -> dict:
+    """What the code of this release puts into the versions."""
+    return {
         "centers": sorted(AVALANCHE_CENTERS),
         "near": zone_join.NEAR and asdict(zone_join.NEAR),
         "limit_m": elevation_file.LIMIT_M,
@@ -124,8 +151,40 @@ def _is_of_now(row: Mapping, listed: Mapping) -> bool:
         "least_points": elevation_file.LEAST_POINTS,
         "rule": place_join.RULE,
     }
-    said = row["versions"]
-    return row["listed"] == form_of(listed) and {k: said[k] for k in now} == now
+
+
+def _has_numbers(row: Mapping) -> bool:
+    """A number that the code does not have yet is None here and there, and that is the same."""
+    now, said = _numbers_now(), row["versions"]
+    return {k: said[k] for k in now} == now
+
+
+def _is_of_now(row: Mapping, listed: Mapping) -> bool:
+    """The answer is for this form of the place, and from the rule and the numbers of this code.
+    of_these_inputs looks at the rest."""
+    return row["listed"] == form_of(listed) and _has_numbers(row)
+
+
+def fits(row: Mapping, want: Mapping) -> bool:
+    """The row rests on all of this. "listed" is beside the versions. In doubt it does not."""
+    said = row.get("versions")
+    return isinstance(said, Mapping) and all(
+        value is not None and (row if name == "listed" else said).get(name) == value
+        for name, value in want.items()
+    )
+
+
+def of_these_inputs(
+    rows: Mapping[str, Mapping], outlines: str | None, wanted: Mapping[str, Mapping]
+) -> dict[str, Mapping]:
+    """The rows that the page may use. outlines is the hash in the copy of the forecast, and
+    wanted has the areas and the elevation of each place from the files of now. When one of them
+    is not known, nobody can say that an answer is of now."""
+    return {
+        place: row
+        for place, row in rows.items()
+        if place in wanted and fits(row, {"outlines": outlines, **wanted[place]})
+    }
 
 
 def _touch(row: Mapping) -> Touch:

@@ -30,6 +30,7 @@ class Table:
 
     def __init__(self):
         self.rows, self.exists = {}, True
+        self.outlines = None  # the hash in the copy of the forecast
 
     def execute(self, sql, values=()):
         found = []
@@ -43,8 +44,10 @@ class Table:
                 raise ValueError("null value")
             row |= {k: json.loads(row[k]) for k in ("touches", "faults", "versions")}
             self.rows[row["place_id"]] = row
+        elif "FROM forecast_copy" in sql:
+            found = [{"outlines": self.outlines}]
         elif sql.startswith("DELETE"):
-            keep = values[0] if "<> ALL" in sql else ()
+            keep = set(self.rows) - set(values[0]) if "= ANY" in sql else ()
             self.rows = {k: v for k, v in self.rows.items() if k in keep}
         else:
             found = list(self.rows.values())
@@ -96,7 +99,8 @@ class Case(unittest.TestCase):
         return {r["place_id"]: r for r in found}
 
     def store(self, places=PLACES, areas=AREAS, setting=ON, **more):
-        place_zones.store(setting, self.db, join.inputs(places, areas, **more))
+        rows = place_zones.rows_of(join.inputs(places, areas, **more))
+        place_zones.store(setting, self.db, rows)
 
 
 class Contract:
@@ -125,10 +129,13 @@ class Contract:
         self.assertEqual((rules.is_proven(p3), rules.is_incomplete(p3)), (False, False))
         self.assertEqual([p.link for p in (p1, p2, p3)], ["https://example.invalid/"] * 2 + [None])
 
-    def test_the_next_run_takes_the_place_of_the_last_one(self):
+    def test_a_new_answer_changes_no_other_row(self):
         self.store()
+        before = self.rows()
         self.store(PLACES[1:2], {"r2": join.drawn(of="p2")})
-        self.assertEqual({k: r["state"] for k, r in self.rows().items()}, {"p2": "known"})
+        after = self.rows()
+        self.assertEqual((before["p2"]["state"], after["p2"]["state"]), ("incomplete", "known"))
+        self.assertEqual({**after, "p2": None}, {**before, "p2": None})
 
     def test_a_run_that_breaks_off_changes_nothing(self):
         self.store()
@@ -154,13 +161,24 @@ class Contract:
     def test_switched_off_each_name_goes(self):
         for setting in OFF:
             self.store()
-            place_zones.tidy(setting, self.db, mock.Mock(side_effect=AssertionError))
+            nobody = mock.Mock(side_effect=AssertionError)
+            place_zones.tidy(setting, self.db, nobody)
             self.assertEqual(self.rows(), {})
             self.store()
             self.store(setting=setting)  # also when somebody still calls the join
             self.assertEqual(self.rows(), {})
 
+    def wanted(self, rows):
+        """What the rows rest on, as if the files of now said the same."""
+        names = ("areas", "elevation", "outlines")
+        return {
+            k: {"listed": r["listed"], **{name: r["versions"][name] for name in names}}
+            for k, r in rows.items()
+        }
+
     def test_a_place_that_left_the_list(self):
+        self.store()
+        now = self.wanted(self.rows())
         for ids, left in (
             (["p2", "p9"], {"p2"}),
             (None, {"p1", "p2", "p3"}),  # nobody can read the list
@@ -168,14 +186,64 @@ class Contract:
             ([], set()),
         ):
             self.store()
-            place_zones.tidy(ON, self.db, lambda ids=ids: ids)
+            want = None if ids is None else {k: now.get(k, now["p1"]) for k in ids}
+            place_zones.tidy(ON, self.db, lambda want=want: want)
             self.assertEqual(set(self.rows()), left, ids)
+
+    def test_the_answer_of_an_other_ground_goes_at_once(self):
+        """Before there is a new one. The answers of the other places stay."""
+        self.store()
+        now = self.wanted(self.rows())
+        self.assertEqual(place_zones.old_ones(self.db, now), [])
+        for name in ("listed", "areas", "elevation", "outlines"):
+            want = {**now, "p1": {**now["p1"], name: ["9" * 64]}}
+            self.store()
+            self.assertEqual(place_zones.old_ones(self.db, want), ["p1"], name)
+            place_zones.tidy(ON, self.db, lambda want=want: want)
+            self.assertEqual(set(self.rows()), {"p2", "p3"}, name)
+        self.assertEqual(place_zones.old_ones(self.db, now), ["p1"])
+        with mock.patch.object(place_join, "RULE", 99):
+            self.assertEqual(place_zones.old_ones(self.db, now), ["p1", "p2", "p3"])
+
+    def test_what_the_page_may_use(self):
+        self.store()
+        rows, files = self.rows(), self.wanted(self.rows())
+        for want in files.values():
+            del want["listed"], want["outlines"]  # the page looks at these two in an other way
+        good = join.THREE
+        self.assertEqual(place_zones.of_these_inputs(rows, good, files), rows)
+        for outlines in ("9" * 64, None, ""):
+            self.assertEqual(place_zones.of_these_inputs(rows, outlines, files), {})
+        for name in ("areas", "elevation"):
+            for odd in ("9" * 64, None, ["9" * 64]):
+                new = {**files, "p1": {**files["p1"], name: odd}}
+                found = place_zones.of_these_inputs(rows, good, new)
+                self.assertEqual(set(found), {"p2", "p3"}, (name, odd))
+        for odd in (None, [], "x", {}):
+            new = {**rows, "p1": {**rows["p1"], "versions": odd}}
+            self.assertEqual(set(place_zones.of_these_inputs(new, good, files)), {"p2", "p3"})
+        del files["p1"]  # the files know nothing of it
+        self.assertEqual(set(place_zones.of_these_inputs(rows, good, files)), {"p2", "p3"})
+
+    def test_a_hash_that_nobody_knows_fits_to_nothing(self):
+        row = {"versions": {"outlines": None, "areas": None, "elevation": []}}
+        self.assertFalse(place_zones.fits(row, {"areas": None}))
+        wanted = {"p1": {"elevation": []}}
+        self.assertEqual(place_zones.of_these_inputs({"p1": row}, None, wanted), {})
+
+    def test_a_map_that_has_changed_stores_nothing(self):
+        self.store()
+        before = self.rows()
+        rows = [{**row, "place_id": "new-" + row["place_id"]} for row in before.values()]
+        with self.assertRaises(place_zones.OldError):
+            place_zones.store(ON, self.db, rows, lambda: False)
+        self.assertEqual(self.rows(), before)
 
     def test_the_log_has_numbers_only(self):
         with self.assertLogs("ski_planner.place_zones", "INFO") as log:
             self.store()
         (line,) = log.output
-        self.assertIn("{'known': 1, 'incomplete': 1} of 3 places", line)
+        self.assertIn("new answers: {'incomplete': 1, 'known': 1, 'not_known': 1}", line)
         for word in ("p1", "r2", CENTER, "below", "area_missing"):
             self.assertNotIn(word, line)
 
@@ -184,7 +252,7 @@ class OnAStandIn(Contract, Case):
     def test_with_no_table_there_is_nothing_to_delete(self):
         self.db.exists = False
         for setting in (ON, *OFF):
-            place_zones.tidy(setting, self.db, list)
+            place_zones.tidy(setting, self.db, dict)
 
     def test_off_reads_nothing(self):
         with mock.patch("ski_planner.forecast_loop.connect", side_effect=AssertionError):
@@ -214,7 +282,7 @@ class InPostgres(Contract, Case):
         db.execute("CREATE SCHEMA public")
         self.assertFalse(place_zones.has_table(db))
         self.assertEqual(place_zones.read(ON, URL), {})
-        place_zones.tidy(ON, db, list)
+        place_zones.tidy(ON, db, dict)
         with postgres.PostgresStore(URL) as store:
             store.migrate()
         return db
@@ -349,9 +417,9 @@ class TheRules(Case):
 
 
 class ItIsOff(unittest.TestCase):
-    def test_nobody_fills_the_table(self):
-        """There is no reader of the outlines, so nothing may call store. Only this module asks
-        the join."""
+    def test_who_fills_the_table(self):
+        """The process makes the rows, its caller stores them, and nobody else does."""
+        may = {"zone_run.py": "place_zones.rows_of", "zone_caller.py": "place_zones.store"}
         folder = Path(place_zones.__file__).parent
         for path in sorted(folder.rglob("*.py")):
             text = path.read_text()
@@ -360,7 +428,8 @@ class ItIsOff(unittest.TestCase):
             for node in ast.walk(ast.parse(text)):
                 if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
                     used = f"{node.value.id}.{node.attr}"
-                    self.assertNotIn(used, {"place_zones.store", "place_zones.rows_of"}, path.name)
+                    if used in {"place_zones.store", "place_zones.rows_of"}:
+                        self.assertEqual(used, may.get(path.name), path.name)
                 elif isinstance(node, ast.ImportFrom) and "place_zones" in (node.module or ""):
                     self.fail(path.name)
             self.assertNotIn("join_places" if path.name != "place_join.py" else "\0", text)

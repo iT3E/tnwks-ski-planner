@@ -145,6 +145,13 @@ class Center:
 
 
 NWAC = Center(shared.NWAC, "NWAC", "Northwest Avalanche Center")
+# Each center of places.AVALANCHE_CENTERS. Of the others we read the map only, for the outlines of
+# their zones. Nobody has asked the feed for them yet, so their names in it are not checked.
+MAPS = (
+    NWAC,
+    Center("coaa", "COAA", "Central Oregon Avalanche Center"),
+    Center("wac", "WAC", "Wallowa Avalanche Center"),
+)
 
 
 @dataclass(frozen=True)
