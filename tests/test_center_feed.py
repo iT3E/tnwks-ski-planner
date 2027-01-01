@@ -438,6 +438,33 @@ def no_products_key(**bands) -> dict:
     return {**found, "levels": [{"valid_day": "current", **bands}]}
 
 
+# A warning is over only when this is the whole text. Each of these says more.
+NOT_OVER = (
+    "The avalanche warning has expired and a new one is in effect.",
+    "Avalanche warning expired. A new warning has been issued for today.",
+    "The avalanche warning has expired for the coast. It is in effect for this zone.",
+    "Avalanche warning ended up being extended through Sunday.",
+    "Avalanche warning has expired? No, it is in force.",
+    "Do not think the avalanche warning has ended.",
+    "Avalanche warning expired; the special bulletin is in force, stay off all slopes.",
+    # One word more, one sentence more, or another sign.
+    "Avalanche warning has expired?",
+    "Avalanche warning has expired&quest;",
+    "Avalanche warning has expired&#63;",
+    "Avalanche warning has expired...",
+    "Avalanche warning has expired today",
+    "Avalanche warning has not expired",
+    "Has the avalanche warning expired",
+    "The avalanche warning has expired. It is back.",
+    "The avalanche warning has expired. The avalanche warning has expired.",
+    "Avalanche warning expired 4",
+    # Calm for a reader. They stop the call too, and that is accepted.
+    "No, the avalanche warning has expired.",
+    "The avalanche warning is over, and the danger is moderate.",
+    "The avalanche watch ended and the danger is low.",
+)
+
+
 class NoAnswerLosesAHigh(unittest.TestCase):
     """No failed, old, odd or renamed answer loses or lowers a High without a
     word. Place q is Low, with all of its data."""
@@ -1069,8 +1096,8 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         # Of the third review.
         "Travel in avalanche terrain is not recommended",
         "Avalanche warning has expired",
-        "The avalanche warning is over, and the danger is moderate.",
-        "The avalanche watch ended and the danger is low.",
+        "The avalanche watch has ended.",
+        "<b>Avalanche warning</b>: expired",
         "There is no avalanche watch today, and the danger is low.",
         "Yesterday the danger was high. Today the danger is down to moderate.",
         "Yesterday the avalanche danger was extreme, now it has dropped to considerable.",
@@ -1164,6 +1191,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "The avalanche warning has expired in the valley and continues on the ridges.",
         "The first avalanche warning has expired. An avalanche warning is in effect.",
         "The avalanche warning is over 12 hours old and it stands.",
+        *NOT_OVER,
     )
     ODD = (
         "four",
