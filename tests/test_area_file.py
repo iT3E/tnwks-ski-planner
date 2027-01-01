@@ -309,9 +309,11 @@ class TheFingerprint(unittest.TestCase):
                 self.assertEqual(found, fingerprint(self.place, self.route), name)
 
     def test_it_stays_the_same_in_an_other_release(self):
-        """With an other value each area that was drawn is refused. That must be a decision."""
-        want = "06cdb4fd2632ec99251ea4d87490b815571ce11fbddee6074ca92d5fb0ccf531"
-        self.assertEqual(fingerprint(self.place, self.route), want)
+        """With an other value each area that was drawn is refused. That must be a decision.
+        The route has one of each kind inside it, so that a new field of a kind is seen too."""
+        route = replace(self.route, elevation_bands=(Band("below_treeline", 4000, 5000),))
+        want = "b11e484103a5ded927d5e7b57bfe93521635c56187c29ac5a05f247eef91a7f5"
+        self.assertEqual(fingerprint(self.place, route), want)
 
 
 class ItIsOff(unittest.TestCase):
