@@ -1,0 +1,3 @@
+kind: Added
+body: "The terrain check has a stage 4 that runs version 3.0 of the model against itself with other inputs, and counts the cells that change. Its page has the result of stage 3: version 3.0 is below 95%, so no class is used"
+time: 2027-01-01T08:30:00.000000000Z

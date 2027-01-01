@@ -49,9 +49,7 @@ token. The limit of 8 GiB for a pass stays, so a run can finish and still fail.
 | 1 | Installs the packages and the code | Above 20 minutes or 8 GiB of disk |
 | 2 | First the quick check (below). Then it runs both versions on the full square with few start cells, with no comparison, and works out what the full square needs. At the end it tries the speed check | When one of them fails, or the full square needs more than 5 hours, or 8 GiB of memory |
 | 3 | First the speed check. Then the check on the full square | When its machine is too slow, or after 315 minutes |
-
-The form that starts the workflow still says "one small tile" for stage 2. That is the old
-text: stage 2 is the sample of the full square now.
+| 4 | Version 3.0 against itself, with other inputs ([its own part](#stage-4-version-30-against-itself)). It does not read the public map | By itself before 300 minutes, and at 8 GiB of memory |
 
 Stage 3 needs `stage_2_run`: the long number at the end of the run's address, of a
 stage 2 that a person has read. The short number after the # and the whole address are
@@ -323,6 +321,87 @@ returned memory, the repaired timer and 12 start cells in each chunk.
 - His map is on the grid of web maps. We read the pixel at the center of a cell.
 
 A result below 95% is a fail. The settings do not change to reach the bar.
+
+## The result of stage 3: a fail
+
+The [run of 2027-01-01](https://github.com/iT3E/tnwks-ski-planner/actions/runs/53091316621)
+finished, with frozen version 1. Version 2.0 is above 95% and version 3.0 is below it.
+Both must pass, so the check has failed.
+
+| | Version 2.0 | Version 3.0 |
+| --- | --- | --- |
+| Cells | 1,000,000 | 110,889 |
+| Equal to the public map | 951,871 (95.19%) | 99,446 (89.68%) |
+| Ours is easier | 22,687 (2.27%) | 3,725 (3.36%) |
+| Ours is harder | 25,442 (2.54%) | 7,718 (6.96%) |
+| Highest memory, MiB | 2,401 | 6,082 |
+| Minutes | 143.2 | 20.7 |
+
+The bar stays at 95%, both versions stay, and no value changes because of this result.
+Until a check passes, Oregon outside Mt. Hood has no class of this model.
+
+**The likely cause is the 30 m grid. It is not proven.** The author of the public map does
+not publish where his grid lines are, or how he brought the elevation onto them. Two grids
+of 30 m can be up to half a cell apart, and then a cell covers other ground. On made-up
+rough ground, a simple copy of the model changed 7 to 13% of its cells by this alone. That
+explains how many cells differ, but not fully why ours is harder twice as often as easier.
+No fault was found in the run itself.
+
+## Stage 4: version 3.0 against itself
+
+This part was written before the first run of stage 4.
+
+It runs version 3.0 five times on the same square, in the same way as stage 3. Each run has
+another input, and is compared with the first one. The inputs and their sources are in
+`tools/terrain_model/self_check.json`:
+
+| Input | What is different from stage 3 |
+| --- | --- |
+| `input_0` | Nothing. The others are compared with it |
+| `input_1` | The grid lines are at whole multiples of 30 m, 10 m further north |
+| `input_2` | The grid is moved by half a cell in both directions, the most that is possible |
+| `input_3` | As `input_2`, and the elevation is smoothed twice, as version 3.0 does when it gets an outline |
+| `input_4` | The tree canopy comes from the file of the Forest Service, not from its image service |
+
+The result has counts only: cells, equal, easier and harder, seen from `input_0`. The cells
+are always those of the frozen square. For a moved grid, the class is that of the cell
+which holds the center of the frozen cell.
+
+**What it can say**
+
+- How much version 3.0 changes when only the grid, the smoothing or the source of the
+  canopy changes.
+- If `input_1` or `input_2` alone changes more than 5% of the cells, two correct runs on
+  different grids can miss 95%. **Then an equal grid is a condition for the 95% check.**
+  It is no reason for a lower bar.
+
+**What it can not say**
+
+- Which grid or which canopy the public map has, or why stage 3 failed.
+- Which input is better, or closer to the public map. It does not read that map.
+- Whether the model is right about the ground.
+
+**It chooses no value.** `frozen.json` stays version 1. An input does not become a setting
+because of its counts. There is no pass and no fail.
+
+It can not read the public map: in this program its address is removed, each function that
+reads it is a fault, and only the sources of the input can be opened. A test holds that.
+
+Before the square, all five inputs run on the made-up hill. There `input_4` is the same as
+`input_0`, so each cell must be equal. If not, the stage stops, because a program that does
+not repeat itself would make the counts useless.
+
+When a later input breaks, the counts of the finished ones stay, and the run says that it
+did not finish. An input starts only when 1.25 times the longest one so far still fits.
+The log has the minutes of each. We expect about 2 to 2.5 hours: version 3.0 took 20.7
+minutes in stage 3, so five take about 104, and the install, the hill and the canopy file
+come on top. Those three are not measured. On a slow machine the five can take about 190.
+
+AW3D30 version 4.1 is not an input. Its maker gives the files to registered users only, and
+the open source that we use has version 3.2.
+
+The merge of stage 4 changed files in `tools/terrain_model`, so a stage 2 from before it
+does not open stage 3 any more.
 
 ## Before a use without the public map
 

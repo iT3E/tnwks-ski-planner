@@ -1694,7 +1694,7 @@ class Gate(unittest.TestCase):
     }
 
     def test_the_inputs(self):
-        for stage, number in (("1", ""), ("2", ""), ("3", "12345678901")):
+        for stage, number in (("1", ""), ("2", ""), ("3", "12345678901"), ("4", "")):
             self.assertIsNone(gate.refusal(self.MAIN, stage, number))
         for ref, stage, number in (
             ("refs/heads/agent/x", "1", ""),
@@ -1702,7 +1702,8 @@ class Gate(unittest.TestCase):
             (self.MAIN, "3", "yes"),
             (self.MAIN, "3", "123/../456789"),
             (self.MAIN, "2", "12345678901"),
-            (self.MAIN, "4", ""),
+            (self.MAIN, "4", "12345678901"),
+            (self.MAIN, "5", ""),
         ):
             with self.subTest(ref=ref, stage=stage, number=number):
                 self.assertTrue(gate.refusal(ref, stage, number))
@@ -2010,6 +2011,20 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.started("2")[:2], (0, two))
         three = ["install", "speed /out/stage_2.json", "full"]
         self.assertEqual(self.started("3")[:2], (0, three))
+        four = ["install", "self_hill", "self"]
+        self.assertEqual(self.started("4")[:2], (0, four))
+
+    def test_stage_4_stops_before_300_minutes(self):
+        text = (TOOL / "runner.sh").read_text()
+        limits = {name: int(x) for x, name in re.findall(r"contained (\d+) (\w+)", text)}
+        self.assertLess(20 + limits["self_hill"] + limits["self"], 300)
+        # By itself, before the container is ended from outside.
+        setup = json.loads((TOOL / "self_check.json").read_text())
+        self.assertLess(setup["limits"]["minutes"], limits["self"])
+
+    def test_a_hill_that_fails_stops_stage_4(self):
+        code, runs, *_ = self.started("4", 'case "$*" in *" self_hill") exit 1;; esac')
+        self.assertEqual((code, runs), (1, ["install", "self_hill"]))
 
     def test_a_slow_machine_does_not_start_the_full_square(self):
         code, runs, *_ = self.started("3", 'case "$*" in *" speed "*) exit 1;; esac')

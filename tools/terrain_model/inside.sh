@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # In the container of runner.sh: install the pinned packages, or run a stage.
-#   inside.sh install | check | sample | full
+#   inside.sh install | check | sample | full | self_hill | self
 #   inside.sh speed COUNTS_OF_STAGE_2
 set -euo pipefail
 
@@ -35,5 +35,6 @@ case "$1" in
   full) python "$tools/run.py" "${words[@]}" --speed /out/speed.json ;;
   sample) python "$tools/sample.py" "${words[@]}" ;;
   speed) python "$tools/sample.py" "${words[@]}" --speed /out/speed.json --before "$2" ;;
+  self_hill | self) python "$tools/self_check.py" "${words[@]}" ;;
   *) echo "Unknown step."; exit 1 ;;
 esac

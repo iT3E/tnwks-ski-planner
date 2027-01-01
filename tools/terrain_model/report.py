@@ -26,6 +26,7 @@ NAMES = {
     *("finished_runs", "all_chunks", "chunks_expected", "clean_up", "clean_up_minutes"),
     *("unseen_mib", "settings", "most_chunks", "return_from_bytes"),
     "classes_minutes",
+    *("inputs", "input_0", "input_1", "input_2", "input_3", "input_4", "easier", "harder"),
 }
 # The only texts, and what each may have.
 TEXTS = {

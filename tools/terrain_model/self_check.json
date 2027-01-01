@@ -1,0 +1,64 @@
+{
+ "note": "The inputs of stage 4, written before its run. Version 3.0 runs with each of them on the square of frozen.json, and is compared with input_0 only. This chooses no value: frozen.json does not change by it.",
+ "compared_with": "input_0",
+ "limits": {
+  "minutes": 235,
+  "memory_mib": 8192,
+  "source": "memory_limit_mib of frozen.json. The minutes are our own: with the install and the hill the stage stays below 300."
+ },
+ "inputs": {
+  "input_0": {
+   "what": "As frozen: the input of stage 3",
+   "east_m": 0,
+   "north_m": 0,
+   "elevation_twice": false,
+   "canopy": "service",
+   "source": "frozen.json, version 1"
+  },
+  "input_1": {
+   "what": "The grid lines at whole multiples of 30 m. The frozen grid is 10 m off in the north",
+   "east_m": 0,
+   "north_m": 10,
+   "elevation_twice": false,
+   "canopy": "service",
+   "source": "The option -tap of gdalwarp, a common way to choose a grid: https://gdal.org/en/stable/programs/gdalwarp.html"
+  },
+  "input_2": {
+   "what": "The grid moved by half a cell in both directions, the most that two grids of 30 m can differ",
+   "east_m": -15,
+   "north_m": 15,
+   "elevation_twice": false,
+   "canopy": "service",
+   "source": "Half of cell_m of version 3.0 in frozen.json"
+  },
+  "input_3": {
+   "what": "The grid of input_2, and the elevation brought onto it from the frozen grid, so it is smoothed twice. Version 3.0 does this when it gets an outline",
+   "east_m": -15,
+   "north_m": 15,
+   "elevation_twice": true,
+   "canopy": "service",
+   "source": "Version 3.0 at the commit of frozen.json, autoates/comAutoATES/in1/in1AutoATES.py 42-43 and 118-135, with GDAL 3.10.3, apps/gdalwarp_lib.cpp 569-572"
+  },
+  "input_4": {
+   "what": "The tree canopy from the file of the Forest Service, and not from the image service. Both have the same edition and year, but the service may bring it onto our grid in another way",
+   "east_m": 0,
+   "north_m": 0,
+   "elevation_twice": false,
+   "canopy": "file",
+   "source": "canopy_file below"
+  }
+ },
+ "canopy_file": {
+  "name": "NLCD Tree Canopy Cover 2021, v2025-6, the same edition and year as in frozen.json",
+  "address": "https://data.fs.usda.gov/geodata/rastergateway/treecanopycover/docs/v2025-6/nlcd_tcc_conus_2021_v2025-6_wgs84.zip",
+  "cell_m": 30,
+  "most_bytes": 8000000000,
+  "most_minutes": 20,
+  "license": "No permission or fee needed, with citation",
+  "credit": "USDA Forest Service",
+  "page": "https://data.fs.usda.gov/geodata/rastergateway/treecanopycover/"
+ },
+ "left_out": {
+  "elevation AW3D30 version 4.1": "The maker gives the files to registered users only, and the open source of frozen.json has version 3.2. So there is no fixed address that a run can read."
+ }
+}
