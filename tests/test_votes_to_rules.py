@@ -165,6 +165,38 @@ class FiveVotes(Case):
             self.assertEqual((found[n][0], found[n][2]), (1, set()), n)
             self.assertNotIn("weather_not_known", found[n][1])
 
+    def test_the_votes_are_those_of_the_ski_day(self):
+        """In the other tests the ski day is also the day of "now"."""
+        day = DAY + timedelta(days=1)
+        self.assertNotEqual(day, NOW.date())
+
+        def codes():
+            self.made()
+            (item,) = [x for x in self.page.answer(day, NOW)["places"] if x["id"] == "p"]
+            return {c["code"] for c in item["cautions"]}
+
+        self.assertNotIn("weather_not_known", codes())
+        del self.votes["days"][DAY.isoformat()]
+        self.assertNotIn("weather_not_known", codes())
+        self.votes = collected()
+        del self.votes["days"][day.isoformat()]
+        self.assertIn("weather_not_known", codes())
+
+    def test_one_answer_reads_the_list_one_time(self):
+        """A second read could be of another turn of the collector."""
+        reads = []
+        listed = {**LISTED, place_votes.KEY: self.votes}
+        page = ratings_page.RatingsPage(
+            ON,
+            lambda: reads.append(1) or listed,
+            lambda at: forecast_store.for_page(ON, self.rows.read, at, center=SAMPLE),
+            proven,
+            lambda day, at: {"terrain": {n: make.ground() for n in "pq"}},
+            has_votes=True,
+        )
+        self.assertEqual({x["rank"] for x in page.answer(DAY, NOW)["places"]}, {1})
+        self.assertEqual(len(reads), 1)
+
     def test_the_highest_of_the_five_counts(self):
         """One center alone has the snow, the wind or the rain."""
         for values, codes in (
@@ -402,6 +434,23 @@ class TheSecondCheck(Case):
         with mock.patch.object(cautions, "of_weather", low):
             self.assertEqual(self.failed(), ["snow_is_too_low"])
 
+    def test_a_rule_that_shows_a_little_too_little_snow(self):
+        """81 cm is 31.89 in. Only the rounding to one decimal may be missing."""
+        right = cautions.of_weather
+        for text, fault in (
+            ("31.9", []),
+            ("31.8", ["snow_is_too_low"]),
+            ("31.0", ["snow_is_too_low"]),
+        ):
+
+            def low(votes, day, now, least=(), text=text):
+                found = right(votes, day, now, least)
+                value = cautions.Decimal(text)
+                return [replace(c, value=value) if c.code in SNOW else c for c in found]
+
+            with mock.patch.object(cautions, "of_weather", low):
+                self.assertEqual(self.failed(), fault, text)
+
     def test_a_rule_that_takes_the_known_snow_for_a_vote(self):
         with mock.patch.object(cautions, "weather_known", lambda *_: True):
             found = self.failed()
@@ -426,6 +475,21 @@ class Off(Case):
         self.assertEqual(off["failed_checks"], [])
         self.assertEqual({x["rank"] for x in off["places"]}, {None})
         self.assertNotEqual(off, self.made())
+
+    def test_nobody_looks_at_the_votes_without_the_setting(self):
+        """The service always gives the setting. A call that forgets it must read as off."""
+        uri = "postgresql://nobody@127.0.0.1:1/none"
+        with mock.patch.object(ratings_page, "RatingsPage") as page:
+            ratings_page.ratings(ON, uri, lambda: LISTED)
+        self.assertIs(page.call_args.kwargs["has_votes"], False)
+        with mock.patch.object(ratings_page, "weather", side_effect=AssertionError):
+            page = ratings_page.RatingsPage(
+                ON,
+                lambda: {**LISTED, place_votes.KEY: self.votes},
+                lambda at: forecast_store.for_page(ON, self.rows.read, at, center=SAMPLE),
+                proven,
+            )
+            self.assertEqual(page.answer(DAY, NOW)["failed_checks"], [])
 
     def test_the_setting_of_the_page(self):
         """PLACE_VOTES turns it on here, and only the exact word."""

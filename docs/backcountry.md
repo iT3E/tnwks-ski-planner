@@ -254,8 +254,10 @@ Each one takes the careful side.
   hours (`at_least` in [places.md](places.md)). It counts for "New snow" and "Much new snow" when it
   meets their limit, and the highest number shows. It is no vote, so "Weather not known" and no rank
   stay, and no other caution looks at it. The design does not name this case. **Not applied
-  yet:** the 1.5 cm for each mm of cold water. Only the plain snow of these hours counts, so a snow
-  caution near the limit can be missing here.
+  yet:** the 1.5 cm for each mm of cold water. Only the plain snow of these hours counts. So
+  "New snow" or "Much new snow" can be missing at such a place, and not only in a close case: it can
+  happen with very little known snow, or with none. The place then still shows "Weather not known",
+  and it has no rank.
 - A vote that is missing, too old or broken costs its own place the rank, and no other place.
 - The second check (`check.py`) reads the same numbers by itself: a missing caution for known snow,
   a caution with less snow than a vote or the known hours have, and a rank without five whole votes
