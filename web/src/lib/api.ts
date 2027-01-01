@@ -103,7 +103,7 @@ export interface NotUsable {
   official_forecast: string | null;
   /** True: each High behind the row is proven to end before this ski day. */
   not_out?: boolean;
-  /** The name of the center, when not_out is true and there is only one. */
+  /** The center of the High, when not_out is true and there is one. Not that of the place. */
   center?: string | null;
   source: {
     center: string | null;

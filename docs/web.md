@@ -40,8 +40,10 @@ summary, and the two kinds have their own head:
   server: the warning, "No call today", the reasons, and the link to the official forecast.
   The page never says the rating there. Rows of the day with the same warning, call, reasons
   and link are one box that names every place, with each source beside its own places. When
-  `not_out` is `true`, the box also says that the forecast of the center for this day is not
-  out yet, only for the places where it is so.
+  `not_out` is `true`, the box also says that the forecast for this day is not out yet, and
+  that the warning is about a possible High from `center`, only for the places where it is
+  so. That center can be another one than that of the place, so its name never stands with
+  the forecast.
 
 The other rows of `ratings_not_usable` are below the sentences, without a tap. Rows that
 are the same in everything are one row with all of their places. A rating with no place says
