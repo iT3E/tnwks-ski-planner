@@ -39,7 +39,8 @@ READERS = ("public", "tile_of_map", "check", "counts_of_hill", "sources", "full_
 READERS += ("both", "made_up_hill", "quick_check")
 # All that the result says of an input.
 KEPT = ("finished", "minutes", "peak_memory_mib", "more_than_minutes")
-KEPT += ("cells", "equal", "easier", "harder", "canopy_without_value")
+KEPT += ("cells", "equal", "easier", "harder")
+KEPT += ("canopy_without_value", "canopy_equal_to_service")
 # So many entries of the canopy file get a line in the log.
 MOST_NAMED = 5
 # An input starts only when the longest one so far, and a quarter more, still fits.
@@ -451,10 +452,25 @@ def real_square(code: Path, work: Path, result: Path | None, limits: Limits) -> 
             raise SystemExit(f"no canopy from the file: {fault}")
         return canopy
 
-    found = all_inputs(code, work, result, limits, from_file)
+    square, answers = run.FROZEN["square"], []
+
+    def service(*size, real=run.canopy):
+        """The answers for the frozen grid stay, to compare the file with."""
+        values = real(*size)
+        if run.FROZEN["square"] == square:
+            answers.append(values)
+        return values
+
+    with changed(run, canopy=service):
+        found = all_inputs(code, work, result, limits, from_file)
+    more = {} if fault else {"canopy_without_value": missing}
+    if answers and not fault:
+        same, cells = int((answers[0] == canopy).sum()), run.grid(square, *size())[2] ** 2
+        run.say(f"canopy file: {same} of {cells} cells are equal to the image service")
+        more["canopy_equal_to_service"] = same
     for name, asked in SETUP["inputs"].items():
-        if asked["canopy"] == "file" and not fault:
-            found[name]["canopy_without_value"] = missing
+        if asked["canopy"] == "file":
+            found[name] |= more
     finished = all(x["finished"] for x in found.values())
     last = {**not_finished(found), "finished": finished}
     run.keep(result, last)

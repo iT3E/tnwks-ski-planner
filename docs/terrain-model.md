@@ -375,7 +375,15 @@ what it is: its entries, the size of the cells, the projection and the size of t
 When it is not the file that we expect, `input_4` fails with that form in the log, and the
 other inputs still run. `canopy_without_value` counts the cells for which the file has no
 value, with the edge around the square. They count as no trees, so a high number means that
-`input_4` says little.
+`input_4` says little. `canopy_equal_to_service` counts the cells where the file and the image
+service have the same percent, of 446,224 cells with the edge. It is a count only, with no
+limit.
+
+When only `input_4` fails, the run is red and says that it did not finish, but the counts of
+`input_1` to `input_3` stay valid: they are compared with `input_0` of the same run, and none of
+them uses the file. Then `input_4` must run again, and `input_0` with it, because no classes are
+kept. The change that repairs it can take the other three out of `self_check.json`, so that two
+inputs run and not five.
 
 **What it can say**
 

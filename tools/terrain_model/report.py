@@ -27,7 +27,7 @@ NAMES = {
     *("unseen_mib", "settings", "most_chunks", "return_from_bytes"),
     "classes_minutes",
     *("inputs", "input_0", "input_1", "input_2", "input_3", "input_4", "easier", "harder"),
-    "canopy_without_value",
+    *("canopy_without_value", "canopy_equal_to_service"),
 }
 # The only texts, and what each may have.
 TEXTS = {

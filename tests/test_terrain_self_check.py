@@ -34,6 +34,9 @@ class Values:
     def __init__(self, rows):
         self.rows = [list(row) for row in rows]
 
+    def __getitem__(self, row):
+        return self.rows[row]
+
     def each(self, other, how):
         if not isinstance(other, Values):
             return Values([[how(x, other) for x in row] for row in self.rows])
@@ -99,6 +102,7 @@ class Stage(unittest.TestCase):
         # Another test can leave its speed check there. Stage 4 has none.
         self.enterContext(mock.patch.dict(run.NOW, speed=None, made_up=False))
         self.log, self.grids, self.onto, self.breaks = [], [], [], {}
+        self.asked = []  # the grid of each request for the canopy of the service
         for target, name, new in (
             (run, "say", self.log.append),
             (run, "run_v3", self.model),
@@ -130,7 +134,8 @@ class Stage(unittest.TestCase):
         return self.write(work / f"{name}.tif", made_up.heights(side, cell), cell, buffer)
 
     def canopy(self, cell, buffer):
-        return made_up.trees(run.grid(run.FROZEN["square"], cell, buffer)[2], cell)
+        self.asked.append(run.grid(run.FROZEN["square"], cell, buffer))
+        return Values(made_up.trees(self.asked[-1][2], cell))
 
     def bilinear(self, source, _target, _kind, _way):
         (west, north, side), rows = self.load(source)
@@ -264,6 +269,70 @@ class FromStartToEnd(Stage):
             self.assertNotIn(word, text)
         for name in INPUTS:
             self.assertRegex(text, name + r': \{"finished": true, "minutes": [\d.]+')
+
+
+class TheSameCanopy(Stage):
+    """How many cells of the canopy file are equal to the image service."""
+
+    NAME = "canopy_equal_to_service"
+
+    def other(self, _):
+        """The file: three cells of the edge are not those of the service."""
+        found = self.canopy(*self.size())
+        self.asked.clear()
+        for column in (0, 1, 2):
+            found[0][column] += 5
+        return found, 7
+
+    def test_it_is_in_the_result_and_in_the_log(self):
+        self.assertTrue(self.real(self.other), self.log)
+        found = self.load(self.result)
+        report.rows(found)
+        counted = {n: x[self.NAME] for n, x in found["inputs"].items() if self.NAME in x}
+        side = self.grids[0][2]
+        self.assertEqual(counted, {"input_4": side**2 - 3})
+        told = f"canopy file: {side**2 - 3} of {side**2} cells are equal to the image service"
+        self.assertEqual(sum(told in x for x in self.log), 1)
+        # Not one more request than the four inputs need.
+        self.assertEqual(self.asked, self.grids[:4])
+
+    def test_the_moved_grids_are_not_compared(self):
+        """The file is on the frozen grid, and so is the answer that it is compared with."""
+
+        def service(*size):
+            found = self.canopy(*size)
+            found[0][0] += self.asked[-1] != self.grids[0]
+            return found
+
+        with mock.patch.object(run, "canopy", service):
+            self.assertTrue(self.real(lambda _: (self.canopy(*self.size()), 0)))
+        side = self.grids[0][2]
+        self.assertEqual(self.load(self.result)["inputs"]["input_4"][self.NAME], side**2)
+
+    def test_it_stays_when_the_input_itself_breaks(self):
+        self.breaks["input_4"] = lambda: sys.exit("exit code 1")
+        self.assertFalse(self.real(self.other))
+        self.assertIn(self.NAME, self.load(self.result)["inputs"]["input_4"])
+
+    def test_without_one_of_the_two_there_is_no_count(self):
+        def fails(_):
+            raise SystemExit("another edition or year")
+
+        self.assertFalse(self.real(fails))
+        self.assertNotIn(self.NAME, self.result.read_text())
+        self.breaks["input_0"] = lambda: sys.exit("exit code 1")
+        self.assertFalse(self.real(self.other))
+        self.assertNotIn(self.NAME, self.result.read_text())
+
+    def test_the_repair_of_the_file_needs_two_inputs_only(self):
+        """As the docs say: with the others taken out of self_check.json."""
+        two = {name: INPUTS[name] for name in ("input_0", "input_4")}
+        with mock.patch.dict(self_check.SETUP, inputs=two):
+            self.assertTrue(self.hill(), self.log)
+            self.assertTrue(self.real(self.other), self.log)
+        inputs = self.load(self.result)["inputs"]
+        self.assertEqual(list(inputs), ["input_0", "input_4"])
+        self.assertIn("equal", inputs["input_4"])
 
 
 class WhatStaysWhenItBreaks(Stage):
@@ -540,14 +609,14 @@ class CanopyFile(unittest.TestCase):
 
     def test_the_form_is_told_before_the_check(self):
         """Also of a file that is not the expected one, and that fails."""
-        name = "another/Canopy 2021\n::error::<b>" + "x" * 300 + ".tif"
+        name = "another/Canopy 2021\n::error::##[error]<b>" + "x" * 300 + ".tif"
         self.raster.transform = mock.Mock(a=0.00027, e=-0.00027)
         self.raster.crs = 'GEOGCS["a\nb"]' + "y" * 900
         with self.assertRaisesRegex(SystemExit, "another edition or year"):
             self.read(self.packed(name))
         text = "\n".join(self.log)
         self.assertIn("2 entries, 1 of them .tif", text)
-        self.assertIn("another?Canopy 2021?::error::?b?xxx", text)
+        self.assertIn("another?Canopy 2021?::error::??[error]?b?xxx", text)
         self.assertIn("9 bytes, cells of 0.00027 x 0.00027, 900 x 800 cells", text)
         self.assertIn("projection GEOGCS[?a?b?]yyy", text)
         for line in self.log:
