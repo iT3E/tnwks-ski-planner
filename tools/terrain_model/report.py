@@ -15,9 +15,23 @@ NAMES = {
     *("stage", "finished", "pass", "frozen_version", "versions", "v2", "v3"),
     *("minutes", "disk_mib", "peak_memory_mib", "memory_limit_mib", "memory_pass"),
     *("release_cells", "chunks", "full_square", "memory_mib", "limit_minutes"),
-    *("limit_memory_mib", "may_miss_memory_bar", "cells", "equal", "ours_easier"),
+    *("limit_memory_mib", "cells", "equal", "ours_easier"),
     *("ours_harder", "public_unreadable", "share_equal", "no_value_of_ours"),
-    "public_tiles_missing",
+    *("public_tiles_missing", "parts", "parts_expected", "more_than_minutes"),
+    *("made_up_hill", "processes", "least_release_cells", "done_cells", "patch_ms"),
+    *("flow_runs", "all_release_cells", "sample_cells", "sample_minutes"),
+    *("flow_minutes", "flow_minutes_high", "start_cells", "other_steps", "classes"),
+    *("machine_factor", "minutes_before_factor", "patches", "speed", "speed_seconds"),
+    *("speed_mark", "cpu", "seconds", "share"),
+    *("finished_runs", "all_chunks", "chunks_expected", "clean_up", "clean_up_minutes"),
+    *("unseen_mib", "settings", "most_chunks", "return_from_bytes"),
+    "classes_minutes",
+}
+# The only texts, and what each may have.
+TEXTS = {
+    "frozen_version": r"\d{1,3}",
+    "speed_mark": r"[0-9a-f]{16}",
+    "cpu": r"[\w ()@.-]{1,80}",
 }
 
 
@@ -30,7 +44,7 @@ def rows(result: dict, before: str = "") -> list[tuple[str, str]]:
         if isinstance(value, dict):
             found += rows(value, f"{before}{name}.")
         elif isinstance(value, (bool, int, float)) or (
-            name == "frozen_version" and re.fullmatch(r"\d{1,3}", str(value))
+            name in TEXTS and re.fullmatch(TEXTS[name], str(value))
         ):
             found.append((before + name, json.dumps(value)))
         else:
@@ -48,6 +62,13 @@ def main() -> int:
     target.write_text(json.dumps(result, indent=1) + "\n")
     if not result.get("finished"):
         print("**The run did not finish.** This is no pass and no fail.\n")
+        if result.get("made_up_hill"):
+            print("It ended in the quick check, before the sample.\n")
+        if result.get("speed", {}).get("pass") is False:
+            print("The speed check stopped it: this machine is too slow. No map was made.\n")
+        for version, one in result.get("versions", {}).items():
+            if "more_than_minutes" in one:
+                print(f"{version}: not finished, more than {one['more_than_minutes']} minutes.\n")
     print("| Count | Value |\n| --- | --- |")
     print("\n".join(f"| {name} | {value} |" for name, value in table))
     return 0

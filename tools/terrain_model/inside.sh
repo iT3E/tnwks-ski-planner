@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # In the container of runner.sh: install the pinned packages, or run a stage.
-#   inside.sh install | tile | full
+#   inside.sh install | check | sample | full
+#   inside.sh speed COUNTS_OF_STAGE_2
 set -euo pipefail
 
 avaframe=https://files.pythonhosted.org/packages/b7/8e/becfa6e9d0cfda4b613a4583f480fd6b5973e7abdfdd05657c0133c0c898/avaframe-1.13-cp312-cp312-manylinux_2_34_x86_64.whl
@@ -26,6 +27,13 @@ if [[ "$1" == install ]]; then
   cd /work/code/v3
   python -c "import autoates.comAutoATES.comAutoATES, avaframe.com4FlowPy.flowCore, rasterio"
   echo "The packages and the code are installed."
-else
-  python "$tools/run.py" --stage "$1" --code /work/code --work "/work/$1" --result /out/result.json
+  exit
 fi
+words=(--stage "$1" --code /work/code --work "/work/$1" --result /out/result.json)
+case "$1" in
+  check) python "$tools/run.py" "${words[@]}" ;;
+  full) python "$tools/run.py" "${words[@]}" --speed /out/speed.json ;;
+  sample) python "$tools/sample.py" "${words[@]}" ;;
+  speed) python "$tools/sample.py" "${words[@]}" --speed /out/speed.json --before "$2" ;;
+  *) echo "Unknown step."; exit 1 ;;
+esac
