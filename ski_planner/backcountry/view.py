@@ -421,34 +421,45 @@ def result_of(answer: Mapping | None, place_id: str | None, day: date, now: date
         published.get("danger"),
         tuple(published.get("credits") or ()),
         (line.get("terrain") or {}).get("not_known") if until else None,
-        _class_of(line.get("terrain"), place.get("reasons") or ()) if until else None,
+        _class_of(line.get("terrain"), place.get("reasons") or (), place.get("cautions") or ())
+        if until
+        else None,
     )
 
 
-def _class_of(land: Mapping | None, reasons: Sequence[Mapping]) -> Mapping | None:
+def _class_of(
+    land: Mapping | None, reasons: Sequence[Mapping], cautions: Sequence[Mapping]
+) -> Mapping | None:
     """The class for the page, with the state of the slope above and why there is no rank. A
-    state that is missing or unknown counts as not checked. With no notes, or without the words
-    that the class is ours, it does not show."""
+    state that is missing or unknown counts as not checked, and so does a "known" that the rest
+    of the answer contradicts. With no notes, or without the words that the class is ours, it
+    does not show."""
     if not land or not (land.get("class") and land.get("ours") and land.get("notes")):
         return None
     slope = land.get("slope_above")
     slope = slope if isinstance(slope, Mapping) else {}
+    state, notice = slope.get("state"), slope.get("notice")
     texts = [r["text"] for r in reasons]
-    if slope.get("state") not in slope_above.STATES:
-        slope = {"state": slope_above.STATE_NOT_CHECKED, "notice": words.SLOPE_NOT_KNOWN}
+    codes = {r["code"] for r in reasons}
+    if state == slope_above.STATE_KNOWN and places_.SLOPE_NOT_KNOWN in codes:
+        state, notice = slope_above.STATE_NOT_KNOWN, words.SLOPE_NOT_KNOWN
+    is_odd = state == slope_above.STATE_KNOWN and (
+        places_.SLOPE_NOT_CHECKED in codes or notice == words.SLOPE_NOT_KNOWN
+    )
+    if is_odd or state not in slope_above.STATES:
+        state, notice = slope_above.STATE_NOT_CHECKED, words.SLOPE_NOT_KNOWN
         texts.insert(0, words.REASONS[places_.SLOPE_NOT_CHECKED])
-    notice = slope.get("notice")
-    if slope["state"] != slope_above.STATE_KNOWN:
-        notice = notice or words.SLOPE_NOT_KNOWN
+    is_known = state == slope_above.STATE_KNOWN
+    # The caution is the stronger word, so it is the notice also when the answer has none.
+    caution = next((c["name"] for c in cautions if c["code"] == "slope_above"), None)
+    notice = caution or notice or (None if is_known else words.SLOPE_NOT_KNOWN)
     no_rank = [x for x in dict.fromkeys(texts) if x != notice]
-    if slope["state"] != slope_above.STATE_KNOWN and not any(
-        x.startswith("No rank") for x in no_rank
-    ):
+    if (no_rank or not is_known) and not any(x.startswith("No rank") for x in no_rank):
         no_rank.insert(0, words.NO_RANK_WORD)
     return {
         "class": land["class"],
         "text": f"{words.CLASS}: {land['class'].capitalize()}",
-        "slope_above": {"state": slope["state"], "notice": notice},
+        "slope_above": {"state": state, "notice": notice},
         "no_rank": no_rank,
         "ours": land["ours"],
         "notes": list(land["notes"]),

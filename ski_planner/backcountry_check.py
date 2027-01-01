@@ -85,8 +85,15 @@ def _of_terrain(item: Mapping, line: Mapping) -> Iterable[str]:
     if not (land.get("ours") and land.get("notes") and item["ours"]):
         yield "class_is_not_marked_as_ours"
     slope = land["slope_above"]
-    if slope["state"] != "known" and not slope["notice"]:
+    is_known = slope["state"] == "known"
+    if not is_known and not slope["notice"]:
         yield "slope_notice_is_missing"
+    # "Known" stands with no reason of the slope, and with the notice of its caution only.
+    has_caution = any(c["code"] == "slope_above" for c in item["cautions"])
+    has_reason = any(r["code"].startswith("slope_above") for r in item["reasons"])
+    notice = "Slope above" if has_caution else None
+    if is_known == has_reason or (is_known and slope["notice"] != notice):
+        yield "slope_contradicts_itself"
 
 
 def _of_rank(item: Mapping, row: Mapping, now: datetime) -> Iterable[str]:

@@ -552,6 +552,7 @@
           "notice": null
         },
         "no_rank": [
+          "No rank",
           "Weather not known"
         ],
         "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",

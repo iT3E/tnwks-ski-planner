@@ -12,7 +12,7 @@ from backcountry_sample import BANDS, DAY, NOW, ON
 from test_summary_state import CENTERS, NAMES
 
 from ski_planner import summary
-from ski_planner.backcountry import check, place, slope_above, view
+from ski_planner.backcountry import check, place, slope_above, view, words
 from ski_planner.backcountry.place import Inputs
 from ski_planner.backcountry.view import Settings
 
@@ -169,6 +169,39 @@ class TheAnswerForThePage(unittest.TestCase):
     def test_each_other_reason_stands_too(self):
         (row,) = classes(rules(NOT_CHECKED, votes=False))
         self.assertEqual(row["no_rank"], [NOT_PASSED, "Weather not known"])
+
+    def test_known_beside_a_reason_that_says_something_else(self):
+        """An answer that contradicts itself: the reading with no rank counts."""
+        for code, state in (
+            ("slope_above_not_checked", "not_checked"),
+            ("slope_above_not_known", "not_known"),
+        ):
+            answer = rules(CHECKED)
+            why = {"code": code, "text": words.REASONS[code]}
+            answer["places"][0]["reasons"].append(why)
+            (row,) = classes(answer)
+            self.assertEqual(row["slope_above"], {"state": state, "notice": NOTICE})
+            self.assertTrue(row["no_rank"][0].startswith("No rank"), row["no_rank"])
+
+    def test_known_with_the_notice_that_it_is_not_known(self):
+        answer = rules(CHECKED)
+        answer["places"][0]["line"]["terrain"]["slope_above"]["notice"] = NOTICE
+        (row,) = classes(answer)
+        self.assertEqual(row["slope_above"], {"state": "not_checked", "notice": NOTICE})
+        self.assertEqual(row["no_rank"], [NOT_PASSED])
+
+    def test_the_caution_is_there_and_the_notice_is_gone(self):
+        answer = rules(CHECKED, slope_above=slope_above.YES)
+        land = answer["places"][0]["line"]["terrain"]
+        self.assertEqual(land["slope_above"], {"state": "known", "notice": "Slope above"})
+        land["slope_above"]["notice"] = None
+        (row,) = classes(answer)
+        self.assertEqual(row["slope_above"], {"state": "known", "notice": "Slope above"})
+
+    def test_no_rank_stands_before_another_reason_too(self):
+        (row,) = classes(rules(CHECKED, votes=False))
+        self.assertEqual(row["slope_above"], {"state": "known", "notice": None})
+        self.assertEqual(row["no_rank"], ["No rank", "Weather not known"])
 
     def test_a_state_that_is_missing_or_odd_is_not_checked(self):
         """The answer of the rules can be of another version."""

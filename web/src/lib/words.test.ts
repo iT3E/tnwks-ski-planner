@@ -753,7 +753,12 @@ test("a class without a clear known has the notice, and no rank", () => {
   const known = { state: "known", notice: null };
   assert.deepEqual(look({ slope_above: known, no_rank: [] }), [[null, []]]);
   assert.deepEqual(look({ slope_above: { state: "known", notice: "Slope above" } }), [["Slope above", []]]);
-  assert.deepEqual(look({ slope_above: known, no_rank: ["Weather not known"] }), [[null, ["Weather not known"]]]);
+  assert.deepEqual(look({ slope_above: known, no_rank: ["Weather not known"] }), [[null, ["No rank", "Weather not known"]]]);
+  // An answer that contradicts itself: a reason about the slope takes the "known" away.
+  for (const why of [notice, "No rank: the rule for the slope above a place has not passed its check yet"])
+    assert.equal(look({ slope_above: known, no_rank: [why] })[0]?.[0], notice, why);
+  const two = { slope_above: { state: "not_known", notice }, no_rank: ["Weather not known"] };
+  assert.deepEqual(look(two), [[notice, ["No rank", "Weather not known"]]]);
   for (const state of ["not_checked", "not_known", "passed", "KNOWN", "", null, undefined])
     assert.deepEqual(look({ slope_above: { state, notice: null }, no_rank: [] }), [[notice, ["No rank"]]], String(state));
   for (const slope_above of [undefined, null, {}])

@@ -1483,9 +1483,9 @@ class NextPage(unittest.TestCase):
                 self.shot(page, name)
                 self.clean()
 
-    def with_slope(self, state, size=PHONE, change=lambda data: None):
+    def with_slope(self, state, size=PHONE, change=lambda data: None, **times):
         """Two places with a class, with this state of the check, and the part of the page."""
-        levels = {make.DAY: [make.level("zone-p", 2), make.level("zone-q", 1)]}
+        levels = {make.DAY: [make.level("zone-" + n, k, **times) for n, k in (("p", 2), ("q", 1))]}
         with mock.patch.object(slope_above, "CHECK", state):
             page, data = self.server_answer(
                 lambda day: levels.get(day, []), size=size, change=change
@@ -1547,6 +1547,36 @@ class NextPage(unittest.TestCase):
                 expect(part.get_by_text(words, exact=True)).to_have_count(2)
                 expect(part.get_by_text("No rank", exact=True)).to_have_count(2)
                 self.clean()
+
+    def no_class(self, page):
+        """On both screens. The page is on the one of the places."""
+        expect(page.get_by_text("Terrain class:")).to_have_count(0)
+        expect(page.get_by_text("Published rating")).to_have_count(0)
+        page.get_by_role("button", name="Back to the resorts").click()
+        page.get_by_role("button", name="Backcountry weather").wait_for()
+        expect(page.get_by_text("Terrain class:")).to_have_count(0)
+        self.clean()
+
+    def test_3x5_the_class_goes_when_its_rating_ends(self):
+        """Our class never stands alone. Here the last read of the rating is 6 hours old."""
+        end = make.NOW + timedelta(minutes=5)
+        read = end - 6 * HOUR
+        times = {"read_at": read, "issued": read - HOUR, "valid_from": read - HOUR}
+        for size in (PHONE, DESK):
+            with self.subTest(size=size["viewport"]):
+                page, _, data = self.with_slope(slope_above.PASSED, size, **times)
+                self.assertEqual(data["days"][0]["summary"]["good_until"], zulu(end))
+                self.go_to(page, end + timedelta(seconds=30))
+                self.no_class(page)
+
+    def test_3x6_the_class_goes_when_the_clock_is_wrong(self):
+        for size in (PHONE, DESK):
+            with self.subTest(size=size["viewport"]):
+                page, _, _ = self.with_slope(slope_above.PASSED, size)
+                page.clock.set_system_time(make.NOW - 3 * HOUR)
+                page.clock.run_for(3000)
+                expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_be_visible()
+                self.no_class(page)
 
     def test_3y_a_later_day_that_no_forecast_covers_yet(self):
         """The High ends at 6 PM of the first day. The warning of the rules stays as it is."""

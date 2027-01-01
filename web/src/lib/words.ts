@@ -191,19 +191,22 @@ export function whole(credit: Partial<Credit> | null | undefined): credit is Cre
 const SLOPE_NOT_KNOWN = "Slope above not known";
 /**
  * The classes beside a rating. The server says if the slope above is known. Without a clear
- * "known" the notice stands beside the class, and the place has no rank. A class without its
+ * "known" the notice stands beside the class, and the place has no rank. A "known" beside a
+ * reason about the slope is not clear. "No rank" stands before each reason. A class without its
  * notes, or without the words that it is ours, does not show.
  */
 export function terrainClasses(credit: Partial<Credit>) {
   return (credit.classes ?? [])
     .filter((c) => c.text && c.ours && c.notes?.length)
     .map((c) => {
-      const isKnown = c.slope_above?.state === "known";
       const reasons = c.no_rank ?? [];
+      const isKnown =
+        c.slope_above?.state === "known" && !reasons.some((r) => /slope above/i.test(r));
+      const isSaid = reasons.some((r) => r.startsWith("No rank"));
       return {
         ...c,
         notice: c.slope_above?.notice || (isKnown ? null : SLOPE_NOT_KNOWN),
-        no_rank: isKnown || reasons.length ? reasons : ["No rank"],
+        no_rank: isSaid || (isKnown && !reasons.length) ? reasons : ["No rank", ...reasons],
       };
     });
 }

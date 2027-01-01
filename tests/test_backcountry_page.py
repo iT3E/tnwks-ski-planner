@@ -362,6 +362,40 @@ class TheRankOfAnAnswerThatDoesNotFit(Quiet):
         self.assertIsNone(items(part)["sample-g"]["no_caution"])
 
 
+class AnAnswerThatContradictsItself(Quiet):
+    """The slope above is "known" in one field and not in another one."""
+
+    def slope(self, answer, place_id):
+        return row(answer, place_id)["line"]["terrain"]["slope_above"]
+
+    def test_known_with_a_reason_of_the_slope(self):
+        for code in ("slope_above_not_known", "slope_above_not_checked"):
+            why = {"code": code, "text": words.REASONS[code]}
+            part = made(lambda a, why=why: row(a, "sample-a")["reasons"].append(why))
+            item = items(part)["sample-a"]
+            self.assertEqual(item["terrain"]["slope_above"]["notice"], words.SLOPE_NOT_KNOWN)
+            self.assertIn(code, codes(item))
+            self.assertNobodyHasARank(part)
+
+    def test_known_with_the_notice_that_it_is_not_known(self):
+        part = made(lambda a: self.slope(a, "sample-a").update(notice=words.SLOPE_NOT_KNOWN))
+        item = items(part)["sample-a"]
+        self.assertEqual(item["terrain"]["slope_above"]["state"], "not_checked")
+        self.assertIn("slope_above_not_checked", codes(item))
+        self.assertNobodyHasARank(part)
+
+    def test_the_caution_without_its_notice(self):
+        part = made(lambda a: self.slope(a, "sample-b").update(notice=None))
+        item = items(part)["sample-b"]
+        self.assertEqual(item["rank"], 2)
+        self.assertEqual(item["terrain"]["slope_above"]["notice"], "Slope above")
+
+    def test_the_notice_without_its_caution_shows_no_value(self):
+        part = made(lambda a: self.slope(a, "sample-a").update(notice="Slope above"))
+        self.assertEqual(part["failed_checks"], ["slope_contradicts_itself"])
+        self.assertNobodyHasARank(part)
+
+
 class TheEnd(Quiet):
     def test_the_rank_is_gone_when_its_time_is_over(self):
         asked = Asked()
@@ -512,6 +546,23 @@ class TheSecondCheck(Quiet):
             (
                 "class_is_not_of_the_rules",
                 lambda p: items(p)["sample-e"]["terrain"].update(not_known=""),
+                NAMES,
+            ),
+            (
+                "slope_contradicts_itself",
+                lambda p: items(p)["sample-g"]["terrain"]["slope_above"].update(state="known"),
+                NAMES,
+            ),
+            (
+                "slope_contradicts_itself",
+                lambda p: items(p)["sample-b"]["terrain"]["slope_above"].update(notice=None),
+                NAMES,
+            ),
+            (
+                "slope_contradicts_itself",
+                lambda p: items(p)["sample-g"].update(
+                    reasons=[{"code": "weather_not_known", "text": "Weather not known"}]
+                ),
                 NAMES,
             ),
             ("rank_with_no_end", lambda p: p["ranked"][0].update(remove_rank_after=None), NAMES),
