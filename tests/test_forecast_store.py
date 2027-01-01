@@ -802,6 +802,27 @@ class NoCopyTakesAHigh(unittest.TestCase):
             found = self.look.page(page(self.rows, NOW + 4 * HOUR), NOW + 4 * HOUR)
             self.assertIn(1, {x["rank"] for x in found["places"]}, hours)
 
+    def test_an_early_clock_makes_no_old_rating_younger(self):
+        """One turn is 3.5 hours early. The center does not answer after that."""
+        early, silent = NOW + 3.5 * HOUR, Fake(TIMEOUT)
+        turn(self.rows, Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q), early)
+        ranked, asked = [], []
+        for hours in range(1, 12):
+            now = NOW + hours * HOUR
+            silent.asked.clear()
+            turn(self.rows, silent, now)
+            asked += [hours] if silent.asked else []
+            for minutes in (0, 29, 59):
+                at = now + minutes * HOUR / 60
+                found = self.look.page(page(self.rows, at), at)
+                ranked += (
+                    [hours + minutes / 60] if {x["rank"] for x in found["places"]} != {None} else []
+                )
+        # It waits from hour 1 on. The read was before that, so it counts to hour 7.
+        self.assertTrue(ranked)
+        self.assertLessEqual(max(ranked), 7)
+        self.assertEqual(asked[0], 4)
+
     def test_the_wait_ends_with_each_wrong_time_in_the_row(self):
         for since in (None, 5, "x", "9999-12-31T23:59:59+00:00"):
             self.rows = MemoryRows()

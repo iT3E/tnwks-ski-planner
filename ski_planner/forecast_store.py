@@ -221,11 +221,22 @@ def _is_ahead(at: object, now: datetime) -> bool:
         return False
 
 
-def _seen(at: object, now: datetime) -> str:
+def _seen(at: object, now: datetime, latest: datetime | None) -> str:
     """The time of a read. The clock of the page can be a little behind the one of
-    the collector, and then a read of just now is still to come."""
+    the collector, and then a read of just now is still to come. No read was after
+    "latest", whatever a clock that was early wrote down."""
     found = time_of(at)
-    return (now if now < found <= now + CLOCKS else found).isoformat()
+    found = now if now < found <= now + CLOCKS else found
+    return (found if latest is None else min(found, latest)).isoformat()
+
+
+def _waited_since(copy: Mapping) -> datetime | None:
+    """A turn has waited, so each read of the row was before that time. If it was the
+    late clock of that turn, the reads only look older than they are."""
+    try:
+        return time_of(copy["ahead_since"])
+    except BAD_ITEM:
+        return None
 
 
 def _items(copy: Mapping, part: str) -> Iterable:
@@ -263,7 +274,10 @@ def needed(
     copy = {} if is_lost else copy
     # A request that is still to come: a clock was wrong, and what that turn has
     # deleted is not known.
-    is_lost = is_lost or _is_ahead(copy.get("tried_at"), now)
+    is_ahead = _is_ahead(copy.get("tried_at"), now)
+    is_lost = is_lost or is_ahead
+    # While it is still ahead, its reads stay ahead too, and give no level.
+    latest = None if is_ahead else _waited_since(copy)
 
     for part in ("readings", "held"):
         try:
@@ -274,7 +288,7 @@ def needed(
         for raw in items:
             try:
                 item = _reading(raw)
-                item["read_at"] = _seen(item["read_at"], now)
+                item["read_at"] = _seen(item["read_at"], now, latest)
                 expires, high_to = time_of(item["expires"]), high_ends(item)
                 kept_to = min(expires, time_of(item["read_at"]) + keep)
                 is_new = part == "readings" and timedelta(0) <= age_of(item["read_at"], now) <= keep
@@ -315,7 +329,7 @@ def needed(
     try:
         for raw in _items(copy, "zones_on_map"):
             item = _on_map(raw)
-            item["read_at"] = _seen(item["read_at"], now)
+            item["read_at"] = _seen(item["read_at"], now, latest)
             if timedelta(0) <= age_of(item["read_at"], now) <= MAP_MAX_AGE:
                 found["zones_on_map"].append(item)
                 ends.append(time_of(item["read_at"]) + MAP_MAX_AGE)
@@ -323,7 +337,7 @@ def needed(
         found["zones_on_map"] = []
     tried_at, faults = None, {}
     try:
-        at = time_of(_seen(copy["tried_at"], now))
+        at = time_of(_seen(copy["tried_at"], now, latest))
         if timedelta(0) <= now - at <= MAP_MAX_AGE:
             tried_at = at.isoformat()
             ends.append(at + MAP_MAX_AGE)
