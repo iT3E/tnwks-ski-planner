@@ -422,6 +422,27 @@ class AFaultOfTheDatabase(Case):
                 self.assertEqual(failed, ["inputs_not_loaded"])
         self.assertEqual(read.call_count, 3)  # one for each reader
 
+    def test_it_is_a_possible_high(self):
+        """An error, no row, and a row whose data is all over: nobody can say what the center
+        has published, so there is no call, and the reason stays."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        long_ago = partial(self.read, NOW + timedelta(days=9))
+        for read in (mock.Mock(side_effect=OSError), lambda now: None, lambda now: long_ago()):
+            found = ratings_of(read).answer(DAY, NOW)
+            self.assertEqual(found["failed_checks"], ["inputs_not_loaded"])
+            self.assertEqual(found["call"]["text"], "No call for this day")
+            for item in found["places"]:
+                self.assertEqual((item["line"], item["rank"]), (None, None))
+                self.assertIn("newest forecast could not be read", item["not_placed"]["text"])
+                self.assertEqual(item["not_placed"]["sources"], [])
+            page = answer(ratings_of(read))
+            self.assert_missing(page)
+            for day in page["days"]:
+                for row in day["summary"]["ratings_not_usable"]:
+                    self.assertEqual(
+                        (row["may_be_high"], row["call"]), (True, "No call for this day")
+                    )
+
     def test_an_answer_waits_two_seconds_and_no_longer(self):
         """With the limit as the server has it."""
         go = threading.Event()
@@ -615,11 +636,13 @@ class InPostgres(Case):
         page = self.page()
         self.assertEqual(page["avalanche_state"], "missing")
         self.assertEqual(set(held(of_day(page))), {"p", "q"})
+        self.assertTrue(all(high for high, _ in held(of_day(page)).values()))
         self.fill()
         self.assertEqual(self.page()["avalanche_state"], "ok")
         self.db.execute("DELETE FROM forecast_copy")
         page = self.page()
         self.assertEqual(page["avalanche_state"], "missing")
+        self.assertTrue(all(high for high, _ in held(of_day(page)).values()))
         self.assert_no_level(page)
 
     def test_a_high_and_its_cost(self):

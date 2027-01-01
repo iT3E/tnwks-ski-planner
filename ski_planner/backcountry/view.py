@@ -71,7 +71,7 @@ def view(
             inputs, levels=places_.levels_of(inputs), known_zones=places_.zones_of(places)
         )
     except Exception:  # noqa: BLE001  any fault of a source is "No data"
-        inputs = Inputs()
+        inputs = _nothing_loaded(now)
         failed.append("inputs_not_loaded")
     rows = []
     for item in places:
@@ -92,6 +92,27 @@ def view(
         held = [item.id for item in places] if found.whole else list(found.places)
         rows = places_.hold_back(rows, held, inputs, ski_day, now)
     return _json(rows, ski_day, now, sorted(set(failed)))
+
+
+def _nothing_loaded(now: datetime) -> Inputs:
+    """Nobody can say what the centers publish, so a High of any zone is possible. It
+    stops the call and each rank, and the page says that the forecast could not be read."""
+    unknown = Level(
+        center="",
+        zone="",
+        band="",
+        danger=None,
+        issued=None,
+        valid_from=None,
+        valid_to=None,
+        read_at=now,
+        center_name="",
+        rating=danger.WORDS[danger.HIGH],
+        link="",
+        newest_not_read=True,
+        is_guess=True,
+    )
+    return Inputs(levels=(unknown,))
 
 
 def _json(rows: Sequence[Row], ski_day: date, now: datetime, failed: list[str]) -> dict:

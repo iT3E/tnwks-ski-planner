@@ -66,7 +66,9 @@ that time wait too. While a read hangs, no other one starts. The next answer, a 
 tries again. The log has one line when it begins and one when it ends, with no level, no place
 and no address.
 
-A known High is not on the page in that time. So the page has no call then, and no rank.
+A known High is not on the page in that time. So the page says "No call for this day" and
+that the forecast may hold a High, for each place, and there is no rank. `failed_checks` of the
+rules has `inputs_not_loaded`. It is the same when there is no row, or all of it is over.
 
 ## The switch-on
 
