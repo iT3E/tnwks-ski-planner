@@ -68,6 +68,27 @@ class Ratings:
 NO_RATINGS = Ratings()
 
 
+def asked_once(ratings: Ratings) -> Ratings:
+    """For one answer of the page: each ski day is asked one time, so that the summary and the
+    list rest on the same finished answer, also when the rules fail."""
+    if not (ratings.setting.on and ratings.answer):
+        return ratings
+    said: dict[tuple[date, datetime], tuple[Mapping | None, Exception | None]] = {}
+
+    def answer(day: date, now: datetime) -> Mapping | None:
+        if (day, now) not in said:
+            try:
+                said[day, now] = ratings.answer(day, now), None
+            except Exception as e:  # noqa: BLE001  the next one to ask gets the same fault
+                said[day, now] = None, e
+        made, fault = said[day, now]
+        if fault:
+            raise fault
+        return made
+
+    return replace(ratings, answer=answer)
+
+
 def _iso(at: datetime | None) -> str | None:
     return None if at is None else at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 

@@ -213,7 +213,11 @@ def _rank_until(row: Row, ski_day: date) -> datetime:
 
 def _ours(levels: Sequence[Level]) -> str | None:
     """The sentence that keeps our result and the center apart."""
-    names = sorted({x.center_name for x in levels})
+    return ours(x.center_name for x in levels)
+
+
+def ours(centers: Iterable[str]) -> str | None:
+    names = sorted(set(centers))
     if not names:
         return None
     return f"Our own result from published ratings. It is not a statement of {', '.join(names)}"
@@ -339,7 +343,7 @@ def _caution(caution: Caution) -> dict:
     }
 
 
-# --- for the summary ----------------------------------------------------------
+# --- for the summary and the list of the page ----------------------------------
 # No other module reaches past this one. This part only passes on what danger.py,
 # words.py and forbidden_words.py say. It has no rule of its own.
 
@@ -347,6 +351,20 @@ HIGH_NOT_PLACED = words.HIGH_NOT_PLACED
 NO_CALL_TODAY = words.NO_CALL_TODAY
 NOT_READ = danger.NOT_READ
 BAND_WORDS = words.BAND_WORDS
+HIGH_POSSIBLE = words.HIGH_POSSIBLE
+RANKED = words.RANKED
+NO_RANK = words.NO_RANK
+LATE = words.LATE
+PLACE_NOTES = words.PLACE_NOTES
+TERRAIN_NOT_KNOWN = words.TERRAIN_NOT_KNOWN
+TERRAIN_CAUTIONS = check.TERRAIN_CAUTIONS
+SLOPE_KNOWN = slope_above.STATE_KNOWN
+# The codes of a reason.
+TERRAIN_NO_DATA = places_.TERRAIN_NO_DATA
+SLOPE_NOT_CHECKED = places_.SLOPE_NOT_CHECKED
+CHECK_FAILED = places_.CHECK_FAILED
+RANK_HELD_BACK = places_.RANK_HELD_BACK
+RANK_CHECK_FAILED = places_.RANK_CHECK_FAILED
 
 
 @dataclass(frozen=True)
@@ -392,7 +410,7 @@ def result_of(answer: Mapping | None, place_id: str | None, day: date, now: date
     # The reasons of another day say nothing about this one.
     reasons = tuple(place.get("reasons") or ()) if is_for_day and not until else ()
     if not until and not reasons:
-        reasons = (_reason(NOT_READ),)
+        reasons = (reason(NOT_READ),)
     not_placed = place.get("not_placed") if is_for_day else None
     published = (line.get("published") or {}) if until else {}
     return Result(
@@ -437,7 +455,7 @@ def _class_of(land: Mapping | None, reasons: Sequence[Mapping]) -> Mapping | Non
     }
 
 
-def _reason(code: str) -> dict:
+def reason(code: str) -> dict:
     return {"code": code, "text": words.REASONS[code]}
 
 
@@ -453,7 +471,7 @@ def without_credit(result: Result) -> Result:
     """The place has a line, and its danger can not show with a complete credit. The
     place is then held back like one with no line, and a High keeps its warning."""
     high = {"text": words.HIGH_NOT_PLACED, "sources": []} if result.is_high else None
-    return Result(None, (_reason(danger.NO_CREDIT),), result.official_forecast, high)
+    return Result(None, (reason(danger.NO_CREDIT),), result.official_forecast, high)
 
 
 def call_beside(answer: Mapping | None, day: date) -> str:

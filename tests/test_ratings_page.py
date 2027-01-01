@@ -436,7 +436,12 @@ class AFaultOfTheDatabase(Case):
             self.assertEqual(set(held(day["summary"])), {"p", "q"})
             # The weather is as with the part off.
             self.assertEqual(day["summary"]["items"], other["summary"]["items"])
-            self.assertEqual({**day, "summary": 0}, {**other, "summary": 0})
+            listed = day["backcountry"]
+            self.assertEqual({x["place"] for x in listed["not_ranked"]}, {"p", "q"})
+            self.assertFalse(listed["ranked"] or listed["high_or_extreme"])
+            self.assertFalse([x for x in listed["not_ranked"] if x["published"] or x["terrain"]])
+            weather = {k: v for k, v in day.items() if k != "backcountry"}
+            self.assertEqual({**weather, "summary": 0}, {**other, "summary": 0})
 
     def test_it_fails(self):
         for fault in (OSError("SECRET"), LookupError("SECRET"), TypeError("SECRET")):
