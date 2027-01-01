@@ -8,14 +8,16 @@ the test of summary_eval.py for each model, the local ones first. Each line is s
 starts with "summary-test" and one word, so a reader can take one part at a time:
 
     case    one case of one model: accepted, or the reason. It comes at once
-    text    one sentence of the blind reading, with A or B
-    key     which letter is the model. Read it after the blind reading
+    text    one sentence of the blind reading, with a letter and no name of a model
+    key     who made which letter. Read it after the blind reading
     model=  the result of one model
     result= the last line: one word for each model
 
+The case lines name the models, so a blind reader takes the text lines first.
+
 After the last line the process stays up for 30 minutes, whatever the result is. A
 SIGTERM ends it at once. The exit code is 0 when each model was measured or the limit
-was reached, and 1 when a model did not run.
+was reached, and 1 when a model did not run or could not answer.
 
 With RUN_DAY set (UTC, as 2027-01-31), a run on any other day asks nothing.
 """
@@ -23,6 +25,7 @@ With RUN_DAY set (UTC, as 2027-01-31), a run on any other day asks nothing.
 import http.client
 import json
 import os
+import random
 import signal
 import sys
 import time
@@ -88,7 +91,10 @@ def wait_for_the_key(s: model.Settings, clock=time.monotonic, sleep=time.sleep) 
 
 
 def one(s: model.Settings) -> tuple[dict, dict]:
+    rows = []
+
     def seen(row: summary_eval.Row) -> None:
+        rows.append(row)
         how = "accepted" if row.refused is None else f"refused={reason(row.refused)}"
         say(f"case model={s.model} case={row.case} {how} seconds={row.seconds:.1f}")
 
@@ -96,20 +102,26 @@ def one(s: model.Settings) -> tuple[dict, dict]:
         return summary_eval.run(s, seen)
     except Exception as e:
         # A fault in one model must not take the result of the others with it.
-        found = summary_eval.verdict([], fault=f"error-{type(e).__name__}")
-        return {"model": s.model, "warm_up_seconds": 0.0, **found}, {}
+        found = summary_eval.verdict(rows, fault=f"error-{type(e).__name__}")
+        return {"model": s.model, "warm_up_seconds": 0.0, "warm_up_tries": 0, **found}, {}
 
 
-def readings(found: dict, outcomes: dict) -> list[str]:
-    """Says the texts of one model, and gives back its key as case:letter."""
-    if found["result"] not in ("passed", "not_passed"):
-        return []
-    key = []
-    for case, letter, who, sentences in summary_eval.pairs(summary_eval.load(), outcomes):
-        if who == "model":
-            key.append(f"{case}:{letter}")
-        for n, sentence in enumerate(sentences, 1):
-            say(f"text model={found['model']} case={case} {letter}{n}: {sentence}")
+def readings(done: list[tuple[dict, dict]]) -> list[str]:
+    """Says the texts of each case, and gives back the key as one line for each case."""
+    by = {f["model"]: out for f, out in done if f["result"] in ("passed", "not_passed")}
+    order, key = random.SystemRandom(), []
+    for case in summary_eval.load():
+        name = case["id"]
+        try:
+            made = summary_eval.texts(case, by, order)
+        except Exception as e:
+            say(f"text case={name} failed={type(e).__name__}")
+            continue
+        for letter, _, sentences in made:
+            for n, sentence in enumerate(sentences, 1):
+                say(f"text case={name} {letter}{n}: {sentence}")
+        if made:
+            key.append(f"case={name} " + " ".join(f"{a}={'+'.join(who)}" for a, who, _ in made))
     return key
 
 
@@ -131,15 +143,8 @@ def run() -> int:
         say(f"result=failed reason=other-models count={len(names)}")
         return 1
     done = [one(s) for s in settings]
-    keys = {}
-    for found, outcomes in done:
-        try:
-            keys[found["model"]] = readings(found, outcomes)
-        except Exception as e:
-            say(f"text model={found['model']} failed={type(e).__name__}")
-    for name, key in keys.items():
-        if key:
-            say(f"key model={name} by-the-model={','.join(key)}")
+    for line in readings(done):
+        say(f"key {line}")
     words = {found["model"]: found["result"].replace("_", "-") for found, _ in done}
     for found, _ in done:
         why = f" reason={reason(found['fault'])}" if found["fault"] else ""
@@ -147,9 +152,10 @@ def run() -> int:
             f"model={found['model']} {words[found['model']]}{why} cases={found['cases']}"
             f" accepted={found['accepted']} missed-conflicts={found['missed_conflicts']}"
             f" slowest={found['slowest_seconds']} warm-up={found['warm_up_seconds']}"
+            f" warm-up-tries={found['warm_up_tries']}"
         )
     say("result=" + " ".join(f"{name}={word}" for name, word in words.items()))
-    return 1 if "did-not-run" in words.values() else 0
+    return 1 if {"did-not-run", "could-not-answer"} & set(words.values()) else 0
 
 
 def stop(*_) -> None:

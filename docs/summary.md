@@ -260,20 +260,28 @@ python3 -m ski_planner.summary_eval --blind /tmp/readings
 
 It needs the settings above. It asks about ten frozen cases, after one warm-up call, and
 passes with nine accepted answers, no missed conflict and 30 seconds or less for each.
+A warm-up that is late, has no answer in it, or ends with `http_408` or `http_5..` has one
+second try after 30 seconds. Any other error of the warm-up is a clear no and has none.
 `readings.md` then has both summaries of each case with no label, for three readers, and
-`key.json` says which is which. A model goes on when two of the three prefer it.
+`key.json` says which is which. The order is new in each run. When both have the same text,
+it is there once. A model goes on when two of the three prefer it.
 
 | `result` | Exit code | Meaning |
 | --- | --- | --- |
 | `passed` | 0 | Measured, and good enough |
 | `not_passed` | 1 | Measured, and not good enough |
 | `limit_reached` | 3 | The gateway said 429. The test stops at once, writes no readings, and says nothing about the model |
-| `did_not_run` | 4 | No answer to the warm-up call, so nothing more was asked. `fault` has the code, for example `http_404` for a model that is not there |
+| `did_not_run` | 4 | The model is not there, or the gateway refused the call or had an error. `fault` has the code, for example `http_404` for a model that is not there |
+| `could_not_answer` | 5 | The call was `late` or had `no_answer` in it. The model can be the reason, so do not read it as a missing model |
 
 Exit code 2 is a wrong setting.
 
+**A pass that is ruled out comes first.** A missed conflict, two cases with no accepted
+answer, or a call over 30 seconds can not become a pass any more. Then the result is
+`not_passed`, whatever stops the test after that.
+
 After a failed call the gateway rests for some seconds and answers 429. So a 429 right
-after a failed call of the test is `did_not_run` with the code of that call, and not
+after a failed call of the test has the word and the code of that call, and not
 `limit_reached`. The test can not see a failed call of another app: a rest after one still
 looks like a limit.
 
@@ -291,16 +299,39 @@ optional). Each line of its log is short and starts with `summary-test` and one 
 | Word | What the line has |
 | --- | --- |
 | `case` | One case of one model: accepted, or the reason. It comes at once |
-| `text` | One sentence of the blind reading, with A or B |
-| `key` | Which letter is the model, for each case. Read it after the blind reading |
+| `text` | One sentence of the blind reading, with a letter and no name of a model |
+| `key` | Who made each letter, one line for each case. Read it after the blind reading |
 | `model=` | The result of one model, with the reason when it did not run |
 | `result=` | The last line: one word for each model, or `failed` with the reason |
 
-For the blind reading take the lines of one word only, for example with `grep`, because
-the key is in the same log. After the last line the process stays up for 30 minutes,
-whatever the result is, so that there is time to read. A SIGTERM ends it at once. The time
-limit of the Job must be longer than the run and these 30 minutes: 5 minutes for the key,
-then 2 minutes at most for each of the 11 calls of each model.
+**The blind reading.** For each case the log has the text of the fixed rules once, and the
+text of each model with an accepted answer once. Equal texts are one text with more than one
+maker in the key. The order of the letters is new in each case and in each run. A reader
+takes only the `text` lines first, for example with `grep '^summary-test text '`: the
+`case` lines name the models and say whose answers were accepted, and the key is in the same
+log. He reads all other lines only after he has chosen.
+
+After the last line the process stays up for 30 minutes, whatever the result is, so that
+there is time to read. A SIGTERM ends it at once. The exit code is 1 when a model did not
+run or could not answer, or when the run itself failed. Else it is 0, also when a limit was
+reached.
+
+**What the Job must have:**
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `backoffLimit` | `0` | Exit code 1 must not start the run again. A second run asks all models once more and uses up the limit of the hosted one |
+| `restartPolicy` | `Never` | The same |
+| `SUMMARY_MODEL_SECONDS` | `120` | The default of 30 seconds is also the limit of the warm-up, and a local model that must load first may need more. An answer over 30 seconds still does not pass |
+| `activeDeadlineSeconds` | `8700` | More than the longest run, and the time to get a node and the image |
+
+The longest run with four models is 8,030 seconds:
+
+| Part | Seconds |
+| --- | --- |
+| The wait for the key: 5 minutes, and one last pause and request | 350 |
+| Each model: 2 warm-up calls and 10 cases of 120 seconds, and the 30 seconds before the second try. 1,470 for each, 4 models | 5,880 |
+| The time to read | 1,800 |
 
 The cases are made up. Their good and bad answers are written by hand, and the unit tests
 check each one. No answer of a real model is in the set yet.

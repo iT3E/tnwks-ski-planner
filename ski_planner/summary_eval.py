@@ -8,25 +8,31 @@ nine accepted answers, no missed conflict, and each answer in 30 seconds. The
 last part of the exit check needs people: --blind writes both summaries of each
 case with no label, and the key to a second file.
 
-When the warm-up gets no answer of the model, nothing more is asked. The result is
-"did_not_run" with the kind of the fault. At an answer 429 the test stops at once, with
-"limit_reached". But a 429 right after a failed call of ours is the gateway that rests
-after that failure, so it is "did_not_run" too. In both the model was not measured. Exit
-codes: 0 passed, 1 measured and not passed, 2 wrong settings, 3 limit reached, 4 did
-not run. summary_run.py does this for each model in one run.
+When the warm-up gets no answer of the model, it has one second try, but not after a
+clear no of the gateway. When that fails too, nothing more is asked. The result is
+"could_not_answer" for a call that was late or had no answer in it, which can be the
+fault of the model, and "did_not_run" for all else, with the kind of the fault. At an
+answer 429 the test stops at once, with "limit_reached". But a 429 right after a failed
+call of ours is the gateway that rests after that failure, so it has the word of that
+failure. In all of these the model was not measured to the end. When the cases before
+the stop already rule a pass out, the result is "not_passed" all the same. Exit codes:
+0 passed, 1 measured and not passed, 2 wrong settings, 3 limit reached, 4 did not run,
+5 could not answer. summary_run.py does this for each model in one run.
 
 The cases are made up. No number in them is a forecast or a report.
 """
 
 import argparse
-import hashlib
 import json
+import random
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
+from string import ascii_uppercase
 
 from . import rules, summary
 from . import summary_facts as sf
@@ -36,9 +42,20 @@ from .config import ConfigError
 
 CASES = Path(__file__).with_name("summary_cases.json")
 NEEDED = 9
+OF = 10
 # The codes of a call with no answer of the model. All other codes are about an answer.
 NO_ANSWER = {"late", "no_answer", "other_model", "fault", "nothing_to_select"}
-EXIT_CODES = {"passed": 0, "not_passed": 1, "limit_reached": 3, "did_not_run": 4}
+# These two can be the fault of the model itself, so they never read as a missing model.
+COULD_NOT = {"late", "no_answer"}
+EXIT_CODES = {
+    "passed": 0,
+    "not_passed": 1,
+    "limit_reached": 3,
+    "did_not_run": 4,
+    "could_not_answer": 5,
+}
+# Before the second try: the gateway rests for some seconds after a failed call.
+REST_S = 30
 DAY = date(2027, 1, 14)
 RUN_AT = datetime(2027, 1, 13, 20, 0, tzinfo=UTC)
 NOW = datetime(2027, 1, 13, 21, 0, tzinfo=UTC)
@@ -113,6 +130,13 @@ def failed(code: str | None) -> bool:
     return code is not None and (code.startswith("http_") or code in NO_ANSWER)
 
 
+def try_again(code: str | None) -> bool:
+    """A second warm-up can help. A clear no of the gateway stays a no."""
+    return code is not None and (
+        code in COULD_NOT or code == "http_408" or code.startswith("http_5")
+    )
+
+
 def measure(
     cases: Sequence[Mapping],
     choose: Callable[[sr.World], model.Outcome],
@@ -128,6 +152,16 @@ def measure(
     return rows, outcomes
 
 
+def ruled_out(rows: Sequence[Row]) -> bool:
+    """No answer to the cases that are left can still make a pass of these."""
+    asked = [r for r in rows if r.refused != model.LIMIT_REACHED]
+    return (
+        sum(r.refused is not None for r in asked) > OF - NEEDED
+        or any(r.refused == "missed_conflict" for r in asked)
+        or any(r.seconds > model.TIME_LIMIT_S for r in asked)
+    )
+
+
 def verdict(rows: Sequence[Row], limited: bool = False, fault: str | None = None) -> dict:
     for before, row in zip([None, *rows], rows, strict=False):
         if row.refused == model.LIMIT_REACHED:
@@ -141,14 +175,20 @@ def verdict(rows: Sequence[Row], limited: bool = False, fault: str | None = None
     passed = (
         not limited
         and not fault
-        and len(rows) >= 10
+        and len(rows) >= OF
         and accepted >= NEEDED
         and missed == 0
         and slowest <= model.TIME_LIMIT_S
     )
-    measured = "passed" if passed else "not_passed"
+    result = "passed" if passed else "not_passed"
+    if ruled_out(rows):
+        fault = None  # measured far enough, whatever stopped it
+    elif fault:
+        result = "could_not_answer" if fault in COULD_NOT else "did_not_run"
+    elif limited:
+        result = "limit_reached"
     return {
-        "result": "did_not_run" if fault else "limit_reached" if limited else measured,
+        "result": result,
         "fault": fault,
         "cases": len(rows),
         "accepted": accepted,
@@ -161,43 +201,66 @@ def verdict(rows: Sequence[Row], limited: bool = False, fault: str | None = None
 
 
 def run(
-    s: model.Settings, seen: Callable[[Row], None] = lambda row: None
+    s: model.Settings,
+    seen: Callable[[Row], None] = lambda row: None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[dict, dict[str, model.Outcome]]:
     """One model: the warm-up, then the cases. The warm-up counts only when it fails."""
     cases = load()
     choose = partial(model.choose, s=s)
-    warm_up = choose(world(cases[0]))
-    limited = warm_up.refused == model.LIMIT_REACHED
-    fault = warm_up.refused if failed(warm_up.refused) and not limited else None
+    warm_up, tries, fault = choose(world(cases[0])), 1, None
+    if try_again(warm_up.refused):
+        fault = warm_up.refused
+        sleep(REST_S)
+        warm_up, tries = choose(world(cases[0])), 2
+    limited = warm_up.refused == model.LIMIT_REACHED and not fault
+    if warm_up.refused != model.LIMIT_REACHED:
+        fault = warm_up.refused if failed(warm_up.refused) else None
     rows, outcomes = ([], {}) if limited or fault else measure(cases, choose, seen)
     result = verdict(rows, limited, fault)
-    return {"model": s.model, "warm_up_seconds": round(warm_up.seconds, 1), **result}, outcomes
+    warm = {"warm_up_seconds": round(warm_up.seconds, 1), "warm_up_tries": tries}
+    return {"model": s.model, **warm, **result}, outcomes
 
 
-def pairs(
-    cases: Sequence[Mapping], outcomes: Mapping[str, model.Outcome]
-) -> Iterator[tuple[str, str, str, list[str]]]:
-    """The case, A or B, who made it, and the sentences, for each accepted case."""
-    for case in cases:
-        got = outcomes[case["id"]]
-        if got.refused:
-            continue
-        here = partial(summary.for_day, results(case), DAY, NOW)
-        pair = [("rules", here()), ("model", here(choose=lambda _, got=got: got))]
-        if hashlib.sha256(case["id"].encode()).digest()[0] % 2:
-            pair.reverse()
-        for letter, (who, made) in zip("AB", pair, strict=True):
-            yield case["id"], letter, who, [i["text"] for i in made["items"]]
+def texts(
+    case: Mapping,
+    by: Mapping[str, Mapping[str, model.Outcome]],
+    order: random.Random,
+) -> list[tuple[str, list[str], list[str]]]:
+    """A letter, who made it, and the sentences: the rules once, and each one of "by" with
+    an accepted answer. Equal texts are one text with more than one maker, because a text
+    that comes again would tell something about who made it."""
+    here = partial(summary.for_day, results(case), DAY, NOW)
+    made = {"rules": here()}
+    for who, outcomes in by.items():
+        got = outcomes.get(case["id"])
+        if got and not got.refused:
+            made[who] = here(choose=lambda _, got=got: got)
+    if len(made) == 1:
+        return []
+    makers: dict[tuple[str, ...], list[str]] = {}
+    for who, one in made.items():
+        makers.setdefault(tuple(i["text"] for i in one["items"]), []).append(who)
+    found = list(makers.items())
+    order.shuffle(found)
+    return [(a, who, list(said)) for a, (said, who) in zip(ascii_uppercase, found, strict=False)]
 
 
-def blind(cases: Sequence[Mapping], outcomes: Mapping[str, model.Outcome], folder: Path) -> None:
-    """Two summaries for each accepted case, in an order that the text does not show."""
+def blind(
+    cases: Sequence[Mapping],
+    outcomes: Mapping[str, model.Outcome],
+    folder: Path,
+    order: random.Random | None = None,
+) -> None:
+    """The summaries of each accepted case, in an order that is new in each run."""
+    order = order or random.SystemRandom()
     text, key = ["# Which summary helps more to decide where to ski?", ""], {}
-    for case, letter, who, sentences in pairs(cases, outcomes):
-        if case not in key:
-            text += [f"## {case}", ""]
-        key.setdefault(case, {})[letter] = who
-        text += [f"{letter}:", "", *(f"- {one}" for one in sentences), ""]
+    for case in cases:
+        for letter, who, sentences in texts(case, {"model": outcomes}, order):
+            if case["id"] not in key:
+                text += [f"## {case['id']}", ""]
+            key.setdefault(case["id"], {})[letter] = "+".join(who)
+            text += [f"{letter}:", "", *(f"- {one}" for one in sentences), ""]
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "readings.md").write_text("\n".join(text), encoding="utf-8")
     (folder / "key.json").write_text(json.dumps(key, indent=2) + "\n", encoding="utf-8")

@@ -1,6 +1,7 @@
 """The summary: its facts, the fixed rules, the model step and its test set."""
 
 import json
+import random
 import re
 import sys
 import tempfile
@@ -1421,11 +1422,17 @@ class ExitCheck(unittest.TestCase):
             return code, len(asked), json.loads(out.call_args.args[0]), folder.exists()
 
     def test_the_command_stops_at_the_limit(self):
-        for limit_at, cases in ((1, 0), (2, 1), (5, 4), (11, 10)):
+        for limit_at, cases in ((1, 0), (2, 1), (3, 2)):
             with self.subTest(limit_at):
                 code, asked, found, written = self.run_main(limit_at)
                 self.assertEqual((code, asked, written), (3, limit_at, False))
                 self.assertEqual((found["result"], found["cases"]), ("limit_reached", cases))
+        # Two wrong answers already rule a pass out, so the limit does not hide that.
+        for limit_at, cases in ((4, 3), (11, 10)):
+            with self.subTest(limit_at):
+                code, asked, found, written = self.run_main(limit_at)
+                self.assertEqual((code, asked, written), (1, limit_at, True))
+                self.assertEqual((found["result"], found["cases"]), ("not_passed", cases))
         code, asked, found, written = self.run_main(None)
         self.assertEqual((code, asked, written), (1, 11, True))
         self.assertEqual(found["result"], "not_passed")
@@ -1451,12 +1458,13 @@ class ExitCheck(unittest.TestCase):
         rows, outcomes = summary_eval.measure(cases, choose)
         self.assertTrue(summary_eval.verdict(rows)["passed"])
         with tempfile.TemporaryDirectory() as folder:
-            summary_eval.blind(cases, outcomes, Path(folder))
+            summary_eval.blind(cases, outcomes, Path(folder), random.Random(1))
             text = (Path(folder) / "readings.md").read_text(encoding="utf-8")
             key = json.loads((Path(folder) / "key.json").read_text(encoding="utf-8"))
         self.assertEqual(len(key), 10)
-        self.assertEqual({tuple(sorted(v.values())) for v in key.values()}, {("model", "rules")})
-        self.assertEqual(len({v["A"] for v in key.values()}), 2)
+        makers = {tuple(sorted("+".join(v.values()).split("+"))) for v in key.values()}
+        self.assertEqual(makers, {("model", "rules")})
+        self.assertGreater(len({v["A"] for v in key.values()}), 1)
         self.assertNotRegex(text.lower(), r"model|automatic")
 
 

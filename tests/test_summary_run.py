@@ -1,5 +1,6 @@
 """The run of all models: what counts as measured, the lines of the log, and the end."""
 
+import itertools
 import json
 import os
 import re
@@ -16,7 +17,7 @@ from unittest import mock
 import fakes  # noqa: F401  (puts the package on the path)
 from test_summary import CASES, LOCAL, envelope, good_answer
 
-from ski_planner import summary_eval, summary_run
+from ski_planner import summary, summary_eval, summary_run
 from ski_planner import summary_model as model
 
 LIMIT = model.LIMIT_REACHED
@@ -37,24 +38,81 @@ def answers() -> dict[str, str]:
 
 class Measured(unittest.TestCase):
     def ends(self, *codes):
-        """One model whose calls end with these codes, the warm-up first."""
-        left, rows = iter(codes), []
+        """One model whose calls end with these codes, the warm-up first. A code can come
+        with its seconds."""
+        left, rows, self.waits = iter(codes), [], []
 
         def choose(world, s):
-            return model.Outcome([], next(left), 1.0)
+            got = next(left)
+            code, seconds = got if isinstance(got, tuple) else (got, 1.0)
+            return model.Outcome([], code, seconds)
 
         with mock.patch.object(model, "choose", choose):
-            found, _ = summary_eval.run(LOCAL, rows.append)
+            found, _ = summary_eval.run(LOCAL, rows.append, self.waits.append)
         self.assertEqual(list(left), [], "a request was not made")
-        self.assertEqual(len(rows), len(codes) - 1)
+        self.assertEqual(len(rows) + found.get("warm_up_tries", 1), len(codes))
         return found
 
-    def test_a_failed_warm_up_asks_nothing_more(self):
-        for code in ("http_404", "http_500", "http_503", "late", "no_answer", "other_model"):
+    def is_(self, found, result, fault=None):
+        self.assertEqual((found["result"], found["fault"]), (result, fault))
+
+    def test_a_clear_no_to_the_warm_up_asks_nothing_more(self):
+        for code in ("http_404", "http_401", "http_403", "http_400", "other_model"):
             with self.subTest(code):
                 found = self.ends(code)
-                self.assertEqual((found["result"], found["fault"]), ("did_not_run", code))
+                self.is_(found, "did_not_run", code)
                 self.assertEqual((found["cases"], found["passed"]), (0, False))
+                self.assertEqual(self.waits, [])
+
+    def test_the_warm_up_has_one_second_try(self):
+        for code in ("late", "no_answer", "http_500", "http_503", "http_408"):
+            for second in (None, "not_json"):
+                with self.subTest(code, second=second):
+                    self.is_(self.ends(code, second, *[None] * 10), "passed")
+                    # Not at once: the gateway rests after a failed call.
+                    self.assertEqual(self.waits, [30])
+
+    def test_a_model_that_could_not_answer_is_not_missing(self):
+        for codes, result, fault in (
+            (["late", "late"], "could_not_answer", "late"),
+            (["late", "no_answer"], "could_not_answer", "no_answer"),
+            (["http_500", "no_answer"], "could_not_answer", "no_answer"),
+            (["late", "http_404"], "did_not_run", "http_404"),
+            (["http_500", "http_500"], "did_not_run", "http_500"),
+            # The gateway still rests after our own failed call: no limit.
+            (["late", LIMIT], "could_not_answer", "late"),
+            (["http_500", LIMIT], "did_not_run", "http_500"),
+            # And the same for a case.
+            ([None, None, "late", LIMIT], "could_not_answer", "late"),
+            ([None, None, "no_answer", LIMIT], "could_not_answer", "no_answer"),
+        ):
+            with self.subTest(codes):
+                self.is_(self.ends(*codes), result, fault)
+
+    def test_a_pass_that_is_ruled_out_stays_not_passed(self):
+        for codes in (
+            [*[None] * 4, "missed_conflict", *["not_json"] * 3, "no_answer", LIMIT],
+            ["missed_conflict", LIMIT],
+            ["missed_conflict", "http_500", LIMIT],
+            ["not_json", "cut", LIMIT],
+            [None, "not_json", "http_500", LIMIT],
+            [(None, 30.5), LIMIT],
+            [("late", 120.0), LIMIT],
+        ):
+            with self.subTest(codes):
+                found = self.ends(None, *codes)
+                self.is_(found, "not_passed")
+                self.assertEqual((found["cases"], found["passed"]), (len(codes), False))
+
+    def test_a_pass_that_is_still_possible_has_the_word_of_the_stop(self):
+        for codes, result, fault in (
+            ([None, (None, 30.0), LIMIT], "limit_reached", None),
+            (["not_json", None, LIMIT], "limit_reached", None),
+            ([*[None] * 8, "too_few", (LIMIT, 40.0)], "limit_reached", None),
+            ([None, "http_500", LIMIT], "did_not_run", "http_500"),
+        ):
+            with self.subTest(codes):
+                self.is_(self.ends(None, *codes), result, fault)
 
     def test_a_wrong_answer_to_the_warm_up_does_not_count(self):
         for code in ("not_json", "cut", "missed_conflict", "too_many"):
@@ -93,11 +151,13 @@ class Measured(unittest.TestCase):
         with (
             mock.patch.dict("os.environ", env),
             mock.patch.object(model, "choose", refused),
+            mock.patch.object(summary_eval, "REST_S", 0),
             mock.patch("builtins.print"),
             mock.patch.object(summary_eval, "blind") as blind,
         ):
             self.assertEqual(summary_eval.main(["--blind", "unused"]), 4)
         blind.assert_not_called()
+        self.assertEqual(refused.call_count, 1)
 
 
 class WholeRun(unittest.TestCase):
@@ -218,37 +278,19 @@ class WholeRun(unittest.TestCase):
         self.assertIn(f"{LLAMA} passed cases=10 accepted=10 missed-conflicts=0", results[1])
         self.assertIn(f"{SONNET} limit-reached cases=3 accepted=2", results[3])
 
-    def test_the_texts_do_not_tell_which_is_the_model(self):
+    def test_the_texts_are_neutral_and_the_key_comes_later(self):
         with self.process() as proc:
             out = self.lines(proc)
-        texts = [o for o in out if o.startswith("summary-test text ")]
+        texts = "\n".join(o for o in out if o.startswith("summary-test text "))
         keys = [o for o in out if o.startswith("summary-test key ")]
-        for case in CASES:
-            for letter in "AB":
-                start = f"summary-test text model={LLAMA} case={case} {letter}1: "
-                self.assertEqual(sum(o.startswith(start) for o in texts), 1)
-        said = "\n".join(texts)
-        self.assertNotIn("by-the-model", said)
-        self.assertNotRegex(said, r"\brules?\b")
-        # Only a model with a measure has texts, and a key of its own.
-        self.assertEqual({o.split()[2] for o in texts}, {f"model={LLAMA}"})
-        self.assertEqual(len(keys), 1)
-        pairs = dict(p.split(":") for p in keys[0].split("by-the-model=")[1].split(","))
-        self.assertEqual(set(pairs), set(CASES))
-        self.assertEqual(set(pairs.values()), {"A", "B"})
-        for letter in "AB":
-            case = next(c for c, by in pairs.items() if by == letter)
-            outcome = {
-                case: model.choose(
-                    summary_eval.world(CASES[case]),
-                    LOCAL,
-                    lambda s, b, case=case: envelope(good_answer(case)[1]),
-                )
-            }
-            made = {who: (x, s) for _, x, who, s in summary_eval.pairs([CASES[case]], outcome)}
-            self.assertEqual(made["model"][0], letter)
-            got = [o.split(": ", 1)[1] for o in texts if f"case={case} {letter}" in o]
-            self.assertEqual(got, made["model"][1])
+        for name in (*summary_run.MODELS, "model="):
+            self.assertNotIn(name, texts)
+        self.assertNotRegex(texts, r"\brules?\b")
+        # Only a model with a measure and an accepted answer is in the key.
+        self.assertEqual([k.split()[2] for k in keys], [f"case={c}" for c in CASES])
+        for line in keys:
+            makers = sorted(re.findall(r"[=+]([^ =+]+)", line.split(" ", 3)[3]))
+            self.assertEqual(makers, sorted(["rules", LLAMA]))
 
     def test_it_says_no_key_and_no_address(self):
         with self.process() as proc:
@@ -273,6 +315,87 @@ class WholeRun(unittest.TestCase):
             self.assertTrue(self.came.wait(20))
             proc.send_signal(signal.SIGTERM)
             self.assertEqual(proc.wait(timeout=5), 128 + signal.SIGTERM)
+
+
+class Blind(unittest.TestCase):
+    """All four models have good answers, and all of them differ when the case allows it."""
+
+    def setUp(self):
+        self.made, self.same = {}, {}
+        for name in CASES:
+            world, text = good_answer(name)
+            items = itertools.permutations(json.loads(text)["items"])
+            for who, order in zip(summary_run.MODELS, itertools.cycle(items), strict=False):
+                body = envelope(json.dumps({"items": order}))
+                got = model.choose(world, LOCAL, lambda s, b, body=body: body)
+                self.assertIsNone(got.refused)
+                self.made[name, who] = got
+            self.same[name] = world.facts
+
+    def text_of(self, case, who):
+        choose = None if who == "rules" else lambda _: self.made[case, who]
+        found = summary_eval.results(CASES[case]), summary_eval.DAY, summary_eval.NOW
+        return [i["text"] for i in summary.for_day(*found, choose=choose)["items"]]
+
+    def log(self):
+        def choose(world, s):
+            return self.made[next(c for c, f in self.same.items() if f == world.facts), s.model]
+
+        said = []
+        env = {"SUMMARY_MODEL_URL": LOCAL.url, "SUMMARY_MODEL_KEY": KEY, "RUN_DAY": ""}
+        names = set(summary_run.MODELS)
+        with (
+            mock.patch.dict("os.environ", env),
+            mock.patch.object(summary_run, "names_of_the_key", return_value=names),
+            mock.patch.object(model, "choose", choose),
+            mock.patch.object(summary_run, "say", said.append),
+        ):
+            self.assertEqual(summary_run.run(), 0)
+        return said
+
+    def blocks(self, said):
+        """The text of each letter, in the order of the log."""
+        out = {}
+        for line in said:
+            if found := re.match(r"text (model=\S+ )?case=(\S+) ([A-Z])\d+: (.*)", line):
+                who, case, letter, sentence = found.groups()
+                out.setdefault(case, {}).setdefault((who, letter), []).append(sentence)
+        return out
+
+    def test_no_text_comes_again_and_each_maker_is_in_the_key_once(self):
+        said = self.log()
+        blocks = self.blocks(said)
+        self.assertEqual(list(blocks), list(CASES))
+        for case, found in blocks.items():
+            with self.subTest(case):
+                texts = list(found.values())
+                again = [x for x in texts if texts.count(x) > 1]
+                self.assertEqual(again, [], "a text that repeats tells who made it")
+                self.assertEqual([a for _, a in found], list("ABCDE"[: len(found)]))
+                line = next(s for s in said if s.startswith(f"key case={case} "))
+                key = dict(part.split("=") for part in line.split()[2:])
+                makers = [w for who in key.values() for w in who.split("+")]
+                self.assertEqual(sorted(makers), sorted(["rules", *summary_run.MODELS]))
+                for letter, who in key.items():
+                    for w in who.split("+"):
+                        self.assertEqual(found[None, letter], self.text_of(case, w))
+        # Most cases have a text for each maker, so this test sees four models.
+        self.assertGreaterEqual(sum(len(f) == 5 for f in blocks.values()), 6)
+
+    def test_the_order_is_new_in_each_run_and_in_each_case(self):
+        one, two = (self.blocks(self.log()) for _ in range(2))
+        self.assertNotEqual(
+            [list(f.values()) for f in one.values()], [list(f.values()) for f in two.values()]
+        )
+        for who in ("rules", *summary_run.MODELS):
+            at = {list(f.values()).index(self.text_of(c, who)) for c, f in one.items()}
+            self.assertGreater(len(at), 1, f"{who} has the same letter in each case")
+
+    def test_the_key_comes_after_all_texts(self):
+        kinds = [line.split()[0] for line in self.log()]
+        self.assertLess(
+            max(n for n, k in enumerate(kinds) if k == "text"), kinds.index("key"), kinds
+        )
 
 
 class Ends(unittest.TestCase):
@@ -319,6 +442,44 @@ class Ends(unittest.TestCase):
         self.assertIsNone(found)
         self.assertEqual(self.said[-1], "result=failed reason=no-key last=OSError")
         self.assertEqual(len(self.said), 3)
+
+    def all_models(self, *codes):
+        """The exit code and the last line, when the calls of each model end like this."""
+        calls = {name: iter(codes) for name in summary_run.MODELS}
+
+        def choose(world, s):
+            got = next(calls[s.model])
+            if isinstance(got, Exception):
+                raise got
+            return model.Outcome(None, got, 1.0)
+
+        names = set(summary_run.MODELS)
+        with (
+            mock.patch.object(summary_run, "names_of_the_key", return_value=names),
+            mock.patch.object(model, "choose", choose),
+            mock.patch.object(summary_eval, "REST_S", 0),
+        ):
+            code = summary_run.run()
+        return code, {part.rsplit("=", 1)[1] for part in self.said[-1].split()}
+
+    def test_the_exit_code(self):
+        for codes, expect in (
+            ([LIMIT], (0, {"limit-reached"})),
+            (["not_json", "not_json", LIMIT], (0, {"limit-reached"})),
+            (["not_json"] * 11, (0, {"not-passed"})),
+            (["http_404"], (1, {"did-not-run"})),
+            (["late", "late"], (1, {"could-not-answer"})),
+        ):
+            with self.subTest(codes):
+                self.assertEqual(self.all_models(*codes), expect)
+
+    def test_the_last_line_says_not_passed_when_a_pass_was_ruled_out(self):
+        for stop in ([LIMIT], ["no_answer", LIMIT], [RuntimeError(KEY)]):
+            with self.subTest(stop):
+                found = self.all_models("not_json", "missed_conflict", *stop)
+                self.assertEqual(found, (0, {"not-passed"}))
+                self.assertIn(" not-passed cases=", self.said[-2])
+                self.assertIn(" missed-conflicts=1 ", self.said[-2])
 
     def test_an_error_in_one_model_keeps_the_others(self):
         real = summary_eval.run
