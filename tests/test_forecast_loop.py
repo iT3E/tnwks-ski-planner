@@ -117,6 +117,8 @@ class EachCombination(Base):
     """A request, a row and a lock need both settings."""
 
     def assert_off(self, **env):
+        # With no reader, nothing can make a request by mistake.
+        self.patch(forecast_loop, "make_fetcher", mock.Mock(side_effect=AssertionError))
         old = Rows()
         old.put(None, forecast_store.Row({"schema": 1}, NOW + 9 * HOUR))
         for self.rows in (Rows(), old):
@@ -325,6 +327,30 @@ class BesideTheWeather(Base):
         self.assertEqual(len(self.store.pages), 1)
         self.assertTrue(self.store.calls)
         return out.getvalue()
+
+    def waits_for_the_turn(self, *, is_stopped, **env):
+        """The center answers long after the weather is done."""
+        ask, loops, real = self.fake.get_json, [], forecast_loop.Loop
+        self.patch(forecast_loop, "Loop", lambda *args: loops.append(real(*args)) or loops[-1])
+
+        def get_json(url):
+            if not self.fake.asked:
+                self.weather.wait(10)
+                if is_stopped:
+                    main.signal.signal.call_args.args[1]()
+                threading.Event().wait(0.5)
+            return ask(url)
+
+        self.fake.get_json = get_json
+        self.poc(**env)
+        self.assertFalse(loops[0]._thread.is_alive())
+        self.assertEqual(len(self.fake.asked), 3)
+
+    def test_one_run_waits_for_its_turn(self):
+        self.waits_for_the_turn(is_stopped=False)
+
+    def test_a_stop_waits_a_moment_for_the_turn(self):
+        self.waits_for_the_turn(is_stopped=True, INTERVAL_MINUTES="360")
 
     def test_a_slow_center_holds_up_nothing(self):
         waited = []
