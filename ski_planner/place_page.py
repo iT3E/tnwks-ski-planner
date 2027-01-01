@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import rules
+from . import place_votes, rules
 from .place_weather import FILE, SCHEMA
 from .register import Closure
 from .router import Router
@@ -53,7 +53,7 @@ def with_age(data: Mapping, now: datetime) -> dict:
     except (ValueError, KeyError, TypeError):
         raise api.NoResults("no_places") from None
     return {
-        **data,
+        **{k: v for k, v in data.items() if k != place_votes.KEY},  # for the rules only
         "old_after_hours": api.OLD_AFTER / timedelta(hours=1),
         "too_old_after_hours": api.TOO_OLD_AFTER / timedelta(hours=1),
         "too_old": old > api.TOO_OLD_AFTER,
