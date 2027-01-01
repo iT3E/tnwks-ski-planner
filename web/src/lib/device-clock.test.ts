@@ -73,7 +73,12 @@ test("with a wrong clock a High keeps a caution with no level, for its days", ()
     line: "Source: Example Avalanche Center.",
   });
   const sources = [{ name: "Example", place: "p", url: "https://example.org/forecast" }];
-  const item = (rating: string) => ({ kind: "published_danger", text: "One.", sources, credit: credit(rating) });
+  const item = (rating: string) => ({
+    kind: "published_danger",
+    text: "One.",
+    sources,
+    credit: { ...credit(rating), ours: "This sentence is ours." },
+  });
   const day = (date: string, change: object) => ({
     date,
     summary: { good_until: at(MINUTE), items: [], ratings_not_shown: [], ratings_not_usable: [], ...change },
