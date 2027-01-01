@@ -58,15 +58,27 @@ SCALE_TEXTS = {word.lower() for word in (NO_RATING_WORD, *WORDS.values())}
 BREAKS = re.compile(r"<[^>]*>|&(?!nbsp;)[a-zA-Z]{1,31};|[^\w\s&;#'\u2019-]|\s[-]+\s|[\r\n]+")
 # These count before any other word is looked at: "Danger is high winds and heavy snow" can
 # be a High with a full stop left out. In the second one no other level and no joining word
-# may stand between: "high wind slab avalanche danger".
+# may stand between: "high wind slab avalanche danger". A colon is "|:" here: what stands
+# after "danger:" is the danger, also in "danger: high temps and rain".
 SURELY_HIGH = re.compile(
     r"\b(?:danger|hazard|rating|risk)(?: levels?)?(?: (?:is|are|remains?|stays?|will be|be))"
     r"(?: (?:now|still|again|at|to|rated|very))* (?:high|extreme)\b"
     r"|(?<!\bnot )(?<!\bnever )(?<!\bno longer )(?<!\bisn t )(?<!\bbe )\b(?:high|extreme)"
     r"(?: (?!(?:low|moderate|considerable|and|or|but|with|while|than|on|in|near|of)\b)\w+){0,3}"
     r" (?:danger|hazard)\b"
-    r"|\bvery dangerous\b|(?<!\bno )\bavalanche warnings?\b"
+    r"|\b(?:danger|hazard|rating|risk)(?: (?!(?:low|moderate|considerable)\b)\w+){0,4}"
+    r" \|:(?: \|)* (?:high|extreme)\b"
+    r"|\b(?:danger|hazard|rating|risk)(?: \w+){0,5} as (?:high|extreme)\b"
+    r"|\bvery dangerous\b|(?<!\bno )\bavalanche (?:warnings?|watch(?:es)?)\b"
     r"|\bhighest (?:level|rating|step) (?:of|on) (?:\w+ ){1,3}scale\b"
+)
+# A warning is over only when this is the whole text. This list stays closed: with one word,
+# one sentence or a question mark more, the text counts as a warning that is in force.
+WARNING_OVER = frozenset(
+    f"{the}avalanche {name} {ends}"
+    for the in ("", "the ")
+    for name in ("warning", "watch")
+    for ends in ("expired", "has expired", "ended", "has ended")
 )
 NOT_HIGH = re.compile(
     r"(?<!\bif )\b(?:not|never|no longer|isn t|won t be)(?: at| be)? (?:high|extreme)\b"
@@ -77,14 +89,17 @@ _LATER = (
     r"yet|until|till|but(?! (?:small|loose)\b)|except|later|soon|unless|only|however|while|by"
     r"|then|when|if|still|again|remain\w*|continu\w+|expect\w*|chang\w+|rises?|rising|risen|rose"
     r"|increas\w+|becom\w+|climb\w*|worsen\w*|reach\w*|higher|morning|noon|midday|afternoon"
-    r"|evening|tonight|overnight|tomorrow|above|below|elsewhere|north\w*|south\w*|east\w*|west\w*"
+    r"|evening|tonight|overnight|tomorrow|above|below|elsewhere|valleys?|ridge\w*|unchanged|north\w*|south\w*|east\w*|west\w*"
 )
 LATER = re.compile(rf"\b(?:{_LATER})\b")
 NOT_FOR_LONG = re.compile(rf"\b(?:{_LATER}|was)\b")
-# A High that is over, and the level of now beside it.
+# A High that is over, and the level of now beside it. "Yesterday" alone says nothing of
+# today: "it has not come down to moderate".
 WAS_HIGH = re.compile(
     r"\b(?:dropped|fell|decreased|eased) from (?:high|extreme) to (?=(?:low|moderate|considerable)\b)"
-    r"|\byesterday(?: \w+){0,4} was (?:high|extreme)\b(?=.*\b(?:low|moderate|considerable)\b)"
+    r"|\byesterday(?: \w+){0,4} was (?:high|extreme)\b(?=.*\b(?:today|now)"
+    r"(?: (?:it|the (?:avalanche )?(?:danger|hazard|rating)))? (?:is|has dropped to|is down to)"
+    r" (?:low|moderate|considerable)\b)"
 )
 # Words for the ground, the weather and the forecast itself.
 NO_RATING_WORDS = re.compile(
@@ -92,7 +107,8 @@ NO_RATING_WORDS = re.compile(
     r"|ridgelines?|ridgetops?|winds?|gusts?|temperatures?|temps?|pressure|clouds?|humidity"
     r"|precipitation|snowfall|angles?|consequences?|uncertainty|confidence"
     r"|degree of (?:uncertainty|confidence)|freezing levels?|snow levels?)\b"
-    r"|\b(?:uncertainty|confidence)(?: \w+){0,4} (?:is|are|remains?)(?: very)? high\b"
+    r"|\b(?:uncertainty|confidence)(?: (?!danger|hazard|rat(?:ing|ed))\w+){0,4}"
+    r" (?:is|remains)(?: very)? high\b"
     r"|\bextreme (?:terrain|cold|winds?|temperatures?|weather)\b"
 )
 HIGH_WORD = re.compile(r"\b(?:high|extreme)\b")
@@ -254,12 +270,23 @@ def _plain(text: str) -> str:
     return re.sub(r"[\s:*_\"'()\-\u2013\u2014\u2019]+", " ", text.lower()).strip()
 
 
+def _is_warning_over(text: str) -> bool:
+    """The whole text is one of the closed sentences, with or without its full stop. A sign
+    by its name, such as &quest;, is no space here."""
+    has_sign = "&" in _no_numbers(text).replace("&nbsp;", " ")
+    return not has_sign and _plain(text).removesuffix(".") in WARNING_OVER
+
+
 def _text_says_high(text: str, *, is_on_danger: bool = True) -> bool:
     """Each "high" counts but for the lists above, and what is surely a High counts before
     them. A text whose field has no name for danger must speak of it itself: "stay high on
     the ridge" is an advice."""
     plain = _plain(text)
-    parts = " | ".join(map(_plain, BREAKS.split(_no_numbers(text))))
+    lines = re.sub("<[^>]*>", " | ", _no_numbers(text)).split(":")
+    parts = " |: ".join(" | ".join(map(_plain, BREAKS.split(x))) for x in lines)
+    parts = re.sub(" +", " ", parts)
+    if _is_warning_over(text):
+        return False
     if SURELY_HIGH.search(parts):
         return True
     if len(plain.split()) < LEAST_WORDS and len(plain) <= LONGEST_RATING:
@@ -280,7 +307,7 @@ def _is_normal_text(text: str) -> bool:
     because a level has too many spellings: "four", "IV", "red". So is a letter that
     only looks like one of ours."""
     plain = _plain(text)
-    if not plain or plain in SCALE_TEXTS:
+    if not plain or plain in SCALE_TEXTS or _is_warning_over(text):
         return True
     is_odd = any(sign.isalpha() and not sign.isascii() for sign in plain)
     return not is_odd and len(plain.split()) >= LEAST_WORDS and not SAYS_4_OR_5.search(plain)
@@ -649,7 +676,8 @@ def zones_on_map(copy: Mapping | None) -> list[MapZone]:
     for item in (copy or {}).get("zones_on_map") or ():
         try:
             at = time_of(item["read_at"])
-            found.append(MapZone(item["center"], item["zone"], item["danger"], at))
+            latest = _latest_now(copy)
+            found.append(MapZone(item["center"], item["zone"], item["danger"], at, latest))
         except BAD_ITEM:
             continue
     return found
@@ -665,6 +693,14 @@ def ended(copy: Mapping | None) -> list[Ended]:
         except BAD_ITEM:
             continue
     return found
+
+
+def _latest_now(copy: Mapping) -> datetime | None:
+    """From forecast_store.for_page: the latest time that it can be now."""
+    try:
+        return time_of(copy["latest_now"])
+    except BAD_ITEM:
+        return None
 
 
 def levels(copy: Mapping | None, ski_day: date) -> list[Level]:
@@ -687,4 +723,5 @@ def levels(copy: Mapping | None, ski_day: date) -> list[Level]:
             found += [replace(x, newest_not_read=True) for x in of_item] if is_held else of_item
         except BAD_ITEM:
             continue
-    return found
+    latest = _latest_now(copy)
+    return [replace(x, latest_now=latest) for x in found]

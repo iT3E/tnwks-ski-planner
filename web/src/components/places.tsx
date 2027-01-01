@@ -236,6 +236,8 @@ export function Places(props: {
   /** The results that the page has, for the avalanche warnings. */
   results: Results | null;
   wrongClock: boolean;
+  /** With a wrong clock: the days whose answer had a rating that is or may be High. */
+  hiddenHigh: string[];
   /** They could not be loaded, or they are from this time and no new ones came. */
   failed: boolean;
   since: number | null;
@@ -299,6 +301,7 @@ export function Places(props: {
           now={now}
           missing={ratingsMissing(props.results, tooOld || !day ? [] : [day])}
           wrongClock={props.wrongClock}
+          hiddenHigh={props.hiddenHigh}
           links={props.links}
           data={props.results}
         />

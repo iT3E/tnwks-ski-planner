@@ -67,7 +67,8 @@ after its read. **So these times are our proposal:**
 - When no collector runs, nobody deletes the row. The page still shows nothing of it
   that is over. The row goes at the next start, or with
   `DELETE FROM forecast_copy WHERE delete_after < now()`.
-- After 6 hours with no good read there is no level and no rank. The rules see to
+- After 6 hours with no good read there is no level and no rank, and most often after 5
+  hours: the page can be late ([backcountry-page.md](backcountry-page.md)). The rules see to
   that, and the time of the deletion does not change it.
 
 ## No copy takes a High along

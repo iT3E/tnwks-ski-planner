@@ -254,6 +254,7 @@ function HeldSource({ source, official }: { source: HeldPart["source"]; official
 export function CreditLine({ credit }: { credit: Rating["credit"] }) {
   return (
     <div className="text-[13px] leading-snug">
+      {credit.terrain && <p className="mb-1 font-semibold">{credit.terrain}</p>}
       <p>{credit.line}</p>
       {credit.ours && <p className="mt-1">{credit.ours}</p>}
       <a

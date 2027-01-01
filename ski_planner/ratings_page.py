@@ -136,7 +136,10 @@ class RatingsPage:
         self._places, self._ground = places, ground
 
     def _inputs(self, ski_day: date, now: datetime) -> Inputs:
-        parts = forecast_page.parts(self._copy.at(now), ski_day)
+        copy = self._copy.at(now)
+        if copy is None:  # no row, or all of it is over: as if the read had failed
+            raise LookupError("there is no copy")
+        parts = forecast_page.parts(copy, ski_day)
         return Inputs(**parts, **self._ground(ski_day, now))
 
     def answer(self, ski_day: date, now: datetime) -> dict:

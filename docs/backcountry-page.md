@@ -30,8 +30,21 @@ A rating is over by the clock. So three clocks count:
 | Clock | Who looks | What happens |
 | --- | --- | --- |
 | The one of the collector | The collector, each hour, against the weather service ([backcountry-copy.md](backcountry-copy.md)) | No level, no rank and no call. At most one hour after the machine wakes, and the page reads again after at most 11 minutes more |
-| The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. From 62 minutes late on there is never a level. When it is less late, it can show a level whose read is up to 7 hours old, and not 6 |
-| The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay |
+| The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. A page that is late by more than the time to the next check never shows a level: that is 62 minutes, and some more when a turn of the collector takes long. When it is less late, see below |
+| The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay. A day with a rating that is or may be High keeps a caution with no level, and "No call for this day" |
+
+**While the collector runs, no level counts more than 6 hours after its read, also on a late
+page.** When it stands still, see "What is left". The page can not know
+how late it is. But the next check is in the row at most 65 minutes after the last one: an
+hour, and 5 minutes for the turn. So the age of a read counts to that time, or to the clock of
+the page when that is later. Measured with a center that goes silent: the oldest read behind a
+level was 5 hours and 4 minutes old, for each lateness. Before this rule it was 7 hours and 4
+minutes. A level or a zone of the map without that latest time does not count: the clock of the
+page never stands in for it, and a High still stops the call.
+
+What it costs: with each read there, nothing. The collector asks a center each 3 hours. When one
+read is missed, a place has no level from 5 hours after the last good read until the next read at
+6 hours. Before this rule that gap was a minute. A High still stops the call in that hour.
 
 The screen also covers a page on the server that is only a bit late: the device of a visitor is
 right, so the two do not fit, and no rating shows.
@@ -40,13 +53,18 @@ right, so the two do not fit, and no rating shows.
 with the avalanche part on.
 
 A page that stays open hides each rating at its own end, also with no network. When the clock
-of the device goes back more than 5 minutes behind the time of the last answer, the ratings go too.
+of the device goes back by more than 5 minutes, the ratings go too, until the next answer. The
+page looks each second and keeps the latest time it has seen since the last answer, so a rating
+that is over does not come back.
 
 **What is left.**
 
 - A server and a device that are wrong by the same time. Nobody sees that.
 - When the requests for the time fail, the check in the row gets old, up to 7 hours. In that
-  time it does not show that the page on the server is late. The screen still does.
+  time it does not show that the page on the server is late, and it is the same when the
+  collector stands still. A late page can then show a read that is over 6 hours old: by as much
+  as the page is late. At 30 minutes late that is 6.5 hours. The screen still sees it from 5
+  minutes on, when the device is right.
 - The old page shows no ratings, so it has no such check.
 
 ## What the read costs
@@ -66,7 +84,9 @@ that time wait too. While a read hangs, no other one starts. The next answer, a 
 tries again. The log has one line when it begins and one when it ends, with no level, no place
 and no address.
 
-A known High is not on the page in that time. So the page has no call then, and no rank.
+A known High is not on the page in that time. So the page says "No call for this day" and
+that the forecast may hold a High, for each place, and there is no rank. `failed_checks` of the
+rules has `inputs_not_loaded`. It is the same when there is no row, or all of it is over.
 
 ## The switch-on
 
@@ -93,9 +113,15 @@ All of it is needed. Nothing here is set today.
 **Not built yet.** Without these, "on" shows no rating, no class and no rank for a real place.
 `avalanche_state` stays `missing`, and each High of the center stops the call for all places.
 
-- The zones and bands of each place, from its area and the published zone map.
-- The terrain of each place, from the terrain tool.
-- The five votes of the weather of each place, in the form of the rules.
+- The zones and bands of each place, from its area and the published zone map. Nothing shows
+  without them.
+- The terrain of each place, from the terrain tool. With the zones and without the terrain, a
+  place shows its published rating alone, with "Terrain class not known". It has no rank, and
+  a High there stops the call for all places.
+- The check of the rule for the slope above a place ([backcountry.md](backcountry.md)), and the
+  elevation around each place for it. Until it has passed, no place has a rank.
+- The five votes of the weather of each place, in the form of the rules. Without them a place
+  has no rank.
 - The longest drive, which only sorts places that share a rank.
 - The proof for a place where no center publishes a forecast.
 
@@ -104,7 +130,8 @@ All of it is needed. Nothing here is set today.
 **To check with the first real answer of the center**
 
 - The name and the empty form of the warning field. If it is always filled, each call stops.
-- What the danger text looks like, and if a normal one passes.
+- What the danger text looks like, and if a normal one passes. Then close or accept the known
+  gaps in [backcountry-feed.md](backcountry-feed.md#known-gaps-in-the-word-lists).
 - That each name in `AVALANCHE_ZONES` is on the map.
 
 **To do before.** The review of the rules, the check of the terrain, and the days of trial
