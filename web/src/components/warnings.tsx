@@ -47,14 +47,15 @@ function Part({ head, children }: { head: string; children: ReactNode }) {
     </div>
   );
 }
-function DayWarnings({ date, parts }: { date: string; parts: Top }) {
+/** With hidden, the day also had a High that the page can not show with a wrong clock. */
+function DayWarnings({ date, parts, hidden }: { date: string; parts: Top; hidden: boolean }) {
   const { published, possible, terms, after } = parts;
   const head = useId();
   return (
     <section aria-labelledby={head + " " + head + "day"} className="grid gap-2">
       <div>
         <h2 id={head} tabIndex={-1} className={HEAD}>
-          {published.length || possible.length
+          {hidden || published.length || possible.length
             ? "Avalanche danger: read this first"
             : "Avalanche danger"}
         </h2>
@@ -62,6 +63,7 @@ function DayWarnings({ date, parts }: { date: string; parts: Top }) {
           {longDay(date)}
         </p>
       </div>
+      {hidden && <p className="text-[15px] leading-snug">{HIGH_HIDDEN}</p>}
       {published.length > 0 && (
         <Part head="Published by the avalanche center">
           {published.map((p) => (
@@ -84,7 +86,10 @@ function DayWarnings({ date, parts }: { date: string; parts: Top }) {
   );
 }
 
-/** In place of a High that the page can not show with a wrong clock. It says no level. */
+/**
+ * In place of a High that the page can not show with a wrong clock. It says no level. It is
+ * for a day with no other warning, so that no day has two boxes with the same name.
+ */
 function HiddenHigh({ date }: { date: string }) {
   const head = useId();
   return (
@@ -243,14 +248,16 @@ export function Warnings(props: {
             links={props.links}
           />
         )}
-        {hidden.map((date) => (
-          <HiddenHigh key={date} date={date} />
-        ))}
+        {hidden
+          .filter((date) => !rows.some((row) => row.date === date))
+          .map((date) => (
+            <HiddenHigh key={date} date={date} />
+          ))}
         {props.missing && (
           <Missing head={NOT_LOADED} links={props.wrongClock ? [] : props.links} />
         )}
         {rows.map(({ date, parts }) => (
-          <DayWarnings key={date} date={date} parts={parts} />
+          <DayWarnings key={date} date={date} parts={parts} hidden={hidden.includes(date)} />
         ))}
       </div>
     </>
