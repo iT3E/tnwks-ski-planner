@@ -7,7 +7,7 @@ every level, class and rank. A High rating still stops the call, see view.py.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -334,6 +334,42 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
     return found
 
 
+def _pairs(row: Row) -> set[tuple]:
+    """Each touched zone with each of its centers. Empty when nobody can read the list."""
+    try:
+        return {(center, touch.zone) for touch in row.place.touches for center in touch.centers}
+    except (TypeError, AttributeError):
+        return set()
+
+
+def _unseen_highs(
+    rows: Sequence[Row], inputs: Inputs, ski_day: date, now: datetime
+) -> Iterable[str]:
+    """The places whose row says nothing of a High that can be theirs. A center has no reading
+    of a zone that the place touches, and it has a High in a zone that no place of ours has
+    from it: that can be the new name. Only a High with clear times counts here."""
+    read, highs = set(), set()
+    for x in inputs.levels:
+        try:
+            is_clear = utc(x.valid_from) < utc(x.valid_to)
+            is_apart = utc(x.valid_to) <= now or utc(x.valid_from) >= _at(ski_day, 17)
+        except (TypeError, AttributeError, OverflowError):
+            is_clear = is_apart = False
+        try:
+            if x.newest_not_read is False and not (is_clear and is_apart):
+                read.add((x.center, x.zone))
+                if is_clear and x.danger in (4, 5):
+                    highs.add((x.center, x.zone))
+        except TypeError:  # a name that is a list
+            continue
+    touched = set().union(*map(_pairs, rows))
+    of_new_names = {center for center, _ in highs - touched}
+    for row in rows:
+        unread = {center for center, _ in _pairs(row) - read}
+        if not row.high_not_placed and unread & of_new_names:
+            yield row.place.id
+
+
 def _is_high_with_no_class(row: Row) -> bool:
     return row.line is not None and row.line.terrain_class is None and row.line.danger >= 4
 
@@ -348,6 +384,8 @@ def faults(rows: Sequence[Row], inputs: Inputs, ski_day: date, now: datetime) ->
             found = ["check_not_finished"]
         if found:
             places[row.place.id] = tuple(found)
+    for place_id in _unseen_highs(rows, inputs, ski_day, now):
+        places[place_id] = (*places.get(place_id, ()), "high_is_not_seen")
     whole = set()
     ranked = [row for row in rows if row.rank is not None and row.line is not None]
     if ranked and any(row.high_not_placed or _is_high_with_no_class(row) for row in rows):
