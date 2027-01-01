@@ -12,6 +12,7 @@ step is off by default. No model ever writes a word that a person reads.
 | `summary.py` | The JSON for the page |
 | `summary_model.py` | The model step: its input, the check of its answer and the time limit |
 | `summary_eval.py`, `summary_cases.json` | The test set that measures the model step |
+| `summary_run.py` | That test for each model in one run, for a Job |
 
 Try it with no network:
 
@@ -208,7 +209,7 @@ Off when `SUMMARY_MODEL` is empty. To take the model away, remove that setting.
 | Setting | Meaning |
 | --- | --- |
 | `SUMMARY_MODEL` | A name from `LOCAL_MODELS` or `HOSTED_MODELS` in the code. Any other name stops with an error before a request |
-| `SUMMARY_MODEL_URL` | The address of the model gateway, without `/v1` |
+| `SUMMARY_MODEL_URL` | The address of the model gateway, without `/v1`. Only the one address in `GATEWAY` in the code is taken: the same scheme, host and port, and nothing behind it. Any other address stops with an error before a request, and the error does not print it. A new address needs a change of the code |
 | `SUMMARY_MODEL_KEY` | The key of this app for the gateway |
 | `SUMMARY_MODEL_SECONDS` | The time limit of the whole call, 30 by default |
 
@@ -261,6 +262,7 @@ One fault refuses all of the answer, and the fixed rules stand:
 | `repeated`, `too_many`, `too_few` | A fact two times in one kind, more than five items, or fewer than three when the fixed rules have three without the ratings |
 | `word_check` | A sentence has a forbidden word |
 | `late`, `no_answer`, `http_...`, `other_model` | The gateway, or an answer of a model that we did not ask |
+| `other_address` | The settings in the code have another address than the gateway. Nothing was sent |
 
 ## Measure a model
 
@@ -270,16 +272,151 @@ python3 -m ski_planner.summary_eval --blind /tmp/readings
 
 It needs the settings above. It asks about ten frozen cases, after one warm-up call, and
 passes with nine accepted answers, no missed conflict and 30 seconds or less for each.
+A warm-up that is late, has no answer in it, or ends with `http_408` or `http_5..` has one
+second try after 30 seconds. Any other error of the warm-up is a clear no and has none.
 `readings.md` then has both summaries of each case with no label, for three readers, and
-`key.json` says which is which. A model goes on when two of the three prefer it.
+`key.json` says which is which. The order is new in each run. When both have the same text,
+it is there once. A case that is not in `key.json` has no accepted answer. A case with
+`failed-by` there has no texts, because one could not be made: see point 7 below. A model goes on
+only when it has passed and two of the three prefer it, counted as below.
 
 | `result` | Exit code | Meaning |
 | --- | --- | --- |
 | `passed` | 0 | Measured, and good enough |
-| `not_passed` | 1 | Measured, and not good enough |
+| `not_passed` | 1 | Measured, and not good enough. At least one case got an answer of the model |
 | `limit_reached` | 3 | The gateway said 429. The test stops at once, writes no readings, and says nothing about the model |
+| `did_not_run` | 4 | The model is not there, or the gateway refused the call or had an error. `fault` has the code, for example `http_404` for a model that is not there |
+| `could_not_answer` | 5 | The call was `late` or had `no_answer` in it. The model can be the reason, so do not read it as a missing model |
 
 Exit code 2 is a wrong setting.
+
+**A pass that is ruled out comes first.** A missed conflict, two cases with no accepted
+answer, or a call over 30 seconds can not become a pass any more. Then the result is
+`not_passed`, whatever stops the test after that.
+
+**A model that never answered is no bad answer.** When no case got an answer of the model, the
+result is never `not_passed`. It is `could_not_answer` when a call was late or had no answer in
+it, else `did_not_run`. It is no pass either. `no_answer` in the result counts these calls.
+
+After a call that was late or ended with an error the gateway rests for some seconds and
+answers 429. So a 429 right after such a call of the test has the word and the code of that
+call, and not `limit_reached`. After an answer with nothing in it we take it that the gateway
+does not rest, so a 429 there is the limit. Nobody measured that. If it is wrong, a model that
+gives empty answers looks like one with a limit. It can not pass by that, and the log shows
+`no_answer` right before the 429. `stopped_by_limit` says if a limit ended the test, also when a pass
+was ruled out before. The test can not see a failed call of another app: a rest after one
+still looks like a limit.
+
+### All models in one run
+
+```sh
+python3 -m ski_planner.summary_run
+```
+
+is for a Job whose log is gone soon after its end. It needs the same settings but
+`SUMMARY_MODEL`. It asks each model of the lists in `summary_model.py`, and it asks nothing
+when the key lists any other set of names, or on a day that is not `RUN_DAY` (UTC,
+optional). Each line of its log is short and starts with `summary-test` and one of these:
+
+| Word | What the line has |
+| --- | --- |
+| `case` | One case of one model: accepted, or the reason. It comes at once |
+| `text` | One sentence of the blind reading, with a letter and no name of a model |
+| `key` | One line for each case: who made each letter, and after `no-accepted-answer=` each model that has none in that case. When the texts of a case could not be made, `failed-by=` has whose text it was and the kind of the error. Read it after the blind reading |
+| `model=` | The result of one model, with the reason when it did not run. `no-answer` counts the cases with no answer, `first-warm-up` is the fault before the second try, `stopped-by=limit` says that a limit ended it, and `program-error=` has the kind of an error of our own program that ended it |
+| `result=` | The last line: one word for each model, or `failed` with the reason |
+
+**The blind reading.** For each case the log has the text of the fixed rules once, and the
+text of each model with an accepted answer once. Equal texts are one text with more than one
+maker in the key. The order of the letters is new in each case and in each run. A reader
+takes only the `text` lines first, for example with `grep '^summary-test text '`: the
+`case` lines name the models and say whose answers were accepted, and the key is in the same
+log. He reads all other lines only after he has chosen. **One reader reads the `text` lines of
+one run only.** The fixed rules write the same text in each run, so who reads two runs can
+find them from what repeats.
+
+**How the readings count.** This rule was fixed before the second run. Nobody changes it after
+a text of that run was read.
+
+1. Each reader ranks the letters of each case before the key is opened. Two letters can have
+   the same rank.
+2. Then the key is opened, and each model is compared only with the fixed rules, case by case:
+   ranked above them, below them, or at the same rank.
+3. Equal texts, one letter for the model and the rules, are a tie. A tie counts for nobody. The
+   report gives their number apart.
+4. A case where the model has no accepted answer is a tie too, because the page then shows the
+   text of the rules. The report gives their number apart from the equal texts.
+5. A reader prefers a model when it ranks above the rules in more cases than below. At least 5
+   cases must have a text of the model that differs from the one of the rules. With fewer,
+   this reader has no preference and the rules stay. Cases of points 3, 4 and 7 are not among
+   the 5. A case with different texts and the same rank is **even**. That is not a tie of point
+   3 or 4: an even case is one of the 5, and it is no win and no loss. The report gives the
+   number of even cases apart. The number 5 is our own choice, and it has no source.
+6. A model goes on only when it has passed the test above **and** two of the three readers
+   prefer it. The Design Doc asks for both (section 9, phase 7). A model that has not passed can
+   have texts in the reading, and it does not go on, whatever the readers prefer. What counts
+   as a pass does not change.
+7. A case whose texts could not be made is left out for every model. It is no win, no loss, no
+   tie and not one of the 5. The report gives the number of such cases apart. Before any model
+   goes on, somebody must find the cause of each such failure. If the answer of one model
+   caused it, that is a fault to fix before this model goes on, because leaving the case out
+   would hide it. Point 10 says which models wait for a new run.
+8. Only a full reading counts. A reading is not full when it is not finished, when a letter has
+   no rank, or when the reader saw a name or the key before all cases were ranked. Then
+   another reader takes the place. Without three full readings no model goes on. Two of two is
+   not enough. The first three full readings count, in the order in which they were finished. A
+   later one is named in the report and not counted. The report gives the number of readings that did not count and the reason for
+   each, with no name of a person, so that no reading disappears. Only the reasons of points 8
+   and 9 rule a reading out, and never what the reader preferred.
+9. A reader is somebody who has not used the app. The fixed rules write the "Automatic summary"
+   on its page, so who has read it can know their style. Who read texts of an earlier run can
+   not be a reader, and who knows the texts of the fixed rules from work on this code or from
+   its review can not be one either. Such a reading is not blind.
+10. After a fault of point 7 is fixed, each model that `failed-by=` names needs a new run with
+    new readers. When it names `rules` or `unknown`, all models need one. A model that
+    `failed-by=` does not name can go on with the run that is there, when the cause is known.
+    With `rules` or `unknown` none can. The report names the earlier run and its result too, so
+    that no run disappears.
+11. When more than one model can go on, the count does not choose between them. The Design Doc
+    says who gives the go (section 9, phase 7). The ranks that the readers gave two models
+    against each other are not used for it.
+
+The `key` lines have all that the count needs. A model that is in no `key` line has no text that
+counts, for one of two reasons:
+
+- It has no part in the reading, because its result is not `passed` or `not_passed`, or because
+  an error of our own program lost its answers. Its line `model=` has the result.
+- The texts of all ten cases could not be made, and none of these failures was in a text of
+  this model. Each `key` line then has only `failed-by=` with others, `rules` or `unknown`. When
+  a text of the model itself failed, `failed-by=` names it, so it is in a `key` line.
+
+A `text` line with `failed=` means that the texts of that case could not be made. It has the
+kind of the error and no name, so a reader may see it. The `key` line of the case has
+`failed-by=` with each model whose text failed, or `rules` for the fixed rules. It says
+`unknown` when the error came outside of the writing of one text: then the program can not
+know the model.
+
+After the last line the process stays up for 30 minutes, whatever the result is, so that
+there is time to read. A SIGTERM ends it at once. The exit code is 1 when a model did not
+run or could not answer, or when the run itself failed. Else it is 0, also when a limit was
+reached.
+
+**What the Job must have:**
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `backoffLimit` | `0` | Exit code 1 must not start the run again. A second run asks all models once more and uses up the limit of the hosted one |
+| `restartPolicy` | `Never` | The same |
+| `SUMMARY_MODEL_SECONDS` | `120` | The default of 30 seconds is also the limit of the warm-up, and a local model that must load first may need more. An answer over 30 seconds still does not pass |
+| `activeDeadlineSeconds` | `8700` | More than the longest run, and the time to get a node and the image |
+
+The longest run with four models is 8,030 seconds:
+
+| Part | Seconds |
+| --- | --- |
+| The wait for the key: 5 minutes, and one last pause and request | 350 |
+| Each model: 2 warm-up calls and 10 cases of 120 seconds, and the 30 seconds before the second try. 1,470 for each, 4 models | 5,880 |
+| The time to read | 1,800 |
 
 The cases are made up. Their good and bad answers are written by hand, and the unit tests
 check each one. No answer of a real model is in the set yet.
