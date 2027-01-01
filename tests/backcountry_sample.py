@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if (ROOT / "ski_planner").is_dir():  # in the image the package is on the path
     sys.path.insert(0, str(ROOT))
 
+from ski_planner import backcountry_page
 from ski_planner.backcountry import slope_above
 from ski_planner.backcountry.cautions import Vote, window
 from ski_planner.backcountry.danger import WORDS, Level, Touch
@@ -21,7 +22,8 @@ from ski_planner.backcountry.place import Inputs, Place
 from ski_planner.backcountry.shared import BANDS
 from ski_planner.backcountry.terrain import Terrain
 from ski_planner.backcountry.view import Settings, view
-from ski_planner.rules import CENTERS
+from ski_planner.places import Center
+from ski_planner.rules import CENTERS as WEATHER_CENTERS
 
 DAY = date(2027, 1, 16)
 NOW = datetime(2027, 1, 16, 4, 0, tzinfo=UTC)  # 20:00 on the evening before
@@ -35,6 +37,18 @@ LINK = "https://example.org/sample-forecast"
 
 SAMPLE_ON = ROOT / "examples" / "backcountry-sample-on.json"
 SAMPLE_OFF = ROOT / "examples" / "backcountry-sample-off.json"
+SAMPLE_PAGE = ROOT / "examples" / "backcountry-sample-page.json"
+CENTERS = {"sample-center": Center("sample-center", "Sample Avalanche Center", LINK)}
+# Not in the order of the IDs, so that a list by name and one by ID differ.
+NAMES = {
+    "sample-a": "Sample Meadow",
+    "sample-b": "Sample Bowl",
+    "sample-c": "Sample Peak",
+    "sample-d": "Sample Woods",
+    "sample-e": "Sample Lake",
+    "sample-f": "Sample Ridge",
+    "sample-g": "Sample Creek",
+}
 NOTE = "SAMPLE DATA, made by hand. No center, place, level or weather here is real."
 
 
@@ -89,7 +103,7 @@ def votes(**changes) -> tuple[Vote, ...]:
         "wind_kmh": 5.0,
         "coldest_c": -2.0,
     }
-    return tuple(Vote(center, **{**calm, **changes}) for center in CENTERS)
+    return tuple(Vote(center, **{**calm, **changes}) for center in WEATHER_CENTERS)
 
 
 def sample() -> tuple[list[Place], Inputs]:
@@ -128,9 +142,11 @@ def sample() -> tuple[list[Place], Inputs]:
 
 def documents() -> dict[Path, str]:
     places, inputs = sample()
+    answer = view(ON, places, lambda: inputs, DAY, NOW)
     found = {
-        SAMPLE_ON: view(ON, places, lambda: inputs, DAY, NOW),
+        SAMPLE_ON: answer,
         SAMPLE_OFF: view(Settings(), places, lambda: inputs, DAY, NOW),
+        SAMPLE_PAGE: backcountry_page.make(answer, DAY, NOW, NAMES, CENTERS),
     }
     return {
         path: json.dumps({"sample": NOTE, **body}, indent=2) + "\n" for path, body in found.items()

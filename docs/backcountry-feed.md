@@ -111,7 +111,7 @@ before the switch-on.**
 | "We have confidence the level is high today." | "confidence ... is high" reads as words about the forecast |
 | "Despite uncertainty avalanche likelihood is high." | The same with "uncertainty" |
 | "Yesterday the danger was high. Today it is moderate on sheltered slopes, the same as yesterday on open slopes." | The lower level of today stands beside the High of yesterday, and the rest is not understood |
-| "The danger is low today on all slopes <High avalanche danger above the trees>" | Words between "<" and ">" are dropped as a tag. Only the closed list for a warning that is over looks at them |
+| "The danger is low today on all slopes <High avalanche danger above the trees>" | Words between "<" and ">" are dropped as a tag. Only the closed list for a warning that is over looks at them. The same happens when the two signs are written as "&#60;" and "&#62;" or as "&#x3c;" and "&#x3e;", with a warning between them ("<An avalanche warning is in effect>"), and with words inside a tag, such as alt="High danger" or title="High danger". A High is seen between "&lt;" and "&gt;", after a "<" that is not closed, and between `<b>` and `</b>` |
 | "No avalanche warning has expired" | "No avalanche warning" reads as "there is none" |
 
 The list is not complete. In the review, 22 of 55 sentences that were written to break these

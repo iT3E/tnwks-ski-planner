@@ -36,6 +36,7 @@ import {
   summaryTop,
   summaryUnsourced,
   surelyBelow,
+  terrainClasses,
   unnamedRuns,
 } from "./words.ts";
 
@@ -742,6 +743,36 @@ test("a link that is not https is never a link of the page", () => {
     const held = made({ ratings_not_usable: [{ ...HELD, official_forecast: url }] });
     assert.equal(summaryHeld(held, NOW, {}).high[0]?.official_forecast, null, url);
   }
+});
+
+test("a class without a clear known has the notice, and no rank", () => {
+  const notice = "Slope above not known";
+  const one = { place: "p", name: "P", text: "Terrain class: Simple", ours: "Ours", notes: ["A", "B"] };
+  const look = (more: object) =>
+    terrainClasses({ classes: [{ ...one, ...more }] }).map((c) => [c.notice, c.no_rank]);
+  const known = { state: "known", notice: null };
+  assert.deepEqual(look({ slope_above: known, no_rank: [] }), [[null, []]]);
+  assert.deepEqual(look({ slope_above: { state: "known", notice: "Slope above" } }), [["Slope above", []]]);
+  assert.deepEqual(look({ slope_above: known, no_rank: ["Weather not known"] }), [[null, ["No rank", "Weather not known"]]]);
+  // An answer that contradicts itself: a reason about the slope takes the "known" away.
+  for (const why of [notice, "No rank: the rule for the slope above a place has not passed its check yet"])
+    assert.equal(look({ slope_above: known, no_rank: [why] })[0]?.[0], notice, why);
+  const two = { slope_above: { state: "not_known", notice }, no_rank: ["Weather not known"] };
+  assert.deepEqual(look(two), [[notice, ["No rank", "Weather not known"]]]);
+  for (const state of ["not_checked", "not_known", "passed", "KNOWN", "", null, undefined])
+    assert.deepEqual(look({ slope_above: { state, notice: null }, no_rank: [] }), [[notice, ["No rank"]]], String(state));
+  for (const slope_above of [undefined, null, {}])
+    assert.deepEqual(look({ slope_above }), [[notice, ["No rank"]]]);
+  const why = { slope_above: { state: "not_checked", notice }, no_rank: ["No rank: why"] };
+  assert.deepEqual(look(why), [[notice, ["No rank: why"]]]);
+  // Our class never shows without its notes and the words that it is ours.
+  for (const gone of [{ notes: [] }, { notes: undefined }, { ours: "" }, { text: "" }])
+    assert.deepEqual(look({ slope_above: known, ...gone }), [], JSON.stringify(gone));
+  assert.deepEqual(terrainClasses({}), []);
+  // Each rating on the screen goes through this one part.
+  const source = readFileSync(new URL("../components/day-summary.tsx", import.meta.url), "utf8");
+  const body = source.split("export function CreditLine")[1]?.split("\n}\n")[0] ?? "";
+  assert.ok(body.includes("<Classes credit={credit} />"), body);
 });
 
 test("the words about a missing terrain class stay beside the rating", () => {

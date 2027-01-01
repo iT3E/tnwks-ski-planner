@@ -23,6 +23,49 @@ model gets a part of it.
 So a new High is on the page at most one minute after the collector has stored it. The
 collector asks the center each 3 hours.
 
+## The list of a ski day
+
+With the part on, each day of /api/results has a `backcountry` field. `backcountry_page.py` makes
+it from the same finished answer of the rules as the summary, so the two cannot differ: the rules
+are asked one time for each day of an answer. With the part off there is no such field. No screen
+shows it yet. `examples/backcountry-sample-page.json` is a sample with invented values.
+
+| Field | Meaning |
+| --- | --- |
+| `call` | `text`: the sentence above the lists. `credits` and `ours` stand beside it |
+| `ranked` | The places with a rank, in order. Two places can share a number: 1, 1, 3 |
+| `high_or_extreme` | Places with a published High or Extreme and a class. They come after the ranked ones and have no number |
+| `not_ranked` | All other places. **This list has no order.** It goes by the name, and each place has its `reasons` |
+| `list_missing` | Null, or the text that the list of places could not be read. Then the three lists are empty |
+| `late` | The text on the age of a level. It stands beside the link to the official forecast |
+| `failed_checks` | The names of failed checks, and never a value |
+| `good_until` | The first end of a rating, a rank or the source of a High in the lists. Null: nothing in them ends |
+
+Each place is in exactly one list. It has:
+
+| Field | Meaning |
+| --- | --- |
+| `place`, `name` | The ID and the name. A place with no name shows its ID |
+| `rank` | The number, or null |
+| `published` | The published danger with its word, its valid time and each `credits` entry, or null. The credit stands beside it |
+| `terrain` | Null with no danger. Else our class with `ours`, `notes` and `slope_above`, or `not_known` when the class is missing |
+| `cautions` | Each with `name`, `reason`, `value`, `unit`, `limit`, `source`, the number of `votes` and `ours`. Units are in, mph and degrees |
+| `no_caution` | The text for a place where our rules found none, or null |
+| `reasons` | Why there is no rank, each with `code` and `text`. A place with a High can have none |
+| `high` | The warning of a High that the app cannot place, with where it stands, or null |
+| `conflicts`, `ours`, `notes`, `official_forecast` | As in [backcountry.md](backcountry.md) |
+| `remove_after`, `remove_rank_after` | The end of the rating, and the end of the rank |
+
+This module can take a rank or a rating away, and never add one:
+
+- A rating without its whole credit, or from a center that is not in the fixed list, does not show.
+  Its class goes too. A High keeps its warning and stops the call.
+- When one place loses its rank here, no place keeps one.
+- A place of the list that the rules did not look at is in `not_ranked`, with a reason. It can have a
+  High, so there is no rank and no call.
+- `backcountry_check.py` reads the finished lists by its own way. After one fault, each place of
+  the day is in `not_ranked` with no value, and a High still stops the call.
+
 ## When a clock is wrong
 
 A rating is over by the clock. So three clocks count:

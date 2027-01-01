@@ -301,10 +301,10 @@ class TheTable(unittest.TestCase):
             (True, None, no, NO, True, not_checked),
             (False, True, no, YES, True, not_checked),
             # 2. The check did not pass yet.
-            (None, None, no, NO, False, not_known),
-            (None, None, no, YES, False, not_known),
-            (False, False, no, NO, False, not_known),
-            (None, None, "", NO, False, not_known),
+            (None, None, no, NO, False, not_checked),
+            (None, None, no, YES, False, not_checked),
+            (False, False, no, NO, False, not_checked),
+            (None, None, "", NO, False, not_checked),
             # 3. The shape of the ground.
             (None, None, done, YES, True, []),
             (False, False, done, YES, True, []),
@@ -362,10 +362,14 @@ class TheTable(unittest.TestCase):
 
         self.assertEqual(names(), [])
         fault = ["rank_with_slope_above_not_known"]
-        self.assertEqual(names(slope_above=NOT_KNOWN), fault)
+        # The row says "known", so its state is wrong too.
+        wrong = [*fault, "slope_above_state_is_wrong"]
+        self.assertEqual(names(slope_above=NOT_KNOWN), wrong)
+        for odd in (0, 1, "no"):
+            self.assertEqual(names(runout_v2=odd), wrong, odd)
         for state in (rule.NOT_CHECKED, "", None, True):
             with mock.patch.object(rule, "CHECK", state):
-                self.assertEqual(names(), fault, state)
+                self.assertEqual(names(), wrong, state)
                 # A runout is a yes already. Without the check there is still no rank.
                 self.assertIn(*fault, names(runout_v2=True), state)
         self.assertEqual(names(slope_above=YES), ["caution_is_missing"])
@@ -411,7 +415,7 @@ class ItIsOff(unittest.TestCase):
                 inputs = Inputs([make.level("zone-p", 1)], {"p": ground}, {"p": make.votes()})
                 row = place.look_at(make.place("p"), inputs, DAY, NOW)
                 self.assertEqual((row.rank, row.where), (None, place.NOT_RANKED))
-                self.assertIn("slope_above_not_known", row.reasons)
+                self.assertIn("slope_above_not_checked", row.reasons)
         self.assertEqual(terrain.slope_above(replace(good, slope_above=rule.PASSED)), NOT_KNOWN)
 
     def test_no_code_writes_the_state(self):

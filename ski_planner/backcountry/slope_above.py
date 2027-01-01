@@ -29,6 +29,9 @@ YES, NO, NOT_KNOWN = "yes", "no", "not known"
 # this check yet. Only a change of this line, with the result of the check, turns the rule on.
 NOT_CHECKED, PASSED = "not checked yet", "passed"
 CHECK = NOT_CHECKED
+# What an answer says about a place with a class. The first one also counts for each value of
+# CHECK that is not PASSED, and for an answer with no state or with an unknown one.
+STATES = STATE_NOT_CHECKED, STATE_NOT_KNOWN, STATE_KNOWN = "not_checked", "not_known", "known"
 
 LIMIT_DEG = 18.0
 # A slope is rounded to one decimal before the code compares it (shared.steepness), so 17.95
@@ -66,6 +69,13 @@ def slope_above(elevation: Rows, inside: Sequence[Sequence[bool]], cell_m: float
         if answer == NOT_KNOWN:
             found = NOT_KNOWN
     return found
+
+
+def state_of(answer: str) -> str:
+    """One of STATES, for this answer of the rule."""
+    if CHECK != PASSED:
+        return STATE_NOT_CHECKED
+    return STATE_KNOWN if answer in (YES, NO) else STATE_NOT_KNOWN
 
 
 class Ground:

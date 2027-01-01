@@ -36,6 +36,8 @@ NO_CENTER = (
 )
 TERRAIN_NOT_KNOWN = "Terrain class not known"
 SLOPE_NOT_KNOWN = "Slope above not known"
+CLASS = "Terrain class"
+NO_RANK_WORD = "No rank"  # for a place whose notice says already what is missing
 LATE = "A center can change a level during the day. This page can be up to 3 hours late"
 
 REASONS = {

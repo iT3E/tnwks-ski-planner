@@ -68,6 +68,27 @@ class Ratings:
 NO_RATINGS = Ratings()
 
 
+def asked_once(ratings: Ratings) -> Ratings:
+    """For one answer of the page: each ski day is asked one time, so that the summary and the
+    list rest on the same finished answer, also when the rules fail."""
+    if not (ratings.setting.on and ratings.answer):
+        return ratings
+    said: dict[tuple[date, datetime], tuple[Mapping | None, Exception | None]] = {}
+
+    def answer(day: date, now: datetime) -> Mapping | None:
+        if (day, now) not in said:
+            try:
+                said[day, now] = ratings.answer(day, now), None
+            except Exception as e:  # noqa: BLE001  the next one to ask gets the same fault
+                said[day, now] = None, e
+        made, fault = said[day, now]
+        if fault:
+            raise fault
+        return made
+
+    return replace(ratings, answer=answer)
+
+
 def _iso(at: datetime | None) -> str | None:
     return None if at is None else at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -137,10 +158,19 @@ def _not_known(
     return text
 
 
-def _with_terrain(credit: dict, *about) -> dict:
-    """Only when a class is missing, so that each other credit stays as it is."""
-    text = _not_known(*about)
-    return {**credit, "terrain": text} if text else credit
+def _with_terrain(
+    credit: dict, places: Collection[str], said: Mapping[str, Result], names: Mapping[str, str]
+) -> dict:
+    """The words for a missing class, and the class of each place that has one. Our class shows
+    only here, beside a rating that the center published."""
+    text = _not_known(places, said, names)
+    with_class = [i for i in places if i in said and said[i].terrain]
+    classes = [{"place": i, "name": names.get(i, i), **said[i].terrain} for i in with_class]
+    return {
+        **credit,
+        **({"terrain": text} if text else {}),
+        **({"classes": classes} if classes else {}),
+    }
 
 
 def _row(

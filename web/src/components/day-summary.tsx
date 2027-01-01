@@ -19,6 +19,7 @@ import {
   summaryRatings,
   summaryTerms,
   summaryUnsourced,
+  terrainClasses,
 } from "@/lib/words";
 import { cn } from "@/lib/utils";
 
@@ -250,11 +251,39 @@ function HeldSource({ source, official }: { source: HeldPart["source"]; official
   );
 }
 
+/** Our class, and never without the notice on the slope above and the two notes. */
+function Classes({ credit }: { credit: Rating["credit"] }) {
+  const classes = terrainClasses(credit);
+  const many = classes.length > 1 || !!credit.terrain;
+  return (
+    <>
+      {classes.map((c) => (
+        <div key={c.place} className="mb-2.5 grid gap-1 border-b border-border pb-2.5">
+          {many && <p className="font-semibold">{c.name}</p>}
+          <p className="text-[15px] font-semibold">{c.text}</p>
+          {c.notice && (
+            <div className="flex gap-2">
+              <TriangleAlert aria-hidden="true" className="mt-px size-4.5 shrink-0" />
+              <p className="text-[15px] leading-snug font-bold">{c.notice}</p>
+            </div>
+          )}
+          {c.no_rank.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+          <p>{c.notes.join(". ")}.</p>
+          <p>{c.ours}.</p>
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** The line of the server and the link, always in sight. No color judges a rating. */
 export function CreditLine({ credit }: { credit: Rating["credit"] }) {
   return (
     <div className="text-[13px] leading-snug">
       {credit.terrain && <p className="mb-1 font-semibold">{credit.terrain}</p>}
+      <Classes credit={credit} />
       <p>{credit.line}</p>
       {credit.ours && <p className="mt-1">{credit.ours}</p>}
       <a

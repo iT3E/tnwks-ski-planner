@@ -140,6 +140,10 @@
         "terrain": {
           "class": "challenging",
           "not_known": null,
+          "slope_above": {
+            "state": "known",
+            "notice": null
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",
@@ -167,15 +171,15 @@
           "value": 27.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "Perla 1977, Slab avalanche measurements",
+          "source": "Perla 1977, Slab avalanche measurements, abstract",
           "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
         },
         {
           "code": "harder_terrain_near",
-          "name": "Challenging or complex terrain within 120 m",
-          "reason": "It is in this place or less than 120 m away, or the ground there has no data",
+          "name": "Challenging or complex terrain within 390 ft",
+          "reason": "It is in this place or less than 390 ft away, or the ground there has no data",
           "value": null,
           "limit": null,
           "unit": "",
@@ -244,6 +248,10 @@
         "terrain": {
           "class": "complex",
           "not_known": null,
+          "slope_above": {
+            "state": "known",
+            "notice": "Slope above"
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",
@@ -295,7 +303,7 @@
           "value": 28.0,
           "limit": 8.9,
           "unit": "mph",
-          "source": "Li and Pomeroy 1997 (WEB-031)",
+          "source": "Li and Pomeroy 1997",
           "sureness": "medium: the passage in the original is read. The start of the range, the average is 7.7 m/s",
           "votes": 5,
           "ours": "Our own caution"
@@ -307,7 +315,7 @@
           "value": 38.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "Perla 1977, Slab avalanche measurements",
+          "source": "Perla 1977, Slab avalanche measurements, abstract",
           "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
@@ -326,8 +334,8 @@
         },
         {
           "code": "harder_terrain_near",
-          "name": "Challenging or complex terrain within 120 m",
-          "reason": "It is in this place or less than 120 m away, or the ground there has no data",
+          "name": "Challenging or complex terrain within 390 ft",
+          "reason": "It is in this place or less than 390 ft away, or the ground there has no data",
           "value": null,
           "limit": null,
           "unit": "",
@@ -372,6 +380,10 @@
         "terrain": {
           "class": "complex",
           "not_known": null,
+          "slope_above": {
+            "state": "known",
+            "notice": null
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",
@@ -393,15 +405,15 @@
           "value": 41.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "Perla 1977, Slab avalanche measurements",
+          "source": "Perla 1977, Slab avalanche measurements, abstract",
           "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
         },
         {
           "code": "harder_terrain_near",
-          "name": "Challenging or complex terrain within 120 m",
-          "reason": "It is in this place or less than 120 m away, or the ground there has no data",
+          "name": "Challenging or complex terrain within 390 ft",
+          "reason": "It is in this place or less than 390 ft away, or the ground there has no data",
           "value": null,
           "limit": null,
           "unit": "",
@@ -466,6 +478,7 @@
         "terrain": {
           "class": null,
           "not_known": "Terrain class not known",
+          "slope_above": null,
           "ours": null,
           "notes": []
         },
@@ -517,6 +530,10 @@
         "terrain": {
           "class": "challenging",
           "not_known": null,
+          "slope_above": {
+            "state": "known",
+            "notice": null
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",
@@ -555,15 +572,15 @@
           "value": 33.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "Perla 1977, Slab avalanche measurements",
+          "source": "Perla 1977, Slab avalanche measurements, abstract",
           "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
         },
         {
           "code": "harder_terrain_near",
-          "name": "Challenging or complex terrain within 120 m",
-          "reason": "It is in this place or less than 120 m away, or the ground there has no data",
+          "name": "Challenging or complex terrain within 390 ft",
+          "reason": "It is in this place or less than 390 ft away, or the ground there has no data",
           "value": null,
           "limit": null,
           "unit": "",
@@ -608,6 +625,10 @@
         "terrain": {
           "class": "simple",
           "not_known": null,
+          "slope_above": {
+            "state": "not_known",
+            "notice": "Slope above not known"
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",

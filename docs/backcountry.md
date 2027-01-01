@@ -93,6 +93,19 @@ The first line that applies counts (`terrain.slope_above`):
 "Slope above not known" shows the class, and the place is on the list with no order. A missing
 runout is no fault any more.
 
+The answer says which case it is, in `line.terrain.slope_above.state`:
+
+| State | Meaning | Words beside the class | Reason for no rank |
+| --- | --- | --- | --- |
+| `not_checked` | The rule has not passed its check. Each value of `CHECK` that is not `passed` counts as this, and so does an answer with no state or an unknown one | "Slope above not known" | `slope_above_not_checked` |
+| `not_known` | The rule has passed, and it has no answer for this place | "Slope above not known" | `slope_above_not_known` |
+| `known` | The rule has passed, and the answer is yes or no | "Slope above" for a yes, and nothing for a no | None from the slope |
+
+With a runout of the terrain model, a place has the caution "Slope above" before the check has
+passed. Then the words are "Slope above", the state is `not_checked`, and there is no rank. The
+second check (`check.py`) works the state out by itself. When the two differ, the place loses its
+line, and so its class.
+
 If the check has passed stands in one line only, `CHECK` in `slope_above.py`. It is not part of
 the terrain of a place. So a stored record can not turn the rule on: one that brings such a field
 is refused.
@@ -152,12 +165,12 @@ limit always gives the caution, and a value just below it can give it too.
 | `much_new_snow` | 30 cm in three days | 11.8 in | Swiss avalanche leaflet, 2005 and 2026 | medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades |
 | `cold` | colder than -5 C | 23.0 F | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
 | `strong_wind` | 40 km/h or more | 24.8 mph | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
-| `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 (WEB-031) | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
-| `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements | medium: the abstract is read. 205 slab avalanches |
+| `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
+| `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements, abstract | medium: the abstract is read. 205 slab avalanches |
 | `slope_from_18` | not in the design | 18.0 degrees | Our own rule | none: our own choice |
 | `slope_above` | 18 degrees, the ground above and the line down |  | Our own rule from the shape of the ground, or a runout of the terrain model | none: our own choice |
 | `harder_terrain_near` | less than 120 m away |  | Our own rule | none: our own choice |
-| `rain_on_snow` | any rain | 0.0 in | SLF avalanche leaflet, 2022 (WEB-030) | none: our own choice |
+| `rain_on_snow` | any rain | 0.0 in | Our own rule. The sign is in the Swiss avalanche leaflet, 2012 | none: our own choice |
 | `weather_not_known` | older than 12 hours | 12 hours | Our own rule | none: our own choice |
 
 "Medium" means that somebody read the passage, or the abstract, and not that the number is
@@ -173,7 +186,10 @@ proven for the Cascades:
 - **Wind moves snow.** 4 m/s is the low end of most cases, not the lowest one. It was measured in
   the Canadian prairies, not in mountains. Nothing in it is about falling snow.
 - **Steep ground.** Of Perla 1977 only the abstract was read.
-- **Rain.** "Any rain" is our own choice. The edition of 2022 that it names was not read.
+- **Rain.** "Any rain" is our own choice. The edition of 2012 names rain as a sign and gives no
+  amount. The edition of 2022 was not read, so no text names it.
+
+The page shows the source. So a source names only what was read, and has no number of our own notes.
 
 These numbers are our own, and need a check with real data before the view goes
 on: a level is valid for 72 hours at most, its issue time is 72 hours old at
@@ -202,7 +218,7 @@ them again, and a test compares them with the code.
 | `places[].not_placed.not_out` | `true` only when it is proven that the known High is over, each band and center of the place has a reading, and all of them end before the day. Or else `false`. It changes neither the text nor the call |
 | `places[].line` | Danger and class, or the published danger alone, or null. Null means "No data": show the `reasons` |
 | `places[].line.published` | The highest danger, and in `credits` each rating as published, for each zone and band |
-| `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class. With no class, `class` is null and `not_known` has the words that must stand beside the danger. Else `not_known` is null |
+| `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class. With no class, `class` is null and `not_known` has the words that must stand beside the danger. Else `not_known` is null. `slope_above` has the `state` and the `notice` that must stand beside the class ([the slope above](#the-slope-above-a-place)), and it is null with no class |
 | `places[].line.conflicts` | Two sources that differ. The more careful one counts |
 | `places[].line.remove_after` | At this time, an open page removes the line, the class and the rank |
 | `places[].line.remove_rank_after` | At this time, an open page removes the rank |
@@ -241,8 +257,10 @@ Each one takes the careful side.
   hours (`at_least` in [places.md](places.md)). It counts for "New snow" and "Much new snow" when it
   meets their limit, and the highest number shows. It is no vote, so "Weather not known" and no rank
   stay, and no other caution looks at it. The design does not name this case. **Not applied
-  yet:** the 1.5 cm for each mm of cold water. Only the plain snow of these hours counts, so a snow
-  caution near the limit can be missing here.
+  yet:** the 1.5 cm for each mm of cold water. Only the plain snow of these hours counts. So
+  "New snow" or "Much new snow" can be missing at such a place, and not only in a close case: it can
+  happen with very little known snow, or with none. The place then still shows "Weather not known",
+  and it has no rank.
 - A vote that is missing, too old or broken costs its own place the rank, and no other place.
 - The second check (`check.py`) reads the same numbers by itself: a missing caution for known snow,
   a caution with less snow than a vote or the known hours have, and a rank without five whole votes
