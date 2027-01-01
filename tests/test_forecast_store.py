@@ -830,6 +830,19 @@ class NoCopyTakesAHigh(unittest.TestCase):
         self.assertLessEqual(max(ranked), 7)
         self.assertEqual(asked[0], 4)
 
+    def test_a_read_that_is_still_to_come_gives_no_level(self):
+        """Also in a row that waits. The check of the clock would hide it in the page."""
+        self.low()
+        ahead = {"tried_at": (NOW + 3 * HOUR).isoformat()}
+        copy = {**json.loads(self.rows.row[0]), "ahead_since": NOW.isoformat()}
+        copy["readings"] = [{**x, "read_at": ahead["tried_at"]} for x in copy["readings"]]
+        found = needed({**copy, **ahead}, NOW + HOUR, center=SAMPLE).copy
+        self.assertEqual(found["readings"], [])
+        self.assertTrue(found["possible_high"])
+        # Once it is no longer ahead, the read counts from the time of the wait.
+        found = needed({**copy, **ahead}, NOW + 4 * HOUR, center=SAMPLE).copy
+        self.assertEqual({x["read_at"] for x in found["readings"]}, {NOW.isoformat()})
+
     def test_the_wait_ends_with_each_wrong_time_in_the_row(self):
         for since in (None, 5, "x", "9999-12-31T23:59:59+00:00"):
             self.rows = MemoryRows()
@@ -890,6 +903,10 @@ class NoCopyTakesAHigh(unittest.TestCase):
         later = {"at": (NOW + HOUR).isoformat(), "seconds_off": 3}
         turn(self.rows, None, NOW + HOUR, check=later)
         self.assertEqual(json.loads(self.rows.row[0])["clock"], later)
+        # With nothing new at all, nothing is written.
+        self.rows.done.clear()
+        turn(self.rows, None, NOW + HOUR, check=None)
+        self.assertEqual(self.rows.done, ["read"])
         # The turns after it, and a restart, have no new one.
         for hours, is_right in ((4, True), (7, True), (8, True), (8.1, False), (10, False)):
             now, times = NOW + hours * HOUR, {"expires_time": (NOW + 40 * HOUR).isoformat()}

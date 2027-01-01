@@ -209,6 +209,14 @@ class NotWithTheRest(Base):
             loop._thread.is_alive = lambda joins=joins, turn=turn: len(joins) < turn
             loop.finish()
             self.assertEqual(len(joins), waits, (env, is_stopped, turn))
+        # The stop comes while the one run waits for its turn.
+        stop = threading.Event()
+        loop = forecast_loop.Loop(self.settings(), stop, self.fail)
+        loop._thread = mock.Mock()
+        joins = loop._thread.join.call_args_list
+        loop._thread.is_alive = lambda: len(joins) < 60 or stop.set() or True
+        loop.finish()
+        self.assertEqual(len(joins), 60)
 
 
 class EachHour(Base):
