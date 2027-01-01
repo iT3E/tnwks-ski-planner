@@ -244,17 +244,22 @@ class NextPage(unittest.TestCase):
             viewport={"width": 1990, "height": 844}, device_scale_factor=1.5
         )
         for name, parts in SHEETS.items():
-            files = [SHOTS / f"{part}.jpg" for part in parts]
-            tags = "".join(
-                f'<img style="width:{656 if f.stem.startswith("desk-") else 390}px" '
-                'src="data:image/jpeg;base64,' + base64.b64encode(f.read_bytes()).decode() + '">'
-                for f in files
-                if f.is_file()
-            )
-            page.set_content(
-                f'<body style="margin:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;background:#777">{tags}</body>'
-            )
-            page.screenshot(path=SHOTS / f"{name}.jpg", type="jpeg", quality=84, full_page=True)
+            files = [f for part in parts if (f := SHOTS / f"{part}.jpg").is_file()]
+            (SHOTS / f"{name}.jpg").write_bytes(cls.sheet(page, name, files))
+
+    @staticmethod
+    def sheet(page, name, files):
+        tags = "".join(
+            f'<img style="width:{656 if f.stem.startswith("desk-") else 390}px" '
+            'src="data:image/jpeg;base64,' + base64.b64encode(f.read_bytes()).decode() + '">'
+            for f in files
+        )
+        page.set_content(
+            f'<body style="margin:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;background:#777">{tags}</body>'
+        )
+        height = page.evaluate("document.documentElement.scrollHeight * devicePixelRatio")
+        print(f"sheet {name}: {len(files)} pictures, {height} pixels high", flush=True)
+        return page.screenshot(type="jpeg", quality=84, full_page=True)
 
     def open(self, size=PHONE, starts=STARTS[:1], query="?detail=medium", before=None, still=True):
         context = self.browser.new_context(
@@ -2174,6 +2179,22 @@ class NextPage(unittest.TestCase):
         )
         print(json.dumps(numbers, indent=1))
         self.assertLess(numbers["sent_total"], 900_000)
+
+    def test_9a_a_sheet_that_is_too_high_is_a_fault(self):
+        """The browser would begin again at the top, and the last pictures would be on no sheet."""
+        page = self.browser.new_page(
+            viewport={"width": 1990, "height": 844}, device_scale_factor=1.5
+        )
+        self.addCleanup(page.close)
+        with tempfile.TemporaryDirectory() as folder:
+            one = Path(folder) / "next-one.jpg"
+            page.screenshot(
+                path=one, type="jpeg", clip={"x": 0, "y": 0, "width": 390, "height": 800}
+            )
+            # Five in a row. Six rows are 7,275 pixels high, and seven are 8,490.
+            self.assertTrue(self.sheet(page, "good", [one] * 30))
+            with self.assertRaisesRegex(AssertionError, "too high"):
+                self.sheet(page, "too high", [one] * 35)
 
     def test_9_every_map(self):
         """Each map on the phone and on the desk, with its size and its frame time."""
