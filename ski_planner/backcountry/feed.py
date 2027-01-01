@@ -422,6 +422,17 @@ def is_answer(item: Mapping, now: datetime) -> bool:
     )
 
 
+def has_all_bands(product: object, zone: Zone, center: Center, now: datetime) -> bool:
+    """For a map with no level that we can read: does this answer alone say a level
+    for each band, and is it one of now? "No rating" says none."""
+    try:
+        item = reading(product, replace(zone, highest=NO_RATING), center, now)
+        levels = [item["ratings"][band]["danger"] for band in BANDS]
+        return is_answer(item, now) and NO_RATING not in levels
+    except BAD_ITEM:
+        return False
+
+
 def is_calm(item: Mapping, seen_at: object, now: datetime) -> bool:
     """A forecast that came out after a High was last seen, and that has no High:
     each band and the map have a level below it. The map and the bands may differ,

@@ -580,9 +580,13 @@ class NoAnswerLosesAHigh(unittest.TestCase):
                 copy = update(Fake(layer(p=number, q=1), answer, LOW_Q), self.old, PQ, self.LATER)
                 self.assert_stops(copy, (number, answer))
         for number in ("1", 1.0, None, True, "Low", 6):
-            for answer in (product(1, 1, 1, 1), SourceError("timeout")):
-                copy = update(Fake(layer(p=number, q=1), answer, LOW_Q), self.old, PQ, self.LATER)
-                self.assert_no_level_and_no_stop(copy, (number, answer))
+            fake = Fake(layer(p=number, q=1), product(1, 1, 1, 1), LOW_Q)
+            copy = update(fake, self.old, PQ, self.LATER)
+            self.assert_no_level_and_no_stop(copy, number)
+            # N3: with no answer, nobody has said that the zone is below High.
+            fake = Fake(layer(p=number, q=1), SourceError("timeout"), LOW_Q)
+            copy = update(fake, self.old, PQ, self.LATER)
+            self.assert_stops(copy, number)
 
     def test_a_high_in_an_answer_that_nobody_can_read(self):
         def odd(high):
@@ -902,12 +906,15 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             None,
             SourceError("not_json"),
         )
-        clear = (
+        whole = (
             product(1, 1, 1, 1),
+            product(danger=[days[0], {**days[1], "alpine": "four"}]),
+        )
+        clear = (
+            *whole,
             product(1, None, None, None),
             product(status="draft"),
             product(danger=[{**days[0], "alpine": 3}, days[1]]),
-            product(danger=[days[0], {**days[1], "alpine": "four"}]),
             {"product_type": "summary", "danger_level_text": "x"},
             {"product_type": "summary"},
             SourceError("timeout"),
@@ -919,7 +926,8 @@ class NoAnswerLosesAHigh(unittest.TestCase):
                 self.assert_stops(copy, (level, answer))
                 item = self.item(copy)
                 self.assertIn("It may hold a High rating", item["not_placed"]["text"])
-            for answer in clear:
+            # N3: a map level that nobody can read needs an answer with all bands.
+            for answer in clear if level in (-1, 0) and level is not True else whole:
                 fake = Fake(layer(p=level, q=1), answer, LOW_Q)
                 copy = update(fake, self.old, PQ, self.LATER)
                 self.assertEqual(copy["possible_high"], [], (level, answer))
@@ -1013,6 +1021,31 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         # The text may say High when a band says it too. Its place has the line then.
         answer = {**product(1, 1, 1, 4), **more, "danger_level_text": "High"}
         self.assertEqual(self.after(self.old, answer)["faults"], {})
+
+    def test_no_level_on_the_map_and_no_full_answer(self):
+        """N3. Nobody has said that the zone is below High."""
+        no_level = (None, "2", 2.0, "x", [], True, 7)
+        old = {"expires_time": (NOW - HOUR).isoformat()}
+        for level in no_level:
+            for answer in (
+                product(1, 1, 1, None),
+                product(1, 1, 1, 0),
+                product(1, 1, 1, 1, status="draft"),
+                product(1, 1, 1, 1, **old),
+                {},
+                SourceError("timeout"),
+                SourceError("not_json"),
+            ):
+                copy = update(Fake(layer(p=level, q=1), answer, LOW_Q), None, PQ)
+                self.assert_stops(copy, (level, answer), NOW)
+            # All bands say that it is below High. The place itself has no level.
+            copy = update(Fake(layer(p=level, q=1), product(1, 1, 1, 1), LOW_Q), None, PQ)
+            self.assertEqual(copy["faults"], {"zone-p": "map_level_unreadable"}, level)
+            self.assert_no_level_and_no_stop(copy, level, NOW)
+        # A map that says "No rating" can be read.
+        for level in (0, -1, 1, 3):
+            copy = update(Fake(layer(p=level, q=1), product(1, 1, 1, None), LOW_Q), None, PQ)
+            self.assert_no_level_and_no_stop(copy, level, NOW)
 
     def test_a_warning_beside_low_levels_is_a_possible_high(self):
         """N1. All numbers are Low, and the map or the forecast has a warning."""
