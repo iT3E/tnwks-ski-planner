@@ -37,6 +37,19 @@ only the link to the official forecast and the fixed texts.
 | Past days and equal ids | `place.look_at`, `view.view` | `DaysAndIds` |
 | Two lists of refused words | `ski_planner/forbidden_words.py` | `SayWhatWeCannotKnow` |
 
+## The exceptions to rules 1 and 3
+
+Design Doc 0024, version 1.2, gives two of the rules one exception each. Both are
+accepted since 2027-01-01.
+
+- **Rule 1.** When our terrain class is missing, the page may show the published
+  danger alone, with its valid time, center and link, and the words "Terrain class
+  not known". That place gets no rank. Our class never shows without the published
+  danger. This is not built yet. Today `places[].line` is null for such a place.
+- **Rule 3.** Harder terrain in a place, or less than 120 m (about 390 ft) away, adds
+  one caution, and the caution counts in the rank. It can only move a place down among
+  places with the same published danger. This is built, and it is off with the rest.
+
 ## The numbers of the cautions
 
 A limit in US units is the metric limit, rounded down to one decimal. A value
@@ -186,9 +199,11 @@ the place.
 Three wishes do not fit together: this caution, "the terrain class is never part of
 the order", and "harder terrain never makes a rank better". If ground in the place
 did not count, a place with harder ground beside it would stand after a place with
-the same harder ground in it. So it counts here. The price: each place that is not
-simple has one caution more, and the number of cautions is part of the order.
+the same harder ground in it. So it counts here, as the exception to rule 3. The
+price: each place that is not simple has one caution more, and the number of cautions
+is part of the order.
 
 `shared.HARDER_NEAR_ADDS_A_CAUTION = False` takes it out of the rules and the check.
 Then the class has no part in the order again, and flat ground close to complex
-terrain can have no caution.
+terrain can have no caution. The design keeps the caution, so this change needs a new
+decision on rule 3 first.

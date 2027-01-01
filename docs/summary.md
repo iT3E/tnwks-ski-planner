@@ -220,7 +220,7 @@ an avalanche center. This is all of it, and a test holds the list:
 
 | Field | What it is |
 | --- | --- |
-| `max_items` | How many items the answer may have |
+| `max_items` | How many items the answer may have: always 5 |
 | `kinds` | The kinds that fit, each with a fixed sentence of the code |
 | `facts[].id`, `place` | `f1`, `p1`: numbers in the order of the list |
 | `facts[].fact`, `unit`, `kinds`, `must` | The kind of the fact, its unit, the kinds that it fits, and if it must be used |
@@ -229,8 +229,15 @@ an avalanche center. This is all of it, and a test holds the list:
 | `facts[].base_ft` | The height of the base, beside a snow line |
 
 The fixed instructions, the form of the answer and the limits of the call go with it. The
-key goes to the gateway only, in a header. When there is a published rating, code puts it before the items of the
-model.
+key goes to the gateway only, in a header.
+
+**Published ratings.** The whole request is the same with and without them, so the model can
+not learn that there are any. Code puts the sentences of the ratings first and cuts the
+answer of the model to the places that are left of the five. The largest conflicts stay
+first, then other conflicts, then the rest in the order of the model. When the ratings take
+all five places, there is no request. The model learns nothing from that, but somebody who
+sees the requests at the gateway, or at the host of a hosted model, sees that one is missing.
+There is also none when the step is off, the forecasts are too old, or no fact fits a kind.
 
 One fault refuses all of the answer, and the fixed rules stand:
 
@@ -240,7 +247,7 @@ One fault refuses all of the answer, and the fixed rules stand:
 | `unknown_kind`, `unknown_id` | A kind or an ID that was not in the input |
 | `does_not_fit` | The values do not fit the kind, or the place is not one of the best |
 | `missed_conflict` | One of the two largest conflicts is not there |
-| `repeated`, `too_many`, `too_few` | A fact two times in one kind, more than five items, or fewer than three when the fixed rules have three |
+| `repeated`, `too_many`, `too_few` | A fact two times in one kind, more than five items, or fewer than three when the fixed rules have three without the ratings |
 | `word_check` | A sentence has a forbidden word |
 | `late`, `no_answer`, `http_...`, `other_model` | The gateway, or an answer of a model that we did not ask |
 
