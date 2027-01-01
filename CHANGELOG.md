@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.24.0 - 2027-01-01
+
+### Added
+
+* The model step of the summary can ask one hosted model while the app has one user. It is still off. The test of a model stops at once when a usage limit is reached
+
 ## v0.23.2 - 2027-01-01
 
 ### Fixed
