@@ -385,15 +385,20 @@ def hold_back(
     unseen: Mapping[str, tuple[Level, ...]] | None = None,
 ) -> list[Row]:
     """After a failed check: no line for these places, and no rank for any. A
-    High of a failed place still stops the call, also one that only the check saw: "unseen"
-    has those by the ID of the place."""
+    High of a failed place still stops the call, also one that only its row showed, and one
+    that only the check saw: "unseen" has those by the ID of the place."""
 
-    def each_high(place: Place) -> tuple[Level, ...]:
-        found = highs(place, inputs, ski_day, now)
-        return (*found, *(x for x in (unseen or {}).get(place.id, ()) if x not in found))
+    def each_high(row: Row) -> tuple[Level, ...]:
+        found = list(highs(row.place, inputs, ski_day, now))
+        in_line = row.line.published.used if row.line else ()
+        shown = [*row.high_not_placed, *(x for x in in_line if x.danger >= danger.HIGH)]
+        for x in (*shown, *(unseen or {}).get(row.place.id, ())):
+            if x not in found:  # no set here: a name that nobody can read may be a list
+                found.append(x)
+        return tuple(found)
 
     return _no_number(
-        unreadable(row.place, CHECK_FAILED, each_high(row.place))
+        unreadable(row.place, CHECK_FAILED, each_high(row))
         if row.place.id in failed
         else _without_rank(row, RANK_CHECK_FAILED)
         for row in rows
