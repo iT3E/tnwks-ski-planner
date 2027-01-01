@@ -92,7 +92,7 @@ them again, and a test compares them with the code.
 | `places[].where` | `ranked`, then `high_or_extreme` (no number), then `not_ranked` (its own list, with no order) |
 | `places[].rank` | The rank number, or null. Places can share a number |
 | `places[].not_placed` | Null, or a fixed text that the center has a newer or higher rating, the link to the official forecast, and where the rating stands |
-| `places[].not_placed.not_out` | `true` only when it is proven that each High behind the text ends before the ski day starts, and no other reading for the place is in doubt. Or else `false`. It changes neither the text nor the call |
+| `places[].not_placed.not_out` | `true` only when it is proven that the known High is over, each band and center of the place has a reading, and all of them end before the day. Or else `false`. It changes neither the text nor the call |
 | `places[].line` | Danger and class, or null. Null means "No data": show the `reasons` |
 | `places[].line.published` | The highest danger, and in `credits` each rating as published, for each zone and band |
 | `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class |

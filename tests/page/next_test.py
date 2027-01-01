@@ -1390,11 +1390,12 @@ class NextPage(unittest.TestCase):
         not_out = "The forecast for this day is not out yet."
 
         def proven(data):
-            """The server has proven the end."""
-            for day in data["days"]:
-                for row in day["summary"]["ratings_not_usable"]:
-                    if row["may_be_high"]:
-                        row |= {"not_out": True, "center": "Sample Avalanche Center"}
+            """As the server sends it: true for the places with a reading that ends before
+            the day, and false for the last place, which has no reading."""
+            rows = data["days"][1]["summary"]["ratings_not_usable"]
+            said = {p: (r["not_out"], r["center"]) for r in rows for p in r["places"]}
+            true = (True, "Sample Avalanche Center")
+            self.assertEqual(said, dict.fromkeys("pqrst", true) | {"u": (False, None)})
 
         def as_today(data):
             """The reader of today can not prove the end."""
@@ -1456,7 +1457,7 @@ class NextPage(unittest.TestCase):
                             len(times)
                         )
                         said = all(r["not_out"] is True for r in same)
-                        self.assertEqual(said, change is proven)
+                        self.assertEqual(said, change is proven and same[0]["places"] != ["u"])
                         expect(card.get_by_text(ABOUT)).to_have_count(int(said))
                         # Once: by a reason of the server, or else by the page.
                         told = any(r["code"] == "forecast_not_out" for r in same[0]["reasons"])
