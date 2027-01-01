@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, date, timedelta
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,7 @@ from fakes import FakeFetcher
 from ski_planner import __main__ as main
 from ski_planner import (
     config,
+    facts,
     open_meteo,
     place_page,
     place_votes,
@@ -27,6 +29,7 @@ from ski_planner.backcountry.view import Inputs
 from ski_planner.fetch import SourceError
 
 NOW, DAY = sample.NOW, sample.DAY
+FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def made_up(count):
@@ -203,6 +206,100 @@ class Votes(unittest.TestCase):
             rows = {first + timedelta(hours=h): (1.0, -4.0, 9.0, None, None) for h in range(99)}
             self.assertEqual(place_votes.weather(rows, begin, end), (hours, hours, 0, 9, -4))
 
+    def test_snow_and_water_are_apart(self):
+        found = votes(source(always(precipitation=1, temperature_2m=1)))
+        self.assertEqual({(v.snow_cm, v.water_mm, v.rain_mm) for v in found}, {(41, 82, 41)})
+
+    def test_a_vote_names_the_run_of_the_last_hour(self):
+        """After the end of a run the values are from the run before."""
+        begin, end = place_votes.window(DAY)
+        rows = {at: (1.0, -4.0, 9.0, None, None) for at in snow.hours_of(begin, end)}
+        model = next(m for m in open_meteo.MODELS if m.center == "dwd")
+        for last, run, basis in (
+            (end, sample.RUN - open_meteo.RUN_STEP, facts.RUN_BEFORE),
+            (end + timedelta(hours=1), sample.RUN, "stated"),
+        ):
+            series = place_weather.Series(model, open_meteo.Run(sample.RUN, "stated", last), rows)
+            row = place_votes.of_place([series], DAY, NOW)["dwd"]
+            self.assertEqual((row["run"], row["run_basis"]), (run.strftime(FORMAT), basis))
+
+
+class AtLeast(unittest.TestCase):
+    """The snow of the known hours, when a vote has a gap."""
+
+    def gaps(self, **missing):
+        """1 mm in each hour at -3 C. missing: the hours of the window with no value."""
+        begin, _ = place_votes.window(DAY)
+        first = int((begin - sample.FIRST) / timedelta(hours=1)) + 1
+
+        def change(place, hour, row):
+            out = {**row, "precipitation": 1, "temperature_2m": -3}
+            return out | {k: None for k, hours in missing.items() if hour - first in hours}
+
+        return change
+
+    def both(self, answers):
+        data = stored(answers)
+        row = data[place_votes.KEY]["days"][DAY.isoformat()]["places"]["place-0"]
+        return row, place_votes.read(data, DAY)["place-0"], place_votes.read_at_least(data, DAY)
+
+    def test_one_missing_hour_keeps_the_snow_of_the_others(self):
+        rows, found, least = self.both(source(self.gaps(precipitation={5}), "icon_global"))
+        self.assertIsNone(rows["dwd"]["snow_cm"])
+        (known,) = least["place-0"]
+        self.assertEqual(
+            (known["center"], known["snow_cm"], known["missing_hours"]), ("dwd", 81, 1)
+        )
+        self.assertFalse(place_votes.is_whole(rows))
+        listed = as_votes(found)
+        self.assertIsNone(next(v for v in listed if v.center == "dwd").snow_cm)
+        self.assertFalse(cautions.weather_known(listed, DAY, NOW))
+
+    def test_it_can_only_add_a_caution_for_snow(self):
+        _, found, least = self.both(source(self.gaps(precipitation={5}), "icon_global"))
+        vote = next(v for v in as_votes(found) if v.center == "dwd")
+        before = codes([vote])
+        after = codes([vote, replace(vote, snow_cm=least["place-0"][0]["snow_cm"])])
+        self.assertNotIn("new_snow", before)
+        self.assertEqual(after - before, {"new_snow", "much_new_snow"})
+        self.assertLessEqual(before, after)
+        self.assertIn("weather_not_known", after)
+
+    def test_a_gap_in_each_value_still_keeps_the_snow(self):
+        change = self.gaps(precipitation={5}, temperature_2m={6}, wind_speed_10m={7})
+        rows, found, least = self.both(source(change, "icon_global"))
+        self.assertEqual({rows["dwd"][name] for name in place_votes.VALUES}, {None})
+        self.assertEqual([v["center"] for v in found], [c for c in rules.CENTERS if c != "dwd"])
+        self.assertEqual([(v["snow_cm"], v["missing_hours"]) for v in least["place-0"]], [(80, 2)])
+
+    def test_the_model_with_the_most_known_snow_counts(self):
+        def answers(url):
+            name = parse_qs(urlsplit(url).query).get("models", [""])[0]
+            hours = {"ncep_rrfs_conus": set(range(70)), "gfs_global": {5}}.get(name, set())
+            return source(self.gaps(precipitation=hours))(url)
+
+        rows, _, least = self.both(answers)
+        self.assertEqual(rows["noaa"]["model"], "ncep_rrfs_conus")
+        self.assertEqual(rows["noaa"][place_votes.AT_LEAST]["model"], "gfs_global")
+        self.assertEqual([v["snow_cm"] for v in least["place-0"]], [81])
+
+    def test_a_whole_vote_and_a_center_with_no_hour_have_none(self):
+        rows, _, least = self.both(source(self.gaps()))
+        self.assertEqual(least["place-0"], ())
+        self.assertFalse(any(place_votes.AT_LEAST in row for row in rows.values()))
+        rows, _, least = self.both(source(self.gaps(precipitation=range(-99, 999)), "icon_global"))
+        self.assertEqual(least["place-0"], ())
+        rows, _, least = self.both(source(fails=("icon_global",)))
+        self.assertIsNone(rows["dwd"])
+        self.assertEqual(least["place-0"], ())
+
+    def test_a_sum_that_cannot_be_read_is_missing(self):
+        for change in ({"snow_cm": None}, {"snow_cm": -1}, {"snow_cm": "much"}, {"run": "now"}):
+            data = stored(source(self.gaps(precipitation={5}), "icon_global"))
+            row = data[place_votes.KEY]["days"][DAY.isoformat()]["places"]["place-0"]["dwd"]
+            row[place_votes.AT_LEAST].update(change)
+            self.assertEqual(place_votes.read_at_least(data, DAY)["place-0"], (), change)
+
 
 class Reader(unittest.TestCase):
     def test_no_votes_in_the_file_is_no_place(self):
@@ -251,15 +348,15 @@ class Step(unittest.TestCase):
         data = json.loads((self.folder / place_weather.FILE).read_text(encoding="utf-8"))
         return said, data, fetcher.urls
 
-    def test_the_votes_of_51_places_need_no_call_more(self):
-        self.list.write_text(text(51), encoding="utf-8")
+    def test_the_votes_of_a_full_list_need_no_call_more(self):
+        self.list.write_text(text(places.MAX_PLACES), encoding="utf-8")
         _, without, before = self.update()
         said, data, after = self.update(place_votes.collected)
         self.assertEqual((said, before), ("written", after))
         self.assertNotIn(place_votes.KEY, without)
         found = data.pop(place_votes.KEY)
         self.assertEqual(data, without)
-        self.assertEqual(len(found["days"][DAY.isoformat()]["places"]), 51)
+        self.assertEqual(len(found["days"][DAY.isoformat()]["places"]), places.MAX_PLACES)
 
     def test_a_fault_of_the_votes_leaves_the_weather(self):
         broken = mock.Mock(side_effect=ValueError("place-7"))
@@ -268,6 +365,39 @@ class Step(unittest.TestCase):
         self.assertEqual(said, "written")
         self.assertNotIn(place_votes.KEY, data)
         self.assertNotIn("place-7", " ".join(log.output))
+
+    def test_a_broken_place_costs_only_its_own_votes(self):
+        listed = places.parse(text(3))
+        found = place_weather.read_forecasts(FakeFetcher(source()), listed, NOW)
+        good = place_votes.collected(listed, found, NOW)
+        begin, _ = place_votes.window(DAY)
+        bad = {at: ("place-1",) * 5 for at in found["place-1"][0].hours}
+        self.assertIn(begin, bad)
+        found["place-1"] = [replace(s, hours=bad) for s in found["place-1"]]
+        with self.assertLogs(place_votes.log, "ERROR") as log:
+            data = place_votes.collected(listed, found, NOW)
+        for day, part in data[place_votes.KEY]["days"].items():
+            want = good[place_votes.KEY]["days"][day]["places"]
+            self.assertEqual(part["places"]["place-1"], dict.fromkeys(rules.CENTERS))
+            for place in ("place-0", "place-2"):
+                self.assertEqual(part["places"][place], want[place])
+        self.assertEqual(len(log.output), 1)
+        self.assertIn("1 of 3 places", log.output[0])
+        self.assertNotIn("place-", log.output[0])
+        self.assertEqual(place_votes.read(data, DAY)["place-1"], ())
+
+    def test_the_number_in_the_log_is_the_places_with_all_five(self):
+        def change(place, hour, row):
+            return {**row, "wind_speed_10m": None} if place == 1 else row
+
+        listed = places.parse(text(3))
+        found = place_weather.read_forecasts(
+            FakeFetcher(source(change, "icon_global")), listed, NOW
+        )
+        with self.assertLogs(place_votes.log, "INFO") as log:
+            place_votes.collected(listed, found, NOW)
+        # The last day is past the end of two runs.
+        self.assertEqual(log.records[0].args, ([2, 2, 2, 2, 2, 2, 0], 3))
 
     def test_the_log_has_numbers_and_no_name(self):
         with self.assertLogs(place_votes.log, "INFO") as log:

@@ -7,7 +7,8 @@ know the rules of the avalanche part. Off by default.
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 
 from . import place_weather, poc, rules, skiday, snow
@@ -17,6 +18,7 @@ from .places import Place
 log = logging.getLogger(__name__)
 
 KEY = "caution_votes"  # in places.json. place_page.py takes it out of the answer.
+AT_LEAST = "at_least"  # in a vote with no snow, and never a part of the vote
 VALUES = ("snow_cm", "water_mm", "rain_mm", "wind_kmh", "coldest_c")
 DIGITS = 6  # only the noise of a sum goes: a little rain must stay more than zero
 
@@ -61,12 +63,48 @@ def part(hours: Hours, begin: datetime, end: datetime) -> Values | None:
     return None if set(values) == {None} else values
 
 
+def known_snow(hours: Hours, begin: datetime, end: datetime) -> tuple[float, int] | None:
+    """The snow of the hours that are known, and how many hours are missing. The whole
+    window has at least this snow. None when no hour is known, and never zero."""
+    rows = [hours.get(at, (None, None))[:2] for at in snow.hours_of(begin, end)]
+    known = [snow.snow_cm(*row) for row in rows if None not in row]
+    return (sum(known), len(rows) - len(known)) if known else None
+
+
+def _row(series: Series, end: datetime, values: Mapping[str, float | None]) -> dict:
+    run, basis = series.run.of(end)
+    return {
+        "model": series.model.name,
+        "run": poc._time(run),
+        "run_basis": basis,
+        **{k: None if v is None else round(v, DIGITS) for k, v in values.items()},
+    }
+
+
+def at_least(
+    found: Sequence[Series], center: str, begin: datetime, end: datetime, now: datetime
+) -> dict | None:
+    """The most snow that one model of this center has in its known hours. It can only
+    add a caution for snow: it is no vote, and the vote stays incomplete."""
+    most = None
+    for series in found:
+        if series.model.center != center or not series.reaches(end, now):
+            continue
+        known = known_snow(series.hours, begin, end)
+        if known and (most is None or known[0] > most[0][0]):
+            most = known, series
+    if most is None:
+        return None
+    (snow_cm, missing), series = most
+    return {**_row(series, end, {"snow_cm": snow_cm}), "missing_hours": missing}
+
+
 def of_place(found: Sequence[Series], ski_day: date, now: datetime) -> dict[str, dict | None]:
     """All five centers, and None for a center with no value.
 
     As for a resort, the first model of a center that has the whole window gives the
-    vote. When no model has it, the parts of the first one stay: the rules do not
-    count such a vote, but its snow or its wind can still give a caution."""
+    vote. When no model has it, the parts of the first one stay, and the rules do not
+    count such a vote. With no snow in it, AT_LEAST has the snow of the known hours."""
     begin, end = window(ski_day)
     given = {
         **place_weather.each_center(found, begin, end, now, part),
@@ -74,16 +112,13 @@ def of_place(found: Sequence[Series], ski_day: date, now: datetime) -> dict[str,
     }
     out: dict[str, dict | None] = dict.fromkeys(rules.CENTERS)
     for center, (values, series) in given.items():
-        run, basis = series.run.of(end)
-        out[center] = {
-            "model": series.model.name,
-            "run": poc._time(run),
-            "run_basis": basis,
-            **{
-                name: None if value is None else round(value, DIGITS)
-                for name, value in zip(VALUES, values, strict=True)
-            },
-        }
+        out[center] = _row(series, end, dict(zip(VALUES, values, strict=True)))
+    for center, row in out.items():
+        if row is not None and row["snow_cm"] is not None:
+            continue
+        if least := at_least(found, center, begin, end, now):
+            empty = {k: least[k] for k in ("model", "run", "run_basis")} | dict.fromkeys(VALUES)
+            out[center] = {**(row or empty), AT_LEAST: least}
     return out
 
 
@@ -93,15 +128,21 @@ def is_whole(votes: Mapping[str, Mapping | None]) -> bool:
 
 
 def collected(listed: Sequence[Place], forecasts: Mapping, now: datetime) -> dict:
-    """What place_weather.Newest adds to places.json."""
-    days = {}
+    """What place_weather.Newest adds to places.json. A place with a fault loses its
+    own votes only, and the log does not name it."""
+    days, broken = {}, defaultdict(set)
     for day in skiday.days_to_call(now)[: place_weather.DAYS]:
+        rows = {}
+        for place in listed:
+            try:
+                rows[place.id] = of_place(forecasts[place.id], day, now)
+            except Exception as e:  # noqa: BLE001
+                rows[place.id] = dict.fromkeys(rules.CENTERS)
+                broken[type(e).__name__].add(place.id)
         begin, end = window(day)
-        days[day.isoformat()] = {
-            "from": poc._time(begin),
-            "to": poc._time(end),
-            "places": {p.id: of_place(forecasts[p.id], day, now) for p in listed},
-        }
+        days[day.isoformat()] = {"from": poc._time(begin), "to": poc._time(end), "places": rows}
+    for name, ids in sorted(broken.items()):
+        log.error("the votes of %s of %s places stopped: %s", len(ids), len(listed), name)
     counts = [sum(map(is_whole, d["places"].values())) for d in days.values()]
     log.info("places, all five votes by day: %s of %s places", counts, len(listed))
     return {KEY: {"read_at": poc._time(now), "days": days}}
@@ -117,10 +158,8 @@ def _time(text: str) -> datetime:
     return at
 
 
-def read(data: Mapping, ski_day: date) -> dict[str, tuple[dict, ...]]:
-    """The votes of a day for each place, with the names of the fields that the rules
-    use. A center with no vote, or with one that cannot be read, is not in the list,
-    and the rules then say "not known"."""
+def _each(data: Mapping, ski_day: date, make: Callable[[Mapping], dict | None]) -> dict:
+    """For each place, what make finds in the row of each center."""
     out = {}
     try:
         stored = data[KEY]
@@ -133,19 +172,40 @@ def read(data: Mapping, ski_day: date) -> dict[str, tuple[dict, ...]]:
         good = []
         for center in rules.CENTERS:
             try:
-                row = votes[center]
-                vote = {
-                    "center": center,
-                    "ski_day": ski_day,
-                    "window": hours,
-                    "run": _time(row["run"]),
-                    "read_at": read_at,
-                    # No correction by a station, so both are the same number.
-                    "corrected_snow_cm": row["snow_cm"],
-                    **{name: row[name] for name in VALUES},
-                }
+                row = make(votes[center])
+                if row is not None:
+                    about = {"center": center, "ski_day": ski_day, "window": hours}
+                    good.append({**about, **row, "run": _time(row["run"]), "read_at": read_at})
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
-            good.append(vote)
         out[place] = tuple(good)
     return out
+
+
+def _vote(row: Mapping) -> dict | None:
+    values = {name: row[name] for name in VALUES}
+    if set(values.values()) == {None}:
+        return None
+    # No correction by a station, so both values of the snow are the same number.
+    return {"run": row["run"], "corrected_snow_cm": row["snow_cm"], **values}
+
+
+def _least(row: Mapping) -> dict | None:
+    least = row.get(AT_LEAST)
+    if least is None or not least["snow_cm"] >= 0 or not least["missing_hours"] >= 0:
+        return None
+    return {k: least[k] for k in ("run", "snow_cm", "missing_hours")}
+
+
+def read(data: Mapping, ski_day: date) -> dict[str, tuple[dict, ...]]:
+    """The votes of a day for each place, with the names of the fields that the rules
+    use. A center with no vote, or with one that cannot be read, is not in the list,
+    and the rules then say "not known"."""
+    return _each(data, ski_day, _vote)
+
+
+def read_at_least(data: Mapping, ski_day: date) -> dict[str, tuple[dict, ...]]:
+    """The snow of the known hours, for each center whose vote has no snow. These are no
+    votes. They can only add a caution for snow: "Weather not known" stays, and so the
+    place has no rank."""
+    return _each(data, ski_day, _least)
