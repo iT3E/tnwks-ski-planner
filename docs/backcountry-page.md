@@ -115,6 +115,8 @@ All of it is needed. Nothing here is set today.
 - The terrain of each place, from the terrain tool. With the zones and without the terrain, a
   place shows its published rating alone, with "Terrain class not known". It has no rank, and
   a High there stops the call for all places.
+- The check of the rule for the slope above a place ([backcountry.md](backcountry.md)), and the
+  elevation around each place for it. Until it has passed, no place has a rank.
 - The five votes of the weather of each place, in the form of the rules. Without them a place
   has no rank.
 - The longest drive, which only sorts places that share a rank.

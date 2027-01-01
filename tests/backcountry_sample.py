@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if (ROOT / "ski_planner").is_dir():  # in the image the package is on the path
     sys.path.insert(0, str(ROOT))
 
+from ski_planner.backcountry import slope_above
 from ski_planner.backcountry.cautions import Vote, window
 from ski_planner.backcountry.danger import WORDS, Level, Touch
 from ski_planner.backcountry.place import Inputs, Place
@@ -65,6 +66,9 @@ def ground(v2: int = 1, v3: int = 1, slope: float = 10.0, runout: bool = False) 
         max_slope_deg=slope,
         runout_v2=False,
         runout_v3=runout,
+        # As if the rule had passed its check. It has not (slope_above.CHECK).
+        slope_above=slope_above.NO,
+        slope_check=slope_above.PASSED,
     )
 
 
@@ -85,8 +89,8 @@ def votes(**changes) -> tuple[Vote, ...]:
 
 
 def sample() -> tuple[list[Place], Inputs]:
-    """Six places: one of each case of the page."""
-    names = ("a", "b", "c", "d", "e", "f")
+    """Seven places: one of each case of the page."""
+    names = ("a", "b", "c", "d", "e", "f", "g")
     places = [place("sample-" + n, BANDS if n == "b" else BANDS[:1]) for n in names]
     zone = "zone-sample-"
     levels = [
@@ -99,6 +103,7 @@ def sample() -> tuple[list[Place], Inputs]:
         level(zone + "d", 1, read_at=NOW - timedelta(hours=7)),
         level(zone + "e", 2),
         level(zone + "f", 2),
+        level(zone + "g", 1),
     ]
     snowy = {"snow_cm": 22.0, "corrected_snow_cm": 22.0, "water_mm": 22.0, "wind_kmh": 45.0}
     terrain = {
@@ -108,6 +113,8 @@ def sample() -> tuple[list[Place], Inputs]:
         "sample-d": ground(),
         "sample-e": ground(None, 2),  # e: a cell with no value
         "sample-f": ground(2, 2, 33.0),
+        # g: an elevation is missing above the place
+        "sample-g": replace(ground(), slope_above=slope_above.NOT_KNOWN),
     }
     weather = {"sample-" + n: votes() for n in names}
     weather["sample-b"] = votes(**snowy)

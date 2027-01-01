@@ -98,19 +98,27 @@ def _hardest(ground: Terrain) -> tuple[int, bool] | None:
     return min(max(own), 3), None in near or max(near) > 1
 
 
+def _slope_above(ground: Terrain) -> str:
+    """A runout is a yes. Else the answer of the rule counts after its check only."""
+    runouts = {ground.runout_v2, ground.runout_v3}
+    if True in runouts:
+        return "yes"
+    is_used = ground.slope_check == "passed" and runouts <= {None, False}
+    return ground.slope_above if is_used and ground.slope_above in ("yes", "no") else "not known"
+
+
 def _class_is_hard_enough(row: Row, inputs: Inputs) -> bool:
     ground = inputs.terrain[row.place.id]
     found = _hardest(ground)
     if ground.cell_m != 30 or found is None:
         return False
     model, is_near = found
-    runouts = (ground.runout_v2, ground.runout_v3)
-    if {type(x) for x in runouts} != {bool} or not 0 <= ground.max_slope_deg <= 90:
+    if not 0 <= ground.max_slope_deg <= 90:
         return False
-    # The class and the slope contradict each other, and no runout explains it.
+    # The class and the slope contradict each other, and no slope above explains it.
     if (
         model > 1
-        and True not in runouts
+        and _slope_above(ground) == "no"
         and steepness(ground.max_slope_deg) < {2: 18, 3: 25}[model]
     ):
         return False
@@ -164,7 +172,7 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
         slope = steepness(ground.max_slope_deg)
         needed["steep_ground"] = slope >= 25
         needed["slope_from_18"] = 18 <= slope < 25
-        needed["slope_above"] = ground.runout_v2 or ground.runout_v3
+        needed["slope_above"] = _slope_above(ground) == "yes"
         found = _hardest(ground)
         needed["harder_terrain_near"] = shared.HARDER_NEAR_ADDS_A_CAUTION and (
             found is None or found[1]
@@ -196,6 +204,10 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
         found.append("rank_without_a_level_below_high")
     if row.line is None or row.line.terrain_class is None:
         found.append("rank_without_a_class")
+    else:
+        ground = inputs.terrain[row.place.id]
+        if ground.slope_check != "passed" or _slope_above(ground) == "not known":
+            found.append("rank_with_slope_above_not_known")
     votes = inputs.votes.get(row.place.id, ())
     if row.reasons or not _weather_is_complete(votes, ski_day, now):
         found.append("rank_with_missing_data")

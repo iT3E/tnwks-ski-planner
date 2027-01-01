@@ -32,6 +32,7 @@ only the link to the official forecast and the fixed texts.
 | The zones and bands are proven | `Place.bands_proven`, `danger.published` | `ZonesAreProven` |
 | Values that contradict each other | `cautions.fits`, `cautions.counts`, `cautions.terrain_fits` | `Contradictions` |
 | Harder terrain within 120 m | `terrain.place_class`, `cautions.of_terrain` | `HarderTerrainNear` |
+| The slope above a place | `slope_above.slope_above`, `terrain.slope_above` | `tests/test_slope_above.py` |
 | The second check | `check.faults` | `SecondCheckLooksAgain`, `SecondCheckOnItsOwn` |
 | The rules and the check round and count alike | `shared.steepness`, `shared.all_centers_voted`, `place.hold_back` | `OneRoundingAndOneVoteRule` |
 | The call ends with its ranks | `view._rank_until` | `TheCallEndsWithItsRanks` |
@@ -68,6 +69,61 @@ The exception to rule 1 is for a missing class, and for nothing else:
 - The summary has the same rating with the same words in its credit ([summary.md](summary.md)).
 - Both settings are still needed. `TERRAIN_CLASS` off turns all of it off.
 
+## The slope above a place
+
+Design Doc 0024, version 1.3, section 4.1.3. An avalanche can run far out onto flat ground that
+the map calls simple. Then the caution "Slope above" is the only thing that says so.
+
+**It is not checked yet, so it gives no answer.** `slope_above.CHECK` is `not checked yet`. Until
+the rule has passed a check against our own run of the terrain model, each place with a class
+says "Slope above not known" and gets no rank. Each cell in a runout of that run must get "yes".
+With one missed cell the rule stays off. The check is not built. Only a change of that one line
+turns the rule on, and a test holds that no other code writes the state.
+
+The first line that applies counts (`terrain.slope_above`):
+
+| Case | The place |
+| --- | --- |
+| It is in a runout of the terrain model, when we have one. One yes is enough | The caution "Slope above". Before the check has passed, no rank |
+| The check has not passed | "Slope above not known", no rank |
+| Ground of 18 degrees or steeper stands above a cell of the place, and the straight line down to that cell is 18 degrees or steeper | The caution "Slope above" |
+| An elevation is missing where such a line can reach | "Slope above not known", no rank |
+| All other cases | No caution |
+
+"Slope above not known" shows the class, and the place is on the list with no order. A missing
+runout is no fault any more.
+
+`slope_above(elevation, inside, cell_m)` in `ski_planner/backcountry/slope_above.py` is the whole
+rule. It gets the heights in metres in rows, the cells of the place in the same shape, and the
+size of a cell in metres. It gives `yes`, `no` or `not known`. It needs the standard library only,
+so `tools/terrain_model` can call it too. For the answer of each single cell, as the check needs
+it: `Ground(elevation, cell_m).above(row, column)`.
+
+- **How far up it looks.** To (4,400 m minus the height of the cell) / tan(18 degrees). No ground
+  of Washington and Oregon is higher: Mount Rainier has 4,392 m. So a longer line meets no
+  ground, and the rule cuts off nothing. That is 13.6 km from sea level, 10.5 km from 1,000 m and
+  7.4 km from 2,000 m. **The grid must reach that far past the place on each side.** When it ends
+  earlier, the answer is "not known" and not "no".
+- **Steep ground** is steep by one of two ways: the plane through the 8 cells around, or the line
+  to one of them. Each of them alone makes some slopes too flat.
+- **The line** goes from the middle of a cell to the middle of a cell. 17.95 degrees counts as 18,
+  with the one rounding of all slopes here.
+- **Missing elevation** is a cell with no number, or one under -100 m or over 4,400 m, such as
+  -9999. It can be as high as the highest ground. A cell with a height and a missing cell beside
+  it can be steep.
+- **It warns too often**, and that is accepted: it sees no ridge between and no forest. It does not
+  see an avalanche that runs out flatter than 18 degrees.
+- **A smooth elevation grid hides a short steep part.** With cells of 30 m more of it is hidden than
+  with 10 m. The check has to use the grid that the app will use.
+
+**What it costs.** Measured in the sandbox on made-up mountains, for one place. It is needed one
+time for each place and map, and never for a page.
+
+| Grid | Cells of the place | Time | More memory |
+| --- | --- | --- | --- |
+| 10 m, 24 x 24 km, 5.8 million cells | 8,700 | 7 seconds | 160 MB, and 250 MB for the grid as lists |
+| 30 m, 24 x 24 km, 640,000 cells | 900 | 1 second | 22 MB |
+
 ## The numbers of the cautions
 
 A limit in US units is the metric limit, rounded down to one decimal. A value
@@ -83,7 +139,7 @@ limit always gives the caution, and a value just below it can give it too.
 | `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 (WEB-031) | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
 | `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements | medium: the abstract is read. 205 slab avalanches |
 | `slope_from_18` | not in the design | 18.0 degrees | Our own rule | none: our own choice |
-| `slope_above` | a cell in the long runout |  | Terrain model, long runout | none: our own choice |
+| `slope_above` | 18 degrees, the ground above and the line down |  | Our own rule from the shape of the ground, or a runout of the terrain model | none: our own choice |
 | `harder_terrain_near` | less than 120 m away |  | Our own rule | none: our own choice |
 | `rain_on_snow` | any rain | 0.0 in | SLF avalanche leaflet, 2022 (WEB-030) | none: our own choice |
 | `weather_not_known` | older than 12 hours | 12 hours | Our own rule | none: our own choice |
@@ -195,14 +251,14 @@ Each one takes the careful side.
   published zone map. That calculation is not built, so no real place has a
   line or a rank yet.
 - The grid must have the 30 m cells of the coarser map. Another size is no data.
-- The class before the margin, the steepest slope and the runout must fit. The
-  first match counts: (1) one of them is missing: no data. (2) Simple terrain:
-  accepted. (3) A cell in the runout of one of the two versions: accepted.
-  (4) 25 degrees or more: accepted. (5) Challenging, and 18 degrees or more:
-  accepted. (6) All else: no data. So harder terrain always has a caution that
-  says why.
-- The terrain tool does not give the slope and the runouts yet. So each real
-  place is no data.
+- The class before the margin, the steepest slope and the slope above must fit. The
+  first match counts: (1) the class or the slope is missing: no data. (2) Simple
+  terrain: accepted. (3) "Slope above": accepted. (4) 25 degrees or more: accepted.
+  (5) Challenging, and 18 degrees or more: accepted. (6) The slope above is not
+  known: the class shows, because it is the harder one, with no rank. (7) All else:
+  no data. So harder terrain with a rank always has a caution that says why.
+- The terrain tool does not give the class and the slope of a place yet. So each
+  real place is no data.
 - A vote more than the five is no fault. It must be complete, it can add a
   caution, and it never stands in for one of the five.
 - Each vote names its ski day, its hours and its model run.

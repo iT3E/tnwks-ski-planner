@@ -5,7 +5,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
-from ski_planner.backcountry import cautions, danger, terrain, words
+from ski_planner.backcountry import cautions, danger, slope_above, terrain, words
 from ski_planner.backcountry.cautions import Caution, Vote
 from ski_planner.backcountry.danger import Level, MapZone, Published, Touch
 from ski_planner.backcountry.shared import age, utc
@@ -13,6 +13,8 @@ from ski_planner.backcountry.terrain import Found, Terrain
 from ski_planner.skiday import MOUNTAIN_TIME
 
 TERRAIN_NO_DATA = "terrain_no_data"
+SLOPE_NOT_KNOWN = "slope_above_not_known"
+SLOPE_NOT_CHECKED = "slope_above_not_checked"
 WEATHER_NOT_KNOWN = "weather_not_known"
 DAY_IS_OVER = "day_is_over"
 RANK_HELD_BACK = "rank_held_back"
@@ -204,8 +206,8 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         published = Published(None, (danger.NO_CENTER,))
     ground = inputs.terrain.get(place.id)
     found = terrain.place_class(ground)
-    runout = terrain.runout(ground) if ground else None
-    if not ground or not cautions.terrain_fits(found.model, ground.max_slope_deg, runout):
+    above = terrain.slope_above(ground) if ground else slope_above.NOT_KNOWN
+    if not ground or not cautions.terrain_fits(found.model, ground.max_slope_deg, above):
         found = terrain.NOTHING
     votes = tuple(inputs.votes.get(place.id, ()))
     listed = cautions.of_weather(votes, ski_day, now)
@@ -217,10 +219,17 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         line = None  # the published danger alone could be less than this High
     # Without a class, nothing of ours on the terrain shows.
     if has_class:
-        listed += cautions.of_terrain(ground.max_slope_deg, runout, found.harder_near)
+        listed += cautions.of_terrain(
+            ground.max_slope_deg, above == slope_above.YES, found.harder_near
+        )
     reasons = _reasons(place, published, inputs, now)
     if found.value is None:
         reasons.append(TERRAIN_NO_DATA)
+    # The class shows with it, and the place has no rank.
+    if has_class and above == slope_above.NOT_KNOWN:
+        reasons.append(SLOPE_NOT_KNOWN)
+    elif has_class and ground.slope_check != slope_above.PASSED:
+        reasons.append(SLOPE_NOT_CHECKED)
     known = cautions.weather_known(votes, ski_day, now)
     if not known:
         reasons.append(WEATHER_NOT_KNOWN)

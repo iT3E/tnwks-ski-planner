@@ -324,13 +324,10 @@ class OnlyAddCaution(unittest.TestCase):
             if inputs.terrain["p"].inside[r][c]:
                 self.assertIsNone(after.line.terrain_class)
 
-    def test_missing_slope_or_runout_is_no_data(self):
+    def test_a_missing_slope_is_no_data(self):
         for change in (
             {"max_slope_deg": None},
             {"max_slope_deg": float("nan")},
-            {"runout_v2": None},
-            {"runout_v3": None},
-            {"runout_v3": 0},
         ):
             row = one(simple_inputs(terrain={"p": replace(make.ground(), **change)}))
             self.assertEqual(
@@ -1011,6 +1008,7 @@ class Off(unittest.TestCase):
         module reaches past the door."""
         allowed = {"ski_planner", "collections", "dataclasses", "datetime", "decimal"}
         allowed |= {"functools", "math", "os", "re", "unicodedata"}
+        allowed |= {"array", "heapq"}  # lists of numbers: without open() there is no file
         for path in SOURCES:
             for node in ast.walk(ast.parse(path.read_text())):
                 if isinstance(node, ast.Import):
@@ -1025,7 +1023,7 @@ class Off(unittest.TestCase):
         others = sorted(PACKAGE.parent.rglob("*.py"))
         # Not an empty list, or this test would check nothing.
         self.assertGreater(len(others), len(SOURCES) + 10)
-        self.assertEqual(len(SOURCES), 10)
+        self.assertEqual(len(SOURCES), 11)
         for path in others:
             if PACKAGE in path.parents:
                 continue
@@ -1221,13 +1219,15 @@ class Contradictions(unittest.TestCase):
     """Values that cannot be true together are not known."""
 
     def test_the_class_the_slope_and_the_runout_fit(self):
-        """The first match counts: missing, simple, runout, 25, challenging and
-        18, and all that is left is "No data"."""
+        """The first match counts: missing, simple, slope above, 25, challenging and
+        18, slope above not known, and all that is left is "No data"."""
         for model, slope, runout, fits in (
             (None, 30.0, True, False),
             (1, None, False, False),
-            (1, 20.0, None, False),
-            (3, 40.0, None, False),
+            (1, 20.0, None, True),
+            (3, 40.0, None, True),
+            (3, 3.0, None, True),
+            (2, 0.0, None, True),
             (1, 0.0, False, True),
             (1, 24.0, False, True),
             (2, 3.0, True, True),
@@ -1243,10 +1243,13 @@ class Contradictions(unittest.TestCase):
             (2, 0.0, False, False),
         ):
             case = (model, slope, runout)
-            self.assertIs(cautions.terrain_fits(model, slope, runout), fits, case)
-            if model is None or runout is None:
+            above = {True: "yes", False: "no", None: "not known"}[runout]
+            self.assertIs(cautions.terrain_fits(model, slope, above), fits, case)
+            if model is None or slope is None:
                 continue
             ground = make.ground(model, 1, slope, runout)
+            if runout is None:
+                ground = replace(ground, slope_above="not known")
             inputs = simple_inputs(terrain={"p": ground})
             row = one(inputs)
             self.assertEqual(row.line.terrain_class is not None, fits, case)
@@ -1263,21 +1266,6 @@ class Contradictions(unittest.TestCase):
             row = one(simple_inputs(terrain={"p": ground}))
             if row.line.terrain_class and row.line.found.model > terrain.SIMPLE:
                 self.assertTrue(why & codes(row), ground)
-
-    def test_the_runout_of_both_versions(self):
-        for v2, v3, runout in (
-            (True, False, True),
-            (False, True, True),
-            (False, False, False),
-            (None, True, None),
-            (True, None, None),
-            (1, False, None),
-        ):
-            ground = replace(make.ground(), runout_v2=v2, runout_v3=v3)
-            self.assertIs(terrain.runout(ground), runout)
-            row = one(simple_inputs(terrain={"p": ground}))
-            self.assertEqual(row.line.terrain_class is None, runout is None)
-            self.assertEqual("slope_above" in codes(row), runout is True)
 
     def test_simple_terrain_near_harder_terrain_does_not_contradict(self):
         base = make.ground(slope=10.0)
@@ -2018,9 +2006,12 @@ class SecondCheckOnItsOwn(unittest.TestCase):
             (3, 24.9, False, True),
             (3, 24.95, False, False),
             (3, 5.0, True, False),
-            (2, 40.0, None, True),
+            (2, 40.0, None, False),
+            (3, 5.0, None, False),  # nobody knows that it does not fit
         ):
             ground = make.ground(model, 1, slope, runout)
+            if runout is None:
+                ground = replace(ground, slope_above="not known")
             row = one(simple_inputs())
             row = replace(row, line=replace(row.line, terrain_class=3))
             found = self.names(row, terrain={"p": ground})

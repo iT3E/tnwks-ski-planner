@@ -10,6 +10,8 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
+from ski_planner.backcountry import slope_above as slope
+
 SIMPLE, CHALLENGING, COMPLEX = 1, 2, 3
 NAMES = {SIMPLE: "simple", CHALLENGING: "challenging", COMPLEX: "complex"}
 
@@ -35,7 +37,7 @@ class Terrain:
 
     The grid reaches past the place by the margin or more. The slope and the
     runout are over the cells of the place: the steepest cell, and if any cell is
-    in the runout of that version of the model.
+    in the runout of that version of the model. None: we do not have that runout.
     """
 
     cell_m: float
@@ -45,6 +47,11 @@ class Terrain:
     max_slope_deg: float | None = field(repr=False)
     runout_v2: bool | None = field(repr=False)
     runout_v3: bool | None = field(repr=False)
+    # The answer of slope_above.slope_above for the cells of the place.
+    slope_above: str = field(default=slope.NOT_KNOWN, repr=False)
+    # Has that rule passed its check against our own run? No code may write this: it comes
+    # from the one line in slope_above.py.
+    slope_check: str = slope.CHECK
 
 
 @dataclass(frozen=True)
@@ -115,10 +122,19 @@ def _is_harder(classes: Rows, r: int, c: int) -> bool:
     return value is None or value > SIMPLE
 
 
-def runout(terrain: Terrain) -> bool | None:
-    """In the runout of one of the two versions. None when one is missing."""
-    both = (terrain.runout_v2, terrain.runout_v3)
-    return any(both) if all(type(x) is bool for x in both) else None
+def slope_above(terrain: Terrain) -> str:
+    """ "yes", "no" or "not known" (section 4.1.3, "The slope above a place"). The first line
+    of its table that applies counts. A runout that we do not have says nothing. One that
+    nobody can read can be a yes."""
+    runouts = (terrain.runout_v2, terrain.runout_v3)
+    if any(x is True for x in runouts):
+        return slope.YES
+    if terrain.slope_check != slope.PASSED:
+        return slope.NOT_KNOWN
+    if any(x is not None and x is not False for x in runouts):
+        return slope.NOT_KNOWN
+    is_clear = terrain.slope_above in (slope.YES, slope.NO)
+    return terrain.slope_above if is_clear else slope.NOT_KNOWN
 
 
 def _shapes_match(terrain: Terrain) -> bool:

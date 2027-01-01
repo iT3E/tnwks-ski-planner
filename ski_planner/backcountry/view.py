@@ -222,6 +222,7 @@ def _ours(levels: Sequence[Level]) -> str | None:
 def _place(row: Row, ski_day: date, now: datetime) -> dict:
     line = row.line
     has_class = line is not None and line.terrain_class is not None
+    is_known = has_class and places_.SLOPE_NOT_KNOWN not in row.reasons
     return {
         "id": row.place.id,
         "official_forecast": row.place.link,
@@ -232,7 +233,8 @@ def _place(row: Row, ski_day: date, now: datetime) -> dict:
         "reasons": [{"code": code, "text": words.REASONS[code]} for code in row.reasons],
         "cautions": [_caution(c) for c in row.cautions],
         # With no class nobody looked at the terrain, so the text would say too much.
-        "no_caution": words.NO_CAUTION if has_class and not row.cautions else None,
+        # Nor when the slope above is not known.
+        "no_caution": words.NO_CAUTION if is_known and not row.cautions else None,
         "notes": list(words.PLACE_NOTES),
     }
 
