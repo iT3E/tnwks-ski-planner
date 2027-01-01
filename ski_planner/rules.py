@@ -277,6 +277,10 @@ SCORED, SCORE_NO_PICK, SCORE_NO_STATION, SCORE_NO_DATA, SCORE_NO_WATER = (
     "no_station_data",
     "no_new_water",
 )
+# The page showed no call at that time, so there is nothing to judge.
+SCORE_TOO_OLD = "results_too_old"
+# The page showed newer results, and the calls of that run are not in the storage.
+SCORE_CALLS_MISSING = "calls_missing"
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,7 @@ from unittest import mock
 from fakes import MemoryStore, forecast_fact, station_fact
 
 from ski_planner import facts, rules, skiday, units
-from ski_planner.store import Drive, NewCall, Person, ResortFacts, Vote
+from ski_planner.store import Drive, NewCall, PageRun, Person, ResortFacts, Vote
 
 UTC = UTC
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
@@ -239,7 +239,7 @@ class InPostgres(Contract, unittest.TestCase):
             db.execute("CREATE SCHEMA public")
         self.store = PostgresStore(URL)
         self.addCleanup(self.store.close)
-        self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 5])
+        self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 5, 6])
         for p in self.people_of_the_test():
             self.store.db.execute(
                 "INSERT INTO people (id, area_lat, area_lon, limit_minutes) "
@@ -388,11 +388,87 @@ class InPostgres(Contract, unittest.TestCase):
             "INSERT INTO call_publications (ski_day, call_id, published_at) "
             "VALUES ('2026-12-31', 'old', now())"
         )
-        self.assertEqual(self.store.migrate(), [4, 5])
+        self.assertEqual(self.store.migrate(), [4, 5, 6])
         self.assertEqual([p.reference for p in self.store.people()], [False])
         row = self.one("SELECT id, reference FROM current_calls")
         self.assertEqual((row["id"], row["reference"]), ("old", False))
         self.assertIsNone(self.one("SELECT stored_at FROM call_publications")["stored_at"])
+
+    def the_schema(self):
+        """Each column, each rule of a table, and the text of each view."""
+        ask = self.store.db.execute
+        columns = ask(
+            "SELECT table_name, column_name, ordinal_position, data_type, is_nullable, "
+            "column_default FROM information_schema.columns WHERE table_schema = 'public' "
+            "ORDER BY table_name, ordinal_position"
+        ).fetchall()
+        rules = ask(
+            "SELECT conrelid::regclass::text AS at, conname, pg_get_constraintdef(oid) AS rule "
+            "FROM pg_constraint WHERE connamespace = 'public'::regnamespace "
+            "ORDER BY at, conname"
+        ).fetchall()
+        views = ask(
+            "SELECT viewname, definition FROM pg_views WHERE schemaname = 'public' "
+            "ORDER BY viewname"
+        ).fetchall()
+        return columns, rules, views
+
+    def test_migration_5_after_migration_6(self):
+        """The live database has number 6 already. Number 5 comes later, and changes no
+        table, view or row of the others."""
+        from ski_planner import postgres
+
+        in_order = self.the_schema()
+        run = self.store.db.execute
+        run("DROP SCHEMA public CASCADE")
+        run("CREATE SCHEMA public")
+        live = [m for m in postgres.migrations() if m[0] != 5]
+        with mock.patch.object(postgres, "migrations", lambda: live):
+            self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 6])
+        run("INSERT INTO people (area_lat, area_lon, limit_minutes) VALUES (47.04, -122.90, 60)")
+        run(
+            "INSERT INTO calls (id, ski_day, window_start, window_end, rules_version, outcome, "
+            "decided_at) VALUES ('old', '2026-12-31', now(), now(), '2', 'no_people', now())"
+        )
+        self.store.save_page({"run_at": NOW.isoformat(), "schema": 1})
+        before = self.the_schema()
+        pages = run("SELECT * FROM page_results").fetchall()
+        self.assertTrue(pages)
+
+        self.assertEqual(self.store.migrate(), [5])
+
+        self.assertEqual(self.store.migrate(), [])
+        after = self.the_schema()
+        self.assertEqual(after, in_order)
+        others = [[x for x in part if x.get("table_name") != "forecast_copy"] for part in after]
+        others[1] = [x for x in others[1] if x["at"] != "forecast_copy"]
+        self.assertEqual(others, list(before))
+        self.assertEqual(run("SELECT * FROM page_results").fetchall(), pages)
+        self.assertEqual((self.rows("people"), self.rows("calls")), (1, 1))
+        self.assertEqual(self.rows("forecast_copy"), 0)
+
+    def test_the_runs_of_before_get_their_mark_from_the_read_of_the_sources(self):
+        """The run whose migration failed stored its page and read nothing."""
+        from ski_planner import postgres
+
+        run = self.store.db.execute
+        run("DROP SCHEMA public CASCADE")
+        run("CREATE SCHEMA public")
+        before = [m for m in postgres.migrations() if m[0] < 6]
+        with mock.patch.object(postgres, "migrations", lambda: before):
+            self.store.migrate()
+        good, stopped, failed = (NOW + timedelta(hours=6 * n) for n in range(3))
+        for at in (good, stopped, failed):
+            self.store.save_page({"run_at": at.isoformat(), "schema": 1})
+        for at in (good, stopped):
+            self.store.begin_run(at.isoformat(), at.replace(microsecond=250000))
+        self.store.finish_run(good.isoformat(), good, {})
+        self.assertEqual(self.store.migrate(), [6])
+        marks = {
+            at: self.store.page_run_before(at + timedelta(seconds=1)).calls_stored
+            for at in (good, stopped, failed)
+        }
+        self.assertEqual(marks, {good: True, stopped: False, failed: False})
 
     def test_the_view_shows_the_newest_call(self):
         self.store.publish(self.call("a", NOW))
@@ -431,6 +507,79 @@ class InPostgres(Contract, unittest.TestCase):
         self.store.publish(self.call("a", NOW))
         self.store.db.execute("DELETE FROM people WHERE id = %s", (FIRST,))
         self.assertEqual(self.one("SELECT count(*) AS n FROM call_drives")["n"], 2)
+
+    def test_a_lower_number_can_come_later(self):
+        """Number 5 is kept for a change that comes after 6."""
+        from ski_planner import postgres
+
+        later = sorted([*postgres.migrations(), (5, "CREATE TABLE of_number_5 (n integer)")])
+        with mock.patch.object(postgres, "migrations", lambda: later):
+            self.assertEqual(self.store.migrate(), [5])
+            self.assertEqual(self.store.migrate(), [])
+        self.assertEqual(self.one("SELECT count(*) AS n FROM of_number_5")["n"], 0)
+        self.one("SELECT count(days_no_new_water) AS n FROM score_summary")
+
+    def test_after_a_failed_migration_the_page_can_be_stored(self):
+        import psycopg
+
+        from ski_planner import postgres
+
+        bad = [*postgres.migrations(), (99, "CREATE TABLE half (n integer); SELECT no_such_thing")]
+        with (
+            mock.patch.object(postgres, "migrations", lambda: bad),
+            self.assertRaises(psycopg.Error),
+        ):
+            self.store.migrate()
+        self.assertIsNone(self.one("SELECT to_regclass('half') AS t")["t"])
+        self.store.save_page({"run_at": NOW.isoformat(), "schema": 1})
+        self.assertEqual(self.one("SELECT count(*) AS n FROM page_results")["n"], 1)
+
+    def test_the_summary_counts_each_day(self):
+        """A day with no data at the station of the pick, and one with no new water."""
+        water = {
+            DAY: {"s": None, "t": 20.0},
+            date(2027, 1, 1): {"s": 0.0, "t": 0.0},
+            date(2027, 1, 2): {"s": 5.0, "t": 20.0},
+        }
+        for day, measured in water.items():
+            self.store.publish(replace(self.call(f"d{day}", NOW), ski_day=day))
+            old = self.store.call_before(day, LATER)
+            found = rules.score(old.choices, {"white-pass": "s"}, measured)
+            self.store.save_scores(old, found, 2, LATER)
+        row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
+        self.assertEqual(
+            (row["days_scored"], row["days_no_station_data"], row["days_no_new_water"]), (1, 1, 1)
+        )
+        rows = self.store.db.execute("SELECT * FROM score_summary").fetchall()
+        for row in rows:
+            days = [row[k] for k in row if k.startswith("days_") and k != "days_no_pick_much_water"]
+            self.assertEqual(sum(days), 3, row["picker"])
+
+    def test_a_day_with_results_that_were_too_old_is_counted(self):
+        self.store.publish(self.call("a", NOW))
+        old = self.store.call_before(DAY, LATER)
+        both = {
+            rules.SCORE_TOO_OLD: "days_results_too_old",
+            rules.SCORE_CALLS_MISSING: "days_calls_missing",
+        }
+        for status, column in both.items():
+            self.store.save_scores(old, [rules.Score(p, status) for p in old.choices], 0, LATER)
+            row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
+            days = {k: n for k, n in row.items() if k.startswith("days_") and n}
+            self.assertEqual(days, {column: 1})
+            self.assertIsNone(row["average_ratio"])
+
+    def test_the_time_of_the_page_before_a_time(self):
+        self.assertIsNone(self.store.page_run_before(LATER))
+        for at in (NOW, NOW + timedelta(hours=1)):
+            self.store.save_page({"run_at": at.isoformat(), "schema": 1})
+        self.store.calls_are_stored(NOW.replace(microsecond=5))
+        self.assertEqual(self.store.page_run_before(NOW + timedelta(minutes=1)), PageRun(NOW, True))
+        later = NOW + timedelta(hours=1)
+        self.assertEqual(
+            self.store.page_run_before(later + timedelta(minutes=1)), PageRun(later, False)
+        )
+        self.assertIsNone(self.store.page_run_before(NOW))
 
     def test_the_summary_of_the_score(self):
         self.store.publish(self.call("a", NOW))
