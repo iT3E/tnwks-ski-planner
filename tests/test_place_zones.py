@@ -42,6 +42,8 @@ class Table:
             row = dict(zip(place_zones.COLUMNS, values, strict=True))
             if not row["place_id"]:
                 raise ValueError("null value")
+            if row["place_id"] in self.rows:
+                raise ValueError("duplicate key")
             row |= {k: json.loads(row[k]) for k in ("touches", "faults", "versions")}
             self.rows[row["place_id"]] = row
         elif "FROM forecast_copy" in sql:

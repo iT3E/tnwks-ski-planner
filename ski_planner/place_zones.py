@@ -48,9 +48,10 @@ def form_of_place(place: places.Place) -> str:
 
 def rows_of(inputs: place_join.Inputs) -> list[dict]:
     """One row for each place that gets an answer, with its reasons when it is not known. Then
-    nobody takes it for a place that the join did not look at."""
+    nobody takes it for a place that the join did not look at. An ID that is two times in the list
+    has one row, because both places have that fault."""
     listed = {place.id: place for place in inputs.places}
-    rows = []
+    rows = {}
     for found in place_join.join_places(inputs):
         state = KNOWN if found.is_known else INCOMPLETE if found.is_incomplete else NOT_KNOWN
         row = {
@@ -66,8 +67,8 @@ def rows_of(inputs: place_join.Inputs) -> list[dict]:
             "versions": asdict(found.versions),
         }
         # As the storage gives it back: a list where the code has a tuple.
-        rows.append(json.loads(json.dumps(row)))
-    return rows
+        rows[found.place_id] = json.loads(json.dumps(row))
+    return list(rows.values())
 
 
 class OldError(Exception):
