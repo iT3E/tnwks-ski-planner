@@ -19,6 +19,9 @@ from .web import api
 
 NO_ROUTE = "no_route"
 ROAD_CLOSED = "road_closed"
+# Words of the backcountry part (section 4.1.4).
+OVER_LIMIT = "over your limit"
+LONGEST = "longest route"
 DRIVE_NOTICE = (
     "Drives are without traffic. A drive in a storm takes longer.",
     "The route avoids the passes that close each winter.",
@@ -129,8 +132,34 @@ def drives(
         found = [shown(row)(stop, None) for row in minutes for stop in stops]
         return max(found) if found and None not in found else None
 
+    def longest_of(row: Mapping, start: int) -> Callable:
+        """The longest drive of one start to a place with all its routes. One route over the
+        limit is enough for the mark, also when nobody knows another one."""
+
+        def of(place_id: str) -> dict:
+            stops = [end for (place, _), end in ends.items() if place == place_id]
+            states = [state(row, starts[start].limit_min)(*stop) for stop in stops]
+            found = [shown(row)(*stop) for stop in stops]
+            most = max(found) if found and None not in found else None
+            if "over_the_limit" in states:
+                said = "over_the_limit"
+            elif most is not None:
+                said = rules.drive_state(most, starts[start].limit_min)
+            else:
+                said = states[0] if len(set(states)) == 1 else rules.NOT_KNOWN
+            return {
+                "minutes": most if start == 0 else None,
+                "state": said,
+                "over_limit": OVER_LIMIT if said == "over_the_limit" else None,
+                "text": LONGEST if len(stops) > 1 else None,
+            }
+
+        return of
+
     ties = {}
     if part is not None:
+        each = [longest_of(row, i) for i, row in enumerate(minutes)]
+        ties["longest"] = [{p["id"]: of(p["id"]) for p in listed} for of in each]
         ties["ties"] = backcountry_ties.for_page(part, {p["id"]: longest(p["id"]) for p in listed})
     return {
         "date": day.isoformat(),

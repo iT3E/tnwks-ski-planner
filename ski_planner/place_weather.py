@@ -417,18 +417,34 @@ def _route(route: Route) -> dict:
     }
 
 
-def _place(place: Place, found: Sequence[Series], stations: Mapping, now: datetime) -> dict:
-    station, asked, center = place.station, place.asked, place.center
+# The fields of a place in the file that the list gives, and no source changes.
+LISTED = ("id", "name", "lat", "lon", "height_ft", "routes", "avalanche_center")
+LISTED += ("avalanche_forecast",)
+
+
+def as_listed(place: Place) -> dict:
+    center = place.center
     return {
         "id": place.id,
         "name": place.name,
         "lat": place.lat,
         "lon": place.lon,
         "height_ft": place.height_ft,
-        "forecast_height_ft": units.feet(asked.middle_m),
         "routes": [_route(r) for r in place.routes],
         "avalanche_center": None if center is None else {"name": center.name, "url": center.url},
         "avalanche_forecast": place.forecast,
+    }
+
+
+def _place(place: Place, found: Sequence[Series], stations: Mapping, now: datetime) -> dict:
+    station, asked, center = place.station, place.asked, place.center
+    listed = as_listed(place)
+    return {
+        **{k: listed[k] for k in ("id", "name", "lat", "lon", "height_ft")},
+        "forecast_height_ft": units.feet(asked.middle_m),
+        "routes": listed["routes"],
+        "avalanche_center": listed["avalanche_center"],
+        "avalanche_forecast": listed["avalanche_forecast"],
         "avalanche_text": FORECAST_TEXT[place.forecast].format(center and center.name),
         "station": None if station is None else {"name": station.name, "url": station.link},
         "model_urls": {s.model.name: open_meteo.link(s.model, asked) for s in found},

@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
-from . import center_feed, forecast_store, open_meteo
+from . import center_feed, forecast_store, open_meteo, place_zones, places
 from .config import Config
 from .fetch import Fetcher, SourceError, Stamp
 
@@ -144,7 +144,31 @@ def ask_time(settings: Config) -> dict | None:
     return check
 
 
+def tidy_zones(settings: Config) -> None:
+    """The names of the zones of a place go with the avalanche part, and with the place."""
+
+    def listed() -> list[str] | None:
+        if settings.places_file is None:
+            return []
+        try:
+            return [p.id for p in places.load(settings.places_file)]
+        except (OSError, ValueError, places.PlaceError) as e:  # its text can name a place
+            log.warning("forecast: the list of places could not be read: %s", type(e).__name__)
+            return None
+
+    with connect(settings.database_uri) as db:
+        place_zones.tidy(settings.avalanche, db, listed)
+
+
 def turn(settings: Config, check: dict | None = None) -> None:
+    """Each of the two deletes what is its own, also when the other one fails."""
+    try:
+        _turn(settings, check)
+    finally:
+        tidy_zones(settings)
+
+
+def _turn(settings: Config, check: dict | None) -> None:
     setting = settings.avalanche
     with open_rows(settings) as rows:
         if rows is None:

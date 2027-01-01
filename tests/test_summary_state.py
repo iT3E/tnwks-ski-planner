@@ -357,7 +357,9 @@ class FromTheStore(unittest.TestCase):
     def ratings(self, rows, ground="pq"):
         def answer(day, now):
             touches = {n: (Touch("zone-" + n, BANDS[0], (reader.SAMPLE.id,)),) for n in "pq"}
-            places = [Place(n, touches[n], LINK, bands_proven=True) for n in "pq"]
+            places = [
+                Place(n, touches[n], LINK, bands_proven=True, sources_not_read=0) for n in "pq"
+            ]
 
             def load():
                 levels = feed.levels(page(rows, now), day)

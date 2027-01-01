@@ -205,11 +205,11 @@ All of it is needed. Nothing here is set today.
 **Not built yet.** Without these, "on" shows no rating, no class and no rank for a real place.
 `avalanche_state` stays `missing`, and each High of the center stops the call for all places.
 
-- The zones and bands of each place, from its area and the published zone map. Nothing shows
-  without them.
+- The zones and bands of each place, from its area and the published zone map. The table for them is
+  there and empty ([zone-join.md](zone-join.md)). Nothing shows without them.
 - The terrain of each place, from the terrain tool. With the zones and without the terrain, a
-  place shows its published rating alone, with "Terrain class not known". It has no rank, and
-  a High there stops the call for all places.
+  place shows its published rating alone, with "Terrain class not known". It has no rank. A High
+  there puts only this place behind the others.
 - The check of the rule for the slope above a place ([backcountry.md](backcountry.md)), and the
   elevation around each place for it. Until it has passed, no place has a rank.
 - On the page: `new_snow` and the order of `ties`. The server has both.

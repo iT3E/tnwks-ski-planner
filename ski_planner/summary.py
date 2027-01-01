@@ -146,14 +146,14 @@ def _not_known(
     places: Collection[str], said: Mapping[str, Result], names: Mapping[str, str]
 ) -> str | None:
     """The words beside a rating of places with no terrain class, as on the page of the
-    rules. A High there stops the call for all places, so the words say that too."""
+    rules. With a High there and no rank at any place, the words say that there is no call."""
     without = [i for i in places if i in said and said[i].not_known]
     if not without:
         return None
     text = said[without[0]].not_known
     if len(without) < len(places):
         text += ": " + ", ".join(names.get(i, i) for i in without)
-    if any(said[i].is_high for i in without):
+    if any(said[i].is_high and said[i].no_call for i in without):
         text += ". " + NO_CALL_TODAY
     return text
 
@@ -161,15 +161,22 @@ def _not_known(
 def _with_terrain(
     credit: dict, places: Collection[str], said: Mapping[str, Result], names: Mapping[str, str]
 ) -> dict:
-    """The words for a missing class, and the class of each place that has one. Our class shows
-    only here, beside a rating that the center published."""
+    """The words for a missing class, the class of each place that has one, and how many sources
+    of a place nobody read. Our class shows only here, beside a rating that the center
+    published."""
     text = _not_known(places, said, names)
     with_class = [i for i in places if i in said and said[i].terrain]
+    not_read = [
+        {"place": i, "name": names.get(i, i), "text": said[i].sources_not_read}
+        for i in places
+        if i in said and said[i].sources_not_read
+    ]
     classes = [{"place": i, "name": names.get(i, i), **said[i].terrain} for i in with_class]
     return {
         **credit,
         **({"terrain": text} if text else {}),
         **({"classes": classes} if classes else {}),
+        **({"sources_not_read": not_read} if not_read else {}),
     }
 
 
@@ -251,7 +258,7 @@ def _held(place_id: str, result: Result, centers: Mapping[str, places_.Center], 
         "may_be_high": bool(high),
         "not_out": not_out,
         "center": next(iter(names)) if not_out and len(names) == 1 else None,
-        "text": high["text"] if high else None,
+        "text": high["text"] if high else result.high_may_apply,
         "call": NO_CALL_TODAY if high else call,
         "reasons": list(result.reasons),
         "official_forecast": result.official_forecast,

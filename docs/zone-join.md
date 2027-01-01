@@ -4,9 +4,9 @@
 avalanche centers and with the elevation. It gives each zone and elevation band that the area
 touches.
 
-**It is off.** No code calls it, and it sends no request. `NEAR` is `None`, because the Design Doc
-has no number for it, and without it each answer is "not known". The tests use made-up outlines,
-areas and heights. No real outline or place is in this repository.
+**It is off.** Only [the table](#the-table) uses it, nothing fills that table, and it sends no
+request. `NEAR` is the 10,000 ft of section 4.1.3 of the Design Doc, and it has no height. The
+tests use made-up outlines, areas and heights. No real outline or place is in this repository.
 
 ```python
 zones = ZoneMap([Zone("sample-center", "Example Zone", parts, Limits(5000, 6000, FEET))])
@@ -24,7 +24,7 @@ found.fault    # None, or why it is not known
 | `Zone` | The center, the name, and the parts as in a GeoJSON MultiPolygon: the outer ring, and then the holes. The last point of a ring is its first one |
 | `Limits` | For one zone: below `low` is below treeline, over `high` is above treeline, and between them is near treeline. The unit is required, `FEET` or `METRES`, as the source states it. The module changes it to metres, in one place |
 | `Ground` | Heights in metres on a UTM grid (WGS 84), rows from north to south. The terrain tool uses the same kind of grid. It must reach one cell past the area, and it must be larger than the distance of `Near` |
-| `Near` | A distance and a height in metres, each over 0. So close to an edge counts as both sides |
+| `Near` | A distance in metres, and a height or none, each over 0. So close to an edge counts as both sides. With no height, all bands of a zone count |
 
 Lists, tuples and arrays of the standard library are good for each list. An input of a wrong kind
 gives "not known", with the fault of that input.
@@ -104,11 +104,12 @@ Only that area is broken. The others stay good. An entry of `no_corridor` gives 
 with an other `schema`, without one of its lists, or with an area that has no ID or the ID of an other
 one gives no area at all.
 
-Each record of an area also needs the first two of these, and can have the third:
+Each record of an area also needs the first three of these, and can have the last one:
 
 ```json
 {
   "drawn_for": "the fingerprint of the route, 64 hex digits",
+  "sources_read": {"https://example.org/a": true, "https://example.org/b": false},
   "not_covered": [{"text": "What the area does not cover.", "way_missing": false}],
   "text_was_cut": false
 }
@@ -120,6 +121,11 @@ Each record of an area also needs the first two of these, and can have the third
   code guesses it from the text. A text with no mark, or with an other value, name or field beside
   it, counts as a missing way. So does a record with no list, or with an entry that has no text. An
   empty list says that nothing is missing.
+- **`sources_read`** has each source that the list has for this route, by its address, and no other
+  one. `true` is for a source that somebody read in full. One that was read in part is `false`. With
+  a source too many or too few, with no such field or with a value that is no `true` or `false`, the
+  number is not known, and the place is incomplete. So a new source in the list is seen. With no
+  source at `true`, nothing that we read can cover the way, and that is a fault of the route too.
 - **`drawn_for`** is the fingerprint of the route that the area was drawn for, letter by letter.
   `area_file.fingerprint(place, route)` makes it from what the list says on the way, its goal and the
   ground on it or beside it:
@@ -145,7 +151,7 @@ The reader carries the texts as they are, also beside a broken area.
 
 ## A place with several areas
 
-`ski_planner/place_join.py` joins all areas of each place. It is off too: no code calls it.
+`ski_planner/place_join.py` joins all areas of each place. It is off too: see [the table](#the-table).
 
 ```python
 found = join_places(Inputs(places, ..., areas, ..., zones, ..., elevation))
@@ -154,6 +160,8 @@ found[0].faults    # the faults of the place as a whole
 found[0].routes    # for each route its fault or None, and its texts with their marks, and text_was_cut
 found[0].areas_of_nobody  # how many areas the list can not place
 found[0].versions  # what the answer rests on
+found[0].sources_not_read  # how many listed sources nobody read in full, or None
+found[0].is_incomplete     # only a drawing is missing, and nothing else is wrong
 ```
 
 It starts from the routes in the list of places, and never from the file of the areas. Each area is
@@ -168,6 +176,8 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | `area_of_an_other_place` | The file has the area under an other place |
 | `area_not_for_this_form_of_the_route` | The fingerprint in the file is not the one of the route in the list, or there is none |
 | `way_of_the_route_missing` | A mark of its texts says so, or not each text has a good mark |
+| `sources_not_read_not_known` | The file does not say for each source of the route if somebody read it |
+| `no_source_of_the_route_read` | Nobody read a source of the route in full |
 | `route_twice_in_the_list` | Two routes of the list have this ID, also in two places. Each of them has the fault |
 | `elevation_missing` | There is no elevation for the route |
 | all others | The fault of the reader of the elevation, or of the join of this one area |
@@ -186,6 +196,20 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | `two_elevation_versions` | The elevation of its routes has two versions. Two parts of one file are good |
 | `version_missing` | An input has no version, or one that is no SHA-256 |
 | `limits_version_does_not_fit` | It says `no_limits` and a zone has heights of the bands, or it is a SHA-256 and no zone has any |
+
+**A place with incomplete data** (section 4.1.3). `is_incomplete` is true when each fault of the
+routes is one of these: `area_missing`, `area_broken`, `way_of_the_route_missing`,
+`area_not_for_this_form_of_the_route`, `sources_not_read_not_known` and
+`no_source_of_the_route_read`. The place shows "A High may apply here too. We cannot tell.", and it
+does not stop the ranks of the other places. **Each other fault keeps the old rule:** a High then
+stops the call for all places. So a place is not incomplete when one more thing is wrong: a fault of
+the place, the whole file of the areas broken, an area outside the outlines, no elevation, or no
+center in the list. Such a fault would stay with a good drawing too.
+
+**The sources that nobody read.** `sources_not_read` counts each source of the place one time, also
+when two routes list it. When one route says "read" and the other one "not read", it counts as not
+read. A place can be known with a number over 0, and the page then shows "We could not read N of
+its sources". With no number the place is incomplete.
 
 **The centers.** The outlines must have a zone of each center in `places.AVALANCHE_CENTERS`, with the
 same IDs. The caller can not ask for fewer. Where the zones of two centers lie over each other, the
@@ -212,12 +236,45 @@ text `no_limits`, and never empty.
 test has the hash of each of them. After a change it fails, until somebody has decided if `RULE` goes
 up and has put in the new hash.
 
+## The table
+
+`ski_planner/place_zones.py` keeps the answer for each place in the table `place_zones`, from the
+migration `0007_place_zones.sql`. **It is empty: nothing calls `store`,** because nothing reads
+outlines yet. The limit for the known points of the elevation (`LIMIT_M`) has no number either, so
+with the code of today no place can be known.
+
+| Column | What |
+| --- | --- |
+| `place_id` | One row for each place of the list |
+| `state` | `known`, `incomplete` or `not_known` |
+| `touches` | The zone, the band and the centers, when the place is known. Else an empty list |
+| `sources_not_read` | The number, or null. A place that is known always has it |
+| `faults` | Why it is not known: the faults of the place, and of each route |
+| `listed` | A SHA-256 of the place as the list gives it |
+| `versions` | What the answer rests on |
+| `stored_at` | The time of the write |
+
+- **The write.** All answers of one run go in together, or none. The rows of the last run go in the
+  same step. The outlines are never stored.
+- **The delete.** Each turn of the forecast loop, also with the part off, deletes what nobody may
+  keep: all rows when the avalanche part is off, and the row of each place that left the list. When
+  the list can not be read, the rows stay. The backups keep a deleted row for up to 30 days.
+- **The read.** The page reads the table together with the copy of the forecast, in one wait. It
+  takes a row only for the same form of the place, and only from the same `RULE`, `NEAR`, centers
+  and numbers for the elevation as in its own code. An old, odd or missing row is "not known", and a
+  High then stops the call for all places.
+- The page does not have the areas, the outlines and the elevation. **So whoever calls `store` must
+  do it again after each change of one of them.** The versions of these files are in the row.
+
 ## The rules
 
 - A cell of the grid belongs to the area as soon as the area touches it. So the area can be up to
   one cell larger, and never smaller.
 - An area that touches an edge, or is not farther from it than `Near`, belongs to both zones. The
   same holds for the two bands at a limit.
+- **All bands of a zone count** while the zone has no published heights, or while `Near` has no
+  height, as today. So a High in one band counts for low ground of that zone too. The two rules
+  below and the one on the height count only after that.
 - A band counts only for the zone where that ground is. High ground in one zone gives no high band
   to the other one.
 - The ground between the middles of two cells counts too, as a smooth surface.
@@ -234,7 +291,7 @@ up and has put in the new hash.
 
 | Fault | When |
 | --- | --- |
-| `near_not_decided` | There is no `Near`, or one of its two values is not a number over 0 |
+| `near_not_decided` | There is no `Near`, or its distance or its height is no number over 0. No height is no fault |
 | `near_wider_than_the_grid` | The distance of `Near` is wider than the whole grid. The place needs a larger grid |
 | `outline_broken` | Lines of one part cross or touch, a ring is open, a hole is outside its ring or in another hole, a value is no longitude or latitude, a name is missing, a zone is of a wrong kind, or an outline close to the place goes more than 45 degrees from the middle of the grid. **One broken outline makes the map not known for each place**, because nobody can say where that zone is |
 | `area_broken` | A line or a slope of the area has no good form, or there is no leg. With the legs lost, an answer for a slope alone would look complete |
@@ -242,7 +299,7 @@ up and has put in the new hash.
 | `outside_the_outlines` | All of the area is in no outline, and near to none |
 | `partly_outside_the_outlines` | The area touches a zone or is near to one, and a piece of it, or ground near it, is in no outline |
 | `elevation_missing` | The area goes past the grid, a cell of the area or one beside it has no height, or a height under -100 m or over 4,400 m |
-| `band_limits_missing` | A zone that the area touches has no limits, limits with no unit or an unknown one, or wrong ones |
+| `band_limits_missing` | A zone that the area touches has limits with no unit or an unknown one, or wrong ones. No limits at all are no fault: all bands count |
 
 The calculation has a precision of 1 cm. A gap between two outlines that is wider than about 2 cm
 always makes the place "not known". A narrower gap can do that too: one of 1 cm did in a trial. That
@@ -268,9 +325,12 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
 
 ## Open
 
-1. **The distance and the height for "near".** The Design Doc has none. `NEAR` waits for them. It is
-   a constant in the module and no argument, so no caller can use a value of its own.
-2. **The heights of the bands for each zone.** The Design Doc has none. The bands in the list of
+1. **The height for "near", and the outer edge.** The Design Doc has the distance from the border of
+   two zones, and `NEAR` has it. It has no number for the height, and it does not say how far from the
+   outer edge of all zones a place must be. There the code takes the same 10,000 ft, and a place that
+   is closer is "not known". Then a High stops the call for all places. `NEAR` is a constant in the
+   module and no argument, so no caller can use a value of its own.
+2. **The heights of the bands for each zone.** The Design Doc has none, so all bands count. The bands in the list of
    the places are written by hand, and such a list is never proven. The reader of the heights takes
    the unit from the source. `Limits` has two numbers, so it can not hold a gap or an overlap
    between the published ranges. What to do with such ranges is open.

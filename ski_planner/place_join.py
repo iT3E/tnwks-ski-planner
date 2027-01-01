@@ -1,11 +1,14 @@
 """The zones and bands that a place touches, from the areas of all its routes.
 
-It is off: no code calls it, and while zone_join.NEAR is not decided no place is known. It
-sends no request and opens no file. docs/zone-join.md has the rules and what is open.
+It is off: nothing calls it but place_zones.py, and nothing calls that one. It sends no request
+and opens no file. docs/zone-join.md has the rules and what is open.
 
 It starts from the list of places and never from the file of the areas, so that a route
 with no area is seen. A place is known only when each of its routes is. If not, it has no
-zone and no band at all, and each route has its reason."""
+zone and no band at all, and each route has its reason.
+
+A place that is not known can be incomplete (section 4.1.3): all that is wrong is that an area is
+not drawn in full. Only such a place does not stop the call for the others."""
 
 import re
 from collections import Counter
@@ -21,13 +24,17 @@ from ski_planner.zone_join import Ground, Near, Zone, ZoneMap
 # The version of the rule: of this module, zone_join.py, area_file.py, elevation_file.py, utm.py,
 # units.py, and BANDS of places.py. It goes up when one of them can give an other answer for the
 # same input. A test has the hash of each, and fails until somebody has decided that.
-RULE = 1
+RULE = 2
 
 # The faults of a route, beside those of zone_join and of the readers.
 ROUTE_TWICE = "route_twice_in_the_list"
 OTHER_PLACE = "area_of_an_other_place"  # the file has the area under an other place
 CHANGED = "area_not_for_this_form_of_the_route"  # or the area does not say for which one
 WAY_MISSING = "way_of_the_route_missing"  # the area says so, or does not say that it is whole
+NO_NUMBER = "sources_not_read_not_known"  # how many sources of the route nobody read
+NO_SOURCE = "no_source_of_the_route_read"  # so nothing that we read can cover the way
+# Section 4.1.3: these say that the area is not drawn in full, and nothing else.
+INCOMPLETE = frozenset({MISSING, BROKEN, CHANGED, WAY_MISSING, NO_NUMBER, NO_SOURCE})
 # The faults of a place.
 PLACE_TWICE = "place_twice_in_the_list"
 NO_ROUTE = "place_without_a_route"
@@ -122,6 +129,10 @@ class PlaceJoined:
     routes: tuple[RouteJoined, ...]
     areas_of_nobody: int  # in the whole file, so the same number at each place
     versions: Versions
+    # The listed sources of the place that nobody read in full, each one time. None: not known.
+    sources_not_read: int | None = None
+    # Not known, and only because an area is not drawn in full.
+    is_incomplete: bool = False
 
     @property
     def is_known(self) -> bool:
@@ -162,6 +173,8 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
             return CHANGED, ()
         if not drawn[way].has_all_ways:
             return WAY_MISSING, ()
+        if fault := _fault_of_sources(drawn[way], listed):
+            return fault, ()
         height = _elevation(inputs, way)
         if height is None or height.loaded.fault:
             return height.loaded.fault if height else zone_join.ELEVATION_MISSING, ()
@@ -202,6 +215,13 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
         if is_good and (wrong := _wrong_center(place, [t for *_, ts in found for t in ts])):
             # Before all routes are known nobody can say it.
             is_good, faults[wrong] = False, True
+        # With a fault of the file nobody knows which areas it has. With no center in the list,
+        # a drawn area alone would not make the place known.
+        is_incomplete = (
+            not (is_good or file_fault or any(faults.values()))
+            and place.center is not None
+            and all(fault is None or fault in INCOMPLETE for _, fault, _ in found)
+        )
         return PlaceJoined(
             place.id,
             _together([t for *_, touched in found for t in touched]) if is_good else (),
@@ -213,10 +233,36 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
             ),
             of_nobody,
             versions,
+            _not_read(place, {} if file_fault else drawn),
+            is_incomplete,
         )
 
     own = {(d.place_id, way): d for way, d in drawn.items()}
     return tuple(one(place) for place in places)
+
+
+def _has_each_source(drawn: Drawn, listed: Route) -> bool:
+    """The file speaks of the sources that the list has now, and of no other."""
+    return drawn.sources_read is not None and set(drawn.sources_read) == {
+        s.url for s in listed.sources
+    }
+
+
+def _fault_of_sources(drawn: Drawn, listed: Route) -> str | None:
+    if not _has_each_source(drawn, listed):
+        return NO_NUMBER
+    return None if any(drawn.sources_read.values()) else NO_SOURCE
+
+
+def _not_read(place: Place, drawn: Mapping[str, Drawn]) -> int | None:
+    """Two routes can list the same source. It counts one time, and one "not read" is enough."""
+    found = set()
+    for r in place.routes:
+        own = drawn.get(r.id)
+        if own is None or own.place_id != place.id or not _has_each_source(own, r):
+            return None
+        found |= {url for url, is_read in own.sources_read.items() if not is_read}
+    return len(found)
 
 
 def _wrong_center(place: Place, touched: Sequence[zone_join.Touched]) -> str | None:

@@ -29,7 +29,7 @@ def place_of(name, *touches):
     """Each touch is a zone with its centers."""
     touched = tuple(Touch(zone, LOW_BAND, centers) for zone, *centers in touches)
     touched = tuple(replace(t, centers=tuple(t.centers)) for t in touched)
-    return Place(name, touched, LINK, bands_proven=True)
+    return Place(name, touched, LINK, bands_proven=True, sources_not_read=0)
 
 
 def on_map(center, zone):

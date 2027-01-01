@@ -72,7 +72,7 @@ def level(zone: str, danger: int = 2, band: str = BANDS[0], **changes) -> Level:
 
 def place(name: str, bands=BANDS[:1]) -> Place:
     touches = tuple(Touch("zone-" + name, band, ("sample-center",)) for band in bands)
-    return Place(name, touches, LINK, bands_proven=True)
+    return Place(name, touches, LINK, bands_proven=True, sources_not_read=0)
 
 
 def ground(v2: int = 1, v3: int = 1, slope: float = 10.0, runout: bool = False) -> Terrain:

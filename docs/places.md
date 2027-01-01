@@ -124,11 +124,15 @@ off until `PLACE_VOTES` has the exact word `on`.
   votes for each day, and no name.
 - **Rain** is the water that the rule of the resorts does not count as snow. So a
   little of it starts above 0 °C.
-- **The wind** is that of a model at 10 m. A ridge can have more.
+- **The wind** is that of a model at 10 m. A ridge can have more. So a vote also has
+  `wind_at_height_kmh` when its model has it: the strongest hour at the height of the place. An hour
+  with no value takes nothing from the others. The rules take the higher of the two. A vote is
+  complete without it.
 
 They are in `places.json` under `caution_votes`: `read_at`, and for each day
 `from`, `to` and the `places` by ID. A vote has `model`, `run`, `run_basis`,
-`snow_cm`, `water_mm`, `rain_mm`, `wind_kmh` and `coldest_c`. With no `snow_cm` it can
+`snow_cm`, `water_mm`, `rain_mm`, `wind_kmh` and `coldest_c`, and it can have
+`wind_at_height_kmh`. With no `snow_cm` it can
 have `at_least`, with `model`, `run`, `run_basis`, `snow_cm` and `missing_hours`.
 `place_votes.read` gives the votes back with the names of the fields in the rules, and
 `place_votes.read_at_least` the snow of the known hours. The rules
