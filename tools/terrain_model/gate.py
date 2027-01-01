@@ -30,8 +30,10 @@ def refusal(ref: str, stage: str, number: str) -> str | None:
     """Why the inputs are not enough. None means that they are."""
     if ref != "refs/heads/main":
         return "the check runs from main only"
-    if stage not in ("1", "2", "3"):
-        return "the stage is 1, 2 or 3"
+    if stage not in ("1", "2", "3", "4", "5"):
+        return "the stage is 1, 2, 3, 4 or 5"
+    if stage == "5":
+        return 'the rule for "Slope above" is not on main yet'
     if stage != "3":
         return "stage_2_run is for stage 3 only" if number else None
     if not re.fullmatch(r"[0-9]{6,20}", number):

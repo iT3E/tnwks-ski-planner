@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One stage of the terrain check on a machine of GitHub (docs/terrain-model.md).
-#   runner.sh 1 | 2 | 3
+#   runner.sh 1 | 2 | 3 | 4
 # The programs of others run in a container with a hard memory limit. It gets no
 # token, and it can write only into three new folders.
 set -euo pipefail
@@ -61,6 +61,11 @@ case "$stage" in
     cp "$RUNNER_TEMP/stage_2.json" "$base/out/stage_2.json"
     contained 10 speed /out/stage_2.json
     contained 315 full
+    ;;
+  4)
+    # Version 3.0 against itself. No step of it can read the public map.
+    contained 25 self_hill
+    contained 245 self
     ;;
   *) echo "Unknown stage."; exit 1 ;;
 esac

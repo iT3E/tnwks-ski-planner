@@ -7,6 +7,7 @@ of the unit tests. The starts are Olympia and Yakima, and the router is the
 stub of tests/test_web.py.
 """
 
+import asyncio
 import base64
 import json
 import os
@@ -17,6 +18,7 @@ import threading
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -57,7 +59,41 @@ def example(hours: float = 1) -> str:
     return json.dumps(file).replace(file["run_at"], read.strftime(stamp))
 
 
-class Pages(unittest.TestCase):
+# A handler asks the server of the test on this machine, so it needs far less.
+MOST_S = 60
+
+
+async def handlers_end(page, most_s):
+    """page.unroute_all(behavior="wait") with a limit, which Playwright does not have. False
+    when a handler still runs then. A fault of a handler comes out of it as before."""
+    wait = asyncio.ensure_future(page._impl_obj.unroute_all(behavior="wait"))
+    done, _ = await asyncio.wait({wait}, timeout=most_s)
+    for one in done:
+        one.result()
+    return bool(done)
+
+
+class PageTest(unittest.TestCase):
+    def setUp(self):
+        # A job that is cut shows no list of faults. So the last name tells where it was.
+        print(f"starts: {self.id()}", flush=True)
+
+    def close(self, context, most_s=MOST_S):
+        """Each test closes its pages with this. First it takes the routes off and lets the
+        handlers that run come to their end: a context that closes ends the requests of a
+        handler, which then fails with "Response has been disposed".
+
+        It hides nothing, so a fault of a handler still fails the test. So does a route that
+        never gets an answer: where a test wants that, page.unroute takes it off before."""
+        try:
+            for page in context.pages:
+                if not page._sync(handlers_end(page, most_s)):
+                    self.fail(f"{self.id()}: a route has no answer after {most_s} seconds")
+        finally:
+            context.close()
+
+
+class Pages(PageTest):
     @classmethod
     def setUpClass(cls):
         folder = tempfile.TemporaryDirectory()
@@ -109,7 +145,7 @@ class Pages(unittest.TestCase):
         context = (browser or self.browser).new_context(
             **size, color_scheme="dark" if dark else "light", reduced_motion="reduce"
         )
-        self.addCleanup(context.close)
+        self.addCleanup(self.close, context)
         context.add_init_script(
             "if (!localStorage.getItem('ski.starts')) localStorage.setItem('ski.starts', "
             + json.dumps(json.dumps(starts))
@@ -436,6 +472,67 @@ class Pages(unittest.TestCase):
         page.evaluate("location.hash = '#/'")
         page.wait_for_selector(".call h1")
         self.assertEqual(self.outside, [])
+
+    def closes(self, answer):
+        """Close a page while the handler of a route works. It has begun for certain, and
+        it is slow on purpose."""
+        page = self.open()
+
+        def handler(route):
+            found = route.fetch(url=self.at + "/api/results")
+            page.evaluate("document.title = 'the handler works'")
+            page.wait_for_timeout(1000)
+            answer(route, found)
+
+        page.route("**/api/slow", handler)
+        page.evaluate("() => { fetch('/api/slow').catch(() => {}); }")
+        expect(page).to_have_title("the handler works")
+        self.close(page.context)
+
+    def test_a_handler_ends_before_its_page_closes(self):
+        ended = []
+
+        def answer(route, found):
+            data = found.json()
+            route.fulfill(json=data)
+            ended.append(len(data["days"]) > 0)
+
+        self.closes(answer)
+        self.assertEqual(ended, [True])
+
+    def test_a_fault_of_a_handler_still_fails_the_test(self):
+        def answer(*_):
+            raise ValueError("a fault of the handler")
+
+        with self.assertRaisesRegex(ValueError, "a fault of the handler"):
+            self.closes(answer)
+
+    def test_a_route_without_an_answer_fails_its_test(self):
+        """close() stops waiting by itself, and says which test it was. The page gives an
+        answer after five seconds, so this test also ends when close() has no limit."""
+        page, held = self.open(), []
+
+        def never(route):
+            held.append(route)
+            page.evaluate("document.title = 'the handler works'")
+
+        page.route("**/api/never", never)
+        page.on("console", lambda m: m.text == "late" and held[0].abort())
+        page.evaluate("""() => {
+          fetch('/api/never').catch(() => {});
+          setTimeout(() => console.log('late'), 5000);
+        }""")
+        expect(page).to_have_title("the handler works")
+        with self.assertRaisesRegex(
+            self.failureException, "test_a_route_without_an_answer_fails_its_test.* no answer"
+        ):
+            self.close(page.context, most_s=1)
+
+    def test_each_test_says_its_name_when_it_starts(self):
+        """At once, in a line of its own: a job that is cut shows no list of faults."""
+        with mock.patch("builtins.print") as said:
+            self.setUp()
+        said.assert_called_once_with(f"starts: {self.id()}", flush=True)
 
     def test_backcountry_says_nothing_yet(self):
         page = self.open("#/backcountry")

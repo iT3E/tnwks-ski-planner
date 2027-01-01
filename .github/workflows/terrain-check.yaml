@@ -9,12 +9,12 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: "1: install only. 2: one small tile. 3: the full square"
+        description: "1: install only. 2: a sample of the full square. 3: the full square. 4: version 3.0 against itself. 5: the rule for Slope above against our own runs"
         type: choice
-        options: ["1", "2", "3"]
+        options: ["1", "2", "3", "4", "5"]
         required: true
       stage_2_run:
-        description: "Stage 3 only: the number of the run of stage 2 that was read"
+        description: "Stage 3 only: the long number at the end of the address of the stage 2 run that was read"
         type: string
         default: ""
 

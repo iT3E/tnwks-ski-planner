@@ -49,9 +49,8 @@ token. The limit of 8 GiB for a pass stays, so a run can finish and still fail.
 | 1 | Installs the packages and the code | Above 20 minutes or 8 GiB of disk |
 | 2 | First the quick check (below). Then it runs both versions on the full square with few start cells, with no comparison, and works out what the full square needs. At the end it tries the speed check | When one of them fails, or the full square needs more than 5 hours, or 8 GiB of memory |
 | 3 | First the speed check. Then the check on the full square | When its machine is too slow, or after 315 minutes |
-
-The form that starts the workflow still says "one small tile" for stage 2. That is the old
-text: stage 2 is the sample of the full square now.
+| 4 | Version 3.0 against itself, with other inputs ([its own part](#stage-4-version-30-against-itself)). It does not read the public map | By itself before 300 minutes, and at 8 GiB of memory |
+| 5 | Not built yet: the rule for "Slope above" against our own runs ([its own part](#stage-5-the-rule-for-slope-above)) | At once, with "not on main yet" |
 
 Stage 3 needs `stage_2_run`: the long number at the end of the run's address, of a
 stage 2 that a person has read. The short number after the # and the whole address are
@@ -323,6 +322,121 @@ returned memory, the repaired timer and 12 start cells in each chunk.
 - His map is on the grid of web maps. We read the pixel at the center of a cell.
 
 A result below 95% is a fail. The settings do not change to reach the bar.
+
+## The result of stage 3: a fail
+
+The [run of 2027-01-01](https://github.com/iT3E/tnwks-ski-planner/actions/runs/53091316621)
+finished, with frozen version 1. Version 2.0 is above 95% and version 3.0 is below it.
+Both must pass, so the check has failed.
+
+| | Version 2.0 | Version 3.0 |
+| --- | --- | --- |
+| Cells | 1,000,000 | 110,889 |
+| Equal to the public map | 951,871 (95.19%) | 99,446 (89.68%) |
+| Ours is easier | 22,687 (2.27%) | 3,725 (3.36%) |
+| Ours is harder | 25,442 (2.54%) | 7,718 (6.96%) |
+| Highest memory, MiB | 2,401 | 6,082 |
+| Minutes | 143.2 | 20.7 |
+
+The bar stays at 95%, both versions stay, and no value changes because of this result.
+Until a check passes, Oregon outside Mt. Hood has no class of this model.
+
+**The likely cause is the 30 m grid. It is not proven.** The author of the public map does
+not publish where his grid lines are, or how he brought the elevation onto them. Two grids
+of 30 m can be up to half a cell apart, and then a cell covers other ground. On made-up
+rough ground, a simple copy of the model changed 7 to 13% of its cells by this alone. That
+explains how many cells differ, but not fully why ours is harder twice as often as easier.
+No fault was found in the run itself.
+
+## Stage 4: version 3.0 against itself
+
+This part was written before the first run of stage 4.
+
+It runs version 3.0 five times on the same square, in the same way as stage 3. Each run has
+another input, and is compared with the first one. The inputs and their sources are in
+`tools/terrain_model/self_check.json`:
+
+| Input | What is different from stage 3 |
+| --- | --- |
+| `input_0` | Nothing. The others are compared with it |
+| `input_1` | The grid lines are at whole multiples of 30 m, 10 m further north |
+| `input_2` | The grid is moved by half a cell in both directions, the most that is possible |
+| `input_3` | As `input_2`, and the elevation is smoothed twice, as version 3.0 does when it gets an outline |
+| `input_4` | The tree canopy comes from the file of the Forest Service, not from its image service |
+
+The result has counts only: cells, equal, easier and harder, seen from `input_0`. The cells
+are always those of the frozen square. For a moved grid, the class is that of the cell
+which holds the center of the frozen cell. For `input_2` and `input_3` that center is the
+corner of four cells, and the one to the south-east is read. That is the largest distance
+that two grids can have, not a usual one.
+
+Nobody had seen the form of the canopy file when this was written. So the log first says
+what it is: its entries, the size of the cells, the projection and the size of the raster.
+When it is not the file that we expect, `input_4` fails with that form in the log, and the
+other inputs still run. `canopy_without_value` counts the cells for which the file has no
+value, with the edge around the square. They count as no trees, so a high number means that
+`input_4` says little. `canopy_equal_to_service` counts the cells where the file and the image
+service have the same percent, of 446,224 cells with the edge. It is a count only, with no
+limit.
+
+When only `input_4` fails, the run is red and says that it did not finish, but the counts of
+`input_1` to `input_3` stay valid: they are compared with `input_0` of the same run, and none of
+them uses the file. Then `input_4` must run again, and `input_0` with it, because no classes are
+kept. The change that repairs it can take the other three out of `self_check.json`, so that two
+inputs run and not five.
+
+**What it can say**
+
+- How much version 3.0 changes when only the grid, the smoothing or the source of the
+  canopy changes.
+- If `input_1` or `input_2` alone changes more than 5% of the cells, two correct runs on
+  different grids can miss 95%. **Then an equal grid is a condition for the 95% check.**
+  It is no reason for a lower bar.
+
+**What it can not say**
+
+- Which grid or which canopy the public map has, or why stage 3 failed.
+- Which input is better, or closer to the public map. It does not read that map.
+- Whether the model is right about the ground.
+
+**It chooses no value.** `frozen.json` stays version 1. An input does not become a setting
+because of its counts. There is no pass and no fail.
+
+It can not read the public map: in this program its address is removed, each function that
+reads it is a fault, and only the sources of the input can be opened. A test holds that.
+
+Before the square, all five inputs run on the made-up hill. There `input_4` is the same as
+`input_0`, so each cell must be equal. If not, the stage stops, because a program that does
+not repeat itself would make the counts useless.
+
+When a later input breaks, the counts of the finished ones stay, and the run says that it
+did not finish. An input starts only when 1.25 times the longest one so far still fits.
+The log has the minutes of each. We expect about 2 to 2.5 hours: version 3.0 took 20.7
+minutes in stage 3, so five take about 104, and the install, the hill and the canopy file
+come on top. Those three are not measured. On a slow machine the five can take about 190.
+
+AW3D30 version 4.1 is not an input. Its maker gives the files to registered users only, and
+the open source that we use has version 3.2.
+
+The merge of stage 4 changed files in `tools/terrain_model`, so a stage 2 from before it
+does not open stage 3 any more.
+
+## Stage 5: the rule for "Slope above"
+
+Only the form of the workflow has this stage so far. It stops at once and is not green,
+until the rule and its count are on `main`.
+
+The rule will warn for a place when ground of 18 degrees or steeper stands above one of its
+cells, and the straight line from there down to the cell is 18 degrees or steeper. Before
+the rule is used, its warnings are compared with the cells that our own runs of both
+versions reach. The public map is not used. One missed cell keeps the rule off. Missing
+elevation is never "no slope above": it is not known.
+
+**Start cells need their own count.** In both versions a start cell is the first cell of its
+own path, so it is in the rasters of the counts and of the flow. Its travel angle stays 0,
+unless the path of another start cell comes down to it. A start cell at the top of a slope
+can have no ground above it, so the rule can not warn there. The result will show start
+cells and all other reached cells apart. Which of them decides a pass is not chosen yet.
 
 ## Before a use without the public map
 
