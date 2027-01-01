@@ -1052,6 +1052,33 @@ def two_places(p, q=None, now=NOW, **changes) -> Inputs:
 P_AND_Q = [make.place("p"), make.place("q")]
 
 
+class TheLatestTime(unittest.TestCase):
+    """The page can be late. The age of a read counts to the latest time that it can be."""
+
+    def test_the_age_of_a_read(self):
+        read = NOW - 2 * HOUR
+        for latest, counts in ((None, True), (NOW + 4 * HOUR, True), (NOW + 5 * HOUR, False)):
+            level = make.level("zone-p", 1, read_at=read, latest_now=latest)
+            self.assertEqual(danger.fault(level, DAY, NOW) is None, counts, latest)
+            if not counts:
+                self.assertEqual(danger.fault(level, DAY, NOW), danger.OLD_READ)
+        # An earlier time never makes a read newer.
+        old = make.level("zone-p", 1, read_at=NOW - 7 * HOUR, latest_now=NOW - 5 * HOUR)
+        self.assertEqual(danger.fault(old, DAY, NOW), danger.OLD_READ)
+        on_map = danger.MapZone("sample-center", "zone-p", 1, read, NOW + 5 * HOUR)
+        touches = make.place("p").touches
+        self.assertFalse(danger.zones_are_on_map(touches, [on_map], NOW))
+        known = replace(on_map, latest_now=NOW + 3 * HOUR)
+        self.assertTrue(danger.zones_are_on_map(touches, [known], NOW))
+
+    def test_the_second_check_looks_too(self):
+        inputs = simple_inputs()
+        row = one(inputs)
+        late = replace(inputs.levels[0], latest_now=inputs.levels[0].read_at + 7 * HOUR)
+        names = fault_names([row], replace(inputs, levels=[late]))
+        self.assertIn("danger_is_not_the_published_one", names)
+
+
 class HighWithNoPlace(unittest.TestCase):
     """A High that the app cannot place stops the call and each rank, and its
     rating does not show, because no line has it."""

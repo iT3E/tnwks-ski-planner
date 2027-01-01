@@ -62,6 +62,8 @@ def _danger_is_the_published_one(row: Row, inputs: Inputs, ski_day: date, now: d
             return False
         if not timedelta(0) <= age(x.read_at, now) <= timedelta(hours=6):
             return False
+        if x.latest_now and age(x.read_at, x.latest_now) > timedelta(hours=6):
+            return False
         if not timedelta(0) <= age(x.issued, now) <= timedelta(days=3):
             return False
         if not (x.center_name and x.rating and x.link and x.issued):

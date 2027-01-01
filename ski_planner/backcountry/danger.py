@@ -75,6 +75,9 @@ class Level:
     # True when nobody could read a High, and an unreadable answer may hold one.
     # Only the text on the page depends on it.
     is_guess: bool = False
+    # The latest time that it can be now, when the clock of the page is late. The age of the
+    # read counts up to it, so that a level never counts more than 6 hours after its read.
+    latest_now: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,7 @@ class MapZone:
     zone: str
     danger: int = field(repr=False)
     read_at: datetime
+    latest_now: datetime | None = None  # as in Level
 
 
 @dataclass(frozen=True)
@@ -219,13 +223,19 @@ def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
     return (by_number or by_word) and not is_apart(level, ski_day, now)
 
 
+def read_age(item: Level | MapZone, now: datetime) -> timedelta:
+    """How old the read can be: to the time of now, or to the latest time that it can be."""
+    latest = item.latest_now if _is_time(item.latest_now) else now
+    return max(age(item.read_at, now), age(item.read_at, latest))
+
+
 def fault(level: Level, ski_day: date, now: datetime) -> str | None:
     """Why this level does not count for a line and a rank, or None."""
     if level.newest_not_read is not False:
         return NEWEST_NOT_READ
     if code := _broken(level, now):
         return code
-    if age(level.read_at, now) > LEVEL_MAX_AGE:
+    if read_age(level, now) > LEVEL_MAX_AGE:
         return OLD_READ
     valid_from, valid_to = utc(level.valid_from), utc(level.valid_to)
     if valid_to <= utc(now):
@@ -296,7 +306,8 @@ def zones_are_on_map(touches: Sequence[Touch], on_map: Iterable[MapZone], now: d
         if type(x.danger) is int
         and NO_RATING < x.danger < HIGH
         and _is_time(x.read_at)
-        and timedelta(0) <= age(x.read_at, now) <= LEVEL_MAX_AGE
+        and age(x.read_at, now) >= timedelta(0)
+        and read_age(x, now) <= LEVEL_MAX_AGE
     }
     return all((center, touch.zone) in found for touch in touches for center in touch.centers)
 

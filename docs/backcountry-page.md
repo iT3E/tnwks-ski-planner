@@ -30,8 +30,19 @@ A rating is over by the clock. So three clocks count:
 | Clock | Who looks | What happens |
 | --- | --- | --- |
 | The one of the collector | The collector, each hour, against the weather service ([backcountry-copy.md](backcountry-copy.md)) | No level, no rank and no call. At most one hour after the machine wakes, and the page reads again after at most 11 minutes more |
-| The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. From 62 minutes late on there is never a level. When it is less late, it can show a level whose read is up to 7 hours old, and not 6 |
+| The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. A page that is late by more than the time to the next check never shows a level: that is 62 minutes, and some more when a turn of the collector takes long. When it is less late, see below |
 | The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay. A day with a rating that is or may be High keeps a caution with no level, and "No call for this day" |
+
+**No level counts more than 6 hours after its read, also on a late page.** The page can not know
+how late it is. But the next check is in the row at most 65 minutes after the last one: an
+hour, and 5 minutes for the turn. So the age of a read counts to that time, or to the clock of
+the page when that is later. Measured with a center that goes silent: the oldest read behind a
+level was 5 hours and 4 minutes old, for each lateness. Before this rule it was 7 hours and 4
+minutes.
+
+What it costs: with each read there, nothing. The collector asks a center each 3 hours. When one
+read is missed, a place has no level from 5 hours after the last good read until the next read at
+6 hours. Before this rule that gap was a minute. A High still stops the call in that hour.
 
 The screen also covers a page on the server that is only a bit late: the device of a visitor is
 right, so the two do not fit, and no rating shows.
@@ -48,7 +59,9 @@ that is over does not come back.
 
 - A server and a device that are wrong by the same time. Nobody sees that.
 - When the requests for the time fail, the check in the row gets old, up to 7 hours. In that
-  time it does not show that the page on the server is late. The screen still does.
+  time it does not show that the page on the server is late, and it is the same when the
+  collector stands still. A late page can then show a read that is over 6 hours old, when the
+  center gives no new one. The screen still sees it.
 - The old page shows no ratings, so it has no such check.
 
 ## What the read costs

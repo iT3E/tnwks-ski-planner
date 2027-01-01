@@ -666,7 +666,8 @@ def zones_on_map(copy: Mapping | None) -> list[MapZone]:
     for item in (copy or {}).get("zones_on_map") or ():
         try:
             at = time_of(item["read_at"])
-            found.append(MapZone(item["center"], item["zone"], item["danger"], at))
+            latest = _latest_now(copy)
+            found.append(MapZone(item["center"], item["zone"], item["danger"], at, latest))
         except BAD_ITEM:
             continue
     return found
@@ -682,6 +683,14 @@ def ended(copy: Mapping | None) -> list[Ended]:
         except BAD_ITEM:
             continue
     return found
+
+
+def _latest_now(copy: Mapping) -> datetime | None:
+    """From forecast_store.for_page: the latest time that it can be now."""
+    try:
+        return time_of(copy["latest_now"])
+    except BAD_ITEM:
+        return None
 
 
 def levels(copy: Mapping | None, ski_day: date) -> list[Level]:
@@ -704,4 +713,5 @@ def levels(copy: Mapping | None, ski_day: date) -> list[Level]:
             found += [replace(x, newest_not_read=True) for x in of_item] if is_held else of_item
         except BAD_ITEM:
             continue
-    return found
+    latest = _latest_now(copy)
+    return [replace(x, latest_now=latest) for x in found]

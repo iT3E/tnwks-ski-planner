@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 from unittest import mock
@@ -255,27 +255,55 @@ class FromTheRowToThePage(Case):
         self.assertIn("server_time", answer(ratings_of(broken)))  # also when it says "missing"
         self.assertNotIn("server_time", answer(summary.NO_RATINGS))
 
-    def test_a_page_whose_clock_is_late(self):
-        """The collector is right, its center is silent, and only the page is late. The check
-        in the row is new each hour, and for a late page it is still to come."""
-        hour = timedelta(hours=1)
-        oldest = {}
-        for late in (10, 30, 45, 62, 120, 300):
-            self.rows = MemoryRows()
-            self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
-            silent = {"p": 1, "q": 1}, SourceError("x"), SourceError("x")
-            ages = []
-            for minute in range(0, 10 * 60, 5):
-                now = NOW + timedelta(minutes=minute)
-                if minute and minute % 60 == 0:
-                    self.store(*silent, now=now)
-                found = self.rules(now - timedelta(minutes=late))
-                if any(p["rank"] for p in found["places"]):
-                    ages.append((now - NOW) / hour)
-            oldest[late] = max(ages, default=None)
-        self.assertEqual([oldest[x] for x in (62, 120, 300)], [None] * 3, oldest)
-        self.assertLess(max(oldest[x] for x in (10, 30, 45)), 7, oldest)
-        self.assertGreater(oldest[10], 6)  # the test sees a rank at all
+    def ages(self, late, reads=(0,), takes=0, hours=8):
+        """The true age in hours of the read behind each level that a late page shows, by the
+        minute. The collector is right. It checks the clock each hour, its center answers at
+        the hours of reads, and its turn takes some minutes before the row is there."""
+        self.rows = MemoryRows()
+        low = {"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q
+        silent = {"p": 1, "q": 1}, SourceError("x"), SourceError("x")
+        found = {}
+        for minute in range(0, hours * 60, 5):
+            now = NOW + timedelta(minutes=minute)
+            hour, rest = divmod(minute - takes, 60)
+            if hour >= 0 and rest == 0:
+                self.store(*(low if hour in reads else silent), now=NOW + hour * HOUR)
+            for item in self.rules(now - timedelta(minutes=late))["places"]:
+                for x in item["line"]["published"]["credits"] if item["line"] else ():
+                    age = now - datetime.fromisoformat(x["read_at"])
+                    found[minute] = max(found.get(minute, 0), age / HOUR)
+        return found
+
+    def test_no_level_is_older_than_six_hours_when_the_page_is_late(self):
+        """Rule 7. The check in the row shows that a page is late when it is still to come, so
+        the next check is the limit."""
+        for takes in (0, 5):
+            for late in (0, 30, 61, 62, 120, 300):
+                found = self.ages(late, takes=takes)
+                with self.subTest(late=late, takes=takes):
+                    self.assertLessEqual(max(found.values(), default=0), 6)
+                    if late in (0, 30):
+                        self.assertGreater(max(found.values()), 4.5)  # it shows a level at all
+                    if late > 61 + takes:
+                        self.assertEqual(found, {})
+
+    def test_what_a_missed_read_costs(self):
+        """A right page. Each read there: a level at all times. One missed: none in the hour
+        before the next read, because nobody can tell there that the page is not late."""
+        every = set(range(0, 8 * 60, 5))
+        self.assertEqual(set(self.ages(0, reads=(0, 3, 6))), every)
+        gap = every - set(self.ages(0, reads=(0, 6)))
+        self.assertEqual((min(gap), max(gap)), (5 * 60, 6 * 60 - 5))
+
+    def test_an_old_high_still_stops_the_call(self):
+        """In that hour too."""
+        self.store({"p": 4, "q": 1}, product(1, 4, 4, 4), LOW_Q)
+        for hour in range(1, 6):
+            fault = SourceError("x")
+            self.store({"p": 4, "q": 1}, fault, fault, now=NOW + hour * HOUR)
+        found = self.rules(NOW + 5.5 * HOUR)
+        self.assertEqual({p["line"] for p in found["places"]}, {None})
+        self.assertEqual(found["call"]["text"], "No call for this day")
 
     def test_a_new_high_is_there_after_a_minute(self):
         self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
