@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.26.1 - 2027-01-01
+
+### Security
+
+* The privacy check reads its list from an environment that only main and release tags can use
+
 ## v0.26.0 - 2027-01-01
 
 ### Added
