@@ -57,6 +57,11 @@ def example(hours: float = 1) -> str:
     return json.dumps(file).replace(file["run_at"], read.strftime(stamp))
 
 
+def close(context):
+    """Each test closes its pages with this."""
+    context.close()
+
+
 class Pages(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -109,7 +114,7 @@ class Pages(unittest.TestCase):
         context = (browser or self.browser).new_context(
             **size, color_scheme="dark" if dark else "light", reduced_motion="reduce"
         )
-        self.addCleanup(context.close)
+        self.addCleanup(close, context)
         context.add_init_script(
             "if (!localStorage.getItem('ski.starts')) localStorage.setItem('ski.starts', "
             + json.dumps(json.dumps(starts))
@@ -436,6 +441,40 @@ class Pages(unittest.TestCase):
         page.evaluate("location.hash = '#/'")
         page.wait_for_selector(".call h1")
         self.assertEqual(self.outside, [])
+
+    def closes(self, answer):
+        """Close a page while the handler of a route works. It has begun for certain, and
+        it is slow on purpose."""
+        page = self.open()
+
+        def handler(route):
+            found = route.fetch(url=self.at + "/api/results")
+            page.evaluate("document.title = 'the handler works'")
+            page.wait_for_timeout(1000)
+            answer(route, found)
+
+        page.route("**/api/slow", handler)
+        page.evaluate("() => { fetch('/api/slow').catch(() => {}); }")
+        expect(page).to_have_title("the handler works")
+        close(page.context)
+
+    def test_a_handler_ends_before_its_page_closes(self):
+        ended = []
+
+        def answer(route, found):
+            data = found.json()
+            route.fulfill(json=data)
+            ended.append(len(data["days"]) > 0)
+
+        self.closes(answer)
+        self.assertEqual(ended, [True])
+
+    def test_a_fault_of_a_handler_still_fails_the_test(self):
+        def answer(*_):
+            raise ValueError("a fault of the handler")
+
+        with self.assertRaisesRegex(ValueError, "a fault of the handler"):
+            self.closes(answer)
 
     def test_backcountry_says_nothing_yet(self):
         page = self.open("#/backcountry")

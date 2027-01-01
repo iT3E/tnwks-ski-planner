@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, example
+from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, close, example
 from playwright.sync_api import expect, sync_playwright
 from test_summary_ratings import CENTERS, LINK, both, fact, make
 from test_summary_state import HOUR, NAMES, NEXT, rules
@@ -252,7 +252,7 @@ class NextPage(unittest.TestCase):
         context = self.browser.new_context(
             **size, reduced_motion="reduce" if still else "no-preference", locale="en-US"
         )
-        self.addCleanup(context.close)
+        self.addCleanup(close, context)
         text = json.dumps(json.dumps(starts))
         context.add_init_script(
             f"localStorage.getItem('ski.starts') ?? localStorage.setItem('ski.starts', {text})"
@@ -1564,6 +1564,7 @@ class NextPage(unittest.TestCase):
         # The new answer is slow, and it comes.
         asked, then = [], lambda route: None
         page, data = self.server_answer(answer, results=start)
+        self.addCleanup(page.unroute, "**/api/results")  # not each one gets an answer
         self.assertEqual(data["days"][0]["summary"]["good_until"], zulu(end))
         high = self.high(page)
         first, other = high.get_by_text("Example Place P, zone-p"), high.get_by_text("Place Q")
@@ -1795,6 +1796,7 @@ class NextPage(unittest.TestCase):
                     if late:
                         # The pick is on its way when the warning comes.
                         page.route("**/api/call", lambda route: None)
+                        self.addCleanup(page.unroute, "**/api/call")  # it never answers
                         page.reload()
                         self.day(page, SNOWY)
                         expect(pick).to_have_count(0)
@@ -1948,6 +1950,7 @@ class NextPage(unittest.TestCase):
     def test_4_loading_and_errors(self):
         held = []
         page = self.open(before=lambda p: p.route("**/api/results", held.append))
+        self.addCleanup(page.unroute, "**/api/results")  # it never answers
         expect(page.get_by_role("status")).to_be_visible()
         self.shot(page, "next-loading")
         page = self.open(
@@ -2060,7 +2063,7 @@ class NextPage(unittest.TestCase):
         """A cold start in 3D with the lowest detail. With no start the page asks
         for one and shows Crystal Mountain."""
         context = self.browser.new_context(**PHONE)
-        self.addCleanup(context.close)
+        self.addCleanup(close, context)
         page = context.new_page()
         wire = context.new_cdp_session(page)
         sizes, names = {}, {}
@@ -2138,7 +2141,7 @@ class NextPage(unittest.TestCase):
                     if name in EDGES:
                         self.edges(page, f"{kind}-{name}")
                     self.clean()
-                    page.context.close()
+                    close(page.context)
         print(json.dumps(numbers["maps"], indent=1))
 
     def edges(self, page, name):
