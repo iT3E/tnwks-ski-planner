@@ -115,7 +115,9 @@ off until `PLACE_VOTES` has the exact word `on`.
   `null`, because a sum with a gap looks like less snow. The snow of the known hours
   is then in `at_least`, with `missing_hours`. It is from the model of the center with
   the most of it. It can only add a caution for snow. It is never a vote, lowers
-  nothing and gives no rank: "Weather not known" stays.
+  nothing and gives no rank: "Weather not known" stays. A run that ends before the
+  window does counts with its hours in reach, and the hours after its end are missing. A
+  run that is too old gives nothing.
 - **Never fewer than five without a word.** Each center has a key, and `null`
   says that it gave nothing. Then the rules say "Weather not known". A day past
   the end of a run is such a case. The log has the number of places with all five

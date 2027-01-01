@@ -293,8 +293,80 @@ class AtLeast(unittest.TestCase):
         self.assertIsNone(rows["dwd"])
         self.assertEqual(least["place-0"], ())
 
+    def ends_early(self, late, model="icon_global", only=True, **gaps):
+        """What is stored when the run of this model ends so many hours before the window."""
+        listed = places.parse(text())
+        found = place_weather.read_forecasts(
+            FakeFetcher(source(self.gaps(**gaps), model)), listed, NOW
+        )
+        _, end = place_votes.window(DAY)
+
+        def shorter(series):
+            reach = end - timedelta(hours=late) - series.run.of(end)[0]
+            return replace(series, model=replace(series.model, horizon=reach))
+
+        return {
+            place: [
+                shorter(s) if s.model.name == model else s
+                for s in series
+                if not only or s.model.center != "dwd" or s.model.name == model
+            ]
+            for place, series in found.items()
+        }
+
+    def least_of(self, found, now=NOW):
+        row = place_votes.of_place(found["place-0"], DAY, now)["dwd"]
+        return row and row.get(place_votes.AT_LEAST)
+
+    def test_a_run_that_ends_before_the_window(self):
+        """Its hours in reach count, and the ones after its end are missing, also when the
+        answer has a number there."""
+        for late in (1, 10):
+            found = self.ends_early(late)
+            least = self.least_of(found)
+            self.assertEqual((least["snow_cm"], least["missing_hours"]), (82 - late, late))
+            row = place_votes.of_place(found["place-0"], DAY, NOW)["dwd"]
+            self.assertEqual({row[name] for name in place_votes.VALUES}, {None})
+            self.assertEqual(least["run"], row["run"])
+        self.assertIsNone(self.least_of(self.ends_early(82)))
+
+    def test_the_run_is_the_one_of_the_last_known_hour(self):
+        """The hours after the end of a short run would be from the run before it."""
+        _, end = place_votes.window(DAY)
+        (one,) = [s for s in self.ends_early(10)["place-0"] if s.model.center == "dwd"]
+        short = replace(one, run=replace(one.run, end=end - timedelta(hours=9)))
+        self.assertLess(short.run.of(end)[0], one.run.start)
+        least = self.least_of({"place-0": [short]})
+        self.assertEqual(least["missing_hours"], 10)
+        self.assertEqual(least["run"], place_votes.poc._time(one.run.start))
+
+    def test_a_run_that_is_too_old_gives_nothing(self):
+        for late in (0, 1):
+            found = self.ends_early(late, precipitation={5})
+            start = found["place-0"][-1].run
+            for hours, is_in in ((24, True), (24.01, False)):
+                series = [
+                    replace(s, run=replace(s.run, start=NOW - timedelta(hours=hours)))
+                    if s.model.center == "dwd"
+                    else s
+                    for s in found["place-0"]
+                ]
+                series = [
+                    replace(s, model=replace(s.model, horizon=timedelta(days=9)))
+                    if s.model.center == "dwd" and not late
+                    else s
+                    for s in series
+                ]
+                least = self.least_of({"place-0": series})
+                self.assertEqual(least is not None, is_in, (late, hours, start.end))
+
     def test_a_sum_that_cannot_be_read_is_missing(self):
-        for change in ({"snow_cm": None}, {"snow_cm": -1}, {"snow_cm": "much"}, {"run": "now"}):
+        for change in (
+            {"snow_cm": None},
+            {"snow_cm": -1},
+            {"snow_cm": "much"},
+            {"run": "now"},
+        ):
             data = stored(source(self.gaps(precipitation={5}), "icon_global"))
             row = data[place_votes.KEY]["days"][DAY.isoformat()]["places"]["place-0"]["dwd"]
             row[place_votes.AT_LEAST].update(change)

@@ -27,6 +27,7 @@ from ski_planner import (
     forecast_store,
     open_meteo,
     place_votes,
+    place_weather,
     ratings_page,
     summary,
 )
@@ -300,6 +301,31 @@ class AGap(Case):
         self.assertFalse(SNOW & found["p"][1])
         self.row("dwd")["at_least"]["snow_cm"] = 10.0
         self.assertEqual(SNOW & self.look()["p"][1], {"new_snow"})
+
+    def test_a_run_that_ends_early(self):
+        """Its hours up to the end count for the snow. It is no vote."""
+        right = place_weather.read_forecasts
+        _, end = place_votes.window(DAY - SHIFT)
+
+        def read(*args):
+            found = right(*args)
+            return {**found, "place-0": list(filter(None, map(shorter, found["place-0"])))}
+
+        def shorter(series):
+            if series.model.center != "dwd":
+                return series
+            reach = end - 10 * HOUR - series.run.of(end)[0]
+            is_it = series.model.name == "icon_global"
+            return replace(series, model=replace(series.model, horizon=reach)) if is_it else None
+
+        with mock.patch.object(place_weather, "read_forecasts", read):
+            self.votes = collected(only_p(**WET), "icon_global")
+        self.assertEqual(self.row("dwd")["at_least"]["missing_hours"], 10)
+        found = self.look()
+        self.assert_only_p_is_not_known(found)
+        self.assertEqual(SNOW & found["p"][1], SNOW)
+        row = self.caution("new_snow")
+        self.assertEqual((row["value"], row["votes"]), (28.3, 0))  # 72 cm
 
     def test_known_snow_that_nobody_can_read(self):
         for change in ({"snow_cm": "81"}, {"snow_cm": -1}, {"snow_cm": None}, {"run": "x"}):

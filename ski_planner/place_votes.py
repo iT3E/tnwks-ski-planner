@@ -9,6 +9,7 @@ know the rules of the avalanche part. Off by default.
 import logging
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from . import place_weather, poc, rules, skiday, snow
@@ -63,12 +64,30 @@ def part(hours: Hours, begin: datetime, end: datetime) -> Values | None:
     return None if set(values) == {None} else values
 
 
-def known_snow(hours: Hours, begin: datetime, end: datetime) -> tuple[float, int] | None:
-    """The snow of the hours that are known, and how many hours are missing. The whole
-    window has at least this snow. None when no hour is known, and never zero."""
-    rows = [hours.get(at, (None, None))[:2] for at in snow.hours_of(begin, end)]
-    known = [snow.snow_cm(*row) for row in rows if None not in row]
-    return (sum(known), len(rows) - len(known)) if known else None
+@dataclass(frozen=True)
+class Known:
+    """The sums of the hours that are known. The whole window has at least this much."""
+
+    snow_cm: float
+    missing_hours: int  # with no snow that we know
+    last: datetime  # the last hour in it
+
+
+def known(series: Series, begin: datetime, end: datetime, now: datetime) -> Known | None:
+    """Only the hours that the run reaches, and only of a run that is new enough. So a run
+    that ends before the window does counts up to its end, and the hours after it are
+    missing. None when no hour is known."""
+    hours = snow.hours_of(begin, end)
+    rows = [(at, *series.hours.get(at, (None, None))[:2]) for at in hours]
+    rows = [row for row in rows if None not in row and series.reaches(row[0], now)]
+    if not rows:
+        return None
+    snows = [snow.snow_cm(water, at_c) for _, water, at_c in rows]
+    return Known(
+        snow_cm=sum(snows),
+        missing_hours=len(hours) - len(snows),
+        last=rows[-1][0],
+    )
 
 
 def _row(series: Series, end: datetime, values: Mapping[str, float | None]) -> dict:
@@ -84,19 +103,20 @@ def _row(series: Series, end: datetime, values: Mapping[str, float | None]) -> d
 def at_least(
     found: Sequence[Series], center: str, begin: datetime, end: datetime, now: datetime
 ) -> dict | None:
-    """The most snow that one model of this center has in its known hours. It can only
-    add a caution for snow: it is no vote, and the vote stays incomplete."""
+    """The known hours of the model of this center that has the most snow in them. It can only
+    add a caution for snow: it
+    is no vote, and the vote stays incomplete."""
     most = None
     for series in found:
-        if series.model.center != center or not series.reaches(end, now):
+        if series.model.center != center or (part := known(series, begin, end, now)) is None:
             continue
-        known = known_snow(series.hours, begin, end)
-        if known and (most is None or known[0] > most[0][0]):
-            most = known, series
+        if most is None or part.snow_cm > most[0].snow_cm:
+            most = part, series
     if most is None:
         return None
-    (snow_cm, missing), series = most
-    return {**_row(series, end, {"snow_cm": snow_cm}), "missing_hours": missing}
+    part, series = most
+    values = {"snow_cm": part.snow_cm}
+    return {**_row(series, part.last, values), "missing_hours": part.missing_hours}
 
 
 def of_place(found: Sequence[Series], ski_day: date, now: datetime) -> dict[str, dict | None]:
