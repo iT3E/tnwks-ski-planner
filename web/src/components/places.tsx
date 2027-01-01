@@ -235,6 +235,7 @@ export function Places(props: {
   now: number;
   /** The results that the page has, for the avalanche warnings. */
   results: Results | null;
+  wrongClock: boolean;
   /** They could not be loaded, or they are from this time and no new ones came. */
   failed: boolean;
   since: number | null;
@@ -297,6 +298,7 @@ export function Places(props: {
           names={props.names}
           now={now}
           missing={ratingsMissing(props.results, tooOld || !day ? [] : [day])}
+          wrongClock={props.wrongClock}
           links={props.links}
           data={props.results}
         />

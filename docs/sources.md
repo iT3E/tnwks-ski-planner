@@ -3,6 +3,7 @@
 | Source | Host, port 443 | What we read | Terms |
 | --- | --- | --- | --- |
 | Open-Meteo | `api.open-meteo.com` | Seven models, one request each for all resorts, and the time of each run | Free for non-commercial use, below 10,000 calls a day, with credit (CC BY 4.0). [Terms](https://open-meteo.com/en/terms) |
+| Open-Meteo, for the time | `api.open-meteo.com` | Only with the avalanche part on: one small request an hour for one fixed point. Only the time of the answer counts | As above |
 | USDA SNOTEL | `wcc.sc.egov.usda.gov` | Water in the snow at 14 stations, one request | Public data of the United States. The host has no robots file |
 | Both, for the backcountry places | the same two hosts | Only with `PLACES_FILE`: seven requests with rounded points, the time of each run, and one request for the stations. [places.md](places.md) has the sum of the calls | As above |
 | Mt. Bachelor | `api.mtbachelor.com` | The snow report and the status of the lifts, two requests | [Allowed](resort-terms/mt-bachelor.md) |

@@ -85,6 +85,9 @@ ratings. After `good_until` it shows `after_good_until` in the place of both.
 | `ok` | The summary of each day is whole, and one published rating or more shows on one of the days. The places and days with no rating are named in `ratings_not_usable` |
 | `missing` | The part is on, and there is no answer of the rules, no rating that may show, or a fault |
 
+`server_time` is there when `avalanche_state` is not `off`: the clock of the server when it sent
+the answer. A page with another clock shows no rating ([web.md](web.md)).
+
 A fault in the summary does not stop the results. The log has the class of the fault and
 nothing else. With the part on, the server then gives the ratings with no weather, or else
 the weather with no ratings, or else `null`.
@@ -160,8 +163,8 @@ valid to, link, and the time of the last good read. The details `zone` and `band
   says nothing while the settings are off.
 - Make the answer of the rules at the same time as the summary. `summary.Ratings` holds the
   settings, the names, the centers and the function that makes that answer, and
-  `for_day` takes it as `ratings`. The server has no such function yet, so with the part on
-  it says `missing`.
+  `for_day` takes it as `ratings`. `ratings_page.py` makes it for the server:
+  [backcountry-page.md](backcountry-page.md).
 - The name and the link of a center come from the fixed list in `places.py`. A rating of a
   center that is not in it has no credit, so it does not count.
 - A rating of another day never counts: one that is past its end, or that starts when the ski

@@ -77,6 +77,12 @@ credit, and the places that have none, with the reasons and the link to the offi
 | `"ok"` | The ratings. A day with no `summary` is as `"missing"` |
 | `"missing"`, or a value that the page does not know | A box at the top of both screens: the information could not be loaded, with the links to the official forecasts that the page has |
 
+With the part on, each answer has `server_time`. The page compares it with the clock of the
+device when the answer comes. When they are more than 5 minutes apart, when there is no time
+that it can read, or when the clock went back since then, the page takes each published
+rating out. A box at the top of both screens says that the clock is the reason. The
+warnings that name no rating stay. The words of this check are in `web/src/lib/device-clock.ts`.
+
 The old page has no ratings. With the part on it has one line that says so, with a link to
 the new page.
 

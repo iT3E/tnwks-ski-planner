@@ -1,0 +1,585 @@
+"""From a stored forecast to the answer of the page and its summary. Each center, place and
+level here is made up. No request leaves the test."""
+
+import contextlib
+import json
+import logging
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from datetime import timedelta
+from functools import partial
+from pathlib import Path
+from unittest import mock
+
+import backcountry_sample as make
+from backcountry_sample import DAY, NOW, ON
+from test_center_feed import HOUR, LOW_Q, SAMPLE, Fake, layer, product
+from test_forecast_store import MemoryRows, right, turn
+
+from ski_planner import __main__ as main
+from ski_planner import (
+    config,
+    forecast_loop,
+    forecast_page,
+    forecast_store,
+    ratings_page,
+    summary,
+    summary_model,
+)
+from ski_planner.backcountry.danger import Touch
+from ski_planner.backcountry.view import HIGH_NOT_PLACED, Place
+from ski_planner.fetch import SourceError
+from ski_planner.places import Center
+from ski_planner.web import api, preview, stored
+
+URL = os.environ.get("TEST_POSTGRES_URL", "")
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "results.json"
+LINK = "https://example.org/sample"
+CENTERS = {SAMPLE.id: Center(SAMPLE.id, SAMPLE.name, LINK)}
+BANDS = ("below_treeline", "near_treeline", "above_treeline")
+WORDS = ("Low", "Moderate", "Considerable", "High", "Extreme")
+LISTED = {
+    "places": [
+        {
+            "id": n,
+            "name": "Place " + n.upper(),
+            "avalanche_center": {"name": SAMPLE.name, "url": LINK},
+            "avalanche_forecast": "published",
+        }
+        for n in "pq"
+    ]
+}
+BOTH = {"AVALANCHE_DATA": "on", "TERRAIN_CLASS": "on"}
+NOT_BOTH = (
+    {},
+    {"AVALANCHE_DATA": "on"},
+    {"TERRAIN_CLASS": "on"},
+    {**BOTH, "AVALANCHE_DATA": "On"},
+    {**BOTH, "TERRAIN_CLASS": "true"},
+)
+
+
+def proven(data):
+    """The places as they will be when the zones of their area are known."""
+    return [
+        Place(
+            p["id"],
+            tuple(Touch("zone-" + p["id"], band, (SAMPLE.id,)) for band in BANDS),
+            LINK,
+            bands_proven=True,
+        )
+        for p in data["places"]
+    ]
+
+
+def ground(day, now):
+    return {
+        "terrain": {n: make.ground() for n in "pq"},
+        "votes": {n: make.votes(read_at=now) for n in "pq"} if day == DAY else {},
+    }
+
+
+def ratings_of(read, places=proven, listed=lambda: LISTED, wait_s=5.0):
+    made = ratings_page.RatingsPage(ON, listed, read, places, ground, wait_s)
+    return summary.Ratings(ON, made.answer, ratings_page.Names(listed), CENTERS)
+
+
+def results(now=NOW):
+    return preview.moved(EXAMPLE.read_text(encoding="utf-8"), now)
+
+
+def answer(ratings, now=NOW, data=None):
+    return api.Answer(data or results(), ratings).get(now)
+
+
+def of_day(page, day=DAY):
+    return next(d["summary"] for d in page["days"] if d["date"] == day.isoformat())
+
+
+def credits(made):
+    """Each rating that a reader can see, with its place."""
+    items = [(i["places"], i["credit"]) for i in made["items"] if i["credit"]]
+    return items + [(r["places"], r["credit"]) for r in made["ratings_not_shown"]]
+
+
+def shown(made):
+    return sorted({(p, credit["rating"]) for places, credit in credits(made) for p in places})
+
+
+def held(made):
+    """The rows with no rating: for each place, if it may be High, and the reasons."""
+    return {
+        p: (row["may_be_high"], {r["code"] for r in row["reasons"]})
+        for row in made["ratings_not_usable"]
+        for p in row["places"]
+    }
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.rows = MemoryRows()
+
+    def read(self, now):
+        return forecast_store.for_page(ON, self.rows.read, now, center=SAMPLE)
+
+    def store(self, zones, *products, now=NOW, **more):
+        turn(self.rows, Fake(layer(**zones), *products), now, **more)
+
+    def page(self, now=NOW, **more):
+        return answer(ratings_of(self.read, **more), now)
+
+    def rules(self, now=NOW, day=DAY):
+        return ratings_of(self.read).answer(day, now)
+
+    def assert_no_level(self, page, now=NOW):
+        """No rating, no level in the place rows, and no rank."""
+        for day in page["days"]:
+            self.assertEqual(credits(day["summary"]), [], day["date"])
+        found = self.rules(now)
+        self.assertEqual({(p["line"], p["rank"]) for p in found["places"]}, {(None, None)})
+
+
+class FromTheRowToThePage(Case):
+    def test_a_low_level(self):
+        self.store({"p": 1, "q": 2}, product(1, 1, 1, 1), product(2, 2, 2, 2))
+        page = self.page()
+        self.assertEqual(page["avalanche_state"], "ok")
+        self.assertEqual(shown(of_day(page)), [("p", "Low"), ("q", "Moderate")])
+        self.assertEqual(
+            [(p["id"], p["rank"]) for p in self.rules()["places"]], [("p", 1), ("q", 2)]
+        )
+
+    def test_a_published_high(self):
+        self.store({"p": 4, "q": 1}, product(1, 4, 4, 4), LOW_Q)
+        page = self.page()
+        made = of_day(page)
+        self.assertEqual(page["avalanche_state"], "ok")
+        self.assertIn(("p", "High"), shown(made))
+        self.assertEqual(credits(made)[0][1]["rating"], "High")  # the highest first
+        ranks = {p["id"]: p["rank"] for p in self.rules()["places"]}
+        self.assertEqual(ranks, {"p": None, "q": 1})
+
+    def test_a_possible_high(self):
+        """The map says High, and there is no forecast that we can read."""
+        self.store({"p": 4, "q": 1}, {}, LOW_Q)
+        made = of_day(self.page())
+        self.assertNotIn("p", {p for p, _ in shown(made)})
+        self.assertTrue(held(made)["p"][0])
+        row = next(r for r in made["ratings_not_usable"] if r["places"] == ["p"])
+        self.assertEqual(row["text"], HIGH_NOT_PLACED)
+        self.assertFalse({"credit", "rating"} & set(row))
+        self.assertEqual({p["rank"] for p in self.rules()["places"]}, {None})
+
+    def test_an_expired_one(self):
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        later = NOW + 23 * HOUR  # both end 22 hours after NOW
+        self.store({}, now=later)
+        page = answer(ratings_of(self.read), later)
+        self.assertEqual(page["avalanche_state"], "missing")
+        self.assertEqual(credits(of_day(page)), [])
+        reasons = [held(d["summary"]) for d in page["days"]]
+        self.assertTrue(any("level_expired" in row["p"][1] for row in reasons), reasons)
+
+    def test_a_check_of_the_clock_that_fails(self):
+        products = (product(1, 1, 1, 1), LOW_Q)
+        for check in (None, {**right(NOW), "seconds_off": 900}, right(NOW - 8 * HOUR)):
+            with self.subTest(check):
+                self.rows = MemoryRows()
+                self.store({"p": 1, "q": 1}, *products, check=check)
+                page = self.page()
+                self.assertEqual(page["avalanche_state"], "missing")
+                self.assert_no_level(page)
+        self.rows = MemoryRows()
+        self.store({"p": 1, "q": 1}, *products)
+        self.assertEqual(self.page()["avalanche_state"], "ok")
+
+    def test_the_map_gets_to_the_rules(self):
+        """The forecast of p is too old, and the map has a low level for it. So the High of q
+        is not the one of p under a new name, and r keeps its rank."""
+        listed = {"places": [{**LISTED["places"][0], "id": n, "name": n} for n in "pqr"]}
+        zones = tuple("zone-" + n for n in "pqr")
+        old = product(1, 1, 1, 1, published_time=(NOW - 60 * HOUR).isoformat())
+        high, low = product(2, 4, 4, 4), product(3, 1, 1, 1)
+        fake = Fake(layer(p=1, q=4, r=1), old, high, low)
+        turn(self.rows, fake, wanted=zones)
+
+        def three(day, now):
+            return {
+                "terrain": {n: make.ground() for n in "pqr"},
+                "votes": {n: make.votes(read_at=now) for n in "pqr"},
+            }
+
+        made = ratings_page.RatingsPage(ON, lambda: listed, self.read, proven, three)
+        ranks = {p["id"]: p["rank"] for p in made.answer(DAY, NOW)["places"]}
+        self.assertEqual(ranks, {"p": None, "q": None, "r": 1})
+
+    def test_the_credit_is_beside_each_rating(self):
+        self.store({"p": 4, "q": 1}, product(1, 4, 4, 4), LOW_Q)
+        found = credits(of_day(self.page()))
+        self.assertGreater(len(found), 1)
+        for _, credit in found:
+            self.assertEqual((credit["center"], credit["url"]), (SAMPLE.name, LINK))
+            self.assertIn(credit["rating"], WORDS)
+            for part in ("issued_at", "valid_from", "valid_to", "read_at"):
+                self.assertTrue(credit[part], part)
+            self.assertIn(SAMPLE.name, credit["line"])
+
+    def test_the_end_of_a_rating_ends_the_answer(self):
+        """The page keeps an answer for one minute, and never past the end of a rating."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        made = api.Answer(results(), ratings_of(self.read))
+        end = min(
+            api.datetime.fromisoformat(d["summary"]["good_until"])
+            for d in made.get(NOW)["days"]
+            if d["summary"]["good_until"]
+        )
+        second = timedelta(seconds=1)
+        before, after = made.get(end - second), made.get(end + second)
+        self.assertIsNot(before["days"], after["days"])
+
+    def test_each_answer_has_the_time_of_the_server(self):
+        """The time when it goes out. With the part off there is no such field."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        made = api.Answer(results(), ratings_of(self.read))
+        first, second = made.get(NOW), made.get(NOW + timedelta(seconds=50))
+        self.assertIs(first["days"], second["days"])  # the same answer, and a new time
+        self.assertEqual(first["server_time"], NOW.isoformat())
+        self.assertEqual(second["server_time"], (NOW + timedelta(seconds=50)).isoformat())
+        broken = mock.Mock(side_effect=OSError)
+        self.assertIn("server_time", answer(ratings_of(broken)))  # also when it says "missing"
+        self.assertNotIn("server_time", answer(summary.NO_RATINGS))
+
+    def test_a_page_whose_clock_is_late(self):
+        """The collector is right, its center is silent, and only the page is late. The check
+        in the row is new each hour, and for a late page it is still to come."""
+        hour = timedelta(hours=1)
+        oldest = {}
+        for late in (10, 30, 45, 62, 120, 300):
+            self.rows = MemoryRows()
+            self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+            silent = {"p": 1, "q": 1}, SourceError("x"), SourceError("x")
+            ages = []
+            for minute in range(0, 10 * 60, 5):
+                now = NOW + timedelta(minutes=minute)
+                if minute and minute % 60 == 0:
+                    self.store(*silent, now=now)
+                found = self.rules(now - timedelta(minutes=late))
+                if any(p["rank"] for p in found["places"]):
+                    ages.append((now - NOW) / hour)
+            oldest[late] = max(ages, default=None)
+        self.assertEqual([oldest[x] for x in (62, 120, 300)], [None] * 3, oldest)
+        self.assertLess(max(oldest[x] for x in (10, 30, 45)), 7, oldest)
+        self.assertGreater(oldest[10], 6)  # the test sees a rank at all
+
+    def test_a_new_high_is_there_after_a_minute(self):
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        made = api.Answer(results(), ratings_of(self.read))
+        self.assertEqual(shown(of_day(made.get(NOW))), [("p", "Low"), ("q", "Low")])
+        later = NOW + 4 * HOUR
+        high = product(1, 4, 4, 4, published_time=(later - HOUR).isoformat())
+        self.store({"p": 4, "q": 1}, high, LOW_Q, now=later)
+        self.assertIn(("p", "High"), shown(of_day(made.get(later + timedelta(minutes=1)))))
+
+
+class RealPlacesAreNotProven(Case):
+    """What is not built yet: the zones and the terrain of a place, and its votes."""
+
+    def page(self):
+        made = ratings_page.RatingsPage(ON, lambda: LISTED, self.read)
+        names = ratings_page.Names(lambda: LISTED)
+        return answer(summary.Ratings(ON, made.answer, names, CENTERS)), made.answer(DAY, NOW)
+
+    def test_a_low_level_shows_nowhere(self):
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        page, rules = self.page()
+        self.assertEqual(page["avalanche_state"], "missing")
+        self.assertEqual(set(held(of_day(page))), {"p", "q"})  # named, and not silent
+        self.assertEqual({(p["line"], p["rank"]) for p in rules["places"]}, {(None, None)})
+
+    def test_one_high_stops_the_call_for_each_place(self):
+        self.store({"p": 1, "q": 4}, product(1, 1, 1, 1), product(2, 4, 4, 4))
+        page, _ = self.page()
+        self.assertEqual({n: x[0] for n, x in held(of_day(page)).items()}, {"p": True, "q": True})
+
+    def test_the_rule_places(self):
+        rows = [
+            *LISTED["places"],
+            {"id": "r", "avalanche_center": None, "avalanche_forecast": "none"},
+        ]
+        found = ratings_page.rule_places({"places": rows})
+        self.assertEqual([p.id for p in found], ["p", "q", "r"])
+        self.assertEqual([p.link for p in found], [LINK, LINK, None])
+        self.assertEqual([p.forecast for p in found], ["published", "published", "none"])
+        for place in found:
+            self.assertEqual((place.touches, place.bands_proven), ((), False))
+            self.assertIsNone(place.no_center_proof)  # so "none" alone changes no rule
+
+
+class AFaultOfTheDatabase(Case):
+    def assert_missing(self, page):
+        self.assertEqual(page["avalanche_state"], "missing")
+        plain = answer(summary.NO_RATINGS)
+        for day, other in zip(page["days"], plain["days"], strict=True):
+            self.assertEqual(credits(day["summary"]), [])
+            self.assertEqual(set(held(day["summary"])), {"p", "q"})
+            # The weather is as with the part off.
+            self.assertEqual(day["summary"]["items"], other["summary"]["items"])
+            self.assertEqual({**day, "summary": 0}, {**other, "summary": 0})
+
+    def test_it_fails(self):
+        for fault in (OSError("SECRET"), LookupError("SECRET"), TypeError("SECRET")):
+            read = mock.Mock(side_effect=fault)
+            made = ratings_of(read)
+            page = answer(made)
+            self.assert_missing(page)
+            self.assertNotIn("SECRET", json.dumps(page))
+            self.assertEqual(read.call_count, 1)  # not once for each day
+            found = made.answer(DAY, NOW)
+            self.assertEqual(found["failed_checks"], ["inputs_not_loaded"])
+            self.assertEqual({(p["line"], p["rank"]) for p in found["places"]}, {(None, None)})
+
+    def test_it_hangs(self):
+        """The answer waits one time, and no second read starts beside the first."""
+        go = threading.Event()
+        self.addCleanup(go.set)
+        read = mock.Mock(side_effect=lambda now: go.wait(20) and None)
+        made = ratings_of(read, wait_s=0.2)
+        began = time.monotonic()
+        self.assert_missing(answer(made))
+        self.assertLess(time.monotonic() - began, 5)
+        later = NOW + timedelta(minutes=1)
+        self.assert_missing(answer(made, later))
+        for now in (NOW, later):  # "no answer" and "still runs" are faults, and no empty copy
+            found = ratings_of(read, wait_s=0.1)
+            for _ in range(2):
+                failed = found.answer(DAY, now)["failed_checks"]
+                self.assertEqual(failed, ["inputs_not_loaded"])
+        self.assertEqual(read.call_count, 3)  # one for each reader
+
+    def test_it_comes_back(self):
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        states = iter((OSError("x"), None))
+
+        def read(now):
+            if fault := next(states):
+                raise fault
+            return self.read(now)
+
+        made = api.Answer(results(), ratings_of(read))
+        self.assertEqual(made.get(NOW)["avalanche_state"], "missing")
+        later = NOW + timedelta(minutes=1)
+        self.assertEqual(made.get(later)["avalanche_state"], "ok")
+
+    def test_one_read_for_the_days_of_an_answer(self):
+        read = mock.Mock(side_effect=self.read)
+        ratings = ratings_of(read)
+        made = api.Answer(results(), ratings)
+        self.assertGreater(len(made.get(NOW)["days"]), 5)
+        made.get(NOW + timedelta(seconds=30))
+        self.assertEqual(read.call_args_list, [mock.call(NOW)])
+        made.get(NOW + timedelta(minutes=1))
+        self.assertEqual(read.call_count, 2)
+
+    def test_the_log(self):
+        """One line for each change, with no text of the fault, no level and no place."""
+        logging.disable(logging.NOTSET)
+        states = iter((OSError("SECRET"), OSError("SECRET"), None, None))
+
+        def read(now):
+            if fault := next(states):
+                raise fault
+
+        one = ratings_page.OneRead(read)
+        with self.assertLogs(level="DEBUG") as log:
+            for n in range(4):
+                with contextlib.suppress(LookupError):
+                    one.at(NOW + n * HOUR)
+        self.assertEqual([r.levelname for r in log.records], ["WARNING", "INFO"])
+        self.assertIn("OSError", log.output[0])
+        self.assertNotIn("SECRET", " ".join(log.output))
+
+    def test_no_list_of_places(self):
+        """With no place there is no rating, and the weather stays."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        page = answer(ratings_of(self.read, listed=lambda: main.NO_PLACES))
+        self.assertEqual(page["avalanche_state"], "missing")
+        self.assertTrue(of_day(page)["items"])
+        self.assertEqual(credits(of_day(page)), [])
+
+
+class TheServer(Case):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.env = {
+            "RESULTS_DIR": folder.name,
+            "ASSETS_DIR": folder.name,
+            "DATABASE_URI": "postgresql://nobody@127.0.0.1:1/none",
+        }
+
+    def make(self, **env):
+        made = main.make_server(config.load(self.env | env), ("127.0.0.1", 0))
+        self.addCleanup(made.server_close)
+        return made
+
+    def results(self, made, now=NOW):
+        made.results._take(results())
+        return made.results._data.get(now)
+
+    def test_on_reads_the_copy_for_the_places_of_the_page(self):
+        self.store({"p": 1, "q": 4}, product(1, 1, 1, 1), product(2, 4, 4, 4))
+        made = self.make(**BOTH)
+        made.places._take({"run_at": "x", **LISTED})
+        with mock.patch.object(
+            forecast_page, "read", side_effect=lambda *a: self.read(a[2])
+        ) as read:
+            page = self.results(made)
+        read.assert_called_once_with(ON, self.env["DATABASE_URI"], NOW)
+        self.assertEqual(set(held(of_day(page))), {"p", "q"})
+        self.assertTrue(held(of_day(page))["p"][0])
+
+    def test_a_database_that_nobody_answers(self):
+        made = self.make(**BOTH)
+        made.places._take({"run_at": "x", **LISTED})
+        page = self.results(made)
+        self.assertEqual(page["avalanche_state"], "missing")
+        self.assertEqual(set(held(of_day(page))), {"p", "q"})
+        self.assertTrue(of_day(page)["items"])
+
+    def test_the_list_for_the_rules(self):
+        made = self.make(**BOTH)
+        self.assertEqual(main.listed_places(made.places), {"places": ()})
+        made.places._take({"run_at": "x", **LISTED})
+        self.assertEqual(main.listed_places(made.places)["places"], LISTED["places"])
+
+    def test_before_the_first_list_of_places(self):
+        page = self.results(self.make(**BOTH))
+        self.assertEqual(page["avalanche_state"], "missing")
+        self.assertTrue(of_day(page)["items"])
+
+    def test_off_gives_the_same_answer_and_opens_nothing(self):
+        plain = answer(summary.NO_RATINGS)
+        self.assertEqual(plain["avalanche_state"], "off")
+        never = mock.Mock(side_effect=AssertionError)
+        for env in NOT_BOTH:
+            with (
+                self.subTest(env),
+                mock.patch.object(ratings_page, "RatingsPage", never),
+                mock.patch.object(ratings_page, "Names", never),
+                mock.patch.object(forecast_page, "read", never),
+                mock.patch.object(forecast_loop, "connect", never),
+                mock.patch.object(threading, "Thread", never),
+                mock.patch.object(stored.StoredPlaces, "get", never),
+            ):
+                made = self.make(**env)
+                logging.disable(logging.NOTSET)
+                with self.assertNoLogs(level="DEBUG"):
+                    self.assertEqual(json.dumps(self.results(made)), json.dumps(plain))
+                logging.disable(logging.CRITICAL)
+        never.assert_not_called()
+
+    def test_off_reads_nothing_also_when_somebody_asks(self):
+        for env in NOT_BOTH:
+            off = config.load(self.env | env).avalanche
+            with mock.patch.object(forecast_loop, "connect", side_effect=AssertionError):
+                found = forecast_page.inputs(off, self.env["DATABASE_URI"], DAY, NOW)
+            self.assertEqual([len(x) for x in found.values()], [0, 0, 0])
+
+    def test_with_no_database_nothing_looks_for_one(self):
+        with mock.patch.object(forecast_loop, "connect", side_effect=AssertionError) as connect:
+            made = self.make(DATABASE_URI="", **BOTH)
+            self.assertIsNone(made.results.ratings.answer)
+            (self.folder / api.FILE).write_text(json.dumps(results()), encoding="utf-8")
+            self.assertEqual(made.results.get()["avalanche_state"], "missing")
+            with self.assertRaises(LookupError):
+                forecast_page.read(ON, "", NOW)
+        connect.assert_not_called()
+
+    def test_no_model_is_asked(self):
+        self.store({"p": 4, "q": 1}, product(1, 4, 4, 4), LOW_Q)
+        never = mock.Mock(side_effect=AssertionError)
+        with mock.patch.multiple(summary_model, choose=never, question=never, ask=never):
+            made = of_day(self.page())
+        never.assert_not_called()
+        self.assertEqual(made["made_by"], "rules")
+
+    def test_the_names(self):
+        now = {"data": LISTED}
+        names = ratings_page.Names(lambda: now["data"])
+        self.assertEqual({**names}, {"p": "Place P", "q": "Place Q"})
+        now["data"] = {"places": LISTED["places"][:1]}
+        self.assertEqual(({**names}, len(names)), ({"p": "Place P"}, 1))
+
+
+@unittest.skipUnless(URL, "no TEST_POSTGRES_URL")
+class InPostgres(Case):
+    def setUp(self):
+        if "127.0.0.1" not in URL:
+            self.fail("the tests drop a schema, so they run on 127.0.0.1 only")
+        super().setUp()
+        self.db = forecast_loop.connect(URL)
+        self.addCleanup(self.db.close)
+        self.db.execute("DROP SCHEMA public CASCADE")
+        self.db.execute("CREATE SCHEMA public")
+        self.read = partial(forecast_page.read, ON, URL, center=SAMPLE)
+
+    def fill(self):
+        from ski_planner import postgres
+
+        with postgres.PostgresStore(URL) as store:
+            store.migrate()
+        self.rows = forecast_store.PostgresRows(self.db, SAMPLE)
+        self.store({"p": 4, "q": 1}, product(1, 4, 4, 4), LOW_Q)
+
+    def test_no_table_and_no_row(self):
+        page = self.page()
+        self.assertEqual(page["avalanche_state"], "missing")
+        self.assertEqual(set(held(of_day(page))), {"p", "q"})
+        self.fill()
+        self.assertEqual(self.page()["avalanche_state"], "ok")
+        self.db.execute("DELETE FROM forecast_copy")
+        page = self.page()
+        self.assertEqual(page["avalanche_state"], "missing")
+        self.assert_no_level(page)
+
+    def test_a_high_and_its_cost(self):
+        self.fill()
+        with mock.patch.object(forecast_loop, "connect", wraps=forecast_loop.connect) as connect:
+            page = self.page()
+        self.assertEqual(connect.call_count, 1)  # for all days
+        self.assertIn(("p", "High"), shown(of_day(page)))
+        times = []
+        for _ in range(50):
+            began = time.perf_counter()
+            self.read(NOW)
+            times.append(1000 * (time.perf_counter() - began))
+        times.sort()
+        print(
+            f"one read of the copy: {times[25]:.1f} ms, the slowest {times[-1]:.1f} ms",
+            file=sys.stderr,
+        )
+        self.assertLess(times[25], 1000 * ratings_page.WAIT_S)
+
+    def test_a_slow_database(self):
+        """Somebody holds the table. The page answers, and says "missing"."""
+        self.fill()
+        with forecast_loop.connect(URL) as other, other.transaction():
+            other.execute("LOCK TABLE forecast_copy IN ACCESS EXCLUSIVE MODE")
+            began = time.monotonic()
+            page = self.page(wait_s=0.5)
+            self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual(page["avalanche_state"], "missing")
+        self.assertEqual(credits(of_day(page)), [])
+        self.assertEqual(self.page()["avalanche_state"], "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()

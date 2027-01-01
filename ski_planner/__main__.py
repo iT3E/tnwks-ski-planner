@@ -17,10 +17,8 @@ import resource
 import signal
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
-
-from ski_planner.backcountry.view import settings as avalanche_settings
 
 from . import (
     commands,
@@ -29,6 +27,7 @@ from . import (
     place_page,
     place_weather,
     poc,
+    ratings_page,
     register,
     reports,
     summary,
@@ -41,6 +40,7 @@ log = logging.getLogger("ski_planner")
 
 STORED = ("migrate", "collect", "decide", "score")
 STORE_AGAIN = timedelta(minutes=10)
+NO_PLACES: Mapping = {"places": ()}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -200,12 +200,19 @@ def stored_places(uri: str) -> stored.StoredPlaces:
     return stored.StoredPlaces(read)
 
 
+def listed_places(source: server.Places) -> Mapping:
+    """The places for the rules. With no list there is no place, and no rating."""
+    try:
+        return source.get()
+    except api.NoResults:
+        return NO_PLACES
+
+
 def make_server(settings: config.Config, address: tuple[str, int]) -> server.Server:
     places, samples = register.load(), settings.preview_dir
-    # Off by default. Nothing gives the answer of the rules yet, so with the part on the
-    # page says that the avalanche information is missing.
-    ratings = summary.Ratings(avalanche_settings())
     if samples:
+        # The preview has no database, so with the avalanche part on it says "missing".
+        ratings = summary.Ratings(settings.avalanche)
         return server.Server(
             address,
             preview.SampleResults(samples, ratings=ratings),
@@ -214,6 +221,15 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
             settings.assets_dir,
             mark=preview.mark,
         )
+    listed = (
+        stored_places(settings.database_uri)
+        if settings.database_uri
+        else place_page.PlacesFile(settings.results_dir)
+    )
+    # Off by default.
+    ratings = ratings_page.ratings(
+        settings.avalanche, settings.database_uri, lambda: listed_places(listed)
+    )
     return server.Server(
         address,
         stored_results(settings.database_uri, ratings)
@@ -222,9 +238,7 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
         Router(settings.router_url, settings.depart),
         places.closures,
         settings.assets_dir,
-        places=stored_places(settings.database_uri)
-        if settings.database_uri
-        else place_page.PlacesFile(settings.results_dir),
+        places=listed,
     )
 
 

@@ -1056,6 +1056,16 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "The danger isn\u2019t high today on any slope of this zone.",
         "Look at the snow for yourself before you go on a slope.",
         "A weak layer formed 5 days ago, 14 inches below the surface.",
+        # Of the second review.
+        "Our confidence in this forecast is high",
+        "Small slides have high consequences",
+        "Danger dropped from High to Moderate",
+        "Yesterday the danger was high. Today it is moderate",
+        "Danger won't be high today",
+        "The danger is not high, but small loose slides are likely",
+        "There is a high degree of uncertainty in the danger of today.",
+        "High temps and high precipitation make the snow heavy, the danger is moderate.",
+        "There is no avalanche warning today, and the danger is low.",
     )
     SAYS_HIGH = (
         "high",
@@ -1099,6 +1109,30 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "Use extreme caution on each slope, the danger is there all day.",
         "Conditions above the trees are high and there is a lot of snow.",
         "Yesterday the danger was not high. Now the avalanche danger is extreme here.",
+        # Of the second review.
+        "High wind slab avalanche danger above treeline this afternoon.",
+        "High alpine avalanche danger on all aspects through tonight.",
+        "The danger is not high this morning and will climb there this afternoon.",
+        "The danger is not high below treeline. Above treeline it is.",
+        "Danger is high winds and heavy snow overnight built new slabs.",
+        "Avalanche risk is high above treeline for the whole day today.",
+        "Avalanche warning in effect",
+        "An avalanche warning is in effect for the whole zone today.",
+        "Very dangerous avalanche conditions",
+        "Expect very dangerous avalanche conditions on each slope of the zone.",
+        "Today is the highest level of the scale",
+        # High and calm in one text: the stop wins.
+        "Yesterday the danger was high. Today it is moderate, and high above treeline.",
+        "Yesterday the danger was high and it still is, with moderate winds.",
+        "Yesterday the danger was high. It can change by the evening, from moderate.",
+        "Danger dropped from High to Moderate but it climbs back this evening.",
+        "The danger drops from High to Moderate in the course of the day.",
+        "Our confidence is high that the danger is high on all slopes.",
+        "The danger is not high, but it could be on the ridges by noon.",
+        "The danger won't be high this morning, and it worsens during the day.",
+        "The danger is not high, however the wind builds new slabs all day.",
+        "The danger was not high at dawn, and it has gone up since.",
+        "High consequences and a high avalanche danger on all steep slopes.",
     )
     ODD = (
         "four",
@@ -1113,6 +1147,19 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "Today the danger is level 4 on all steep slopes above the trees.",
         "Danger rating of 5 on all steep slopes above the trees for the whole day.",
     )
+
+    def test_a_text_with_no_field_for_danger(self):
+        """It has to speak of the danger itself."""
+        for text, is_high in (
+            ("Avalanche risk is high above treeline for the whole day today.", True),
+            ("The avalanche potential stays high on all steep slopes today.", True),
+            ("There is a high likelihood of large slides on all slopes today.", True),
+            ("Avalanche warning in effect", True),
+            ("Very dangerous avalanche conditions on all of the slopes today.", True),
+            ("Stay high on the ridge and look at each slope below you.", False),
+            ("There is no avalanche warning for this zone on this day.", False),
+        ):
+            self.assertEqual(feed._text_says_high(text, is_on_danger=False), is_high, text)
 
     def test_the_danger_text_beside_low_levels(self):
         def after(text, **levels):

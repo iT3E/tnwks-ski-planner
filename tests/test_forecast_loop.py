@@ -13,10 +13,14 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from datetime import UTC, datetime, timedelta
+from email.message import Message
 from email.utils import format_datetime
+from functools import partial
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
 
 import backcountry_sample as make
 from backcountry_sample import DAY, NOW, ON
@@ -32,6 +36,7 @@ from ski_planner import (
     forecast_loop,
     forecast_page,
     forecast_store,
+    open_meteo,
     place_weather,
 )
 from ski_planner.backcountry import feed, shared, view
@@ -39,7 +44,7 @@ from ski_planner.backcountry.danger import Touch
 from ski_planner.backcountry.place import Inputs, Place
 from ski_planner.backcountry.view import Settings
 from ski_planner.backcountry.words import NO_CALL_TODAY
-from ski_planner.fetch import SourceError
+from ski_planner.fetch import Fetcher, SourceError, Stamp
 
 URL = os.environ.get("TEST_POSTGRES_URL", "")
 TIMEOUT = SourceError("timeout")
@@ -51,6 +56,9 @@ OURS += ("map_danger", "zones_on_map", "avalanche", "treeline", NO_CALL_TODAY, "
 
 def high() -> Fake:
     return Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
+
+
+ASK_TIME = forecast_loop.ask_time
 
 
 class Rows(MemoryRows):
@@ -90,6 +98,7 @@ class Base(unittest.TestCase):
         self.patch(forecast_loop, "CENTER", SAMPLE)
         self.patch(forecast_loop, "open_rows", self.open_rows)
         self.patch(forecast_loop, "make_fetcher", lambda _: self.fake)
+        self.patch(forecast_loop, "ask_time", lambda _: None)  # no request in a test
         self.patch(forecast_loop, "clock", lambda: NOW)
 
     def patch(self, *args):
@@ -549,25 +558,138 @@ def header(at):
     return format_datetime(at, usegmt=True)
 
 
+def stamp(date, at=NOW, host=open_meteo.HOST, **more):
+    return Stamp(host, date, at, **more)
+
+
 class TheClock(Base):
     """The Date header of the weather answers against our own clock."""
 
     def test_how_far_it_is_off(self):
         second = timedelta(seconds=1)
         for off in (0, -2, 90, 59 * 3600, -5 * 3600):
-            dates = [(header(NOW + off * second), NOW)]
+            stamps = [stamp(header(NOW + off * second))]
             self.assertEqual(
-                forecast_loop.checked(dates), {"at": NOW.isoformat(), "seconds_off": off}
+                forecast_loop.checked(stamps), {"at": NOW.isoformat(), "seconds_off": off}
             )
-            # A cache gives an old answer, and some servers give no time.
-            dates = [(header(NOW - 70 * HOUR), NOW), *dates, (None, NOW), ("x", NOW)]
-            self.assertEqual(forecast_loop.checked(dates)["seconds_off"], off)
+            # A cache that does not say so gives an old answer, and some servers give no time.
+            stamps = [stamp(header(NOW - 70 * HOUR)), *stamps, stamp(None), stamp("x")]
+            self.assertEqual(forecast_loop.checked(stamps)["seconds_off"], off)
 
     def test_no_time_is_no_check(self):
         no_zone = "Thu, 31 Dec 2026 12:00:00 -0000"
         odd = (None, "", "x", "0", no_zone, "Thu, 99 Dec 2026 12:00:00 GMT")
         self.assertIsNone(forecast_loop.checked([]))
-        self.assertIsNone(forecast_loop.checked([(x, NOW) for x in odd]))
+        self.assertIsNone(forecast_loop.checked([stamp(x) for x in odd]))
+
+    def test_only_the_weather_service_counts(self):
+        """One resort whose server is 6 minutes early does not stop the call."""
+        early = header(NOW + HOUR / 10)
+        for host in ("www.mtspokane.com", "api.mtbachelor.com", "wcc.sc.egov.usda.gov", ""):
+            self.assertIsNone(forecast_loop.checked([stamp(early, host=host)]))
+            found = forecast_loop.checked([stamp(early, host=host), stamp(header(NOW))])
+            self.assertEqual(found, right(NOW))
+
+    def test_an_answer_of_a_cache_is_no_check(self):
+        cached = stamp(header(NOW), is_cached=True)
+        self.assertIsNone(forecast_loop.checked([cached]))
+        off = forecast_loop.checked([cached, stamp(header(NOW - HOUR))])
+        self.assertEqual(off["seconds_off"], -3600)
+
+    def ask_time(self, *answers):
+        """The real one, with a made-up server that gives these answers."""
+        asked = []
+
+        def open_(request, timeout):
+            asked.append(request.full_url)
+            code, headers = answers[len(asked) - 1]
+            message = Message()
+            for name, value in headers.items():
+                message[name] = value
+            if code != 200:
+                raise urllib.error.HTTPError(request.full_url, code, "", message, None)
+            body = io.BytesIO(b"{}")
+            body.headers = message
+            return body
+
+        fetcher = partial(Fetcher, open_=open_, sleep=self.fail)
+        with (
+            mock.patch.object(forecast_loop, "Fetcher", fetcher),
+            self.assertLogs("ski_planner") as log,
+        ):
+            forecast_loop.log.warning("the start")  # assertLogs needs one line
+            found = ASK_TIME(self.settings())
+        return found, asked, " ".join(log.output[1:])
+
+    def test_the_request_of_its_own(self):
+        found, asked, said = self.ask_time((200, {"Date": header(datetime.now(UTC))}))
+        self.assertLess(abs(found["seconds_off"]), 5)
+        self.assertEqual((asked, said), ([forecast_loop.TIME_URL], ""))
+        url = urlsplit(asked[0])
+        self.assertEqual((url.scheme, url.hostname), ("https", "api.open-meteo.com"))
+        late = header(datetime.now(UTC) + 2 * HOUR)
+        found, _, said = self.ask_time((200, {"Date": late}))
+        self.assertGreater(found["seconds_off"], 7100)
+        self.assertIn("the clock is wrong", said)
+
+    def test_a_request_that_gives_no_check(self):
+        """It is tried one time only."""
+        date = {"Date": header(datetime.now(UTC))}
+        for answer in (
+            (500, date),
+            (429, date),
+            (404, date),
+            (200, {}),
+            (200, {**date, "Age": "40"}),
+            (200, {**date, "X-Cache": "HIT"}),
+        ):
+            found, asked, said = self.ask_time(answer)
+            self.assertIsNone(found, answer)
+            self.assertEqual(len(asked), 1, answer)
+            self.assertIn("WARNING", said)
+
+    def test_each_turn_asks_and_a_failed_request_keeps_the_old_check(self):
+        old = right(NOW - HOUR)
+        for own, stored in ((right(NOW), right(NOW)), (None, old)):
+            with mock.patch.object(forecast_loop, "ask_time", return_value=own) as ask:
+                self.rows = Rows()
+                forecast_loop.turn(self.settings(), old)
+                ask.assert_called_once()
+            self.assertEqual(json.loads(self.rows.row[0])["clock"], stored)
+        time = Time(3.5 * HOUR)
+        self.patch(forecast_loop, "clock", lambda: time.now)
+        with mock.patch.object(forecast_loop, "ask_time", return_value=None) as ask:
+            self.run_loop(time, INTERVAL_MINUTES="360")
+        self.assertEqual(ask.call_count, 4)
+
+    def test_no_request_with_the_part_off_or_with_no_database(self):
+        never = mock.Mock(side_effect=AssertionError)
+        with mock.patch.object(forecast_loop, "ask_time", never):
+            for env in ({"AVALANCHE_DATA": ""}, {"TERRAIN_CLASS": ""}, {"TERRAIN_CLASS": "On"}):
+                self.assertEqual(self.run_loop(**env), [], env)
+            self.patch(forecast_loop, "open_rows", mock.Mock(side_effect=OSError))
+            self.assertEqual(len(self.run_loop()), 1)  # only the fault of the database
+
+    def test_a_clock_that_stood_still_and_the_next_turn(self):
+        """No weather is read. The rank ends with the next turn, and that is in one hour."""
+        self.fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+        time, late = Time(3 * HOUR), timedelta()
+        self.patch(forecast_loop, "clock", lambda: time.now)
+
+        def ask(_):
+            off = 60 * HOUR if time.now - NOW > HOUR / 2 else late
+            return {"at": time.now.isoformat(), "seconds_off": int(off.total_seconds())}
+
+        self.patch(forecast_loop, "ask_time", ask)
+        wait, seen = time.wait, {}
+
+        def look(seconds):
+            seen[(time.now - NOW) // timedelta(minutes=1)] = 1 in self.ranks(time.now)
+            return wait(seconds)
+
+        time.wait = look
+        forecast_loop.Loop(self.settings(INTERVAL_MINUTES="360"), time, self.fail).run()
+        self.assertEqual({m for m, has_rank in seen.items() if has_rank}, set(range(60)))
 
     def loop(self, **env):
         return forecast_loop.Loop(self.settings(**env), threading.Event(), self.fail)
@@ -576,16 +698,16 @@ class TheClock(Base):
         for env in ({"AVALANCHE_DATA": ""}, {"TERRAIN_CLASS": ""}):
             loop = self.loop(**env)
             with self.assertNoLogs(level="DEBUG"):
-                loop.weather_read([(None, NOW)])
-                loop.weather_read([(header(NOW + 9 * HOUR), NOW)])
+                loop.weather_read([stamp(None)])
+                loop.weather_read([stamp(header(NOW + 9 * HOUR))])
             self.assertEqual((loop._check, loop._is_new.is_set()), (None, False), env)
 
     def test_no_header_says_so_and_keeps_the_old_check(self):
         loop = self.loop()
-        loop.weather_read([(header(NOW), NOW)])
+        loop.weather_read([stamp(header(NOW))])
         loop._is_new.clear()
         with self.assertLogs("ski_planner", "WARNING") as log:
-            loop.weather_read([(None, NOW + 6 * HOUR)])
+            loop.weather_read([stamp(None, NOW + 6 * HOUR)])
         self.assertIn("the clock is not checked", log.output[0])
         self.assertEqual((loop._check, loop._is_new.is_set()), (right(NOW), False))
 
@@ -609,10 +731,10 @@ class TheClock(Base):
             seen[minute] = 1 in self.ranks(time.now)
             asked.append(len(self.fake.asked))
             if minute == 5:
-                loop.weather_read([(header(time.now), time.now)])
+                loop.weather_read([stamp(header(time.now), time.now)])
             if minute == 100:  # it has slept, and this is the next weather
                 with self.assertLogs("ski_planner", "WARNING") as log:
-                    loop.weather_read([(header(time.now + 60 * HOUR), time.now)])
+                    loop.weather_read([stamp(header(time.now + 60 * HOUR), time.now)])
                 self.assertIn("the clock is wrong", log.output[0])
             return wait(seconds)
 

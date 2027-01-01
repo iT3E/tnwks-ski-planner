@@ -116,6 +116,7 @@ export function App() {
         starts={plan.starts}
         now={now}
         results={data}
+        wrongClock={plan.wrongClock}
         failed={plan.failed}
         since={plan.since}
         onRetry={plan.retry}
@@ -155,6 +156,7 @@ export function App() {
           names={spots}
           now={now}
           missing={ratingsMissing(data, rated.map((d) => d.date))}
+          wrongClock={plan.wrongClock}
           links={links}
           data={data}
         />

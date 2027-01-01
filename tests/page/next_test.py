@@ -187,6 +187,20 @@ def published(rating, zone):
     return row | {"conflict": False, "credit": credit}
 
 
+# The time of the server in each answer with the avalanche part on, by the clock of the page.
+# Most tests set the state by hand and some move the clock. window.serverTime is another one.
+SERVER_TIME = """
+const json = Response.prototype.json;
+Response.prototype.json = async function () {
+  const data = await json.call(this);
+  const isOn = (data?.avalanche_state ?? "off") !== "off" || data?.avalanche_state === null;
+  if (isOn && (window.serverTime || !("server_time" in data)))
+    data.server_time = window.serverTime ? window.serverTime() : new Date().toISOString();
+  return data;
+};
+"""
+
+
 class NextPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -243,6 +257,7 @@ class NextPage(unittest.TestCase):
         context.add_init_script(
             f"localStorage.getItem('ski.starts') ?? localStorage.setItem('ski.starts', {text})"
         )
+        context.add_init_script(SERVER_TIME)
         page = context.new_page()
         self.faults, self.outside = [], []
         page.on("pageerror", lambda e: self.faults.append(str(e)))
@@ -1161,6 +1176,8 @@ class NextPage(unittest.TestCase):
         )
         with mock.patch.multiple(summary, **faults) if faults else contextlib.nullcontext():
             data = api.Answer(moved, ratings).get(now)
+        # A test sends one answer more than once. SERVER_TIME gives each one its own time.
+        del data["server_time"]
         change(data)
         return data
 
@@ -1829,6 +1846,89 @@ class NextPage(unittest.TestCase):
                     expect(high).to_have_count(1)
                     expect(button).to_have_count(0)
                     self.clean()
+
+    WRONG_CLOCK = "No avalanche ratings: check the clock of this device"
+
+    def no_rating(self, page):
+        """The box says why, and no published rating is on the page."""
+        box = page.get_by_role("region", name=self.WRONG_CLOCK)
+        expect(box).to_be_visible()
+        expect(box).to_contain_text("more than 5 minutes apart")
+        expect(box.get_by_role("link", name="Official forecast: Example Avalanche")).to_have_count(
+            1
+        )
+        self.assertNotRegex(box.inner_text(), RATING_WORDS)
+        expect(page.get_by_text("Published rating")).to_have_count(0)
+        return box
+
+    def test_3u_the_clock_of_the_device_is_wrong(self):
+        def ratings(made):
+            made["items"] = None  # the sentences of the weather
+            made["ratings_not_shown"] = [
+                published("High", "Example Zone 5"),
+                published("Moderate", "Example Zone 6"),
+            ]
+
+        def server(minutes):
+            return (
+                f"window.serverTime = () => new Date(Date.now() + {minutes} * 60000).toISOString()"
+            )
+
+        for size, kind in ((PHONE, "next"), (DESK, "desk")):
+            for name, script in (
+                ("behind", server(6)),
+                ("ahead", server(-6)),
+                ("no time", "window.serverTime = () => null"),
+                ("odd time", "window.serverTime = () => 'x'"),
+            ):
+                with self.subTest(kind=kind, name=name):
+                    page, part = self.with_ratings(ratings, size=size, script=script)
+                    box = self.no_rating(page)
+                    pick = page.get_by_role("heading", level=1)
+                    self.assertLess(box.bounding_box()["y"], pick.bounding_box()["y"])
+                    # A warning that names no rating stays, and so does the weather.
+                    expect(self.high(page)).to_contain_text("could not use")
+                    expect(part.get_by_text(self.sentence, exact=True)).to_be_visible()
+                    self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+                    if name == "behind":
+                        self.shot(page, f"{kind}-wrong-clock")
+                    page.get_by_role("button", name="Backcountry weather").click()
+                    self.no_rating(page)
+                    if name == "behind":
+                        self.shot(page, f"{kind}-places-wrong-clock")
+                    self.clean()
+        for minutes in (4, -4):
+            with self.subTest(minutes=minutes):
+                page, _ = self.with_ratings(ratings, script=server(minutes))
+                expect(page.get_by_text("Published rating: High", exact=True)).to_have_count(1)
+                expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_have_count(0)
+                self.clean()
+
+    def test_3v_the_clock_goes_back_in_an_open_page(self):
+        """With a server that answers no more, a rating that is over could come back."""
+
+        def ratings(made):
+            made["ratings_not_shown"] = [published("High", "Example Zone 5")]
+
+        page, _ = self.with_ratings(ratings)
+        expect(page.get_by_text("Published rating: High", exact=True)).to_have_count(1)
+        self.down = True
+        page.clock.set_system_time(datetime.now(UTC) - timedelta(hours=3))
+        page.clock.run_for(3000)
+        self.no_rating(page)
+        self.down = False
+        page.clock.fast_forward("00:11:00")
+        # The next answer fits to the clock of the page again.
+        expect(page.get_by_text("Published rating: High", exact=True)).to_have_count(1)
+        expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_have_count(0)
+        self.clean(["503"])
+
+    def test_3w_a_wrong_clock_with_the_part_off(self):
+        script = "window.serverTime = () => null"
+        page, _ = self.with_ratings(state="off", script=script)
+        page.get_by_role("heading", level=1).wait_for()
+        expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_have_count(0)
+        self.clean()
 
     def test_3t_a_row_with_missing_parts(self):
         def bare(made):

@@ -916,6 +916,24 @@ class NoCopyTakesAHigh(unittest.TestCase):
             found = self.look.page(page(self.rows, now), now)
             self.assertEqual(1 in {x["rank"] for x in found["places"]}, is_right, hours)
 
+    def test_the_newer_check_stays(self):
+        """Two collectors. The one with the older check does not put it over the newer one."""
+        minute = HOUR / 60
+        good, bad = right(NOW), {"at": (NOW + 30 * minute).isoformat(), "seconds_off": 900}
+        for first, second, now, stays in (
+            (bad, good, NOW + HOUR, bad),
+            (good, bad, NOW + HOUR, bad),
+            (bad, None, NOW + HOUR, bad),
+            # The one in the row is of a clock that was early.
+            (bad, good, NOW + 28 * minute, good),
+            (bad, good, NOW + 29 * minute, bad),
+        ):
+            self.rows = MemoryRows()
+            self.low()
+            turn(self.rows, None, NOW + HOUR, check=first)
+            turn(self.rows, None, now, check=second)
+            self.assertEqual(json.loads(self.rows.row[0])["clock"], stays, (first, second, now))
+
     # K4
     def test_a_row_that_is_gone_can_have_held_a_high(self):
         now = NOW + 3 * HOUR

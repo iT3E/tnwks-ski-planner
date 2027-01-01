@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cameOver, due, GIVE_UP_MS, type Tries } from "./again.ts";
 import { askCall, type Call, readResults, type Results, type Start } from "./api.ts";
 import { readStarts, writeStarts } from "./starts.ts";
+import { clockFits, withoutRatings } from "./device-clock.ts";
 import { summaryEnds } from "./words.ts";
 
 export interface Planner {
+  /** With a wrong clock, there is no avalanche rating in it. */
   data: Results | null;
+  /** The clock of this device does not fit to the one of the server. */
+  wrongClock: boolean;
   /** The first read failed, and there is nothing to show. */
   failed: boolean;
   /** The last read failed, and the results on the page are from this time. */
@@ -23,7 +27,7 @@ export interface Planner {
 }
 
 export function usePlanner(): Planner {
-  const [data, setData] = useState<Results | null>(null);
+  const [came, setCame] = useState<{ results: Results; at: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [day, setDay] = useState<string | null>(null);
   const [starts, keepStarts] = useState<Start[]>(readStarts);
@@ -46,7 +50,7 @@ export function usePlanner(): Planner {
       ends.current = summaryEnds(next);
       const overs = cameOver(ends.current, at) ? tries.current.overs + 1 : 0;
       tries.current = { ...tries.current, read: at, fails: 0, overs };
-      setData(next);
+      setCame({ results: next, at });
       setFailed(false);
       setDay((old) =>
         next.days.some((d) => d.date === old) ? old : (next.days[0]?.date ?? null),
@@ -92,6 +96,12 @@ export function usePlanner(): Planner {
     };
   }, [read]);
 
+  const wrongClock = came !== null && !clockFits(came.results, came.at, now);
+  const data = useMemo(
+    () => came && (wrongClock ? withoutRatings(came.results) : came.results),
+    [came, wrongClock],
+  );
+
   const run = data?.run_at;
   const question =
     run && day && starts.length
@@ -122,6 +132,7 @@ export function usePlanner(): Planner {
   const current = question !== null && answer?.question === question;
   return {
     data,
+    wrongClock,
     failed: failed && !data,
     since: failed && data ? tries.current.read : null,
     day,

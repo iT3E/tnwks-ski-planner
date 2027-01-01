@@ -13,14 +13,14 @@ what an earlier run has left.
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
-from . import center_feed, forecast_store
+from . import center_feed, forecast_store, open_meteo
 from .config import Config
-from .fetch import Fetcher, SourceError
+from .fetch import Fetcher, SourceError, Stamp
 
 CENTER = center_feed.NWAC
 
@@ -32,6 +32,11 @@ AGAIN = timedelta(minutes=10)  # after a turn that failed
 TURN_MAX = timedelta(minutes=10)
 ONCE_WAIT = timedelta(minutes=15)  # with no interval, the command waits for the turn
 STOP_WAIT = timedelta(seconds=10)
+# One value for one point, whole degrees in the middle of the state. Only the time counts.
+TIME_URL = (
+    f"https://{open_meteo.HOST}/v1/forecast"
+    "?latitude=47&longitude=-121&current=temperature_2m&forecast_days=1"
+)
 
 
 def clock() -> datetime:
@@ -95,22 +100,48 @@ class InTime:
         return self._fetcher.get_json(url)
 
 
-def checked(dates: Iterable[tuple[str | None, datetime]]) -> dict | None:
-    """How far our clock is from the newest Date header of the weather answers. None
-    when no answer had a time that we can read.
+def checked(stamps: Iterable[Stamp]) -> dict | None:
+    """How far our clock is from the newest Date header of the weather service. None when
+    no answer had a time that we can use.
 
-    The newest one, because a cache can give an old answer with its old time. A server
-    whose clock is early then counts too, and stops the call."""
+    Only the one host: a resort whose server has a wrong clock would stop the call. An answer
+    of a cache is no check. Not each cache says so, and then its time is old. So the newest
+    header counts."""
     found = []
-    for text, at in dates:
+    for x in stamps:
+        if x.host != open_meteo.HOST or x.is_cached:
+            continue
         try:
-            found.append((parsedate_to_datetime(text) - at, at))
+            found.append((parsedate_to_datetime(x.date) - x.at, x.at))
         except (TypeError, ValueError, OverflowError):  # none, no date, or no time zone
             continue
     if not found:
         return None
     off, at = max(found)
     return {"at": at.isoformat(), "seconds_off": round(off.total_seconds())}
+
+
+def is_wrong(check: Mapping) -> bool:
+    return abs(check["seconds_off"]) > forecast_store.CLOCK_OFF_MAX.total_seconds()
+
+
+def ask_time(settings: Config) -> dict | None:
+    """One small request to the weather service, for the time in its answer. Without it, a
+    clock that stood still would stay unseen until the next read of the weather. It is tried
+    one time only. When it fails there is no new check, and the old one gets older."""
+    hosts = {open_meteo.HOST}
+    fetcher = Fetcher(hosts, settings.version, settings.contact, hosts, tries=1)
+    try:
+        fetcher.get(TIME_URL)
+    except SourceError as e:
+        log.warning("forecast: the time could not be read: %s", e)
+        return None
+    check = checked(fetcher.dates)
+    if check is None:
+        log.warning("forecast: the answer had no time, so the clock is not checked")
+    elif is_wrong(check):
+        log.warning("forecast: the clock is wrong, so the page gives no level")
+    return check
 
 
 def turn(settings: Config, check: dict | None = None) -> None:
@@ -121,6 +152,7 @@ def turn(settings: Config, check: dict | None = None) -> None:
         if not setting.on:
             forecast_store.tick(setting, rows, None, (), clock)
             return
+        check = ask_time(settings) or check
         fetcher = InTime(make_fetcher(settings))
         keep = center_feed.keep_time()
         zones = settings.avalanche_zones
@@ -146,16 +178,16 @@ class Loop:
             log.warning("forecast: there is no database, so nothing is read")
         return self
 
-    def weather_read(self, dates: Iterable[tuple[str | None, datetime]]) -> None:
+    def weather_read(self, stamps: Iterable[Stamp]) -> None:
         """After each read of the weather: check the clock with its answers. They are
         there anyway, so this makes no request."""
         if not self._settings.avalanche.on:
             return
-        check = checked(dates)
+        check = checked(stamps)
         if check is None:
             log.warning("forecast: no weather answer had a time, so the clock is not checked")
             return
-        if abs(check["seconds_off"]) > forecast_store.CLOCK_OFF_MAX.total_seconds():
+        if is_wrong(check):
             log.warning("forecast: the clock is wrong, so the page gives no level")
         self._check = check
         self._is_new.set()

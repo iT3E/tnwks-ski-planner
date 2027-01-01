@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 from fakes import ROOT, FakeFetcher, station_fact
 
 from ski_planner import facts, open_meteo, poc, register, reports, rules, skiday, snotel, units
-from ski_planner.fetch import Fetcher, Once, SourceError, _KnownHosts
+from ski_planner.fetch import Fetcher, Once, SourceError, _is_cached, _KnownHosts
 
 UTC = UTC
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)  # 13:37 in the mountains
@@ -656,9 +656,32 @@ class Fetch(unittest.TestCase):
         f.get(self.PAGE)
         f.get(self.PAGE)
         f._fetcher.get(self.PAGE)
-        self.assertEqual([text for text, _ in f.dates], [date, None])
-        for _, at in f.dates:
-            self.assertTrue(before <= at <= datetime.now(UTC))
+        self.assertEqual([x.date for x in f.dates], [date, None])
+        for x in f.dates:
+            self.assertTrue(before <= x.at <= datetime.now(UTC))
+            self.assertIn(f"https://{x.host}/", self.PAGE)
+            self.assertFalse(x.is_cached)
+
+    def test_an_answer_of_a_cache(self):
+        for name, value, is_cached in (
+            ("Age", "0", False),
+            ("Age", "1", True),
+            ("age", " 300 ", True),
+            ("Age", "x", True),
+            ("X-Cache", "HIT", True),
+            ("X-Cache", "Hit from sample", True),
+            ("X-Cache", "MISS", False),
+            ("X-Cache-Hits", "3", True),
+            ("X-Cache-Hits", "0", False),
+            ("CF-Cache-Status", "DYNAMIC", False),
+            ("cf-cache-status", "STALE", True),
+            ("Cache-Status", "Sample; hit; ttl=300", True),
+            ("Cache-Status", "Sample; fwd=miss", False),
+            ("Cache-Control", "max-age=60, stale-while-revalidate=30", False),
+        ):
+            headers = Message()
+            headers[name] = value
+            self.assertEqual(_is_cached(headers), is_cached, (name, value))
 
     def test_a_second_ask_gets_the_first_answer(self):
         f = Once(self.fetcher({self.ROBOTS: [404], self.PAGE: [b"[1]", b"[2]"]}))

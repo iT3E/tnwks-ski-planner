@@ -119,7 +119,11 @@ class Answer:
                 self._full = {**self._page, "days": days, "avalanche_state": state}
                 self._made = now
                 self._until = None if state == summary.OFF else _next_end(made.values(), now)
-            return self._full
+            if self._full["avalanche_state"] == summary.OFF:
+                return self._full
+            # The time of now, and not the one when this was made: the screen compares it
+            # with its own clock, and shows no rating when they do not fit.
+            return {**self._full, "server_time": now.isoformat()}
 
     def _is_old(self, now: datetime) -> bool:
         if self._made is None or not timedelta(0) <= now - self._made < SUMMARY_FOR:

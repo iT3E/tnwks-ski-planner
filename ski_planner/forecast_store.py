@@ -510,7 +510,11 @@ def _turn(
     check: Mapping | None,
 ) -> dict | None:
     row = rows.read()
-    check = check or _checked(row and row.data)
+    stored = _checked(row and row.data)
+    # The newer one. With two collectors, the one in the row can be newer than ours. A time
+    # that is still to come is of a clock that was early, and says nothing.
+    if check is None or (stored and time_of(check["at"]) < time_of(stored["at"]) <= now + CLOCKS):
+        check = stored
 
     def with_check(kept: Kept) -> Kept:
         return replace(kept, copy={**kept.copy, "clock": check}) if kept.copy and check else kept
