@@ -189,6 +189,12 @@
           "ours": "Our own caution"
         }
       ],
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "no_caution": null,
       "notes": [
         "This app cannot see a hidden weak layer in the snow.",
@@ -345,6 +351,12 @@
           "ours": "Our own caution"
         }
       ],
+      "new_snow": {
+        "value": 8.7,
+        "unit": "in",
+        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "no_caution": null,
       "notes": [
         "This app cannot see a hidden weak layer in the snow.",
@@ -423,6 +435,12 @@
           "ours": "Our own caution"
         }
       ],
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "no_caution": null,
       "notes": [
         "This app cannot see a hidden weak layer in the snow.",
@@ -443,6 +461,12 @@
         }
       ],
       "cautions": [],
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "no_caution": null,
       "notes": [
         "This app cannot see a hidden weak layer in the snow.",
@@ -495,6 +519,12 @@
         }
       ],
       "cautions": [],
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "no_caution": null,
       "notes": [
         "This app cannot see a hidden weak layer in the snow.",
@@ -590,6 +620,12 @@
           "ours": "Our own caution"
         }
       ],
+      "new_snow": {
+        "value": null,
+        "unit": "in",
+        "text": "New snow in three days: not known",
+        "remove_after": null
+      },
       "no_caution": null,
       "notes": [
         "This app cannot see a hidden weak layer in the snow.",
@@ -648,6 +684,12 @@
         }
       ],
       "cautions": [],
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "no_caution": null,
       "notes": [
         "This app cannot see a hidden weak layer in the snow.",

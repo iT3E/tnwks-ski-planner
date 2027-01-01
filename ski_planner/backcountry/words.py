@@ -79,3 +79,15 @@ REASONS = {
     "place_unreadable": "No data: the values of this place could not be read",
     "check_failed": "No data: a check of the result failed",
 }
+
+# New snow on the line of a place. It is information, and no part of the order.
+NEW_SNOW = (
+    "New snow in three days: the highest of the five forecasts, from 7 AM three days before "
+    "to 5 PM on the ski day"
+)
+NEW_SNOW_NOT_KNOWN = {
+    "value": None,
+    "unit": "in",
+    "text": "New snow in three days: not known",
+    "remove_after": None,
+}

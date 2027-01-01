@@ -22,6 +22,7 @@ UNITS = {
     "slope_from_18": "degrees",
 }
 OF_TERRAIN = {"steep_ground", "slope_from_18", "slope_above", "harder_terrain_near"}
+OF_SNOW = {"new_snow", "much_new_snow"}
 OF_A_CREDIT = (
     *("center", "zone", "band", "rating", "danger"),
     *("issued_at", "valid_from", "valid_to", "read_at", "url"),
@@ -68,6 +69,23 @@ def _of_cautions(item: Mapping, row: Mapping) -> Iterable[str]:
             yield "caution_unit"
     if item["no_caution"] and (item["cautions"] or not has_class):
         yield "calm_beside_a_caution"
+
+
+def _of_new_snow(item: Mapping, row: Mapping, now: datetime) -> Iterable[str]:
+    snow = item["new_snow"]
+    value, end = snow["value"], snow["remove_after"]
+    if value is not None and value != row["new_snow"]["value"]:
+        yield "new_snow_is_not_of_the_rules"
+    if snow["unit"] != "in":
+        yield "new_snow_unit"
+    if not snow["text"].startswith("New snow") or (value is None) != ("not known" in snow["text"]):
+        yield "new_snow_words"
+    if (value is None) != (end is None) or (end and _at(end) <= now):
+        yield "new_snow_has_no_end"
+    # 3.9 in is the limit of the caution.
+    of_cautions = {c["value"] for c in item["cautions"] if c["code"] in OF_SNOW}
+    if value is not None and of_cautions != ({value} if value >= 3.9 else set()):
+        yield "new_snow_is_not_of_the_caution"
 
 
 def _of_terrain(item: Mapping, line: Mapping) -> Iterable[str]:
@@ -122,7 +140,8 @@ def _of_item(item: Mapping, where: str, row: Mapping | None, now: datetime, cent
         if where == "not_ranked" and not any(r["text"] for r in item["reasons"]):
             found.append("no_reason")
     if row is None:
-        if item["published"] or item["terrain"] or item["cautions"] or not item["high"]:
+        shown = item["published"] or item["terrain"] or item["cautions"]
+        if shown or item["new_snow"]["value"] is not None or not item["high"]:
             found.append("value_without_an_answer")
         return found
     line = row["line"] or {}
@@ -141,6 +160,7 @@ def _of_item(item: Mapping, where: str, row: Mapping | None, now: datetime, cent
         found += _of_credit(published, now, centers)
     found += _of_terrain(item, line)
     found += _of_cautions(item, row)
+    found += _of_new_snow(item, row, now)
     if where == "ranked":
         found += _of_rank(item, row, now)
     return found
@@ -196,6 +216,7 @@ def faults(
     found.update(_of_call(part, items))
     ends = [x[k] for x in items for k in ("remove_after", "remove_rank_after") if x[k]]
     ends += [c["valid_to"] for x in items if x["published"] for c in x["published"]["credits"]]
+    ends += [x["new_snow"]["remove_after"] for x in items if x["new_snow"]["remove_after"]]
     if ends and not (part["good_until"] and _at(part["good_until"]) <= min(map(_at, ends))):
         found.add("end_is_too_late")
     return sorted(found)

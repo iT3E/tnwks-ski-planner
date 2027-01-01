@@ -264,10 +264,33 @@ def _cautions_are_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) 
     return False
 
 
+def _new_snow_is_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> bool:
+    """The number on the line. It needs all five votes, it is the highest of them, and a
+    caution for snow has the same number. Half of the last decimal is the rounding."""
+    votes = inputs.votes.get(row.place.id, ())
+    codes = {c.code for c in row.cautions}
+    if row.new_snow is None:
+        return "weather_not_known" not in codes
+    if "weather_not_known" in codes or not _weather_is_complete(votes, ski_day, now):
+        return True
+    snow = [*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")]
+    snow += _known_snow(row, inputs)
+    if min(_numbers(votes, "coldest_c")) < -4.9:
+        snow += [1.5 * x for x in _numbers(votes, "water_mm")]
+    if abs(float(row.new_snow) - max(snow) / 2.54) > 0.051:
+        return True
+    return any(
+        c.value != row.new_snow for c in row.cautions if c.code in ("new_snow", "much_new_snow")
+    )
+
+
 def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[str]:
-    if "place_unreadable" in row.reasons and row.line is None and row.rank is None:
+    is_bare = row.line is None and row.rank is None and row.new_snow is None
+    if "place_unreadable" in row.reasons and is_bare:
         return []
     found = []
+    if _new_snow_is_wrong(row, inputs, ski_day, now):
+        found.append("new_snow_is_wrong")
     if _missing_cautions(row, inputs, ski_day, now):
         found.append("caution_is_missing")
     if _snow_is_too_low(row, inputs):

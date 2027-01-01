@@ -4,6 +4,7 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 from ski_planner.backcountry import cautions, danger, slope_above, terrain, words
 from ski_planner.backcountry.cautions import Caution, KnownSnow, Vote
@@ -139,6 +140,8 @@ class Row:
     not_out: bool = False
     # One of slope_above.STATES. It says something only for a line with a class.
     slope_state: str = slope_above.STATE_NOT_CHECKED
+    # In inches. None is "not known". It is on the line, and never part of the order.
+    new_snow: Decimal | None = field(default=None, repr=False)
 
 
 def _is_of_this_season(read_on: object, now: datetime) -> bool:
@@ -256,6 +259,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         rank=None,
         high_not_placed=high,
         weather_until=cautions.known_until(votes) if known else None,
+        new_snow=cautions.new_snow(votes, ski_day, now, at_least),
         not_out=not_out,
         slope_state=state,
     )

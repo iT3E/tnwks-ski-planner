@@ -15,6 +15,7 @@ from ski_planner.backcountry.view import (
     HIGH_NOT_PLACED,
     HIGH_POSSIBLE,
     LATE,
+    NEW_SNOW_NOT_KNOWN,
     NO_CALL_TODAY,
     NO_RANK,
     NOT_READ,
@@ -96,6 +97,7 @@ def _bare(place_id: str, name: str, why: str, high: str | None, link: str | None
         "ours": None,
         "cautions": [],
         "no_caution": None,
+        "new_snow": dict(NEW_SNOW_NOT_KNOWN),
         "reasons": [reason(why)],
         "high": high and {"text": high, "official_forecast": link, "sources": []},
         "conflicts": [],
@@ -104,6 +106,13 @@ def _bare(place_id: str, name: str, why: str, high: str | None, link: str | None
         "remove_after": None,
         "remove_rank_after": None,
     }
+
+
+def _new_snow(snow: Mapping, now: datetime) -> dict:
+    """An old number is not known. It changes no rank and no list."""
+    end = snow["remove_after"]
+    is_over = not end or datetime.fromisoformat(end) <= now
+    return dict(NEW_SNOW_NOT_KNOWN if is_over else snow)
 
 
 def _item(row: Mapping, name: str, seen: Result, now: datetime, centers: Mapping) -> dict:
@@ -142,6 +151,7 @@ def _item(row: Mapping, name: str, seen: Result, now: datetime, centers: Mapping
             if land or c["code"] not in TERRAIN_CAUTIONS
         ],
         "no_caution": row["no_caution"] if slope_known else None,
+        "new_snow": _new_snow(row["new_snow"], now),
         "reasons": reasons,
         "high": _high(seen.not_placed, centers),
         "conflicts": line.get("conflicts", []),
@@ -189,6 +199,7 @@ def _part(items: Iterable[dict], day: date, said: str | None, failed: Iterable[s
     sources = [s for x in items if x["high"] for s in x["high"]["sources"]]
     ends = [x[key] for x in items for key in ("remove_after", "remove_rank_after") if x[key]]
     ends += [s["valid_to"] for s in sources]
+    ends += [x["new_snow"]["remove_after"] for x in items if x["new_snow"]["remove_after"]]
     return {
         "schema": SCHEMA,
         "ski_day": day.isoformat(),
