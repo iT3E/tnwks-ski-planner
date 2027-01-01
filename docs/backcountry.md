@@ -103,6 +103,11 @@ size of a cell in metres. It gives `yes`, `no` or `not known`. It needs the stan
 so `tools/terrain_model` can call it too. For the answer of each single cell, as the check needs
 it: `Ground(elevation, cell_m).above(row, column)`.
 
+**`cell_m` is metres on the ground, with square cells, and never the size of a cell in a web map
+projection** (Web Mercator, EPSG:3857). There a cell of "30 m" is 20.5 m on the ground at 47 degrees
+north, and the rule would say "no" below a slope of 25 degrees. The terrain tool uses UTM
+(EPSG:32610), which fits. Nothing checks the projection yet: the code that reads the grid must.
+
 - **How far up it looks.** To (4,400 m minus the height of the cell) / tan(18 degrees). No ground
   of Washington and Oregon is higher: Mount Rainier has 4,392 m. So a longer line meets no
   ground, and the rule cuts off nothing. That is 13.6 km from sea level, 10.5 km from 1,000 m and
@@ -120,6 +125,10 @@ it: `Ground(elevation, cell_m).above(row, column)`.
 - **Open: a cell at the top of a slope** has no steep ground above it, so the rule says "no". Before
   the check is built, read whether the terrain model counts such a start cell as runout. If it
   does, what counts as a miss is a new decision of the design, not of the code.
+- **Open, for the step that builds the check: tie "passed" to what passed.** Today somebody can
+  change the limit, the way a slope is measured or the size of the cells, and `CHECK` stays as it
+  is. So that step has to keep the result of the check with the hash of `slope_above.py` and the
+  size of the cells, and a test has to compare them.
 - **A smooth elevation grid hides a short steep part.** With cells of 30 m more of it is hidden than
   with 10 m. The check has to use the grid that the app will use.
 

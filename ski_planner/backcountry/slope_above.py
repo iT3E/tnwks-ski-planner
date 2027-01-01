@@ -51,7 +51,8 @@ def reach_m(elevation_m: float) -> float:
 
 def slope_above(elevation: Rows, inside: Sequence[Sequence[bool]], cell_m: float) -> str:
     """ "yes" when one cell of the place has such a slope above it. Else "not known" when one
-    cell can have it, because an elevation is missing or the grid ends. Else "no"."""
+    cell can have it, because an elevation is missing or the grid ends. Else "no". The cells are
+    square, and cell_m is their size in metres on the ground, never in a web map projection."""
     shapes = [[len(row) for row in rows] for rows in (elevation, inside)]
     if shapes[0] != shapes[1] or len(set(shapes[0])) != 1 or not _is_number(cell_m) or cell_m <= 0:
         return NOT_KNOWN
