@@ -107,33 +107,31 @@ after its read. **So these times are our proposal:**
 
 The collector and the page can run on one machine. When that machine sleeps, both clocks
 stand still, and the row alone can not tell. So the collector compares its clock with the
-`Date` header of the weather answers, which it gets anyway. There is no extra request, and
-no answer of a center is used. With the avalanche part off nothing is compared.
+`Date` header of `api.open-meteo.com`. No other host counts: one resort with a wrong clock
+would stop the call. No answer of a center is used. With the avalanche part off nothing is
+asked and nothing is compared.
 
-- After each read of the resort weather, the newest header of all answers counts: a cache can
-  give an old answer with its old time. The result goes into the row (`clock`: when, and
-  how many seconds off), within about a minute, or after the forecast turn that runs.
+- **Each turn asks for the time**, with one small request of its own, and tries it one time.
+  The answers of the weather, which are there anyway, count too. The result goes into the
+  row (`clock`: when, and how many seconds off).
+- **An answer of a cache is no check**: an `Age` above 0, or a header of a cache that tells
+  of a hit. Not each cache says so, and then its time is old. So the newest header counts.
 - **More than 5 minutes off** (our own number): no level, no rank, and no call. A
   header has whole seconds and an answer can take half a minute, so less would give false
   stops. Against the 6 hours that a read counts, 5 minutes are little.
 - **No check is no proof.** The page also gives no level when the row has no check, one that it
-  can not read, or one that is older than 7 hours (the 6 hours between two reads of the
-  weather, and one more). When no weather answer has a time, the log says so and the old check
-  gets old. With `INTERVAL_MINUTES` over 360, there are hours with no level.
+  can not read, or one that is older than 7 hours. A request that fails gives no new check,
+  and the old one gets older.
+- With two collectors, the newer check stays in the row.
 - A High that the copy knows stays in it.
-- After the clock is right again, the stop stays until the next read of the weather.
+- After the clock is right again, the stop stays until the next turn.
 
-**How long an old rating can still be shown.** The check only comes with the weather. When a
-machine wakes up with a clock that stood still, the page shows the old rating until the
-first of these:
-
-1. The center gives a new answer: 3 hours at most.
-2. The next read of the weather, and a few minutes: 6 hours at most.
-3. The read is 6 hours old by our own clock: 6 hours at most.
-
-So it is **about 3 hours when the center answers, and about 6 hours when it does not**.
-After that it does not come back while the clock is wrong. Only a check more often than the
-weather would make this shorter, and that needs a request of its own.
+**How long an old rating can still be shown.** When a machine wakes up with a clock that
+stood still, the page shows the old rating until the next turn: **one hour at most**, and
+the seconds of the request. When that request fails, and each one after it, it is about 3
+hours when the center answers, and about 6 hours when it does not. After that it does not
+come back while the clock is wrong. The screen has a check of its own
+([backcountry-page.md](backcountry-page.md)).
 
 ## What the database needs
 

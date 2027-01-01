@@ -7,10 +7,12 @@ waits between two requests to one host, and stops after a few tries.
 import http.client
 import json
 import logging
+import re
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
@@ -21,6 +23,8 @@ PRODUCT = "tnwks-ski-planner"
 TIMEOUT_S = 30
 TRIES = 3
 WAIT_S = (2, 10)  # before the second and the third try
+# What a cache says when the answer is its own: "HIT", "Sample; hit", or the number of hits.
+CACHE_GAVE = re.compile(r"\b(?:hit|stale|updating)\b|^\s*[1-9]\d*\s*$", re.IGNORECASE)
 MAX_WAIT_S = 60  # a longer Retry-After or Crawl-delay ends the read
 MIN_INTERVAL_S = 1.0  # between two requests to one host
 MAX_BYTES = 10_000_000
@@ -55,7 +59,7 @@ class Once:
         return self._fetcher.requests
 
     @property
-    def dates(self) -> list[tuple[str | None, datetime]]:
+    def dates(self) -> list["Stamp"]:
         return self._fetcher.dates
 
     def get(self, url: str) -> bytes:
@@ -76,6 +80,32 @@ class Once:
             raise SourceError("not_json") from None
 
 
+@dataclass(frozen=True)
+class Stamp:
+    """The time of one answer. forecast_loop.checked compares it with our own clock."""
+
+    host: str
+    date: str | None  # the Date header
+    at: datetime  # our own clock when the answer came
+    is_cached: bool = False  # a cache gave it, and then the header can be an old one
+
+
+def _stamp(host: str, headers: Mapping) -> Stamp:
+    return Stamp(host, headers.get("Date"), datetime.now(UTC), _is_cached(headers))
+
+
+def _is_cached(headers: Mapping) -> bool:
+    """An Age that is not 0, or a header of a cache that tells of a hit. An Age that we can
+    not read counts too. Each proxy has its own name for such a header."""
+    age = headers.get("Age")
+    if age is not None and age.strip() != "0":
+        return True
+    return any(
+        "cache" in name.lower() and name.lower() != "cache-control" and CACHE_GAVE.search(value)
+        for name, value in headers.items()
+    )
+
+
 class Fetcher:
     def __init__(
         self,
@@ -88,6 +118,7 @@ class Fetcher:
         open_: Callable | None = None,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        tries: int = TRIES,
     ):
         self.hosts = frozenset(hosts)
         self.api_hosts = frozenset(api_hosts)
@@ -99,9 +130,8 @@ class Fetcher:
         self._next: dict[str, float] = {}
         self._robots: dict[str, RobotFileParser] = {}
         self.requests: dict[str, int] = {}
-        # The Date header of each answer, and our own clock when it came. The loop of
-        # the forecast compares them (forecast_loop.checked).
-        self.dates: list[tuple[str | None, datetime]] = []
+        self.tries = tries
+        self.dates: list[Stamp] = []  # of each answer, in its order
 
     def get(self, url: str) -> bytes:
         parts = urlsplit(url)
@@ -146,14 +176,14 @@ class Fetcher:
         if interval > MAX_WAIT_S:
             raise SourceError("crawl_delay_too_long")
         request = urllib.request.Request(url, headers={"User-Agent": self.user_agent})
-        for attempt in range(TRIES):
+        for attempt in range(self.tries):
             self._wait_turn(host, interval)
             self.requests[host] = self.requests.get(host, 0) + 1
             wait = WAIT_S[min(attempt, len(WAIT_S) - 1)]
             try:
                 with self._open(request, timeout=TIMEOUT_S) as answer:
                     headers = getattr(answer, "headers", None) or {}
-                    self.dates.append((headers.get("Date"), datetime.now(UTC)))
+                    self.dates.append(_stamp(host, headers))
                     body = answer.read(MAX_BYTES + 1)
                 if len(body) > MAX_BYTES:
                     raise SourceError("answer_too_large")
@@ -170,7 +200,7 @@ class Fetcher:
                 code = "timeout" if isinstance(reason, TimeoutError) else "no_connection"
             except http.client.HTTPException:
                 code = "broken_answer"
-            if attempt + 1 < TRIES and wait <= MAX_WAIT_S:
+            if attempt + 1 < self.tries and wait <= MAX_WAIT_S:
                 log.info("host %s: %s, trying again in %s s", host, code, wait)
                 self._sleep(wait)
             else:
