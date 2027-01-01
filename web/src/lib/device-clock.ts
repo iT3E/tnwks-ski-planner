@@ -1,5 +1,5 @@
 import type { Results } from "./api.ts";
-import { avalancheState, danger } from "./words.ts";
+import { avalancheState, danger, hasTop } from "./words.ts";
 
 /** Our own number, the same as on the server: a right clock is never this far off. */
 export const CLOCK_OFF_MS = 5 * 60_000;
@@ -14,6 +14,17 @@ export function clockFits(data: Results, cameAt: number, now: number): boolean {
   const off = Math.abs(cameAt - Date.parse(data.server_time ?? ""));
   return off <= CLOCK_OFF_MS && now >= cameAt - CLOCK_OFF_MS;
 }
+
+/**
+ * The days of the answer with a rating that is or may be High. With a wrong clock nobody can
+ * tell if it still holds, so the page keeps a caution with no level for these days. It looks
+ * at no time at all, because the only one here is the wrong one.
+ */
+export function highDays(data: Results): string[] {
+  return data.days.filter((d) => hasTop(d.summary)).map((d) => d.date);
+}
+export const HIGH_HIDDEN =
+  "The last answer of our server had a rating that is or may be High. No call for this day.";
 
 /** The results with no rating in them. The warnings that name no rating stay. */
 export function withoutRatings(data: Results): Results {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Results } from "./api.ts";
-import { CLOCK_OFF_MS, clockFits, withoutRatings } from "./device-clock.ts";
+import { CLOCK_OFF_MS, clockFits, HIGH_HIDDEN, highDays, withoutRatings } from "./device-clock.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const MINUTE = 60_000;
@@ -60,4 +60,40 @@ test("only the ratings go", () => {
   assert.equal(left.days[1]?.summary, null);
   assert.equal(left.run_at, "x");
   assert.equal(data.days[0]?.summary?.items.length, 3); // the answer itself stays
+});
+
+test("with a wrong clock a High keeps a caution with no level, for its days", () => {
+  const credit = (rating: string) => ({
+    center: "Example Avalanche Center",
+    rating,
+    issued_at: at(-20 * 60 * MINUTE),
+    valid_from: at(-13 * 60 * MINUTE),
+    valid_to: at(11 * 60 * MINUTE),
+    url: "https://example.org/forecast",
+    line: "Source: Example Avalanche Center.",
+  });
+  const sources = [{ name: "Example", place: "p", url: "https://example.org/forecast" }];
+  const item = (rating: string) => ({ kind: "published_danger", text: "One.", sources, credit: credit(rating) });
+  const day = (date: string, change: object) => ({
+    date,
+    summary: { good_until: at(MINUTE), items: [], ratings_not_shown: [], ratings_not_usable: [], ...change },
+  });
+  const days = [
+    day("high", { items: [item("High")] }),
+    day("extreme", { ratings_not_shown: [{ places: ["p"], credit: credit("Extreme") }] }),
+    day("possible", { ratings_not_usable: [{ places: ["p"], may_be_high: true }] }),
+    day("low", { items: [item("Low")], ratings_not_shown: [{ places: ["p"], credit: credit("Considerable") }] }),
+    day("no data", { ratings_not_usable: [{ places: ["p"], may_be_high: false }] }),
+    { date: "nothing", summary: null },
+  ];
+  const data = made({ days });
+  assert.deepEqual(highDays(data), ["high", "extreme", "possible"]);
+  // It takes no time, so a device that is hours ahead or behind has the same days.
+  assert.equal(highDays.length, 1);
+  // The day is found in the answer itself. Without the ratings a published High is gone.
+  assert.deepEqual(highDays(withoutRatings(data)), ["possible"]);
+  assert.equal(
+    HIGH_HIDDEN,
+    "The last answer of our server had a rating that is or may be High. No call for this day.",
+  );
 });

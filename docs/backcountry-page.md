@@ -31,7 +31,7 @@ A rating is over by the clock. So three clocks count:
 | --- | --- | --- |
 | The one of the collector | The collector, each hour, against the weather service ([backcountry-copy.md](backcountry-copy.md)) | No level, no rank and no call. At most one hour after the machine wakes, and the page reads again after at most 11 minutes more |
 | The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. From 62 minutes late on there is never a level. When it is less late, it can show a level whose read is up to 7 hours old, and not 6 |
-| The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay |
+| The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay. A day with a rating that is or may be High keeps a caution with no level, and "No call for this day" |
 
 The screen also covers a page on the server that is only a bit late: the device of a visitor is
 right, so the two do not fit, and no rating shows.

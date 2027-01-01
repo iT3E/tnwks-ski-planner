@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cameOver, due, GIVE_UP_MS, type Tries } from "./again.ts";
 import { askCall, type Call, readResults, type Results, type Start } from "./api.ts";
 import { readStarts, writeStarts } from "./starts.ts";
-import { clockFits, withoutRatings } from "./device-clock.ts";
+import { clockFits, highDays, withoutRatings } from "./device-clock.ts";
 import { summaryEnds } from "./words.ts";
 
 export interface Planner {
@@ -10,6 +10,8 @@ export interface Planner {
   data: Results | null;
   /** The clock of this device does not fit to the one of the server. */
   wrongClock: boolean;
+  /** With a wrong clock: the days whose answer had a rating that is or may be High. */
+  hiddenHigh: string[];
   /** The first read failed, and there is nothing to show. */
   failed: boolean;
   /** The last read failed, and the results on the page are from this time. */
@@ -101,6 +103,10 @@ export function usePlanner(): Planner {
     () => came && (wrongClock ? withoutRatings(came.results) : came.results),
     [came, wrongClock],
   );
+  const hiddenHigh = useMemo(
+    () => (came && wrongClock ? highDays(came.results) : []),
+    [came, wrongClock],
+  );
 
   const run = data?.run_at;
   const question =
@@ -133,6 +139,7 @@ export function usePlanner(): Planner {
   return {
     data,
     wrongClock,
+    hiddenHigh,
     failed: failed && !data,
     since: failed && data ? tries.current.read : null,
     day,
