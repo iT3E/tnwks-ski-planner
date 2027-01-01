@@ -77,6 +77,7 @@ class Level:
     is_guess: bool = False
     # The latest time that it can be now, when the clock of the page is late. The age of the
     # read counts up to it, so that a level never counts more than 6 hours after its read.
+    # Without it nobody can tell how old the read is, and the level does not count.
     latest_now: datetime | None = None
 
 
@@ -223,10 +224,12 @@ def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
     return (by_number or by_word) and not is_apart(level, ski_day, now)
 
 
-def read_age(item: Level | MapZone, now: datetime) -> timedelta:
-    """How old the read can be: to the time of now, or to the latest time that it can be."""
-    latest = item.latest_now if _is_time(item.latest_now) else now
-    return max(age(item.read_at, now), age(item.read_at, latest))
+def read_age(item: Level | MapZone, now: datetime) -> timedelta | None:
+    """How old the read can be: to the time of now, or to the latest time that it can be.
+    None when that one is missing. The clock of the page never stands in for it."""
+    if not _is_time(item.latest_now):
+        return None
+    return max(age(item.read_at, now), age(item.read_at, item.latest_now))
 
 
 def fault(level: Level, ski_day: date, now: datetime) -> str | None:
@@ -235,7 +238,10 @@ def fault(level: Level, ski_day: date, now: datetime) -> str | None:
         return NEWEST_NOT_READ
     if code := _broken(level, now):
         return code
-    if read_age(level, now) > LEVEL_MAX_AGE:
+    how_old = read_age(level, now)
+    if how_old is None:
+        return UNREADABLE
+    if how_old > LEVEL_MAX_AGE:
         return OLD_READ
     valid_from, valid_to = utc(level.valid_from), utc(level.valid_to)
     if valid_to <= utc(now):
@@ -307,7 +313,8 @@ def zones_are_on_map(touches: Sequence[Touch], on_map: Iterable[MapZone], now: d
         and NO_RATING < x.danger < HIGH
         and _is_time(x.read_at)
         and age(x.read_at, now) >= timedelta(0)
-        and read_age(x, now) <= LEVEL_MAX_AGE
+        and (how_old := read_age(x, now)) is not None
+        and how_old <= LEVEL_MAX_AGE
     }
     return all((center, touch.zone) in found for touch in touches for center in touch.centers)
 

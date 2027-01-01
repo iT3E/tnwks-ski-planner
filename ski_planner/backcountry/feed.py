@@ -72,10 +72,13 @@ SURELY_HIGH = re.compile(
     r"|\bvery dangerous\b|(?<!\bno )\bavalanche (?:warnings?|watch(?:es)?)\b"
     r"|\bhighest (?:level|rating|step) (?:of|on) (?:\w+ ){1,3}scale\b"
 )
-# A warning that is over. It counts again beside each word of LATER.
-WARNING_OVER = re.compile(
-    r"\bavalanche (?:warnings?|watch(?:es)?) (?:(?:has|have|is|was) )?(?:now )?"
-    r"(?:expired|ended|over(?= \||$| now\b| today\b))\b"
+# A warning is over only when this is the whole text. This list stays closed: with one word,
+# one sentence or a question mark more, the text counts as a warning that is in force.
+WARNING_OVER = frozenset(
+    f"{the}avalanche {name} {ends}"
+    for the in ("", "the ")
+    for name in ("warning", "watch")
+    for ends in ("expired", "has expired", "ended", "has ended")
 )
 NOT_HIGH = re.compile(
     r"(?<!\bif )\b(?:not|never|no longer|isn t|won t be)(?: at| be)? (?:high|extreme)\b"
@@ -267,6 +270,13 @@ def _plain(text: str) -> str:
     return re.sub(r"[\s:*_\"'()\-\u2013\u2014\u2019]+", " ", text.lower()).strip()
 
 
+def _is_warning_over(text: str) -> bool:
+    """The whole text is one of the closed sentences, with or without its full stop. A sign
+    by its name, such as &quest;, is no space here."""
+    has_sign = "&" in _no_numbers(text).replace("&nbsp;", " ")
+    return not has_sign and _plain(text).removesuffix(".") in WARNING_OVER
+
+
 def _text_says_high(text: str, *, is_on_danger: bool = True) -> bool:
     """Each "high" counts but for the lists above, and what is surely a High counts before
     them. A text whose field has no name for danger must speak of it itself: "stay high on
@@ -275,8 +285,8 @@ def _text_says_high(text: str, *, is_on_danger: bool = True) -> bool:
     lines = re.sub("<[^>]*>", " | ", _no_numbers(text)).split(":")
     parts = " |: ".join(" | ".join(map(_plain, BREAKS.split(x))) for x in lines)
     parts = re.sub(" +", " ", parts)
-    if not LATER.search(plain):
-        parts = WARNING_OVER.sub(" | ", parts)
+    if _is_warning_over(text):
+        return False
     if SURELY_HIGH.search(parts):
         return True
     if len(plain.split()) < LEAST_WORDS and len(plain) <= LONGEST_RATING:
@@ -297,7 +307,7 @@ def _is_normal_text(text: str) -> bool:
     because a level has too many spellings: "four", "IV", "red". So is a letter that
     only looks like one of ours."""
     plain = _plain(text)
-    if not plain or plain in SCALE_TEXTS or WARNING_OVER.fullmatch(plain):
+    if not plain or plain in SCALE_TEXTS or _is_warning_over(text):
         return True
     is_odd = any(sign.isalpha() and not sign.isascii() for sign in plain)
     return not is_odd and len(plain.split()) >= LEAST_WORDS and not SAYS_4_OR_5.search(plain)

@@ -1055,7 +1055,7 @@ class TheLatestTime(unittest.TestCase):
 
     def test_the_age_of_a_read(self):
         read = NOW - 2 * HOUR
-        for latest, counts in ((None, True), (NOW + 4 * HOUR, True), (NOW + 5 * HOUR, False)):
+        for latest, counts in ((NOW, True), (NOW + 4 * HOUR, True), (NOW + 5 * HOUR, False)):
             level = make.level("zone-p", 1, read_at=read, latest_now=latest)
             self.assertEqual(danger.fault(level, DAY, NOW) is None, counts, latest)
             if not counts:
@@ -1068,6 +1068,31 @@ class TheLatestTime(unittest.TestCase):
         self.assertFalse(danger.zones_are_on_map(touches, [on_map], NOW))
         known = replace(on_map, latest_now=NOW + 3 * HOUR)
         self.assertTrue(danger.zones_are_on_map(touches, [known], NOW))
+
+    def test_a_latest_time_that_is_missing(self):
+        """Nobody can tell then how old the read is. The clock of the page does not stand in."""
+        touches = make.place("p").touches
+        for latest in (None, "", NOW.isoformat(), NOW.replace(tzinfo=None), 0):
+            level = make.level("zone-p", 1, latest_now=latest)
+            self.assertEqual(danger.fault(level, DAY, NOW), danger.UNREADABLE, latest)
+            on_map = danger.MapZone("sample-center", "zone-p", 1, NOW - HOUR, latest)
+            self.assertFalse(danger.zones_are_on_map(touches, [on_map], NOW), latest)
+            found = view.view(ON, P_AND_Q, lambda x=level: two_places([x]), DAY, NOW)
+            items = {x["id"]: x for x in found["places"]}
+            self.assertEqual((items["p"]["line"], items["p"]["rank"]), (None, None), latest)
+            self.assertEqual(items["q"]["rank"], 1, latest)
+            # A High with the same fault is not lost.
+            high = make.level("zone-p", 4, latest_now=latest)
+            found = view.view(ON, P_AND_Q, lambda x=high: two_places([x]), DAY, NOW)
+            self.assertEqual(found["call"]["text"], "No call for this day", latest)
+            self.assertEqual({x["rank"] for x in found["places"]}, {None}, latest)
+
+    def test_the_second_check_needs_the_latest_time(self):
+        inputs = simple_inputs()
+        row = one(inputs)
+        bare = replace(inputs.levels[0], latest_now=None)
+        names = fault_names([row], replace(inputs, levels=[bare]))
+        self.assertIn("danger_is_not_the_published_one", names)
 
     def test_the_second_check_looks_too(self):
         inputs = simple_inputs()
@@ -1572,7 +1597,7 @@ class AZoneOnTheMap(unittest.TestCase):
     no reading of it. Then only the place itself has no level. The wide stop
     stays for each High that can be the one of the place."""
 
-    ON_MAP = danger.MapZone("sample-center", "zone-p", 2, NOW - HOUR)
+    ON_MAP = danger.MapZone("sample-center", "zone-p", 2, NOW - HOUR, NOW)
     HIGH_OF_Q = make.level("zone-q", 4)
 
     def look(self, levels, on_map=(ON_MAP,), places=None, q=()):
