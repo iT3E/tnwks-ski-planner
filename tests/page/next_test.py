@@ -1588,6 +1588,7 @@ class NextPage(unittest.TestCase):
 
         # The server is away, or it gives the same old answer: no storm, and an honest text.
         same = self.server_data(answer)
+        del same["server_time"]  # the same ratings, and the time of each answer
         for name, reply in (
             ("away", lambda route: route.fulfill(status=503, json={})),
             ("same", lambda route: route.fulfill(json=same)),
@@ -1898,7 +1899,7 @@ class NextPage(unittest.TestCase):
         for minutes in (4, -4):
             with self.subTest(minutes=minutes):
                 page, _ = self.with_ratings(ratings, script=server(minutes))
-                expect(page.get_by_text("Published rating: High")).to_have_count(1)
+                expect(page.get_by_text("Published rating: High", exact=True)).to_have_count(1)
                 expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_have_count(0)
                 self.clean()
 
@@ -1909,7 +1910,7 @@ class NextPage(unittest.TestCase):
             made["ratings_not_shown"] = [published("High", "Example Zone 5")]
 
         page, _ = self.with_ratings(ratings)
-        expect(page.get_by_text("Published rating: High")).to_have_count(1)
+        expect(page.get_by_text("Published rating: High", exact=True)).to_have_count(1)
         self.down = True
         page.clock.set_system_time(datetime.now(UTC) - timedelta(hours=3))
         page.clock.run_for(3000)
@@ -1917,7 +1918,7 @@ class NextPage(unittest.TestCase):
         self.down = False
         page.clock.fast_forward("00:11:00")
         # The next answer fits to the clock of the page again.
-        expect(page.get_by_text("Published rating: High")).to_have_count(1)
+        expect(page.get_by_text("Published rating: High", exact=True)).to_have_count(1)
         expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_have_count(0)
         self.clean(["503"])
 
