@@ -81,16 +81,31 @@ class OldCall:
 
     id: str
     ski_day: date
+    outcome: str
     choices: Mapping[str, str | None]
     medians: Mapping[str, float] = field(default_factory=dict)  # inches
     raw_votes: Mapping[tuple[str, str], float] = field(default_factory=dict)
     reference: bool = False
 
 
+@dataclass(frozen=True)
+class PageRun:
+    """One run of the page, and whether each of its calls is in the storage."""
+
+    run_at: datetime
+    calls_stored: bool
+
+
 class Store(Protocol):
     def migrate(self) -> list[int]: ...
 
     def save_page(self, data: Mapping) -> None: ...
+
+    def page_run_before(self, at: datetime) -> PageRun | None:
+        """The newest results of the page before that time."""
+
+    def calls_are_stored(self, run_at: datetime) -> None:
+        """The mark that each call of this run is in the storage, or did not change."""
 
     def save_places(self, data: Mapping) -> None: ...
 

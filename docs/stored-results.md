@@ -40,7 +40,11 @@ new file with the next number.
 The view `current_calls` has the newest call of each day, and no row for a day whose
 newest call is of the reference (see below). `score_summary` has the averages of each
 method, apart for each `rules_version` and for the reference. To compare two methods,
-use `average_on_pick_days`.
+use `average_on_pick_days`. It also counts the days with no ratio, each under its
+reason: no pick, no station near the pick, no data at that station
+(`days_no_station_data`), no new water at any station (`days_no_new_water`),
+results that were too old for a call on that evening (`days_results_too_old`), and
+results whose calls are not in the storage (`days_calls_missing`).
 
 ## A fact
 
@@ -81,10 +85,30 @@ nobody.
 - **When it starts.** A day has a score only when a call with starts was stored before
   20:00 Pacific on the evening before. Days before that have no score.
 - **Each drive must be known.** With one drive missing the rule would choose from fewer
-  resorts, so the call has the outcome `drives_not_known` and no choices. The score
-  takes the newest complete call of the 24 hours before that evening. With none, the day
-  has no row in `scores`. A day on which the rule chose nothing has a row with the
+  resorts, so the call has the outcome `drives_not_known` and no choices, and a
+  warning in the log names the resort. When the newest call before that evening is such a
+  call, the newest complete call of the 24 hours before the evening stands in. With none,
+  the day has no row in `scores`. A day on which the rule chose nothing has a row with the
   status `no_pick`.
+- **From when the 24 hours count.** From the first publication of the complete call. A
+  run with the same answer stores nothing new, so a call that did not change can be too
+  old to stand in, and that day has no score.
+- **Only what the page still showed.** The page gives no call from results that are
+  older than 24 hours. So the score judges none either: when the newest `run_at` in
+  `page_results` before the evening is more than 24 hours older than it, each method
+  gets the status `results_too_old` and no ratio, and the log has a warning. This does
+  not use `published_at`, because a call that did not change while the collector ran was
+  still on the page. The forecasts of such a day do not go into `vote_errors`.
+- **Only the calls of the results that the page showed.** A run stores its page first
+  and its calls last. When all calls are stored, or did not change, it sets
+  `calls_stored` in its row of `page_results`. A run that fails between the two, for
+  example at a migration, has no mark. When the newest run before the evening has no
+  mark, each method gets the status `calls_missing` and no ratio, and the log has a
+  warning. A later try of the same run sets the mark. Migration 6 marks the runs of
+  before that read their sources to the end. For those runs, an error of the calls
+  themselves is not known.
+- **No forecast.** When the newest call has the outcome `no_forecast`, no older pick
+  stands in, and the day has no score.
 - **What the ratio says.** It is against the best of all measured stations, also those
   outside the 4 hours. So only the comparison between methods counts, not the level.
 - **How to know them.** `reference` is true in the rows of `people`, `calls` and
@@ -93,7 +117,10 @@ nobody.
 - **No page shows them.** `current_calls` leaves them out. A page that reads `calls` or
   `scores` itself must do the same: this pick is not the pick of the reader.
 - **A way back is safe.** The two rows are not `active`. Release 0.21.0 and older read
-  active rows only, so they see nobody. Delete nothing.
+  active rows only, so they see nobody. Delete nothing. But a release before migration 6
+  knows neither `results_too_old` nor `calls_missing`. It scores the last 3 days again, so
+  it can put a normal score in the place of such a row. It also sets no mark, so after the
+  return to the new release the days of its runs in the last 3 days get `calls_missing`.
 
 ## The results of the page
 
@@ -102,6 +129,12 @@ nobody.
 schema version, so a release with a new schema shows nothing half. A database that
 fails is asked again each 10 minutes until the next run, and no source is read
 again for that.
+
+When a migration fails, the run still tries to store the page: a migration is all or
+nothing, so the old tables are there. The run then ends as failed and stores no call
+and no score. The backcountry places get no new results until the migration works: the
+page calls them too old after 24 hours, and a list that was switched off stays stored.
+The first start on an empty database has no table, so nothing is stored.
 
 No row is deleted, because the rows are the record of what the page showed. One
 run is about 220 KB, so 180 days of runs each 6 hours are about 160 MB before
