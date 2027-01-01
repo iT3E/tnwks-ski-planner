@@ -23,6 +23,7 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 import backcountry_sample as make
+import test_place_votes
 from backcountry_sample import DAY, NOW, ON
 from fakes import MemoryStore
 from test_center_feed import HOUR, LOW_Q, PQ, SAMPLE, Fake, layer, product
@@ -59,6 +60,7 @@ def high() -> Fake:
 
 
 ASK_TIME = forecast_loop.ask_time
+TIDY_ZONES = forecast_loop.tidy_zones
 
 
 class Rows(MemoryRows):
@@ -99,6 +101,8 @@ class Base(unittest.TestCase):
         self.patch(forecast_loop, "open_rows", self.open_rows)
         self.patch(forecast_loop, "make_fetcher", lambda _: self.fake)
         self.patch(forecast_loop, "ask_time", lambda _: None)  # no request in a test
+        self.tidied = []
+        self.patch(forecast_loop, "tidy_zones", self.tidied.append)
         self.patch(forecast_loop, "clock", lambda: NOW)
 
     def patch(self, *args):
@@ -122,6 +126,45 @@ class Base(unittest.TestCase):
         loop = forecast_loop.Loop(self.settings(**env), stop or threading.Event(), errors.append)
         loop.run()
         return errors
+
+
+class TheZonesOfThePlaces(Base):
+    """Each turn deletes the names that nobody may keep (place_zones.tidy)."""
+
+    def test_each_turn_does_it_and_also_one_that_fails(self):
+        for env in ({}, {"AVALANCHE_DATA": "off"}):
+            self.tidied.clear()
+            self.assertEqual(self.run_loop(**env), [])
+            self.assertEqual(len(self.tidied), 1)
+            with mock.patch.object(forecast_loop, "open_rows", side_effect=OSError("x")):
+                self.assertEqual(len(self.run_loop(**env)), 1)
+            self.assertEqual(len(self.tidied), 2)
+
+    def test_what_it_gives(self):
+        opened = contextlib.nullcontext("db")
+        listed, two = self.folder / "list.json", test_place_votes.text(2)
+        for env, text, ids in (
+            ({}, None, []),  # no list: the places are off
+            ({"PLACES_FILE": str(listed)}, "{", None),
+            ({"PLACES_FILE": str(listed)}, two, ["place-0", "place-1"]),
+            ({"PLACES_FILE": str(self.folder / "none.json")}, None, None),
+        ):
+            if text:
+                listed.write_text(text)
+            settings = self.settings(**env)
+            with (
+                mock.patch.object(forecast_loop, "connect", return_value=opened),
+                mock.patch.object(forecast_loop.place_zones, "tidy") as tidy,
+            ):
+                TIDY_ZONES(settings)
+            ((setting, db, get),) = [x.args for x in tidy.call_args_list]
+            self.assertEqual((setting, db), (settings.avalanche, "db"))
+            if ids is None:
+                with self.assertLogs("ski_planner.forecast_loop", "WARNING") as log:
+                    self.assertIsNone(get())
+                self.assertNotIn(str(self.folder), " ".join(log.output))
+            else:
+                self.assertEqual(get(), ids)
 
 
 class EachCombination(Base):
@@ -543,6 +586,7 @@ def the_page(parts: dict, now=NOW) -> dict:
             tuple(Touch("zone-" + n, band, (SAMPLE.id,)) for band in shared.BANDS),
             "https://example.org/sample",
             bands_proven=True,
+            sources_not_read=0,
         )
         for n in "pq"
     ]
@@ -817,6 +861,7 @@ class InPostgres(BesideTheWeather):
             self.fail("the tests drop a schema, so they run on 127.0.0.1 only")
         super().setUp()
         self.patch(forecast_loop, "open_rows", REAL_ROWS)
+        self.patch(forecast_loop, "tidy_zones", TIDY_ZONES)
         self.db = forecast_loop.connect(URL)
         self.addCleanup(self.db.close)
         self.db.execute("DROP SCHEMA public CASCADE")

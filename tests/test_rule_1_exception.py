@@ -95,7 +95,8 @@ class TheDangerAlone(unittest.TestCase):
                             "notes": [],
                         },
                     )
-                    self.assertEqual((item["rank"], item["where"]), (None, "not_ranked"))
+                    where = "high_or_extreme" if number >= 4 else "not_ranked"
+                    self.assertEqual((item["rank"], item["where"]), (None, where))
                     self.assertIn({"code": "terrain_no_data", "text": NOT_KNOWN}, item["reasons"])
 
     def test_nothing_else_of_our_terrain_is_there(self):
@@ -143,17 +144,22 @@ class TheClassNeverAlone(unittest.TestCase):
         self.assertEqual((line.terrain_class, line.found), (None, terrain.NOTHING))
 
 
-class AHighStillStops(unittest.TestCase):
-    def test_a_high_stops_the_call_and_each_rank(self):
+class AHighGoesBehindTheOthers(unittest.TestCase):
+    """Section 4.1.3, version 1.4. Up to version 1.3 it took the rank from each place."""
+
+    def test_only_its_own_place_has_no_rank(self):
         for why, ground in NO_CLASS.items():
             for number in (4, 5):
                 with self.subTest(why, number=number):
                     levels = [make.level("zone-p", number), make.level("zone-q", 1)]
                     found = page(inputs_of(levels, ground))
-                    self.assertEqual(found["call"]["text"], NO_CALL)
-                    self.assertEqual({x["rank"] for x in found["places"]}, {None})
-                    codes = [r["code"] for r in item_of(found, "q")["reasons"]]
-                    self.assertEqual(codes, ["rank_held_back"])
+                    self.assertEqual(found["call"]["text"], words.RANKED)
+                    self.assertEqual([x["id"] for x in found["places"]], ["q", "p"])
+                    self.assertEqual([x["rank"] for x in found["places"]], [1, None])
+                    self.assertEqual(item_of(found)["where"], "high_or_extreme")
+                    # With no rank at any place there is no call.
+                    alone = page(inputs_of(levels, ground), (P,))
+                    self.assertEqual(alone["call"]["text"], NO_CALL)
 
     def test_a_lower_one_takes_no_rank_from_another_place(self):
         for number in (1, 2, 3):
@@ -254,7 +260,9 @@ class EachOtherReasonStays(unittest.TestCase):
                 lines += 1
                 self.assertEqual(alone.line.danger, whole.line.danger)
                 self.assertEqual(alone.line.published, whole.line.published)
-                self.assertEqual(bool(alone.high_not_placed), alone.line.danger >= danger.HIGH)
+                self.assertEqual(alone.high_not_placed, ())
+                at_the_end = alone.line.danger >= danger.HIGH
+                self.assertEqual(alone.where == place.AT_THE_END, at_the_end)
         self.assertTrue(50 < lines < 550, lines)
 
 
@@ -290,7 +298,10 @@ class TheSecondCheck(unittest.TestCase):
 
     def test_a_high_that_stops_nothing(self):
         (p, q), inputs = self.rows(4)
-        rows = [replace(p, high_not_placed=()), replace(q, rank=1)]
+        self.assertEqual(self.names([p, replace(q, rank=1)], inputs), [])  # its line shows it
+        rows = [replace(p, line=None), replace(q, rank=1)]
+        self.assertEqual(self.names(rows, inputs), ["high_is_not_seen"])
+        rows = [replace(p, line=None, high_not_placed=(inputs.levels[0],)), replace(q, rank=1)]
         self.assertEqual(self.names(rows, inputs), ["rank_beside_a_high_that_has_no_place"])
 
 
@@ -309,10 +320,14 @@ class TheSummary(unittest.TestCase):
                     self.assertEqual((credit["rating"], said["rating"]), (word, word))
                     self.assertEqual(credit["url"], said["link"])
                     self.assertIn(said["center"], credit["line"])
+                    self.assertEqual(credit["terrain"], NOT_KNOWN)
+                    self.assertNotIn("terrain", credits_of(made)[("q",)])
+                    self.assertEqual(found["call"]["text"], words.RANKED)
+                    # Only when no place has a rank, the words say that there is no call.
+                    alone = page(inputs_of(levels), (P,))
+                    credit = credits_of(summary_of(alone, levels[:1] if given else ()))[("p",)]
                     stop = ". " + NO_CALL if number >= 4 else ""
                     self.assertEqual(credit["terrain"], NOT_KNOWN + stop)
-                    self.assertNotIn("terrain", credits_of(made)[("q",)])
-                    self.assertEqual(found["call"]["text"] == NO_CALL, bool(stop))
 
     def test_one_rating_for_two_places_names_the_one_without_a_class(self):
         near = replace(Q, touches=P.touches)

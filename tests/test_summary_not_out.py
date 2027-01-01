@@ -37,7 +37,7 @@ def high(zone="zone-p", **changes):
 def rules(levels, places="p", day=NEXT, now=NOW, bands=BANDS[:1], touches=None):
     found = [make.place(n, bands) for n in places]
     if touches:
-        found = [Place(n, touches, LINK, bands_proven=True) for n in places]
+        found = [Place(n, touches, LINK, bands_proven=True, sources_not_read=0) for n in places]
     inputs = Inputs(levels, {n: make.ground() for n in places}, {})
     return view.view(ON, found, lambda: inputs, day, now)
 

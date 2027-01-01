@@ -46,6 +46,7 @@ AT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 # 1 mm of water in each hour at -3 C is 82 cm of snow in the 82 hours.
 WET = {"precipitation": 1, "temperature_2m": -3}
 CALM = {"precipitation": 0, "temperature_2m": -3, "wind_speed_10m": 5}
+CALM |= {f"wind_speed_{p}hPa": 5 for p in place_weather.LEVELS}
 
 
 def calm(index, hour, row):

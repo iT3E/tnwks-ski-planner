@@ -45,6 +45,9 @@ class Drawn:
     not_covered: tuple[NotCovered, ...] | None = field(default=None, repr=False)
     # The fingerprint of the route that the area was drawn for, as the file states it.
     drawn_for: str | None = None
+    # Each listed source of the route by its address: did somebody read all of it? None: the file
+    # does not say it in a form that is whole. A source that was read in part is not read.
+    sources_read: Mapping[str, bool] | None = field(default=None, repr=False)
     # The text that it was drawn from was cut. It changes no answer, and the person who sets the
     # marks should know it. None: the file does not say it.
     text_was_cut: bool | None = None
@@ -121,6 +124,7 @@ def _drawn(file: object) -> dict[str, Drawn]:
             more = {
                 "not_covered": _not_covered(record.get("not_covered")),
                 "drawn_for": _only(str, record.get("drawn_for")),
+                "sources_read": _sources_read(record.get("sources_read")),
                 "text_was_cut": _only(bool, record.get("text_was_cut")),
             }
             try:
@@ -146,6 +150,14 @@ def _marked(value: object) -> NotCovered | None:
         return None
     is_good = set(value) == {"text", _MARK} and text.strip() and type(value[_MARK]) is bool
     return NotCovered(text, value[_MARK]) if is_good else NotCovered(text)
+
+
+def _sources_read(value: object) -> dict[str, bool] | None:
+    """All or nothing: with one left out, the number of the others would be too low."""
+    is_good = isinstance(value, dict) and all(
+        url.strip() and type(is_read) is bool for url, is_read in value.items()
+    )
+    return value if is_good else None
 
 
 def _only[T](kind: type[T], value: object) -> T | None:

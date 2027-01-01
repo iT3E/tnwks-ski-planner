@@ -1,7 +1,7 @@
 """Which zones and elevation bands of the avalanche centers the area of a place touches.
 
-It is off: no code calls it, and NEAR is not decided, so each answer is "not known". It
-sends no request. docs/zone-join.md has the rules and what is open.
+It is off: only place_join.py calls it, and nothing calls that one. It sends no request.
+docs/zone-join.md has the rules and what is open.
 
 The ground is the cells of the elevation grid. A cell belongs to the area as soon as the
 area touches it. Each fault gives no zone and no band at all, so that nobody takes half
@@ -67,15 +67,19 @@ Cells = dict[int, set[int]]  # the columns of each row
 
 @dataclass(frozen=True)
 class Near:
-    """So close to an edge counts as both sides of it. Both numbers are over 0."""
+    """So close to an edge counts as both sides of it. A number that is there is over 0. With
+    no height, no height decides a band: all bands of a zone count."""
 
     distance_m: float
-    height_m: float
+    height_m: float | None = None
 
 
-# The Design Doc has no number for it. Until it has one, nothing is known. It is here and no
-# argument of join, so no caller can take an other one, for example one that is stored.
-NEAR: Near | None = None
+# Section 4.1.3 of the Design Doc: 10,000 ft from the border between two zones, and both count.
+# The same distance from the outer edge of all zones is "not known", because nobody has decided
+# that yet. The Design Doc has no number for the height. NEAR is here and no argument of join, so
+# no caller can take an other one, for example one that is stored.
+BORDER_FT = 10_000
+NEAR: Near | None = Near(BORDER_FT / units.FEET_PER_METER)
 
 
 @dataclass(frozen=True)
@@ -184,8 +188,10 @@ def fault_of(thing: Area | Ground) -> str | None:
 
 
 def _join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None) -> tuple[Touched, ...]:
-    if not isinstance(near, Near) or not all(
-        _is_number(x) and x > 0 for x in (near.distance_m, near.height_m)
+    if (
+        not isinstance(near, Near)
+        or not (_is_number(near.distance_m) and near.distance_m > 0)
+        or not (near.height_m is None or (_is_number(near.height_m) and near.height_m > 0))
     ):
         raise _NotKnown(NEAR_NOT_DECIDED)
     if not isinstance(zones, ZoneMap) or zones.is_broken:
@@ -210,11 +216,19 @@ def _join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None) -> tupl
     return tuple(sorted(found, key=lambda t: (t.center, t.zone, BANDS.index(t.band))))
 
 
-def _bands(zone: Zone, low: float, high: float, near_m: float) -> Iterator[str]:
-    """The bands of the ground from low to high. On a limit, or near it, both count. Ground
+def _bands(zone: Zone, low: float, high: float, near_m: float | None) -> Iterator[str]:
+    """All bands of the zone, until it has published heights and the Design Doc has a number for
+    near them (section 4.1.3). So no band that is higher can get lost.
+
+    Then the bands of the ground from low to high. On a limit, or near it, both count. Ground
     below all heights that the center publishes is below treeline, and ground above all of
     them is above treeline."""
-    lower, upper = _limits_m(zone.limits)
+    # Heights that nobody can read are a fault, also while no band depends on them.
+    limits = None if zone.limits is None else _limits_m(zone.limits)
+    if limits is None or near_m is None:
+        yield from BANDS
+        return
+    lower, upper = limits
     if low <= lower + near_m:
         yield BELOW
     if high >= lower - near_m and low <= upper + near_m:
@@ -226,7 +240,7 @@ def _bands(zone: Zone, low: float, high: float, near_m: float) -> Iterator[str]:
 _PER_METRE = {FEET: units.FEET_PER_METER, METRES: 1.0}
 
 
-def _limits_m(limits: Limits | None) -> tuple[float, float]:
+def _limits_m(limits: Limits) -> tuple[float, float]:
     """The limits in metres. No other place changes their unit."""
     if (
         not isinstance(limits, Limits)

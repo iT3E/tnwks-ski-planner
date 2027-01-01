@@ -64,7 +64,7 @@ if [ -n "${TEST_POSTGRES_URL:-}" ]; then
   run --network host --tmpfs /tmp:rw,size=64m -e TEST_POSTGRES_URL \
     -v "${PWD}/tests:/tests:ro" -v "${PWD}/examples:/examples:ro" -w /tests \
     --entrypoint python3 "${image}" -m unittest -v test_store test_commands test_forecast_store \
-    test_forecast_loop test_ratings_page
+    test_forecast_loop test_ratings_page test_place_zones
   for _ in 1 2; do run --network host -e DATABASE_URI="${TEST_POSTGRES_URL}" "${image}" migrate; done
 elif [ -n "${CI:-}" ]; then
   echo "::error::CI has no TEST_POSTGRES_URL"; exit 1

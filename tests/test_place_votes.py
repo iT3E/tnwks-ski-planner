@@ -198,6 +198,47 @@ class Votes(unittest.TestCase):
         self.assertEqual({(v.wind_kmh, v.coldest_c) for v in found}, {(40, -5)})
         self.assertIn("strong_wind", codes(found))
 
+    def test_the_wind_at_the_height_of_the_place(self):
+        """The higher of the two counts. With none at the height, the wind at 10 m counts alone."""
+        up = [f"wind_speed_{p}hPa" for p in place_weather.LEVELS]
+        calm = {"wind_speed_10m": 5, **dict.fromkeys(up, 5)}
+        for values, most, count in (
+            (calm, 5, False),
+            ({**calm, **dict.fromkeys(up, 45)}, 45, True),
+            ({**calm, "wind_speed_10m": 45}, 45, True),
+            ({**calm, **dict.fromkeys(up)}, 5, False),
+            ({**calm, **dict.fromkeys(up), "wind_speed_10m": 45}, 45, True),
+        ):
+            found = votes(source(always(**values)))
+            self.assertEqual("strong_wind" in codes(found), count, values)
+            self.assertEqual(max(v.wind_at_height_kmh or v.wind_kmh for v in found) >= most, True)
+            # A vote is complete without it.
+            self.assertNotIn("weather_not_known", codes(found))
+            # One model of the sample never has it.
+            number = sum(v.wind_at_height_kmh is not None for v in found)
+            self.assertEqual(number, 0 if values[up[0]] is None else 4)
+
+    def test_an_hour_with_no_wind_at_the_height_takes_nothing_from_the_others(self):
+        begin, _ = cautions.window(DAY)
+        at = int((begin.astimezone(UTC) - sample.FIRST) / timedelta(hours=1)) + 9
+        up = [f"wind_speed_{p}hPa" for p in place_weather.LEVELS]
+
+        def change(place, hour, row):
+            wind = {at: 60, at + 1: None}.get(hour, 5)
+            return {**row, "wind_speed_10m": 5, **dict.fromkeys(up, wind)}
+
+        found = votes(source(change))
+        self.assertEqual({v.wind_at_height_kmh for v in found}, {60, None})
+        self.assertIn("strong_wind", codes(found))
+
+    def test_a_file_of_the_version_before_has_no_such_wind(self):
+        made = stored()
+        for row in made["caution_votes"]["days"][DAY.isoformat()]["places"]["place-0"].values():
+            row.pop("wind_at_height_kmh", None)
+        found = as_votes(place_votes.read(made, DAY)["place-0"])
+        self.assertEqual({v.wind_at_height_kmh for v in found}, {None})
+        self.assertNotIn("weather_not_known", codes(found))
+
     def test_the_hours_are_right_when_the_clock_changes(self):
         for day, hours in ((date(2027, 3, 14), 81), (date(2027, 11, 7), 83), (DAY, 82)):
             begin, end = place_votes.window(day)

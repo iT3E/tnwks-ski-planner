@@ -107,6 +107,9 @@ class Vote:
     rain_mm: float | None = field(repr=False)
     wind_kmh: float | None = field(repr=False)  # highest hourly average at 10 m
     coldest_c: float | None = field(repr=False)
+    # The highest hour at the height of the place. Not each model has it, so the vote is complete
+    # without it. Then the wind at 10 m counts alone.
+    wind_at_height_kmh: float | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -185,6 +188,12 @@ def _values(vote: Vote) -> tuple[float | None, ...]:
         _amount(vote.wind_kmh),
         _temperature(vote.coldest_c),
     )
+
+
+def _wind_kmh(vote: Vote) -> float | None:
+    """The higher one of the wind at 10 m and the wind at the height of the place (Appendix B)."""
+    found = [_amount(vote.wind_kmh), _amount(vote.wind_at_height_kmh)]
+    return max((x for x in found if x is not None), default=None)
 
 
 def fits(vote: Vote) -> bool:
@@ -273,7 +282,7 @@ def of_weather(
     known" comes from the votes alone."""
     known = weather_known(votes, ski_day, now)
     values = [_values(vote) for vote in votes]
-    winds = [_mph(v[4]) for v in values if v[4] is not None]
+    winds = [_mph(kmh) for vote in votes if (kmh := _wind_kmh(vote)) is not None]
     rains = [v[3] for v in values if v[3]]
     # A missing value is cold.
     snows_cm = _snows_cm(values, not known or _is_cold(values))

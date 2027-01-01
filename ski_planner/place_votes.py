@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 KEY = "caution_votes"  # in places.json. place_page.py takes it out of the answer.
 AT_LEAST = "at_least"  # in a vote with no snow, and never a part of the vote
 VALUES = ("snow_cm", "water_mm", "rain_mm", "wind_kmh", "coldest_c")
+# In a vote when its model has it, and only then. A vote is whole without it.
+WIND_AT_HEIGHT = "wind_at_height_kmh"
 DIGITS = 6  # only the noise of a sum goes: a little rain must stay more than zero
 
 # Appendix B: the snow counts from 07:00 three days before the ski day to 17:00 on it.
@@ -52,6 +54,15 @@ def weather(hours: Hours, begin: datetime, end: datetime) -> Values:
     # Hour by hour, so that it is exactly zero when all of the water is snow.
     rain = sum(row[0] * (1 - snow.snow_share(row[1])) for row in rows)
     return snow_cm, water, rain, wind, coldest
+
+
+def wind_at_height(hours: Hours, begin: datetime, end: datetime) -> float | None:
+    """The highest hour that the model has at the height of the place. An hour with no value takes
+    nothing from the others: this wind can only make a caution stronger."""
+    rows = (hours[at] for at in snow.hours_of(begin, end) if at in hours)
+    return max(
+        (w for row in rows if (w := row[place_weather.WIND_ALOFT]) is not None), default=None
+    )
 
 
 def whole(hours: Hours, begin: datetime, end: datetime) -> Values | None:
@@ -133,6 +144,8 @@ def of_place(found: Sequence[Series], ski_day: date, now: datetime) -> dict[str,
     out: dict[str, dict | None] = dict.fromkeys(rules.CENTERS)
     for center, (values, series) in given.items():
         out[center] = _row(series, end, dict(zip(VALUES, values, strict=True)))
+        if (wind := wind_at_height(series.hours, begin, end)) is not None:
+            out[center][WIND_AT_HEIGHT] = round(wind, DIGITS)
     for center, row in out.items():
         if row is not None and row["snow_cm"] is not None:
             continue
@@ -207,7 +220,8 @@ def _vote(row: Mapping) -> dict | None:
     if set(values.values()) == {None}:
         return None
     # No correction by a station, so both values of the snow are the same number.
-    return {"run": row["run"], "corrected_snow_cm": row["snow_cm"], **values}
+    more = {WIND_AT_HEIGHT: row[WIND_AT_HEIGHT]} if row.get(WIND_AT_HEIGHT) is not None else {}
+    return {"run": row["run"], "corrected_snow_cm": row["snow_cm"], **values, **more}
 
 
 def _least(row: Mapping) -> dict | None:

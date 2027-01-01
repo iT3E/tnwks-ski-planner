@@ -239,7 +239,7 @@ class InPostgres(Contract, unittest.TestCase):
             db.execute("CREATE SCHEMA public")
         self.store = PostgresStore(URL)
         self.addCleanup(self.store.close)
-        self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 5, 6, 7])
         for p in self.people_of_the_test():
             self.store.db.execute(
                 "INSERT INTO people (id, area_lat, area_lon, limit_minutes) "
@@ -388,7 +388,7 @@ class InPostgres(Contract, unittest.TestCase):
             "INSERT INTO call_publications (ski_day, call_id, published_at) "
             "VALUES ('2026-12-31', 'old', now())"
         )
-        self.assertEqual(self.store.migrate(), [4, 5, 6])
+        self.assertEqual(self.store.migrate(), [4, 5, 6, 7])
         self.assertEqual([p.reference for p in self.store.people()], [False])
         row = self.one("SELECT id, reference FROM current_calls")
         self.assertEqual((row["id"], row["reference"]), ("old", False))
@@ -424,7 +424,7 @@ class InPostgres(Contract, unittest.TestCase):
         run("CREATE SCHEMA public")
         live = [m for m in postgres.migrations() if m[0] != 5]
         with mock.patch.object(postgres, "migrations", lambda: live):
-            self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 6])
+            self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 6, 7])
         run("INSERT INTO people (area_lat, area_lon, limit_minutes) VALUES (47.04, -122.90, 60)")
         run(
             "INSERT INTO calls (id, ski_day, window_start, window_end, rules_version, outcome, "
@@ -464,7 +464,7 @@ class InPostgres(Contract, unittest.TestCase):
         for at in (good, stopped):
             self.store.begin_run(at.isoformat(), at.replace(microsecond=250000))
         self.store.finish_run(good.isoformat(), good, {})
-        self.assertEqual(self.store.migrate(), [6])
+        self.assertEqual(self.store.migrate(), [6, 7])
         marks = {
             at: self.store.page_run_before(at + timedelta(seconds=1)).calls_stored
             for at in (good, stopped, failed)

@@ -65,6 +65,44 @@ class Drives(unittest.TestCase):
         route["trailhead"] = route["winter_access"]["parking"] = stop
         return [*self.heads, (40.0, -120.0)]
 
+    def test_the_longest_drive_of_each_place(self):
+        """B has two routes. Only the person who asks gets minutes."""
+        heads = self.other_stop()
+        mine, other = self.ask((160, 20, 90, 170), (30, 20, 130, 40), heads=heads)["longest"]
+        none = {"over_limit": None, "text": None}
+        self.assertEqual(mine[A], {"minutes": 160, "state": "close_to_the_limit", **none})
+        long = {"over_limit": None, "text": "longest route"}
+        self.assertEqual(mine[B], {"minutes": 170, "state": "close_to_the_limit", **long})
+        self.assertEqual(mine[C], {"minutes": 90, "state": "in_the_limit", **none})
+        self.assertEqual(mine[NO_ROAD]["minutes"], None)
+        self.assertIn(mine[NO_ROAD]["state"], {"not_known", "road_closed"})
+        over = {"state": "over_the_limit", "over_limit": "over your limit", "text": None}
+        self.assertEqual(other[C], {"minutes": None, **over})
+        self.assertEqual({x["minutes"] for x in other.values()}, {None})
+
+    def test_a_route_that_nobody_knows(self):
+        """The longest drive is not known, and one route over the limit is enough for the mark."""
+        heads = self.other_stop()
+        for known, state, over in (
+            (20, "not_known", None),
+            (200, "over_the_limit", "over your limit"),
+        ):
+            (mine,) = self.ask((160, known, 90, None), heads=heads, starts=STARTS[:1])["longest"]
+            self.assertEqual(
+                mine[B],
+                {"minutes": None, "state": state, "over_limit": over, "text": "longest route"},
+            )
+
+    def test_a_place_over_the_limit_keeps_its_rank(self):
+        part = ranked((A, 1), (B, 2))
+        answer = self.ask((300, 20, 90), part=part)
+        self.assertEqual(answer["longest"][0][A]["over_limit"], "over your limit")
+        self.assertEqual(part, ranked((A, 1), (B, 2)))
+
+    def test_with_the_part_off_there_is_no_word_of_it(self):
+        answer = self.ask((300, 20, 90), part=None)
+        self.assertEqual({"longest", "ties"} & set(answer), set())
+
     def test_the_shortest_longest_drive_is_first(self):
         self.assertEqual(self.ask((160, 115, 90))["ties"], [{"places": [C, B, A], "not_known": []}])
 
@@ -133,7 +171,7 @@ class Drives(unittest.TestCase):
         before = self.ask((160, 115, 90), part=None)
         self.assertNotIn("ties", before)
         with_it = self.ask((160, 115, 90))
-        del with_it["ties"]
+        del with_it["ties"], with_it["longest"]
         self.assertEqual(before, with_it)
 
     def test_a_part_that_nobody_can_read_gives_no_order(self):

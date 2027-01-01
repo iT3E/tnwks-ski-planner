@@ -22,6 +22,7 @@ RANK_HELD_BACK = "rank_held_back"
 CHECK_FAILED = "check_failed"
 RANK_CHECK_FAILED = "rank_check_failed"  # the check of another place failed
 PLACE_UNREADABLE = "place_unreadable"
+PLACE_INCOMPLETE = "place_incomplete"
 
 # Where a place stands on the page.
 RANKED = "ranked"
@@ -61,6 +62,11 @@ class Place:
     # rules, and only with its proof. All else is "not known".
     forecast: str = NOT_KNOWN
     no_center_proof: NoCenterProof | None = None
+    # How many of its listed sources nobody read in full. None: not known, and then the zones
+    # and bands count as not proven (section 4.1.3).
+    sources_not_read: int | None = None
+    # Only an area that is not drawn in full is missing here. No other reason sets it.
+    incomplete: bool = False
 
 
 @dataclass(frozen=True)
@@ -131,9 +137,10 @@ class Row:
     reasons: tuple[str, ...]
     where: str = field(repr=False)
     rank: int | None = field(repr=False)
-    # High or Extreme for a place without a line, or whose line has no class. It stops the
-    # call and each rank.
+    # High or Extreme for a place without a line. It stops the call and each rank.
     high_not_placed: tuple[Level, ...] = field(default=(), repr=False)
+    # The same for an incomplete place. It stops no rank. With no rank at all it stops the call.
+    high_may_apply: tuple[Level, ...] = field(default=(), repr=False)
     weather_until: datetime | None = None  # when the first vote is too old
     # Each High in high_not_placed is proven to end before the ski day starts, and the
     # forecast of the place for this day is not out. It changes no call: it only says why
@@ -169,6 +176,24 @@ def has_no_center(place: Place, now: datetime) -> bool:
         and isinstance(proof.source, str)
         and _ADDRESS.fullmatch(proof.source) is not None
         and _is_of_this_season(proof.read_on, now)
+    )
+
+
+def is_proven(place: Place) -> bool:
+    """The zones and bands cover all of the area, and the page can say how many sources nobody
+    read. With no number the data of the place is incomplete (section 4.1.3)."""
+    number = place.sources_not_read
+    return place.bands_proven is True and type(number) is int and number >= 0
+
+
+def is_incomplete(place: Place) -> bool:
+    """Only for a place with a center and with no zone at all. In doubt it is not, and then a
+    High stops the call for all places."""
+    return (
+        place.incomplete is True
+        and place.bands_proven is False
+        and place.touches == ()
+        and place.forecast == PUBLISHED
     )
 
 
@@ -210,10 +235,13 @@ def _reasons(place: Place, published: Published, inputs: Inputs, now: datetime) 
 def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     """A place without its rank number."""
     published = danger.published(
-        place.touches, levels_of(inputs), ski_day, now, proven=place.bands_proven
+        place.touches, levels_of(inputs), ski_day, now, proven=is_proven(place)
     )
     if has_no_center(place, now):
         published = Published(None, (danger.NO_CENTER,))
+    incomplete = is_incomplete(place)
+    if incomplete:
+        published = Published(None, (PLACE_INCOMPLETE,))
     ground = inputs.terrain.get(place.id)
     found = terrain.place_class(ground)
     above = terrain.slope_above(ground) if ground else slope_above.NOT_KNOWN
@@ -228,13 +256,18 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     high, not_out = ((), False) if has_class else _highs(place, inputs, ski_day, now)
     if line and any(x not in published.used for x in high):
         line = None  # the published danger alone could be less than this High
+    elif line:
+        high = ()  # the line shows it, and only this place goes behind the others
+    may_apply: tuple[Level, ...] = ()
+    if incomplete:
+        may_apply, high, not_out = high, (), False
     # Without a class, nothing of ours on the terrain shows.
     if has_class:
         listed += cautions.of_terrain(
             ground.max_slope_deg, above == slope_above.YES, found.harder_near
         )
     reasons = _reasons(place, published, inputs, now)
-    if found.value is None:
+    if found.value is None and not incomplete:
         reasons.append(TERRAIN_NO_DATA)
     # The class shows with it, and the place has no rank.
     state = slope_above.state_of(above)
@@ -247,10 +280,13 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         reasons.append(WEATHER_NOT_KNOWN)
     if now >= danger.ski_hours(ski_day)[1]:
         reasons.append(DAY_IS_OVER)
-    if reasons or not has_class:
+    # A High needs no class for its list: it has no rank there.
+    ends_high = line is not None and line.danger >= danger.HIGH
+    missing = set(reasons) - ({TERRAIN_NO_DATA} if ends_high else set())
+    if missing or not (has_class or ends_high):
         where = NOT_RANKED
     else:
-        where = AT_THE_END if line.danger >= danger.HIGH else RANKED
+        where = AT_THE_END if ends_high else RANKED
     # Also each band and center of the place has a reading, and all of them are over. One
     # with no reading, or with another fault, can have a High for this day.
     not_out = not_out and set(published.faults) == {danger.NOT_OUT}
@@ -262,6 +298,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         where=where,
         rank=None,
         high_not_placed=high,
+        high_may_apply=may_apply,
         weather_until=cautions.known_until(votes) if known else None,
         new_snow=new_snow,
         new_snow_counts=new_snow_counts,
@@ -272,7 +309,8 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
 
 def highs(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> tuple[Level, ...]:
     """Each High or Extreme that can be about the place. One reading that cannot
-    be read does not hide the others.
+    be read does not hide the others. An incomplete place has them here too: this is for a
+    place that failed in an other way, and such a place stops the call.
 
     A touched zone with no reading can have a new name, so then each High of the
     centers counts. When the map still has the zone, with a level below High, only
@@ -302,13 +340,11 @@ def _highs(
     not_out = True
     levels = levels_of(inputs)
     try:
-        sure = place.bands_proven is True and danger.zones_are_read(
-            place.touches, levels, ski_day, now
-        )
+        sure = is_proven(place) and danger.zones_are_read(place.touches, levels, ski_day, now)
     except Exception:  # noqa: BLE001  a list that nobody can read is not proven
         sure = False
     try:
-        on_map = place.bands_proven is True and danger.zones_are_on_map(
+        on_map = is_proven(place) and danger.zones_are_on_map(
             place.touches, inputs.zones_on_map, now
         )
     except Exception:  # noqa: BLE001  a map that nobody can read proves nothing
@@ -391,7 +427,8 @@ def hold_back(
     def each_high(row: Row) -> tuple[Level, ...]:
         found = list(highs(row.place, inputs, ski_day, now))
         in_line = row.line.published.used if row.line else ()
-        shown = [*row.high_not_placed, *(x for x in in_line if x.danger >= danger.HIGH)]
+        shown = [*row.high_not_placed, *row.high_may_apply]
+        shown += [x for x in in_line if x.danger >= danger.HIGH]
         for x in (*shown, *(unseen or {}).get(row.place.id, ())):
             if x not in found:  # no set here: a name that nobody can read may be a list
                 found.append(x)
@@ -405,11 +442,15 @@ def hold_back(
     )
 
 
+def is_high(row: Row) -> bool:
+    return row.line is not None and row.line.danger >= danger.HIGH
+
+
 def call(rows: Sequence[Row]) -> str:
     """The sentence above the list."""
     if any(row.where == RANKED for row in rows):
         return words.RANKED
-    if any(row.high_not_placed or (row.line and row.line.danger >= danger.HIGH) for row in rows):
+    if any(row.high_not_placed or row.high_may_apply or is_high(row) for row in rows):
         return words.NO_CALL_TODAY
     if rows and all(DAY_IS_OVER in row.reasons for row in rows):
         return words.DAY_IS_OVER

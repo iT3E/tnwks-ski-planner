@@ -173,6 +173,23 @@ class Areas(Case):
         twice = twice.replace('"way_missing": false', '"way_missing": true, "way_missing": false')
         self.assertFalse(self.ask(twice.encode()).drawn["w1"].has_all_ways)
 
+    def test_the_sources_that_somebody_read(self):
+        page, other = "https://example.invalid/1", "https://example.invalid/2"
+        for good in ({page: True}, {page: False, other: True}, {}):
+            found = self.ask(file(record(sources_read=good))).drawn["w1"]
+            self.assertEqual(found.sources_read, good)
+        bad = (None, True, 1, page, [page], [[page, True]], {page: 1}, {page: None}, {page: "true"})
+        for value in (*bad, {page: True, other: "no"}, {" ": True}, {"": False}):
+            found = self.ask(file(record(sources_read=value))).drawn["w1"]
+            self.assertIsNone(found.sources_read, value)
+            self.assertIsNone(found.fault)  # the area itself is good
+        self.assertIsNone(self.ask(file(record())).drawn["w1"].sources_read)
+        # The same address two times: nobody knows which one is right.
+        text = json.dumps(file(record(sources_read={page: True})))
+        twice = text.replace(f'{{"{page}": true}}', f'{{"{page}": true, "{page}": false}}')
+        self.assertIn("false", twice)
+        self.assertIsNone(self.ask(twice.encode()).drawn["w1"].sources_read)
+
     def test_the_route_that_it_was_drawn_for(self):
         """Letter by letter as it is there, so that an other one never fits."""
         for more in ({}, {"legs": []}):

@@ -60,12 +60,12 @@ The exception to rule 1 is for a missing class, and for nothing else:
 - Each other reason for silence is as strict as before: a level that is over, not out yet,
   too old or not for the whole day, a clock that is not right, a possible High, zones that are
   not proven, a place with no center. Then there is no line.
-- A High or Extreme of such a place shows, and it stops the call and the rank of each place, as
-  it did when it could not show. A place with a class does not do that: it stands
-  after the ranked places.
+- A High or Extreme of such a place shows, and only this place goes behind the ranked ones, as a
+  place with a class does. Up to version 1.3 of the design it stopped the call and each rank. With
+  no rank at any place, the call is "No call for this day".
 - When the rules know of a High that is not in the line, there is no line.
 - The second check (`check.py`) refuses a rank without a class, a word about the terrain
-  without a class, and a rank beside such a High.
+  without a class, and a rank beside a High that no line shows.
 - The summary has the same rating with the same words in its credit ([summary.md](summary.md)).
 - Both settings are still needed. `TERRAIN_CLASS` off turns all of it off.
 
@@ -303,11 +303,22 @@ Each one takes the careful side.
   High stops the call.
 - A danger that is not a whole number, for example `"4"` or `4.0`, never counts as
   a level, and it does count as High.
-- A High with a class stands after the ranked places, and the others keep their
-  rank, as in the table of the design.
+- A High in a line stands after the ranked places, with a class or without one, and the
+  others keep their rank, as in the table of the design.
+- **An incomplete place** is one where only the drawing of its area is not complete
+  ([zone-join.md](zone-join.md)). It has no level, no class and no rank. It shows "A High may
+  apply here too. We cannot tell.", and it stops no rank of another place. This loosens a safety
+  stop, and the design says so. In doubt a place is not incomplete: it needs a center in the list,
+  no zone, and the exact word of the join. Each other reason why a High can not be placed stops the
+  call for all. With no rank at any place, a High that may apply there gives "No call for this day",
+  and the call names its source in `not_placed`.
+- The second check finds these Highs by its own way. It looks at each place whose zones are not
+  proven, and it has its own reading of "incomplete".
 - The zones and bands of a place count only when they come from its area and the
-  published zone map. That calculation is not built, so no real place has a
-  line or a rank yet.
+  published zone map, and only with the number of its sources that nobody read. The table for them
+  is empty ([zone-join.md](zone-join.md)), so no real place has a line or a rank yet.
+- **For the wind, the higher value of each vote counts:** the one at 10 m, or the one at the height
+  of the place. A vote is complete without the second one, and then the wind at 10 m counts alone.
 - The grid must have the 30 m cells of the coarser map. Another size is no data.
 - The class before the margin, the steepest slope and the slope above must fit. The
   first match counts: (1) the class or the slope is missing: no data. (2) Simple
