@@ -1,0 +1,3 @@
+kind: Added
+body: 'The avalanche zones of a place now come from the areas of all its routes together. One route that is not known makes the whole place "not known", and each answer names the versions of its inputs. Nothing uses it yet: it is off.'
+time: 2027-01-01T23:45:00.000000000Z

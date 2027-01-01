@@ -6,9 +6,22 @@ import json
 import math
 import tempfile
 import unittest
+from dataclasses import fields, replace
+from datetime import date
 from pathlib import Path
 
 from ski_planner import area_file, zone_join
+from ski_planner.area_file import NotCovered, fingerprint
+from ski_planner.places import (
+    Band,
+    Center,
+    Place,
+    Route,
+    Source,
+    Station,
+    Stop,
+    WinterAccess,
+)
 
 LINE = [[-121.7, 46.9], [-121.69, 46.91]]
 RING = [[-121.7, 46.9], [-121.69, 46.9], [-121.69, 46.91]]
@@ -124,6 +137,60 @@ class Areas(Case):
         self.assertEqual(found.drawn["w1"].fault, "area_broken")
         self.no_file(text.replace('"schema": 2', '"schema": 1, "schema": 2').encode())
 
+    def not_covered(self, value, **more):
+        return self.ask(file(record(not_covered=value, **more))).drawn["w1"]
+
+    def test_what_an_area_does_not_cover(self):
+        """The texts as they are with their marks, also beside a broken area."""
+        made = [{"text": " A made-up text. ", "way_missing": x} for x in (False, True)]
+        want = tuple(NotCovered(" A made-up text. ", x) for x in (False, True))
+        for more in ({}, {"legs": []}):
+            plain = self.ask(file(record(**more))).drawn["w1"]
+            full = self.not_covered(made, **more)
+            self.assertEqual((plain.not_covered, full.not_covered), (None, want))
+            self.assertEqual((full.area, full.fault), (plain.area, plain.fault))
+            self.assertNotIn("made-up", repr(full) + repr(full.not_covered))
+
+    def test_an_area_has_all_ways_only_when_each_text_says_so(self):
+        good = {"text": "A text.", "way_missing": False}
+        for whole in ([], [good], [good, good]):
+            self.assertTrue(self.not_covered(whole).has_all_ways, whole)
+        for bad in (
+            *("A text.", "", {"text": "A text."}, good | {"way_missing": True}),
+            *(good | {"way_missing": x} for x in (None, 0, 0.0, "false", "no", "", [], {})),
+            *({"text": "A text.", "way_mising": False}, good | {"other": 1}),
+            *({"text": "", "way_missing": False}, {"text": " ", "way_missing": False}),
+        ):
+            for texts in ([bad], [good, bad], [bad, good]):
+                found = self.not_covered(texts)
+                self.assertEqual(len(found.not_covered), len(texts))
+                self.assertFalse(found.has_all_ways, bad)
+        for bad in (None, "A text.", good, 7, [None], [good, 7], [good, {"way_missing": False}]):
+            found = self.not_covered(bad)
+            self.assertEqual((found.not_covered, found.has_all_ways), (None, False), bad)
+        self.assertFalse(self.ask(file(record())).drawn["w1"].has_all_ways)
+        twice = json.dumps(file(record(not_covered=[good])))
+        twice = twice.replace('"way_missing": false', '"way_missing": true, "way_missing": false')
+        self.assertFalse(self.ask(twice.encode()).drawn["w1"].has_all_ways)
+
+    def test_the_route_that_it_was_drawn_for(self):
+        """Letter by letter as it is there, so that an other one never fits."""
+        for more in ({}, {"legs": []}):
+            found = self.ask(file(record(drawn_for=" A text ", **more))).drawn["w1"]
+            self.assertEqual(found.drawn_for, " A text ")
+        for bad in (None, 7, ["a text"], True):
+            self.assertIsNone(self.ask(file(record(drawn_for=bad))).drawn["w1"].drawn_for)
+
+    def test_a_text_that_was_cut(self):
+        """It is data beside the area, and it changes nothing else."""
+        plain = self.ask(file(record())).drawn["w1"]
+        for value, want in ((True, True), (False, False), (1, None), ("true", None), (None, None)):
+            found = self.ask(file(record(text_was_cut=value))).drawn["w1"]
+            self.assertIs(found.text_was_cut, want)
+            self.assertEqual(replace(found, text_was_cut=None), plain)
+        none = [{"route_id": "w2", "place_id": "p1", "text_was_cut": True}]
+        self.assertIs(self.ask(file(none=none)).drawn["w2"].text_was_cut, True)
+
     def test_a_way_with_no_area_is_named(self):
         found = self.ask(file(record(), none=[{"route_id": "w2", "place_id": "p1", "why": "x"}]))
         self.assertEqual(found.drawn["w2"], area_file.Drawn("p1", None, "area_missing"))
@@ -157,9 +224,102 @@ class Areas(Case):
             self.assertNotIn("-7", text)
 
 
+# Where the way goes, and the ground on it or beside it.
+IN = {
+    Place: {"name": "Other", "lat": 46.91, "lon": -121.71, "height_ft": 5001},
+    Route: {
+        "id": "w2",
+        "name": "Other",
+        "trailhead": None,
+        "distance": "Other",
+        "gain": "Other",
+        "high_point": "Other",
+        "turn_around": "Other",
+        "steepest": "Other",
+        "aspects": ("N",),
+        "elevation_bands": (Band("below_treeline"),),
+        "hazards": ("Other",),
+        "sources_disagree": ("Other",),
+    },
+    WinterAccess: {"plowed": False, "text": "Other", "parking": None},
+}
+# Names and numbers of other things: who says it, when, and which forecast or station.
+OUT = {
+    Place: {
+        "id": "p2",
+        "center": Center("x", "x", "x"),
+        "routes": (Route("w2", "Other", None, "low", ()),),
+        "station": Station("x", "x"),
+        "forecast": "none",
+    },
+    Route: {
+        "source_confidence": "high",
+        "season": "Other",
+        "sources": (Source("x", "x", date(2027, 1, 1)),),
+    },
+    WinterAccess: {"closures": ("x",)},
+}
+
+
+class TheFingerprint(unittest.TestCase):
+    place = Place("p1", "Made up", 46.9, -121.7, 5000, None, ())
+    route = Route(
+        *("w1", "Made up", Stop("Start", 46.9, -121.7), "low", ()),
+        winter_access=WinterAccess(text="Made up", parking=Stop("Winter", 46.8, -121.7)),
+    )
+
+    def other(self, kind, change):
+        place, route = self.place, self.route
+        if kind is Place:
+            return fingerprint(replace(place, **change), route)
+        if kind is WinterAccess:
+            change = {"winter_access": replace(route.winter_access, **change)}
+        return fingerprint(place, replace(route, **change))
+
+    def test_somebody_has_decided_on_each_field_of_the_list(self):
+        for kind in (Place, Route, WinterAccess):
+            names = [*IN[kind], *OUT[kind]] + ["winter_access"] * (kind is Route)
+            self.assertEqual(sorted(names), sorted(f.name for f in fields(kind)))
+
+    def test_each_part_of_the_way_changes_it(self):
+        found = {fingerprint(self.place, self.route)}
+        count = 1
+        for kind, changes in IN.items():
+            for name, value in changes.items():
+                found.add(self.other(kind, {name: value}))
+                count += 1
+                self.assertEqual(len(found), count, name)
+        for change in ({"name": "Other"}, {"lat": 46.91}, {"lon": -121.71}, {"stand_in": "x"}):
+            found.add(self.other(Route, {"trailhead": replace(self.route.trailhead, **change)}))
+            parking = replace(self.route.winter_access.parking, **change)
+            found.add(self.other(WinterAccess, {"parking": parking}))
+            count += 2
+            self.assertEqual(len(found), count, change)
+        for band in (Band("below_treeline", low_ft=1), Band("below_treeline", high_ft=1)):
+            found.add(self.other(Route, {"elevation_bands": (band,)}))
+            count += 1
+            self.assertEqual(len(found), count, band)
+        for one in found:
+            self.assertRegex(one, "^[0-9a-f]{64}$")
+
+    def test_nothing_else_changes_it(self):
+        for kind, changes in OUT.items():
+            for name, value in changes.items():
+                found = self.other(kind, {name: value})
+                self.assertEqual(found, fingerprint(self.place, self.route), name)
+
+    def test_it_stays_the_same_in_an_other_release(self):
+        """With an other value each area that was drawn is refused. That must be a decision.
+        The route has one of each kind inside it, so that a new field of a kind is seen too."""
+        route = replace(self.route, elevation_bands=(Band("below_treeline", 4000, 5000),))
+        want = "b11e484103a5ded927d5e7b57bfe93521635c56187c29ac5a05f247eef91a7f5"
+        self.assertEqual(fingerprint(self.place, route), want)
+
+
 class ItIsOff(unittest.TestCase):
     def test_it_has_no_way_out(self):
         allowed = {"json", "math", "collections.abc", "dataclasses", "pathlib", "ski_planner"}
+        allowed |= {"hashlib", "ski_planner.places"}
         for node in ast.walk(ast.parse(Path(area_file.__file__).read_text())):
             if isinstance(node, ast.ImportFrom):
                 self.assertIn(node.module, allowed)

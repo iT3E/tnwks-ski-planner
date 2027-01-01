@@ -767,15 +767,17 @@ class WithTheJoin(Case):
         ring = [degrees(WEST + x, NORTH - y) for x, y in ((-900, -900), (1500, -900), (1500, 1500))]
         ring += [degrees(WEST - 900, NORTH - 1500), ring[0]]
         zones = ZoneMap([Zone("a", "A", [[ring]], Limits(1150.0, 1400.0, METRES))])
-        near = Near(1e-6, 1e-6)
+        near = mock.patch.object(zone_join, "NEAR", Near(1e-6, 1e-6))
+        near.start()
+        self.addCleanup(near.stop)
         line = [degrees(WEST + 100, NORTH - 100), degrees(WEST + 150, NORTH - 250)]
-        found = zone_join.join(Area([Leg(line, 20.0)]), zones, ground, near)
+        found = zone_join.join(Area([Leg(line, 20.0)]), zones, ground)
         self.assertIsNone(found.fault)
         self.assertEqual({t.band for t in found.touched}, {BELOW, NEAR_TREELINE})
         rows = [list(r) for r in HILL]
         rows[12][11] = 0.0
         ground = self.good(tiff(rows))
-        found = zone_join.join(Area([Leg(line, 20.0)]), zones, ground, near)
+        found = zone_join.join(Area([Leg(line, 20.0)]), zones, ground)
         self.assertEqual((found.touched, found.fault), ((), "elevation_missing"))
 
 

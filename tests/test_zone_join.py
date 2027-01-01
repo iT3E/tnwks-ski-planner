@@ -1,6 +1,7 @@
 """Which zones and bands an area touches. All outlines, areas and heights here are made up."""
 
 import ast
+import inspect
 import math
 import random
 import signal
@@ -26,7 +27,6 @@ from ski_planner.zone_join import (
     Near,
     Zone,
     ZoneMap,
-    join,
 )
 
 CELL = 10.0
@@ -68,6 +68,12 @@ def ground(height=1000.0, size=SIZE, cell=CELL):
     """Flat, or the height of each cell from a function of its row and column."""
     make = height if callable(height) else lambda r, c: height
     return Ground(UTM, WEST, NORTH, cell, [[make(r, c) for c in range(size)] for r in range(size)])
+
+
+def join(area, zones, ground, near):
+    """NEAR is no argument of the code, so a test sets it in the module."""
+    with mock.patch.object(zone_join, "NEAR", near):
+        return zone_join.join(area, zones, ground)
 
 
 def ring_of(area):
@@ -293,6 +299,7 @@ class TheZones(Case):
 
 class TheGroundOutside(Case):
     OUTSIDE = "outside_the_outlines"
+    PARTLY = "partly_outside_the_outlines"
 
     def test_outside_each_outline(self):
         here = leg((100, 200), (300, 700))
@@ -300,14 +307,14 @@ class TheGroundOutside(Case):
             self.assertEqual(self.ask(here, zones), self.OUTSIDE)
 
     def test_a_part_of_the_area_is_outside(self):
-        self.assertEqual(self.ask(leg((300, 300), (700, 400)), (A,)), self.OUTSIDE)
-        self.assertEqual(self.ask(slope((450, 300), (501, 300), (450, 600)), (A,)), self.OUTSIDE)
+        self.assertEqual(self.ask(leg((300, 300), (700, 400)), (A,)), self.PARTLY)
+        self.assertEqual(self.ask(slope((450, 300), (501, 300), (450, 600)), (A,)), self.PARTLY)
 
     def test_a_hole(self):
         holed = zone("a", [box(-900, -900, 1900, 1900), box(400, 400, 600, 600)])
         self.assertEqual(self.zones(leg((100, 200), (300, 300)), (holed,)), "a")
-        for area in (leg((450, 450), (550, 550)), leg((300, 500), (480, 500))):
-            self.assertEqual(self.ask(area, (holed,)), self.OUTSIDE)
+        self.assertEqual(self.ask(leg((450, 450), (550, 550)), (holed,)), self.OUTSIDE)
+        self.assertEqual(self.ask(leg((300, 500), (480, 500)), (holed,)), self.PARTLY)
         filled = (holed, zone("b", box(400, 400, 600, 600)))
         self.assertEqual(self.zones(leg((450, 450), (550, 550)), filled), "b")
         self.assertEqual(self.zones(leg((300, 500), (480, 500)), filled), "ab")
@@ -317,14 +324,14 @@ class TheGroundOutside(Case):
         for size in (4.0, 0.5, 0.1):
             hole = box(503, 503, 503 + size, 503 + size)
             holed = zone("a", [box(-900, -900, 1900, 1900), hole])
-            self.assertEqual(self.ask(big, (holed,)), self.OUTSIDE, size)
+            self.assertEqual(self.ask(big, (holed,)), self.PARTLY, size)
             self.assertEqual(self.zones(big, (holed, zone("b", hole))), "ab", size)
 
     def test_a_gap_between_two_zones(self):
         across = leg((300, 300), (700, 400))
         for gap in (30.0, 3.0, 0.1):
             right = zone("b", box(500 + gap, -900, 1900, 1900))
-            self.assertEqual(self.ask(across, (A, right)), self.OUTSIDE, gap)
+            self.assertEqual(self.ask(across, (A, right)), self.PARTLY, gap)
         # A border with more points on one of its two sides is no gap.
         more = ring((500, -900), (1900, -900), (1900, 1900), (500, 1900), (500, 450), (500, 333))
         self.assertEqual(self.zones(across, (A, zone("b", more))), "ab")
@@ -334,7 +341,13 @@ class TheGroundOutside(Case):
     def test_near_the_end_of_all_outlines(self):
         area = leg((455, 200), (455, 700), side=10)
         self.assertEqual(self.zones(area, (A,), near=Near(29, TINY)), "a")
-        self.assertEqual(self.ask(area, (A,), near=Near(31, TINY)), self.OUTSIDE)
+        self.assertEqual(self.ask(area, (A,), near=Near(31, TINY)), self.PARTLY)
+
+    def test_outside_but_near_to_a_zone(self):
+        """It is near, so the zone counts, and it is not outside of everything."""
+        area = leg((545, 205), (545, 705), side=10)
+        self.assertEqual(self.ask(area, (A,), near=Near(25, TINY)), self.OUTSIDE)
+        self.assertEqual(self.ask(area, (A,), near=Near(35, TINY)), self.PARTLY)
 
 
 class TheOutlines(Case):
@@ -838,7 +851,9 @@ class TheSecondWay(Case):
 
     def test_random_shapes(self):
         rand = random.Random(7)
-        seen = {"known": 0, "outside": 0, "two": 0}
+        seen = {"known": 0, "outside": 0, "two": 0, "partly": 0}
+        both = {"outside_the_outlines", "partly_outside_the_outlines"}
+        fully = 0
         size, tiny = 24, 0.4
         on = ground(size=size)
         for turn in range(160):
@@ -871,13 +886,31 @@ class TheSecondWay(Case):
             with self.subTest(turn=turn):
                 if outside:
                     seen["outside"] += 1
-                    self.assertEqual(answer, "outside_the_outlines")
+                    self.assertIn(answer, both)
                 elif isinstance(answer, str):
                     # It can see a gap between the points, but then one is near.
-                    self.assertEqual(answer, "outside_the_outlines")
+                    self.assertIn(answer, both)
                     self.assertTrue(
                         any(not p for cell in maybe for p in inside[cell])
                         or self.is_close(stars, maybe, tiny * 5)
+                    )
+                # With one zone the area is often fully outside.
+                alone = self.ask(leg(a, b, side=side), zones[:1], on)
+                if any(0 in p for cell in sure for p in inside[cell]):
+                    self.assertNotEqual(alone, "outside_the_outlines")
+                elif not (
+                    any(0 in p for cell in maybe for p in inside[cell])
+                    or self.is_close(stars[:1], maybe, 2)
+                ):
+                    fully += 1
+                    self.assertEqual(alone, "outside_the_outlines")
+                if answer == "outside_the_outlines":
+                    self.assertEqual(least, set())
+                elif isinstance(answer, str):
+                    seen["partly"] += 1
+                    self.assertTrue(
+                        any(p for cell in maybe for p in inside[cell])
+                        or self.is_close(stars, maybe, 2)
                     )
                 else:
                     names = {name for name, _ in answer}
@@ -892,6 +925,7 @@ class TheSecondWay(Case):
                     }
                     self.assertLessEqual(names, most)
         self.assertGreater(min(seen.values()), 15, seen)
+        self.assertGreater(fully, 15)
 
     def is_close(self, stars, cells, distance):
         """Is a line of these outlines in one of the cells, or so close to it?"""
@@ -942,17 +976,23 @@ class ItIsOff(Case):
     def test_near_is_not_decided(self):
         self.assertIsNone(zone_join.NEAR)
         area = leg((100, 200), (300, 700))
-        found = join(area, ZoneMap([A, B]), ground())
+        found = zone_join.join(area, ZoneMap([A, B]), ground())
         self.assertEqual((found.touched, found.fault), ((), "near_not_decided"))
         self.assertEqual(self.ask(area, near=Near(TINY, TINY)), {("a", BELOW)})
         for bad in (0, 0.0, -0.0, -1, -TINY, math.nan, math.inf, -math.inf, None, "1", True):
             for near in (Near(bad, TINY), Near(TINY, bad), Near(bad, bad)):
                 self.assertEqual(self.ask(area, near=near), "near_not_decided", near)
 
+    def test_no_caller_gives_a_near(self):
+        names = list(inspect.signature(zone_join.join).parameters)
+        self.assertEqual(names, ["area", "zones", "ground"])
+
     def test_nobody_calls_it(self):
-        """The two loaders use its types. Nobody else does, and nobody uses a loader."""
+        """The two loaders and place_join use it. Only place_join uses a loader, and nobody
+        uses place_join."""
         package = Path(zone_join.__file__).parent
         loaders = {"area_file.py", "elevation_file.py"}
+        places = package / "place_join.py"
         for path in sorted(package.rglob("*.py")):
             names = set()
             for node in ast.walk(ast.parse(path.read_text())):
@@ -960,9 +1000,11 @@ class ItIsOff(Case):
                     names |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
                 elif isinstance(node, ast.Import):
                     names |= {a.name for a in node.names}
-            off = {"ski_planner.area_file", "ski_planner.elevation_file"}
-            if path.parent != package or path.name not in loaders:
-                off.add("ski_planner.zone_join")
+            off = {"ski_planner.place_join"}
+            if path != places:
+                off |= {"ski_planner.area_file", "ski_planner.elevation_file"}
+                if path.parent != package or path.name not in loaders:
+                    off.add("ski_planner.zone_join")
             self.assertFalse(names & off, path.name)
 
     def test_the_fault_of_one_input(self):
