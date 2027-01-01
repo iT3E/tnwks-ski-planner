@@ -3,6 +3,7 @@
 import json
 import sys
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -13,7 +14,7 @@ from ski_planner import facts  # noqa: E402
 from ski_planner.fetch import SourceError  # noqa: E402
 from ski_planner.rules import CENTERS  # noqa: E402
 from ski_planner.snow import CORRECTION_AFTER_DAYS  # noqa: E402
-from ski_planner.store import OldCall  # noqa: E402
+from ski_planner.store import OldCall, PageRun  # noqa: E402
 
 
 class MemoryStore:
@@ -22,7 +23,9 @@ class MemoryStore:
         self.runs, self.reads, self.facts = {}, {}, {}
         self.the_drives, self.calls, self.publications = {}, {}, []
         self.scores, self.errors = {}, {}
+        self.scored_calls = {}
         self.pages = []
+        self.runs_with_calls = set()
         self.places = None
 
     def __enter__(self):
@@ -36,6 +39,14 @@ class MemoryStore:
 
     def save_page(self, data):
         self.pages.append(data)
+
+    def page_run_before(self, at):
+        runs = [datetime.fromisoformat(p["run_at"]) for p in self.pages]
+        newest = max((r for r in runs if r < at), default=None)
+        return newest and PageRun(newest, newest in self.runs_with_calls)
+
+    def calls_are_stored(self, run_at):
+        self.runs_with_calls.add(run_at.replace(microsecond=0))
 
     def save_places(self, data):
         self.places = data
@@ -106,6 +117,7 @@ class MemoryStore:
         return OldCall(
             id=new.id,
             ski_day=ski_day,
+            outcome=new.call.outcome,
             choices=dict(new.choices),
             medians={r.id: float(r.median_in) for r in new.call.rows if r.median_in is not None},
             raw_votes={(v.center, v.resort_id): v.raw_cm for v in new.votes if v.center in CENTERS},
@@ -115,6 +127,7 @@ class MemoryStore:
     def save_scores(self, call, scores, stations, at):
         for s in scores:
             self.scores[call.ski_day, s.picker] = s
+            self.scored_calls[call.ski_day, s.picker] = call.id
 
     def save_vote_errors(self, ski_day, errors):
         for (center, resort), pair in errors.items():
