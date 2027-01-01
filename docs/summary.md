@@ -12,6 +12,7 @@ step is off by default. No model ever writes a word that a person reads.
 | `summary.py` | The JSON for the page |
 | `summary_model.py` | The model step: its input, the check of its answer and the time limit |
 | `summary_eval.py`, `summary_cases.json` | The test set that measures the model step |
+| `summary_run.py` | That test for each model in one run, for a Job |
 
 Try it with no network:
 
@@ -267,8 +268,39 @@ passes with nine accepted answers, no missed conflict and 30 seconds or less for
 | `passed` | 0 | Measured, and good enough |
 | `not_passed` | 1 | Measured, and not good enough |
 | `limit_reached` | 3 | The gateway said 429. The test stops at once, writes no readings, and says nothing about the model |
+| `did_not_run` | 4 | No answer to the warm-up call, so nothing more was asked. `fault` has the code, for example `http_404` for a model that is not there |
 
 Exit code 2 is a wrong setting.
+
+After a failed call the gateway rests for some seconds and answers 429. So a 429 right
+after a failed call of the test is `did_not_run` with the code of that call, and not
+`limit_reached`. The test can not see a failed call of another app: a rest after one still
+looks like a limit.
+
+### All models in one run
+
+```sh
+python3 -m ski_planner.summary_run
+```
+
+is for a Job whose log is gone soon after its end. It needs the same settings but
+`SUMMARY_MODEL`. It asks each model of the lists in `summary_model.py`, and it asks nothing
+when the key lists any other set of names, or on a day that is not `RUN_DAY` (UTC,
+optional). Each line of its log is short and starts with `summary-test` and one of these:
+
+| Word | What the line has |
+| --- | --- |
+| `case` | One case of one model: accepted, or the reason. It comes at once |
+| `text` | One sentence of the blind reading, with A or B |
+| `key` | Which letter is the model, for each case. Read it after the blind reading |
+| `model=` | The result of one model, with the reason when it did not run |
+| `result=` | The last line: one word for each model, or `failed` with the reason |
+
+For the blind reading take the lines of one word only, for example with `grep`, because
+the key is in the same log. After the last line the process stays up for 30 minutes,
+whatever the result is, so that there is time to read. A SIGTERM ends it at once. The time
+limit of the Job must be longer than the run and these 30 minutes: 5 minutes for the key,
+then 2 minutes at most for each of the 11 calls of each model.
 
 The cases are made up. Their good and bad answers are written by hand, and the unit tests
 check each one. No answer of a real model is in the set yet.
