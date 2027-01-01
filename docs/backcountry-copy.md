@@ -3,22 +3,41 @@
 The reader ([backcountry-feed.md](backcountry-feed.md)) gives back a copy of the
 published forecast. `ski_planner/forecast_store.py` keeps this copy, and deletes it.
 
-**It is off, and nothing calls it yet.** It needs `AVALANCHE_DATA=on` and
-`TERRAIN_CLASS=on`. With one of them off, the collector deletes the row, and the page
-does not read it.
+**It is off.** It needs `AVALANCHE_DATA=on` and `TERRAIN_CLASS=on`. With one of them off
+there is no request, no row, no lock and no line in the log: the collector only deletes
+what is left. The page is not connected yet.
+
+`AVALANCHE_ZONES` has the published names of the forecast zones to read, with `;` between
+them. Empty is the default: then nothing is read, and the log says so once.
 
 ## Who calls what
 
 | Who | Call | What it does |
 | --- | --- | --- |
-| The collector, at its start and then at least each hour | `tick` | Deletes what is over, asks the center when 3 hours are over, stores the result |
-| The page, for each view | `for_page` | Reads the row and leaves out what is over. It never writes |
+| The collector (`forecast_loop.py`), at its start and then each hour | `tick` | Deletes what is over, asks the center when 3 hours are over, stores the result |
+| The page, for each view: not connected yet | `forecast_page.inputs`, which calls `for_page` | Reads the row and leaves out what is over. It never writes |
 
-The page gives `feed.levels`, `feed.zones_on_map` and `feed.ended` of this copy to the
-rules, as `levels`, `zones_on_map` and `ended` of `Inputs`.
+`forecast_page.inputs` gives the parts `levels`, `zones_on_map` and `ended` of `Inputs`.
+The page calls it inside the `load` of `view.view`, so that a fault of the storage leaves
+each place with no level.
 
-A copy in the memory of the page gets old. So the page calls `for_page` each time, and
+A copy in the memory of the page gets old. So the page calls it each time, and
 does not keep the result.
+
+## Beside the weather
+
+The weather has its own interval, up to some hours. The forecast does not wait for it:
+
+- The loop has a thread, a reader and a database session of its own. A center that is
+  slow or fails does not hold up the weather, the stored page or the score. Slow weather
+  does not hold up the forecast.
+- A turn asks for 10 minutes at most. The zones that are left then have no answer. This is
+  less than the 15 minutes after which an update counts as broken.
+- After a turn that fails, the next one comes after 10 minutes. The 3 hours between two
+  requests to the center stay.
+- When the collector stops, a turn gets 10 seconds to end. With no `INTERVAL_MINUTES`, the
+  command waits up to 15 minutes for its one turn.
+- With no `DATABASE_URI` nothing is read.
 
 ## What is stored
 
@@ -39,6 +58,7 @@ after its read. **So these times are our proposal:**
 | A High with no reading (`possible_high`) | With an answer that clears it, or after 72 hours |
 | The levels of the map below High, the time of the last request, the fault codes | After 6 hours |
 | The mark of a reading that ended (`ended[]`) | With the next reading of its zone, or 72 hours after that end. It has the center, the zone, the band and the end time, and no rating. It only gives the reason "past its end time" in place of "no data" |
+| The last check of the clock (`clock`) | With the next check. It has no word of a center, and is no reason to keep the row |
 | The row | With its last part. `delete_after` has this time |
 
 - The old parts go **before** the request. So they also go after a restart, when the
@@ -63,32 +83,74 @@ after its read. **So these times are our proposal:**
 - **A row or a part that nobody can read** counts as one that may hold a High.
 - **A row that is gone** counts the same: somebody emptied the table, or the setting was
   off and on again. So the first start gives no rank until the map can be read and each
-  zone that we want has answered. A row from a time that is more than a minute ahead
-  counts the same too, because a clock was wrong when it was written. Up to a minute
-  (our own number) counts as now: two clocks are never quite the same.
+  zone that we want has answered. For the page, a row from a time that is more than a
+  minute ahead counts the same too, because a clock was wrong when it was written. Up to
+  a minute (our own number) counts as now: two clocks are never quite the same.
+- **A turn that finds a time ahead of its own clock** waits. The row does not say which
+  clock was wrong. If it is the one of this turn, each time that it stores would be too old
+  as soon as the clock is right, and a High would end with it. So it makes no request,
+  deletes nothing, and only writes down since when it waits (`ahead_since`). With the right
+  clock the next turn goes on, and all is still there. If the time is still ahead after 3
+  hours (our own number), the clock of before was the wrong one: the turn goes on with the
+  time of now, and the row counts as one that may hold a High. So a wrong clock can hold up
+  the store for 3 hours, and not for good. In these hours a part that is over can stay in the
+  row, but the page leaves it out. After that, no read of the row counts as later than
+  `ahead_since`, because each one was before it. So a clock that was early for a turn
+  makes an old rating at most one hour younger, the time between two turns.
+- **The time of a turn** is the one after it has the lock. A turn that waits for the lock
+  would else see what the other one has just stored as a thing to come.
 - **A High that ends by its age**, with no new answer, gives one warning in the log with
   the number of entries. It names no level and no zone. At that time no level is left either, so there is no rank.
 
+## When the clock is wrong
+
+The collector and the page can run on one machine. When that machine sleeps, both clocks
+stand still, and the row alone can not tell. So the collector compares its clock with the
+`Date` header of the weather answers, which it gets anyway. There is no extra request, and
+no answer of a center is used. With the avalanche part off nothing is compared.
+
+- After each read of the resort weather, the newest header of all answers counts: a cache can
+  give an old answer with its old time. The result goes into the row (`clock`: when, and
+  how many seconds off), within about a minute, or after the forecast turn that runs.
+- **More than 5 minutes off** (our own number): no level, no rank, and no call. A
+  header has whole seconds and an answer can take half a minute, so less would give false
+  stops. Against the 6 hours that a read counts, 5 minutes are little.
+- **No check is no proof.** The page also gives no level when the row has no check, one that it
+  can not read, or one that is older than 7 hours (the 6 hours between two reads of the
+  weather, and one more). When no weather answer has a time, the log says so and the old check
+  gets old. With `INTERVAL_MINUTES` over 360, there are hours with no level.
+- A High that the copy knows stays in it.
+- After the clock is right again, the stop stays until the next read of the weather.
+
+**How long an old rating can still be shown.** The check only comes with the weather. When a
+machine wakes up with a clock that stood still, the page shows the old rating until the
+first of these:
+
+1. The center gives a new answer: 3 hours at most.
+2. The next read of the weather, and a few minutes: 6 hours at most.
+3. The read is 6 hours old by our own clock: 6 hours at most.
+
+So it is **about 3 hours when the center answers, and about 6 hours when it does not**.
+After that it does not come back while the clock is wrong. Only a check more often than the
+weather would make this shorter, and that needs a request of its own.
+
 ## What the database needs
 
-The table is `TABLE` in `forecast_store.py`. It is not a migration yet.
-
-```sql
-CREATE TABLE forecast_copy (
-    center        text PRIMARY KEY,
-    data          jsonb NOT NULL,
-    delete_after  timestamptz NOT NULL,
-    open_since    timestamptz
-);
-```
+The table is `forecast_copy`, from the migration `0005_forecast_copy.sql`. It is a new
+table only: no older table changes, so the page of the version before keeps working. It can
+run after `0006`, which a database can have already: each number runs that is not there. A
+page that is new, on a database that does not have the table yet, gets an error of the
+storage, and then no place has a level.
 
 - The collector reads, writes and deletes. The page only reads.
-- One collector at a time. `tick` takes the lock of `PostgresStore` itself, and holds it
-  from the first read to the last write. When another session has the lock, `tick`
-  raises `Busy` and makes no request. The lock belongs to a session, so the connection
-  must not go through a pool that changes it between two statements.
-- Each write needs the row as this turn knows it. After a change by anybody else it
-  raises `Changed` and leaves the row alone.
+- One collector at a time. `tick` takes a lock and holds it from the first read to the
+  last write. When another session has the lock, `tick` raises `Busy` and makes no
+  request. It is not the lock of `PostgresStore`: with that one, a slow center would hold
+  up the storage of the weather.
+- The lock belongs to a session. So a turn has one connection and no pool, and each write
+  needs the session that took the lock.
+- Each write needs the row as this turn knows it. After a change by anybody else, or from
+  another session, it raises `Changed` and leaves the row alone.
 - The table is an ordinary one and not `UNLOGGED`: PostgreSQL empties such a table
   after a crash, and a High would be gone without a word.
 - **Backups.** A deleted row is gone for each query. The backups and the write-ahead log
@@ -96,4 +158,5 @@ CREATE TABLE forecast_copy (
 - **The results of the page.** `page_results` keeps each result, and no row is deleted.
   So **a rating of a center, and anything that comes from one, never goes into a stored
   result**: no level, no "No call for this day" and no avalanche rank. The page adds this part
-  at view time, with `for_page`. The test for this comes with the wiring.
+  at view time, with `forecast_page.inputs`. A test runs the collector with a High in the
+  copy, and looks for each word of it in the stored results.

@@ -47,17 +47,15 @@ KEEP = timedelta(hours=center_feed.KEEP_HOURS)
 # collector stopped in it, and nobody knows what the center said.
 OPEN_MAX = timedelta(minutes=15)
 CLOCKS = timedelta(minutes=1)  # our own number: how far two clocks may differ
+# Our own number: how long a turn waits for a clock that does not fit to the row.
+WAIT_MAX = timedelta(hours=3)
+# Our own numbers for the check of the clock. A Date header has whole seconds, and an
+# answer can take half a minute. Five minutes are more than that, and nothing beside the
+# 6 hours that a read counts.
+CLOCK_OFF_MAX = timedelta(minutes=5)
+# The weather is read each 6 hours. One hour more, so that the next check can come first.
+CLOCK_KEEP = timedelta(hours=7)
 RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
-
-# The one table. It is no migration yet: docs/backcountry-copy.md.
-TABLE = """
-CREATE TABLE forecast_copy (
-    center        text PRIMARY KEY,
-    data          jsonb NOT NULL,
-    delete_after  timestamptz NOT NULL,
-    open_since    timestamptz
-)
-"""
 
 
 @dataclass(frozen=True)
@@ -92,6 +90,9 @@ class Rows(Protocol):
         """Gives the new row with its version."""
 
     def remove(self, old: Row) -> None: ...
+
+    def clear(self) -> None:
+        """The setting is off: nothing stays, whoever wrote it."""
 
 
 @dataclass(frozen=True)
@@ -226,11 +227,22 @@ def _is_ahead(at: object, now: datetime) -> bool:
         return False
 
 
-def _seen(at: object, now: datetime) -> str:
+def _seen(at: object, now: datetime, latest: datetime | None) -> str:
     """The time of a read. The clock of the page can be a little behind the one of
-    the collector, and then a read of just now is still to come."""
+    the collector, and then a read of just now is still to come. No read was after
+    "latest", whatever a clock that was early wrote down."""
     found = time_of(at)
-    return (now if now < found <= now + CLOCKS else found).isoformat()
+    found = now if now < found <= now + CLOCKS else found
+    return (found if latest is None else min(found, latest)).isoformat()
+
+
+def _waited_since(copy: Mapping) -> datetime | None:
+    """A turn has waited, so each read of the row was before that time. If it was the
+    late clock of that turn, the reads only look older than they are."""
+    try:
+        return time_of(copy["ahead_since"])
+    except BAD_ITEM:
+        return None
 
 
 def _items(copy: Mapping, part: str) -> Iterable:
@@ -268,7 +280,10 @@ def needed(
     copy = {} if is_lost else copy
     # A request that is still to come: a clock was wrong, and what that turn has
     # deleted is not known.
-    is_lost = is_lost or _is_ahead(copy.get("tried_at"), now)
+    is_ahead = _is_ahead(copy.get("tried_at"), now)
+    is_lost = is_lost or is_ahead
+    # While it is still ahead, its reads stay ahead too, and give no level.
+    latest = None if is_ahead else _waited_since(copy)
 
     for part in ("readings", "held"):
         try:
@@ -279,7 +294,7 @@ def needed(
         for raw in items:
             try:
                 item = _reading(raw)
-                item["read_at"] = _seen(item["read_at"], now)
+                item["read_at"] = _seen(item["read_at"], now, latest)
                 expires, high_to = time_of(item["expires"]), high_ends(item)
                 kept_to = min(expires, time_of(item["read_at"]) + keep)
                 is_new = part == "readings" and timedelta(0) <= age_of(item["read_at"], now) <= keep
@@ -320,7 +335,7 @@ def needed(
     try:
         for raw in _items(copy, "zones_on_map"):
             item = _on_map(raw)
-            item["read_at"] = _seen(item["read_at"], now)
+            item["read_at"] = _seen(item["read_at"], now, latest)
             if timedelta(0) <= age_of(item["read_at"], now) <= MAP_MAX_AGE:
                 found["zones_on_map"].append(item)
                 ends.append(time_of(item["read_at"]) + MAP_MAX_AGE)
@@ -328,7 +343,7 @@ def needed(
         found["zones_on_map"] = []
     tried_at, faults = None, {}
     try:
-        at = time_of(_seen(copy["tried_at"], now))
+        at = time_of(_seen(copy["tried_at"], now, latest))
         if timedelta(0) <= now - at <= MAP_MAX_AGE:
             tried_at = at.isoformat()
             ends.append(at + MAP_MAX_AGE)
@@ -349,6 +364,41 @@ def needed(
     if marks:
         kept["ended"] = marks
     return Kept(kept, max(ends), too_old)
+
+
+def _checked(data: object) -> dict | None:
+    """The last check of the clock, as the row has it: when, and how far off."""
+    try:
+        check = data["clock"]
+        off = check["seconds_off"]
+        if type(off) is not int:
+            return None
+        return {"at": time_of(check["at"]).isoformat(), "seconds_off": off}
+    except BAD_ITEM:
+        return None
+
+
+def clock_is_right(data: object, now: datetime) -> bool:
+    """Only a check says so. None, an old one, or one that nobody can read does not."""
+    check = _checked(data)
+    return (
+        check is not None
+        and -CLOCKS <= now - time_of(check["at"]) <= CLOCK_KEEP
+        and abs(check["seconds_off"]) <= CLOCK_OFF_MAX.total_seconds()
+    )
+
+
+def _with_no_clock(copy: dict, now: datetime, center: Center) -> dict:
+    """With a wrong clock, an old rating can look new. So no reading gives a level, and
+    a High is possible everywhere. What the copy knows of a High stays."""
+    highs = [x for x in copy["readings"] if has_high(x, now)]
+    return {
+        **copy,
+        "readings": [],
+        "held": [*copy["held"], *highs],
+        "possible_high": [*copy["possible_high"], *lost(center, now)],
+        "zones_on_map": [],
+    }
 
 
 def _of_row(
@@ -384,6 +434,27 @@ def _of_row(
     return replace(only, too_old=kept.too_old)
 
 
+def _waiting(row: Row, now: datetime) -> Row | None:
+    """The row with the time since when it waits, or None when the turn can go on.
+
+    The last request of the row is still to come. So this clock is late, or the one
+    of that turn was early, and the row does not say which. With a late clock, each
+    time that this turn stores would be too old as soon as the clock is right, and a
+    High would end with it. So the turn leaves all as it is. When that does not end,
+    the early clock was the one before, and the store goes on with the time of now."""
+    data = row.data if isinstance(row.data, Mapping) else {}
+    is_open_ahead = row.open_since is not None and row.open_since > now + CLOCKS
+    if not is_open_ahead and not _is_ahead(data.get("tried_at"), now):
+        return None
+    try:
+        since = min(time_of(data["ahead_since"]), now)
+    except BAD_ITEM:
+        since = now
+    if now - since >= WAIT_MAX:
+        return None
+    return replace(row, data={**data, "ahead_since": since.isoformat()})
+
+
 class _OpensFirst:
     """Marks the row before the first request. When that fails, there is no
     request: an answer that nobody can store is no use."""
@@ -403,9 +474,10 @@ def tick(
     rows: Rows,
     fetcher,
     wanted: Collection[str],
-    now: datetime,
+    clock: Callable[[], datetime],
     keep: timedelta = KEEP,
     center: Center = NWAC,
+    check: Mapping | None = None,
 ) -> dict | None:
     """One turn of the collector: delete what is over, read the center when it is
     time, and store the result. The old parts go before the request, so they also
@@ -413,9 +485,18 @@ def tick(
 
     It holds the lock from the first read to the last write. If that lock fails,
     each write still needs the row as this turn knows it, so an old answer can not
-    take the place of a newer one."""
+    take the place of a newer one.
+
+    It asks the clock after it has the lock. An older time, such as the start of
+    the run, would make what another collector has just stored a thing to come.
+
+    "check" is a new check of the clock (forecast_loop.checked). Without one, the check
+    of the row stays, and gets old."""
+    if not setting.on:
+        rows.clear()
+        return None
     with rows.locked():
-        return _turn(setting, rows, fetcher, wanted, now, keep, center)
+        return _turn(setting, rows, fetcher, wanted, clock(), keep, center, check)
 
 
 def _turn(
@@ -426,18 +507,26 @@ def _turn(
     now: datetime,
     keep: timedelta,
     center: Center,
+    check: Mapping | None,
 ) -> dict | None:
     row = rows.read()
-    if not setting.on:
-        if row is not None:
-            rows.remove(row)
-        return None
+    check = check or _checked(row and row.data)
+
+    def with_check(kept: Kept) -> Kept:
+        return replace(kept, copy={**kept.copy, "clock": check}) if kept.copy and check else kept
+
+    if row is not None and (waiting := _waiting(row, now)):
+        log.warning("forecast: the stored time is ahead of the clock, this turn waits")
+        if waiting.data != row.data:
+            rows.put(row, waiting)
+        return _of_row(waiting, now, keep, center, OPEN_MAX, wanted).copy
     # Only one collector runs at a time, so an open update is one that broke off.
     kept = _of_row(row, now, keep, center, None, wanted)
     if row is None and wanted:
         # The first start, or somebody has deleted the row. It can have held a High.
         kept = needed(None, now, keep, center, wanted)
         log.warning("forecast: there is no copy")
+    kept = with_check(kept)
     if kept.too_old:
         log.warning("forecast: %d entries ended by age", kept.too_old)
     if row is not None and row.open_since is not None:
@@ -462,7 +551,7 @@ def _turn(
     )
     # The reader does not know the marks. One stays only for a zone that we want.
     marks = [x for x in (kept.copy or {}).get("ended", ()) if x["zone"] in wanted]
-    new = needed({**copy, "ended": marks}, now, keep, center)
+    new = with_check(needed({**copy, "ended": marks}, now, keep, center))
     if new.copy is None:
         if row is not None:
             rows.remove(row)
@@ -483,46 +572,66 @@ def for_page(
     old. A fault of the storage is raised, and the rules then have no level."""
     if not setting.on:
         return None
-    return _of_row(read(), now, keep, center, OPEN_MAX).copy
+    row = read()
+    copy = _of_row(row, now, keep, center, OPEN_MAX).copy
+    if copy is None or clock_is_right(row.data, now):
+        return copy
+    return _with_no_clock(copy, now, center)
+
+
+def has_table(db) -> bool:
+    found = db.execute("SELECT to_regclass('forecast_copy') IS NOT NULL AS found").fetchone()
+    return found["found"]
 
 
 class PostgresRows:
-    """TABLE holds one row for each center. db is a connection of psycopg with
-    autocommit and rows as dicts, as the one of PostgresStore. The lock is the one
-    of PostgresStore too: a session can take it more than once.
+    """The table forecast_copy. db is one connection of psycopg with autocommit and
+    rows as dicts, and it stays the same for a whole turn.
+
+    The lock is its own one. With the lock of PostgresStore, a slow center would
+    hold up the storage of the weather, and that storage would hold up this one.
+
+    The lock belongs to a session. So each write also needs the session that took
+    it: a pool that gives us another one makes the write fail with Changed.
 
     The version is xmin, the number that PostgreSQL gives to each change."""
 
+    KEY = "hashtext('tnwks-ski-planner-forecast')"
+    LOCK = f"SELECT pg_try_advisory_lock({KEY}) AS done, pg_backend_pid() AS session"
+    UNLOCK = f"SELECT pg_advisory_unlock({KEY})"
+    # With no lock there is no session to compare, and then the version is enough.
+    SAME = "pg_backend_pid() = coalesce(%s::int, pg_backend_pid())"
     READ = (
         "SELECT data, delete_after, open_since, xmin::text AS version "
         "FROM forecast_copy WHERE center = %s"
     )
     INSERT = (
         "INSERT INTO forecast_copy (data, delete_after, open_since, center) "
-        "VALUES (%s, %s, %s, %s) ON CONFLICT (center) DO NOTHING RETURNING xmin::text AS version"
+        f"SELECT %s::jsonb, %s::timestamptz, %s::timestamptz, %s::text WHERE {SAME} "
+        "ON CONFLICT (center) DO NOTHING RETURNING xmin::text AS version"
     )
     UPDATE = (
         "UPDATE forecast_copy SET data = %s, delete_after = %s, open_since = %s "
-        "WHERE center = %s AND xmin::text = %s RETURNING xmin::text AS version"
+        f"WHERE center = %s AND xmin::text = %s AND {SAME} RETURNING xmin::text AS version"
     )
-    DELETE = "DELETE FROM forecast_copy WHERE center = %s AND xmin::text = %s"
+    DELETE = f"DELETE FROM forecast_copy WHERE center = %s AND xmin::text = %s AND {SAME}"
 
     def __init__(self, db, center: Center = NWAC):
         self.db, self.center = db, center.id
+        self.session: int | None = None  # the one that has the lock
 
     @contextmanager
     def locked(self):
-        from ski_planner.postgres import LOCK
-
-        name = "pg_advisory_lock("
-        take = LOCK.replace(name, "pg_try_advisory_lock(") + " AS done"
-        if self.db.execute(take).fetchone()["done"] is not True:
+        took = self.db.execute(self.LOCK).fetchone()
+        if took["done"] is not True:
             raise Busy
+        self.session = took["session"]
         try:
             yield
         finally:
+            self.session = None
             if not self.db.closed:  # the lock ends with its session
-                self.db.execute(LOCK.replace(name, "pg_advisory_unlock("))
+                self.db.execute(self.UNLOCK)
 
     def read(self) -> Row | None:
         found = self.db.execute(self.READ, (self.center,)).fetchone()
@@ -533,13 +642,17 @@ class PostgresRows:
 
         values = (Jsonb(new.data), new.delete_after, new.open_since, self.center)
         if old is None:
-            done = self.db.execute(self.INSERT, values).fetchone()
+            done = self.db.execute(self.INSERT, (*values, self.session)).fetchone()
         else:
-            done = self.db.execute(self.UPDATE, (*values, old.version)).fetchone()
+            done = self.db.execute(self.UPDATE, (*values, old.version, self.session)).fetchone()
         if done is None:
             raise Changed
         return replace(new, version=done["version"])
 
     def remove(self, old: Row) -> None:
-        if self.db.execute(self.DELETE, (self.center, old.version)).rowcount != 1:
+        values = (self.center, old.version, self.session)
+        if self.db.execute(self.DELETE, values).rowcount != 1:
             raise Changed
+
+    def clear(self) -> None:
+        self.db.execute("DELETE FROM forecast_copy")

@@ -11,6 +11,7 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
+from importlib.resources import files
 from unittest import mock
 
 import test_center_feed as base
@@ -34,6 +35,7 @@ from ski_planner.forecast_store import (
 )
 
 URL = os.environ.get("TEST_POSTGRES_URL", "")
+TABLE = files("ski_planner").joinpath("migrations/0005_forecast_copy.sql").read_text("utf-8")
 OBSERVER = "Sample Observer"
 TIMEOUT = SourceError("timeout")
 
@@ -86,6 +88,11 @@ class MemoryRows:
         self._is_known(old)
         self.row = None
 
+    def clear(self):
+        self._do("clear")
+        self.changes += 1
+        self.row = None
+
 
 class After:
     """A storage where another collector runs right after one call of this one."""
@@ -108,8 +115,14 @@ class After:
         return then_the_other
 
 
+def right(now):
+    """A check of the clock that found no fault."""
+    return {"at": now.isoformat(), "seconds_off": 0}
+
+
 def turn(rows, fake, now=NOW, setting=ON, wanted=PQ, **more):
-    return tick(setting, rows, fake, wanted, now, center=SAMPLE, **more)
+    more = {"check": right(now)} | more
+    return tick(setting, rows, fake, wanted, lambda: now, center=SAMPLE, **more)
 
 
 def page(rows, now=NOW, setting=ON):
@@ -184,6 +197,30 @@ class Contract:
             turn(self.rows, broken, self.LATER)
         turn(self.others, Fake(*low), self.LATER)
 
+    def test_the_time_is_the_one_after_the_lock(self):
+        """N2. A turn that began 3 hours ago gets the lock now, right after another
+        collector has stored its answer."""
+        fake, time = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q), [NOW - 3 * HOUR]
+        mine = self.rows
+
+        class Late:
+            @contextmanager
+            def locked(self):
+                turn(mine, fake)
+                time[0] = NOW + timedelta(seconds=1)
+                with mine.locked():
+                    yield
+
+            def __getattr__(self, name):
+                return getattr(mine, name)
+
+        with self.assertLogs("ski_planner"):
+            tick(ON, Late(), fake, PQ, lambda: time[0], center=SAMPLE)
+        self.assertEqual(len(fake.asked), 3)  # the map and two zones, once
+        copy = page(self.rows, time[0])
+        self.assertEqual(copy["possible_high"], [])
+        self.assertEqual(copy["tried_at"], NOW.isoformat())
+
     def test_an_old_answer_does_not_replace_a_newer_high(self):
         """A reads "Low". B reads and stores a High. Then A stores its result. Here
         the lock does not work at all."""
@@ -252,8 +289,8 @@ class InPostgres(Contract, unittest.TestCase):
         self.addCleanup(self.db.close)
         self.addCleanup(other.close)
         self.db.execute("DROP TABLE IF EXISTS forecast_copy")
-        self.db.execute(forecast_store.TABLE)
-        self.addCleanup(self.db.execute, "DROP TABLE IF EXISTS forecast_copy")
+        self.db.execute(TABLE)
+        self.addCleanup(other.execute, "DROP TABLE IF EXISTS forecast_copy")
         self.rows, self.others = PostgresRows(self.db, SAMPLE), PostgresRows(other, SAMPLE)
 
     def test_the_database_refuses_the_signs_that_we_refuse(self):
@@ -271,17 +308,82 @@ class InPostgres(Contract, unittest.TestCase):
         self.rows.remove(self.rows.put(None, Row({"schema": 1}, self.END)))
         self.assertIsNotNone(other.read())
 
-    def test_the_lock_is_the_one_of_the_other_commands(self):
+    def test_the_lock_is_not_the_one_of_the_other_commands(self):
         from ski_planner.postgres import PostgresStore
 
+        done = []
+
+        def store_something():
+            with PostgresStore(URL) as store:  # it waits for its own lock only
+                done.append(store.db.execute("SELECT 1 AS n").fetchone()["n"])
+
+        low = (layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+        with PostgresStore(URL):
+            turn(self.rows, Fake(*low))
+        turn(After(self.rows, "put", store_something), Fake(*low), self.LATER)
+        self.assertEqual(done, [1])
+
+    # The lock and the writes belong to one session.
+    def holders(self):
+        """The sessions with an advisory lock, as another session sees it."""
+        found = self.others.db.execute(
+            "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted"
+        ).fetchall()
+        return [x["pid"] for x in found]
+
+    def test_one_session_from_the_first_read_to_the_last_write(self):
+        mine, seen = self.db.info.backend_pid, []
         fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
-        with PostgresStore(URL) as store:
-            with self.assertRaises(Busy):
-                turn(self.rows, fake)
-            self.assertEqual((fake.asked, self.rows.read()), ([], None))
-            turn(PostgresRows(store.db, SAMPLE), fake)  # it has the lock already
-            with self.assertRaises(Busy):  # and keeps it after that
-                turn(self.rows, fake)
+        ask = fake.get_json
+
+        def get_json(url):
+            seen.append(self.holders())
+            return ask(url)
+
+        fake.get_json = get_json
+        turn(self.rows, fake)
+        self.assertEqual(seen, [[mine]] * 3)
+        self.assertEqual((self.holders(), self.db.info.backend_pid), ([], mine))
+
+    def test_a_session_that_ends_in_a_turn_is_not_replaced(self):
+        import psycopg
+
+        look = base.NoAnswerLosesAHigh()
+        turn(self.rows, Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q))
+        fake = Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q)
+        ask, mine = fake.get_json, self.db.info.backend_pid
+
+        def get_json(url):
+            # It waits up to 5 seconds for the end of the session.
+            self.others.db.execute("SELECT pg_terminate_backend(%s, 5000)", (mine,))
+            return ask(url)
+
+        fake.get_json = get_json
+        with self.assertRaises(psycopg.OperationalError):
+            turn(self.rows, fake, self.LATER)
+        self.assertTrue(self.db.closed)
+        self.assertEqual(self.holders(), [])
+        self.assertEqual(self.others.read().open_since, self.LATER)
+        now = self.LATER + OPEN_MAX + HOUR / 60
+        look.assert_stops(page(self.others, now), now=now)
+
+    def test_no_write_from_another_session(self):
+        """As with a pool that gives each statement to any session."""
+        new = Row({"schema": 1}, self.END)
+        rows = PostgresRows(self.db, SAMPLE)
+        with rows.locked():
+            rows.db = self.others.db
+            with self.assertRaises(Changed):
+                rows.put(None, new)
+            rows.db = self.db
+            row = rows.put(None, new)
+            rows.db = self.others.db
+            for write in (partial(rows.put, row, new), partial(rows.remove, row)):
+                with self.assertRaises(Changed):
+                    write()
+            self.assertEqual(rows.read().version, row.version)
+            rows.db = self.db
+        self.assertEqual(self.holders(), [])
 
 
 class Fields(unittest.TestCase):
@@ -422,6 +524,15 @@ class Ends(unittest.TestCase):
             self.assertNotIn("ended", self.stored())
             self.assertEqual(self.codes(later), {"level_not_read"})
 
+    def test_a_reading_that_the_map_contradicts_leaves_no_mark(self):
+        """It never gave a level, so its end is not the reason that there is none."""
+        turn(self.rows, Fake(layer(p=3, q=1), product(1, 1, 1, 1), LOW_Q))
+        kept = {x["zone"]: x["map_danger"] for x in self.stored()["readings"]}
+        self.assertEqual(kept, {"zone-p": 3, "zone-q": None})
+        turn(self.rows, Fake(TIMEOUT), NOW + 23 * HOUR)
+        self.assertEqual({x["zone"] for x in self.stored()["ended"]}, {"zone-q"})
+        self.assertEqual(self.codes(NOW + 23 * HOUR), {"level_not_read"})
+
     def test_a_mark_changes_nothing_but_the_reason(self):
         look = base.NoAnswerLosesAHigh()
         mark = {"center": SAMPLE.id, "zone": "zone-p", "ended": (NOW - HOUR).isoformat()}
@@ -478,7 +589,8 @@ class Ends(unittest.TestCase):
             self.assertEqual({x["rank"] for x in found["places"]}, {None}, hours)
             self.assertEqual({x["line"] and 1 for x in found["places"]}, {None}, hours)
             if hours >= 22:
-                self.assertEqual(feed.levels(copy, DAY), [], hours)
+                # Only the possible High of a clock that nobody has checked.
+                self.assertEqual([x for x in feed.levels(copy, DAY) if x.zone], [], hours)
         self.assertEqual(self.rows.row, before)
         self.assertNotIn("remove", self.rows.done)
 
@@ -490,7 +602,7 @@ class Ends(unittest.TestCase):
             self.assertIsNone(page(rows, setting=off))
             self.assertEqual(rows.done, [])
             self.assertIsNone(turn(rows, None, setting=off))
-            self.assertEqual((rows.done, rows.row), (["read", "remove"], None))
+            self.assertEqual((rows.done, rows.row), (["clear"], None))
 
 
 class NoCopyTakesAHigh(unittest.TestCase):
@@ -644,6 +756,166 @@ class NoCopyTakesAHigh(unittest.TestCase):
         turn(self.rows, Fake(None), NOW + HOUR)
         self.assertLessEqual(self.rows.row[1], NOW + 73 * HOUR)
 
+    # N4
+    def test_one_turn_with_a_late_clock_changes_nothing(self):
+        silent = Fake(layer(p=1, q=1), TIMEOUT, LOW_Q)
+        seen = NOW + 3 * HOUR
+        for hours in (-120, -24 * 400, -1):
+            self.rows = MemoryRows()
+            self.low(NOW)
+            # A High that only the map shows: it has no issue time, only the one of
+            # the read.
+            turn(self.rows, Fake(layer(p=4, q=1), TIMEOUT, LOW_Q), seen)
+            before = self.rows.row
+            # With no fetcher, a request would be an error.
+            turn(self.rows, None, seen + hours * HOUR)
+            data = json.loads(self.rows.row[0])
+            data.pop("ahead_since")
+            self.assertEqual((data, *self.rows.row[1:]), (json.loads(before[0]), *before[1:]))
+            self.assert_stops(seen, hours)
+            # The clock is right again. The map is lower now, but the zone is silent.
+            now = seen + 3 * HOUR
+            turn(self.rows, silent, now)
+            self.assertNotIn("ahead_since", self.rows.row[0])
+            self.assert_stops(now, hours)
+
+    def test_a_late_clock_and_an_update_that_broke_off(self):
+        self.low(NOW)
+        self.rows.breaks = {"store"}
+        with self.assertRaises(Broken):
+            turn(self.rows, Fake(layer(p=4, q=1), TIMEOUT, LOW_Q), NOW + 3 * HOUR)
+        self.rows.breaks = set()
+        since = self.rows.row[2]
+        self.assertEqual(since, NOW + 3 * HOUR)
+        data = json.loads(self.rows.row[0])
+        for tried_at in (data["tried_at"], None):
+            self.rows.row = (json.dumps({**data, "tried_at": tried_at}), *self.rows.row[1:])
+            turn(self.rows, None, NOW - 120 * HOUR)
+            self.assertEqual(self.rows.row[2], since)
+            self.assert_stops(NOW + 4 * HOUR)
+
+    def test_one_turn_with_an_early_clock_does_not_stop_the_store_for_good(self):
+        for hours in (120, 24 * 400):
+            self.rows = MemoryRows()
+            self.low()
+            turn(self.rows, Fake(TIMEOUT), NOW + hours * HOUR)
+            # The clock is right again. Each turn waits, and the page has no rank.
+            for later in (1, 2, 3.9):
+                turn(self.rows, None, NOW + later * HOUR)
+                self.assert_stops(NOW + later * HOUR, (hours, later))
+            # After 3 hours it reads again, and one whole answer ends the stop.
+            self.low(NOW + 4 * HOUR)
+            self.assertNotIn("ahead_since", self.rows.row[0])
+            found = self.look.page(page(self.rows, NOW + 4 * HOUR), NOW + 4 * HOUR)
+            self.assertIn(1, {x["rank"] for x in found["places"]}, hours)
+
+    def test_an_early_clock_makes_no_old_rating_younger(self):
+        """One turn is 3.5 hours early. The center does not answer after that."""
+        early, silent = NOW + 3.5 * HOUR, Fake(TIMEOUT)
+        turn(self.rows, Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q), early)
+        ranked, asked = [], []
+        for hours in range(1, 12):
+            now = NOW + hours * HOUR
+            silent.asked.clear()
+            turn(self.rows, silent, now)
+            asked += [hours] if silent.asked else []
+            for minutes in (0, 29, 59):
+                at = now + minutes * HOUR / 60
+                found = self.look.page(page(self.rows, at), at)
+                ranked += (
+                    [hours + minutes / 60] if {x["rank"] for x in found["places"]} != {None} else []
+                )
+        # It waits from hour 1 on. The read was before that, so it counts to hour 7.
+        self.assertTrue(ranked)
+        self.assertLessEqual(max(ranked), 7)
+        self.assertEqual(asked[0], 4)
+
+    def test_a_read_that_is_still_to_come_gives_no_level(self):
+        """Also in a row that waits. The check of the clock would hide it in the page."""
+        self.low()
+        ahead = {"tried_at": (NOW + 3 * HOUR).isoformat()}
+        copy = {**json.loads(self.rows.row[0]), "ahead_since": NOW.isoformat()}
+        copy["readings"] = [{**x, "read_at": ahead["tried_at"]} for x in copy["readings"]]
+        found = needed({**copy, **ahead}, NOW + HOUR, center=SAMPLE).copy
+        self.assertEqual(found["readings"], [])
+        self.assertTrue(found["possible_high"])
+        # Once it is no longer ahead, the read counts from the time of the wait.
+        found = needed({**copy, **ahead}, NOW + 4 * HOUR, center=SAMPLE).copy
+        self.assertEqual({x["read_at"] for x in found["readings"]}, {NOW.isoformat()})
+
+    def test_the_wait_ends_with_each_wrong_time_in_the_row(self):
+        for since in (None, 5, "x", "9999-12-31T23:59:59+00:00"):
+            self.rows = MemoryRows()
+            turn(self.rows, Fake(TIMEOUT), NOW + 120 * HOUR)
+            data = {**json.loads(self.rows.row[0]), "ahead_since": since}
+            self.rows.row = (json.dumps(data), *self.rows.row[1:])
+            turn(self.rows, None, NOW)
+            turn(self.rows, None, NOW + 2 * HOUR)
+            self.low(NOW + 3 * HOUR)
+            tried = json.loads(self.rows.row[0])["tried_at"]
+            self.assertEqual(tried, (NOW + 3 * HOUR).isoformat(), since)
+
+    def test_the_line_of_a_wait_says_no_level_and_no_place(self):
+        turn(self.rows, Fake(layer(p=4, q=1), TIMEOUT, LOW_Q))
+        self.logs.output.clear()
+        turn(self.rows, None, NOW - 120 * HOUR)
+        (line,) = self.logs.output
+        self.assertIn("this turn waits", line)
+        for word in ("High", "zone-p", "zone-q", SAMPLE.name):
+            self.assertNotIn(word, line)
+
+    def test_a_rating_needs_a_check_of_the_clock(self):
+        """No check is no proof that the clock is right."""
+        late = {"at": NOW.isoformat(), "seconds_off": 59 * 3600}
+        good = right(NOW)
+        wrong = [None, {}, [], "x", late, {**late, "seconds_off": -301}, {**good, "at": None}]
+        wrong += [{**late, "seconds_off": 301}, {**good, "seconds_off": "0"}]
+        wrong += [{**good, "seconds_off": x} for x in (None, 0.0, True)]
+        wrong += [right(NOW - 7.1 * HOUR), right(NOW + HOUR), {"seconds_off": 0}]
+        fine = [good, {**good, "seconds_off": 300}, {**good, "seconds_off": -300}]
+        fine += [right(NOW - 7 * HOUR), right(NOW + HOUR / 60)]
+        self.low()
+        row = self.rows.row
+        # With a mark, because 0.0 is equal to 0.
+        for check, is_right in (*((x, False) for x in wrong), *((x, True) for x in fine)):
+            data = {**json.loads(row[0]), "clock": check}
+            self.rows.row = (json.dumps(data), *row[1:])
+            found = self.look.page(page(self.rows), NOW)
+            if is_right:
+                self.assertIn(1, {x["rank"] for x in found["places"]}, check)
+                continue
+            self.assert_stops(NOW, check)
+            self.assertEqual({x["line"] and 1 for x in found["places"]}, {None}, check)
+
+    def test_a_wrong_clock_takes_no_high_away(self):
+        turn(self.rows, Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q))
+        before = self.look.item(page(self.rows), now=NOW)
+        self.assertEqual(before["line"]["published"]["word"], "High")
+        turn(self.rows, None, NOW, check={"at": NOW.isoformat(), "seconds_off": 3600})
+        copy = page(self.rows)
+        self.assertEqual(copy["readings"], [])
+        self.assertEqual([x["zone"] for x in copy["held"]], ["zone-p"])
+        self.assert_stops(NOW)
+
+    def test_a_check_stays_in_the_row_until_it_is_old(self):
+        self.low()
+        # A new check is stored with no request, also when nothing else is new.
+        later = {"at": (NOW + HOUR).isoformat(), "seconds_off": 3}
+        turn(self.rows, None, NOW + HOUR, check=later)
+        self.assertEqual(json.loads(self.rows.row[0])["clock"], later)
+        # With nothing new at all, nothing is written.
+        self.rows.done.clear()
+        turn(self.rows, None, NOW + HOUR, check=None)
+        self.assertEqual(self.rows.done, ["read"])
+        # The turns after it, and a restart, have no new one.
+        for hours, is_right in ((4, True), (7, True), (8, True), (8.1, False), (10, False)):
+            now, times = NOW + hours * HOUR, {"expires_time": (NOW + 40 * HOUR).isoformat()}
+            fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1, **times), LOW_Q)
+            turn(self.rows, fake, now, check=None)
+            self.assertEqual(json.loads(self.rows.row[0])["clock"], later, hours)
+            found = self.look.page(page(self.rows, now), now)
+            self.assertEqual(1 in {x["rank"] for x in found["places"]}, is_right, hours)
+
     # K4
     def test_a_row_that_is_gone_can_have_held_a_high(self):
         now = NOW + 3 * HOUR
@@ -666,10 +938,15 @@ class NoCopyTakesAHigh(unittest.TestCase):
             turn(self.rows, Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q))
             goes()
             silent.asked.clear()
-            turn(self.rows, silent, now)
+            at = now
+            if goes in (clock_jumps, clock_jumps_with_no_answer):  # N4: it waits first
+                turn(self.rows, None, now)
+                self.assert_stops(now, goes.__name__)
+                at = now + 3 * HOUR
+            turn(self.rows, silent, at)
             self.assertTrue(silent.asked, goes.__name__)
-            self.assert_stops(now, goes.__name__)
-            self.low(now + 3 * HOUR)
+            self.assert_stops(at, goes.__name__)
+            self.low(at + 3 * HOUR)
 
     def test_the_first_start_waits_for_each_zone(self):
         turn(self.rows, Fake(layer(p=1, q=1), TIMEOUT, LOW_Q))
