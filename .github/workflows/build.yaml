@@ -44,6 +44,10 @@ jobs:
     with:
       push-main: false
       privacy-gate: history
+      # PRIVACY_TERMS from the environment privacy on runs of main and v*
+      # tags (image.yaml passes no environment to a PR run, which pushes
+      # nothing).
+      environment: privacy
       test-command: |
         bin/image-test "$IMAGE_REF"
       postgres: true

@@ -21,10 +21,8 @@ paths = [
   ".betterleaks.toml",
   "bin/privacy-check",
 ]
-# The build of the image, once the repository has one, and the prompt files
-# that OpenClaw and Claude Code inject, in any folder.
+# The prompt files that OpenClaw and Claude Code inject, in any folder.
 optional_paths = [
-  "Dockerfile",
   "**/CLAUDE.md",
   "**/SOUL.md",
   "**/USER.md",
