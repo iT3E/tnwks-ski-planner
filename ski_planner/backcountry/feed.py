@@ -56,22 +56,50 @@ LEAST_WORDS = 5  # our own number: a text with fewer words is a label, not a sen
 SCALE_TEXTS = {word.lower() for word in (NO_RATING_WORD, *WORDS.values())}
 # What ends a part of a sentence. "Danger: high. Winds ..." is not about high winds.
 BREAKS = re.compile(r"<[^>]*>|&(?!nbsp;)[a-zA-Z]{1,31};|[^\w\s&;#'\u2019-]|\s[-]+\s|[\r\n]+")
+# These count before any other word is looked at: "Danger is high winds and heavy snow" can
+# be a High with a full stop left out. In the second one no other level and no joining word
+# may stand between: "high wind slab avalanche danger".
+SURELY_HIGH = re.compile(
+    r"\b(?:danger|hazard|rating|risk)(?: levels?)?(?: (?:is|are|remains?|stays?|will be|be))"
+    r"(?: (?:now|still|again|at|to|rated|very))* (?:high|extreme)\b"
+    r"|(?<!\bnot )(?<!\bnever )(?<!\bno longer )(?<!\bisn t )(?<!\bbe )\b(?:high|extreme)"
+    r"(?: (?!(?:low|moderate|considerable|and|or|but|with|while|than|on|in|near|of)\b)\w+){0,3}"
+    r" (?:danger|hazard)\b"
+    r"|\bvery dangerous\b|(?<!\bno )\bavalanche warnings?\b"
+    r"|\bhighest (?:level|rating|step) (?:of|on) (?:\w+ ){1,3}scale\b"
+)
 NOT_HIGH = re.compile(
-    r"(?<!\bif )\b(?:not|never|no longer|isn t)(?: at)? (?:high|extreme)\b(?: n?or (?:high|extreme)\b)?"
+    r"(?<!\bif )\b(?:not|never|no longer|isn t|won t be)(?: at| be)? (?:high|extreme)\b"
+    r"(?: n?or (?:high|extreme)\b)?"
 )
-# With one of these the danger can still be High later, or here and not there.
-NOT_FOR_LONG = re.compile(
-    r"\b(?:yet|until|till|but|except|later|soon|unless|only|rises?|rising|risen|rose|increas\w+|becom\w+)\b"
+# With one of these the danger can be High later, or here and not there.
+_LATER = (
+    r"yet|until|till|but(?! (?:small|loose)\b)|except|later|soon|unless|only|however|while|by"
+    r"|then|when|if|still|again|remain\w*|continu\w+|expect\w*|chang\w+|rises?|rising|risen|rose"
+    r"|increas\w+|becom\w+|climb\w*|worsen\w*|reach\w*|higher|morning|noon|midday|afternoon"
+    r"|evening|tonight|overnight|tomorrow|above|below|elsewhere|north\w*|south\w*|east\w*|west\w*"
 )
-# Words for the ground and the weather, right after it.
+LATER = re.compile(rf"\b(?:{_LATER})\b")
+NOT_FOR_LONG = re.compile(rf"\b(?:{_LATER}|was)\b")
+# A High that is over, and the level of now beside it.
+WAS_HIGH = re.compile(
+    r"\b(?:dropped|fell|decreased|eased) from (?:high|extreme) to (?=(?:low|moderate|considerable)\b)"
+    r"|\byesterday(?: \w+){0,4} was (?:high|extreme)\b(?=.*\b(?:low|moderate|considerable)\b)"
+)
+# Words for the ground, the weather and the forecast itself.
 NO_RATING_WORDS = re.compile(
     r"\bhigh (?:elevations?|altitudes?|alpine|country|mountains?|peaks?|summits?|ridges?"
-    r"|ridgelines?|ridgetops?|winds?|gusts?|temperatures?|pressure|clouds?|humidity"
-    r"|freezing levels?|snow levels?)\b"
+    r"|ridgelines?|ridgetops?|winds?|gusts?|temperatures?|temps?|pressure|clouds?|humidity"
+    r"|precipitation|snowfall|angles?|consequences?|uncertainty|confidence"
+    r"|degree of (?:uncertainty|confidence)|freezing levels?|snow levels?)\b"
+    r"|\b(?:uncertainty|confidence)(?: \w+){0,4} (?:is|are|remains?)(?: very)? high\b"
     r"|\bextreme (?:terrain|cold|winds?|temperatures?|weather)\b"
 )
 HIGH_WORD = re.compile(r"\b(?:high|extreme)\b")
-ON_DANGER = re.compile(r"\b(?:danger\w*|hazard\w*|rat(?:ing|ings|ed)|avalanche conditions?)\b")
+ON_DANGER = re.compile(
+    r"\b(?:danger\w*|hazard\w*|rat(?:ing|ings|ed)|likelihood"
+    r"|avalanche (?:conditions?|risk|potential))\b"
+)
 SAYS_4_OR_5 = re.compile(
     r"\b(?:danger|hazard|level|rating)(?: (?:level|rating|is|now|at|of|will|be))*"
     r" (?:4|5|four|five|iv|v)\b"
@@ -227,14 +255,19 @@ def _plain(text: str) -> str:
 
 
 def _text_says_high(text: str, *, is_on_danger: bool = True) -> bool:
-    """Each "high" counts but for the two lists above. A text whose field has no name
-    for danger must speak of it itself: "stay high on the ridge" is an advice."""
+    """Each "high" counts but for the lists above, and what is surely a High counts before
+    them. A text whose field has no name for danger must speak of it itself: "stay high on
+    the ridge" is an advice."""
     plain = _plain(text)
+    parts = " | ".join(map(_plain, BREAKS.split(_no_numbers(text))))
+    if SURELY_HIGH.search(parts):
+        return True
     if len(plain.split()) < LEAST_WORDS and len(plain) <= LONGEST_RATING:
         return sounds_high(text) or sounds_high(plain)
     if not is_on_danger and len(plain) > LONGEST_RATING and not ON_DANGER.search(plain):
         return False
-    parts = " | ".join(map(_plain, BREAKS.split(_no_numbers(text))))
+    if not LATER.search(plain):
+        parts = WAS_HIGH.sub(" | ", parts)
     parts = NO_RATING_WORDS.sub(" | ", parts)
     if not NOT_FOR_LONG.search(plain):
         parts = NOT_HIGH.sub(" | ", parts)
