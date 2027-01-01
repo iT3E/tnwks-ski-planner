@@ -14,8 +14,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, replace
 
 from ski_planner import elevation_file, place_join, place_weather, zone_join
-from ski_planner.backcountry.danger import Touch
-from ski_planner.backcountry.view import Place, Settings
+from ski_planner.backcountry.view import Place, Settings, Touch
 from ski_planner.places import AVALANCHE_CENTERS, BANDS
 
 log = logging.getLogger(__name__)

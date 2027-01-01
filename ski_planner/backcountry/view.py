@@ -18,6 +18,7 @@ from ski_planner.backcountry.place import Inputs, Place, Row
 from ski_planner.backcountry.shared import BANDS, utc
 
 SCHEMA = 1
+Touch = danger.Touch  # for place_zones.py: no other module reaches past this one
 
 
 @dataclass(frozen=True)
