@@ -346,6 +346,35 @@ class OnlyTheRowShowsIt(Case):
         held = rules.hold_back([row], ["p"], inputs, DAY, NOW, {"p": (x,)})[0]
         self.assertEqual(held.high_not_placed, (x,))
 
+    def test_a_line_from_two_zones(self):
+        """One has a High and the other has not. It must not matter which one comes first."""
+        place = place_of("p", ("x", "c1"), ("y", "c1"))
+        for x, y in ((2, 4), (4, 2)):
+            with self.subTest(x=x, y=y):
+                levels = [level("c1", "x", x), level("c1", "y", y)]
+                row = rules.look_at(place, self.inputs([place], levels), DAY, NOW)
+                self.assertCountEqual(row.line.published.used, levels)
+                with self.two_faults():
+                    answer, rows = self.page([place, Q], [Q_LOW, *levels])
+                self.assertEqual(answer["failed_checks"], ["caution_is_missing"])
+                self.assertEqual(answer["call"]["text"], words.NO_CALL_TODAY)
+                self.assertIsNone(rows["p"]["line"])
+                shown = [source["zone"] for source in rows["p"]["not_placed"]["sources"]]
+                self.assertEqual(shown, ["x" if x == 4 else "y"])
+
+    def test_the_row_and_the_rule_have_different_highs(self):
+        place = place_of("p", ("x", "c1"), ("y", "c1"))
+        five, four = level("c1", "x", 5), level("c1", "y", 4)
+        for name, row in (
+            ("line", rules.look_at(place, self.inputs([place], [five]), DAY, NOW)),
+            ("warning", rules.unreadable(place, high=(five,))),
+        ):
+            with self.subTest(name):
+                inputs = self.inputs([place], [four])  # the rule sees this one only
+                self.assertEqual(list(rules.highs(place, inputs, DAY, NOW)), [four])
+                (held,) = rules.hold_back([row], ["p"], inputs, DAY, NOW)
+                self.assertCountEqual(held.high_not_placed, [five, four])
+
 
 class AHighInItsOwnZone(Case):
     def row(self, place, levels, **changes):
