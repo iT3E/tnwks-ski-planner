@@ -13,9 +13,10 @@ what an earlier run has left.
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 
 from . import center_feed, forecast_store
 from .config import Config
@@ -94,7 +95,25 @@ class InTime:
         return self._fetcher.get_json(url)
 
 
-def turn(settings: Config) -> None:
+def checked(dates: Iterable[tuple[str | None, datetime]]) -> dict | None:
+    """How far our clock is from the newest Date header of the weather answers. None
+    when no answer had a time that we can read.
+
+    The newest one, because a cache can give an old answer with its old time. A server
+    whose clock is early then counts too, and stops the call."""
+    found = []
+    for text, at in dates:
+        try:
+            found.append((parsedate_to_datetime(text) - at, at))
+        except (TypeError, ValueError, OverflowError):  # none, no date, or no time zone
+            continue
+    if not found:
+        return None
+    off, at = max(found)
+    return {"at": at.isoformat(), "seconds_off": round(off.total_seconds())}
+
+
+def turn(settings: Config, check: dict | None = None) -> None:
     setting = settings.avalanche
     with open_rows(settings) as rows:
         if rows is None:
@@ -104,7 +123,8 @@ def turn(settings: Config) -> None:
             return
         fetcher = InTime(make_fetcher(settings))
         keep = center_feed.keep_time()
-        forecast_store.tick(setting, rows, fetcher, settings.avalanche_zones, clock, keep, CENTER)
+        zones = settings.avalanche_zones
+        forecast_store.tick(setting, rows, fetcher, zones, clock, keep, CENTER, check)
 
 
 class Loop:
@@ -115,6 +135,8 @@ class Loop:
         log_stop: Callable[[Exception], None],
     ):
         self._settings, self._stop, self._log_stop = settings, stop, log_stop
+        self._check: dict | None = None
+        self._is_new = threading.Event()  # a check that no turn has stored
         self._thread = threading.Thread(target=self.run, name="forecast", daemon=True)
 
     def start(self) -> "Loop":
@@ -123,6 +145,30 @@ class Loop:
         elif self._settings.avalanche.on:
             log.warning("forecast: there is no database, so nothing is read")
         return self
+
+    def weather_read(self, dates: Iterable[tuple[str | None, datetime]]) -> None:
+        """After each read of the weather: check the clock with its answers. They are
+        there anyway, so this makes no request."""
+        if not self._settings.avalanche.on:
+            return
+        check = checked(dates)
+        if check is None:
+            log.warning("forecast: no weather answer had a time, so the clock is not checked")
+            return
+        if abs(check["seconds_off"]) > forecast_store.CLOCK_OFF_MAX.total_seconds():
+            log.warning("forecast: the clock is wrong, so the page gives no level")
+        self._check = check
+        self._is_new.set()
+
+    def _wait(self, seconds: float) -> bool:
+        """True at a stop. A new check of the clock ends the wait within a minute."""
+        while seconds > 0:
+            if self._stop.wait(min(seconds, 60)):
+                return True
+            if self._is_new.is_set():
+                return False
+            seconds -= 60
+        return False
 
     def run(self) -> None:
         if self._settings.avalanche.on and not self._settings.avalanche_zones:
@@ -134,12 +180,13 @@ class Loop:
                 return
             # Never more than one time, also when somebody sets the clock in a turn.
             left = min(started + each - clock(), each)
-            if self._stop.wait(max(left.total_seconds(), 60)):
+            if self._wait(max(left.total_seconds(), 60)):
                 return
 
     def _one_turn(self) -> bool:
+        self._is_new.clear()
         try:
-            turn(self._settings)
+            turn(self._settings, self._check)
         except forecast_store.Busy:
             log.info("forecast: another collector is at work")
         except Exception as e:  # noqa: BLE001  a fault here must not end the loop
@@ -152,9 +199,12 @@ class Loop:
         """Before the command ends. An update that breaks off costs the rank until
         each zone has answered again, so it gets a moment to end."""
         waited = timedelta()
+        is_once = self._settings.interval is None and not self._stop.is_set()
         while self._thread.is_alive():
-            is_once = self._settings.interval is None and not self._stop.is_set()
+            is_once = is_once and not self._stop.is_set()
             if waited >= (ONCE_WAIT if is_once else STOP_WAIT):
                 return
             self._thread.join(1)
             waited += timedelta(seconds=1)
+        if is_once and self._is_new.is_set():
+            self._one_turn()  # the weather was not read yet in the first one

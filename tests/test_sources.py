@@ -637,6 +637,29 @@ class Fetch(unittest.TestCase):
         with self.assertRaisesRegex(SourceError, "^broken_answer$"):
             f.get(self.PAGE)
 
+    def test_the_time_of_each_answer(self):
+        """With our own time beside it. An answer with no header is there too."""
+        date = "Thu, 31 Dec 2026 12:00:00 GMT"
+        f = self.fetcher({self.ROBOTS: [404], self.PAGE: [b"1", OSError(), b"2"]})
+        opened = f._open
+
+        def with_header(*args, **more):
+            answer = opened(*args, **more)
+            if answer.getvalue() == b"1":
+                answer.headers = Message()
+                answer.headers["date"] = date
+            return answer
+
+        f._open = with_header
+        before = datetime.now(UTC)
+        f = Once(f)
+        f.get(self.PAGE)
+        f.get(self.PAGE)
+        f._fetcher.get(self.PAGE)
+        self.assertEqual([text for text, _ in f.dates], [date, None])
+        for _, at in f.dates:
+            self.assertTrue(before <= at <= datetime.now(UTC))
+
     def test_a_second_ask_gets_the_first_answer(self):
         f = Once(self.fetcher({self.ROBOTS: [404], self.PAGE: [b"[1]", b"[2]"]}))
         self.assertEqual((f.get_json(self.PAGE), f.get(self.PAGE)), ([1], b"[1]"))

@@ -147,6 +147,7 @@ class FakeFetcher:
         self.answers = answers
         self.urls = []
         self.requests = {}
+        self.dates = []  # as of answers with no Date header
 
     def get(self, url):
         self.urls.append(url)

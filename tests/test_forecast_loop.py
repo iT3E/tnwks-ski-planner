@@ -14,6 +14,7 @@ import tempfile
 import threading
 import unittest
 from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from pathlib import Path
 from unittest import mock
 
@@ -22,7 +23,7 @@ from backcountry_sample import DAY, NOW, ON
 from fakes import MemoryStore
 from test_center_feed import HOUR, LOW_Q, PQ, SAMPLE, Fake, layer, product
 from test_commands import PEOPLE, FakeRouter, sources
-from test_forecast_store import Broken, MemoryRows
+from test_forecast_store import Broken, MemoryRows, right
 
 from ski_planner import __main__ as main
 from ski_planner import (
@@ -33,7 +34,7 @@ from ski_planner import (
     forecast_store,
     place_weather,
 )
-from ski_planner.backcountry import shared, view
+from ski_planner.backcountry import feed, shared, view
 from ski_planner.backcountry.danger import Touch
 from ski_planner.backcountry.place import Inputs, Place
 from ski_planner.backcountry.view import Settings
@@ -171,6 +172,45 @@ class EachCombination(Base):
         self.assertNotIn("zone-p", repr(self.settings()))
 
 
+class NotWithTheRest(Base):
+    """Two protections that no other test sees."""
+
+    def test_off_makes_no_table(self):
+        store = mock.MagicMock()
+        for env, makes in (
+            ({}, True),
+            ({"AVALANCHE_DATA": ""}, False),
+            ({"TERRAIN_CLASS": ""}, False),
+        ):
+            store.reset_mock()
+            with (
+                mock.patch.dict(sys.modules, {"ski_planner.postgres": store}),
+                mock.patch.object(forecast_loop, "connect", return_value=mock.MagicMock()),
+                mock.patch.object(forecast_store, "has_table", return_value=False),
+                REAL_ROWS(self.settings(**env)) as rows,
+            ):
+                self.assertEqual(rows is not None, makes, env)
+            self.assertEqual(store.PostgresStore.called, makes, env)
+
+    def test_how_long_the_command_waits_for_a_turn(self):
+        """One run waits up to 15 minutes, and a stop 10 seconds, on a made-up clock."""
+        for env, is_stopped, turn, waits in (
+            ({}, False, 840, 840),
+            ({}, False, 9999, 900),
+            ({}, True, 9999, 10),
+            ({"INTERVAL_MINUTES": "360"}, True, 9999, 10),
+        ):
+            stop = threading.Event()
+            loop = forecast_loop.Loop(self.settings(**env), stop, self.fail)
+            if is_stopped:
+                stop.set()
+            loop._thread = mock.Mock()
+            joins = loop._thread.join.call_args_list
+            loop._thread.is_alive = lambda joins=joins, turn=turn: len(joins) < turn
+            loop.finish()
+            self.assertEqual(len(joins), waits, (env, is_stopped, turn))
+
+
 class EachHour(Base):
     def test_a_turn_at_the_start_and_each_hour(self):
         """The weather has its interval of 6 hours. This loop does not wait for it."""
@@ -196,10 +236,10 @@ class EachHour(Base):
             times = iter([NOW, NOW + hours * HOUR] * 2)
             self.patch(forecast_loop, "clock", lambda times=times: next(times))
             self.patch(forecast_store, "tick", mock.Mock())
-            stop = mock.Mock()
-            stop.wait.side_effect = (False, True)
-            self.assertEqual(self.run_loop(stop, INTERVAL_MINUTES="360"), [])
-            waits = [call.args[0] for call in stop.wait.call_args_list]
+            wait = mock.Mock(side_effect=(False, True))
+            self.patch(forecast_loop.Loop, "_wait", wait)
+            self.assertEqual(self.run_loop(INTERVAL_MINUTES="360"), [])
+            waits = [call.args[0] for call in wait.call_args_list]
             self.assertEqual(waits, [3600 if hours < 0 else 60] * 2, hours)
 
     def test_a_turn_that_waits_long_for_the_lock(self):
@@ -255,7 +295,10 @@ class EachHour(Base):
         faults = [Broken(), forecast_store.Busy(), forecast_store.Changed(), None]
         tick = forecast_store.tick
 
+        turns = []
+
         def tick_or_fail(*args):
+            turns.append((time.now - NOW) / timedelta(minutes=1))
             if faults and (fault := faults.pop(0)):
                 raise fault
             return tick(*args)
@@ -266,7 +309,7 @@ class EachHour(Base):
         # That another collector is at work is no fault.
         self.assertEqual([type(e) for e in errors], [Broken, forecast_store.Changed])
         self.assertIn("another collector is at work", log.output[0])
-        self.assertEqual(time.waits, [600, 600, 600, 3600, 3600])
+        self.assertEqual(turns, [0, 10, 20, 30, 90])
         self.assertIn("High", self.rows.row[0])
 
     def test_a_center_that_is_slow_for_ten_minutes(self):
@@ -328,6 +371,17 @@ class BesideTheWeather(Base):
         self.assertEqual(len(self.store.pages), 1)
         self.assertTrue(self.store.calls)
         return out.getvalue()
+
+    def copy(self):
+        return self.rows.row and self.rows.row[0]
+
+    def test_the_check_of_the_clock_gets_into_the_row(self):
+        """Of the weather answers that are there, and also with one run only."""
+        with mock.patch.object(forecast_loop, "checked", return_value=right(NOW)) as checked:
+            self.poc()
+        checked.assert_called_once_with([])  # what the made-up reader has
+        self.assertEqual(json.loads(self.copy())["clock"], right(NOW))
+        self.assertEqual(len(self.fake.asked), 3)
 
     def waits_for_the_turn(self, *, is_stopped, **env):
         """The center answers long after the weather is done."""
@@ -483,6 +537,83 @@ def the_page(parts: dict, now=NOW) -> dict:
     return view.view(ON, places, lambda: inputs, DAY, now)
 
 
+def header(at):
+    return format_datetime(at, usegmt=True)
+
+
+class TheClock(Base):
+    """The Date header of the weather answers against our own clock."""
+
+    def test_how_far_it_is_off(self):
+        second = timedelta(seconds=1)
+        for off in (0, -2, 90, 59 * 3600, -5 * 3600):
+            dates = [(header(NOW + off * second), NOW)]
+            self.assertEqual(
+                forecast_loop.checked(dates), {"at": NOW.isoformat(), "seconds_off": off}
+            )
+            # A cache gives an old answer, and some servers give no time.
+            dates = [(header(NOW - 70 * HOUR), NOW), *dates, (None, NOW), ("x", NOW)]
+            self.assertEqual(forecast_loop.checked(dates)["seconds_off"], off)
+
+    def test_no_time_is_no_check(self):
+        no_zone = "Thu, 31 Dec 2026 12:00:00 -0000"
+        odd = (None, "", "x", "0", no_zone, "Thu, 99 Dec 2026 12:00:00 GMT")
+        self.assertIsNone(forecast_loop.checked([]))
+        self.assertIsNone(forecast_loop.checked([(x, NOW) for x in odd]))
+
+    def loop(self, **env):
+        return forecast_loop.Loop(self.settings(**env), threading.Event(), self.fail)
+
+    def test_off_checks_nothing(self):
+        for env in ({"AVALANCHE_DATA": ""}, {"TERRAIN_CLASS": ""}):
+            loop = self.loop(**env)
+            with self.assertNoLogs(level="DEBUG"):
+                loop.weather_read([(None, NOW)])
+                loop.weather_read([(header(NOW + 9 * HOUR), NOW)])
+            self.assertEqual((loop._check, loop._is_new.is_set()), (None, False), env)
+
+    def test_no_header_says_so_and_keeps_the_old_check(self):
+        loop = self.loop()
+        loop.weather_read([(header(NOW), NOW)])
+        loop._is_new.clear()
+        with self.assertLogs("ski_planner", "WARNING") as log:
+            loop.weather_read([(None, NOW + 6 * HOUR)])
+        self.assertIn("the clock is not checked", log.output[0])
+        self.assertEqual((loop._check, loop._is_new.is_set()), (right(NOW), False))
+
+    def ranks(self, now):
+        copy = forecast_store.for_page(ON, self.rows.read, now, center=SAMPLE)
+        parts = {"levels": feed.levels(copy, DAY), "zones_on_map": feed.zones_on_map(copy)}
+        found = the_page({**parts, "ended": feed.ended(copy)}, now)
+        return [x["rank"] for x in found["places"]]
+
+    def test_a_clock_that_stood_still(self):
+        """A machine sleeps for 60 hours, and its clock with it. The page gives no rank
+        within a minute after the next read of the weather, with no request."""
+        self.fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+        time, asked = Time(3 * HOUR), []
+        self.patch(forecast_loop, "clock", lambda: time.now)
+        loop = forecast_loop.Loop(self.settings(INTERVAL_MINUTES="360"), time, self.fail)
+        wait, seen = time.wait, {}
+
+        def look(seconds):
+            minute = (time.now - NOW) // timedelta(minutes=1)
+            seen[minute] = 1 in self.ranks(time.now)
+            asked.append(len(self.fake.asked))
+            if minute == 5:
+                loop.weather_read([(header(time.now), time.now)])
+            if minute == 100:  # it has slept, and this is the next weather
+                with self.assertLogs("ski_planner", "WARNING") as log:
+                    loop.weather_read([(header(time.now + 60 * HOUR), time.now)])
+                self.assertIn("the clock is wrong", log.output[0])
+            return wait(seconds)
+
+        time.wait = look
+        loop.run()
+        self.assertEqual({m for m, has_rank in seen.items() if has_rank}, set(range(6, 101)))
+        self.assertEqual(set(asked), {3})  # one read of the center, at the start
+
+
 class ForThePage(unittest.TestCase):
     """forecast_page.inputs. Nothing calls it yet."""
 
@@ -498,7 +629,7 @@ class ForThePage(unittest.TestCase):
     def stored(self, fake):
         rows = MemoryRows()
         with self.assertLogs("ski_planner"):
-            forecast_store.tick(ON, rows, fake, PQ, lambda: NOW, center=SAMPLE)
+            forecast_store.tick(ON, rows, fake, PQ, lambda: NOW, center=SAMPLE, check=right(NOW))
         return rows.read()
 
     def test_the_parts_of_the_inputs(self):

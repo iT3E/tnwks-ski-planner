@@ -49,6 +49,12 @@ OPEN_MAX = timedelta(minutes=15)
 CLOCKS = timedelta(minutes=1)  # our own number: how far two clocks may differ
 # Our own number: how long a turn waits for a clock that does not fit to the row.
 WAIT_MAX = timedelta(hours=3)
+# Our own numbers for the check of the clock. A Date header has whole seconds, and an
+# answer can take half a minute. Five minutes are more than that, and nothing beside the
+# 6 hours that a read counts.
+CLOCK_OFF_MAX = timedelta(minutes=5)
+# The weather is read each 6 hours. One hour more, so that the next check can come first.
+CLOCK_KEEP = timedelta(hours=7)
 RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
 
 
@@ -360,6 +366,41 @@ def needed(
     return Kept(kept, max(ends), too_old)
 
 
+def _checked(data: object) -> dict | None:
+    """The last check of the clock, as the row has it: when, and how far off."""
+    try:
+        check = data["clock"]
+        off = check["seconds_off"]
+        if type(off) is not int:
+            return None
+        return {"at": time_of(check["at"]).isoformat(), "seconds_off": off}
+    except BAD_ITEM:
+        return None
+
+
+def clock_is_right(data: object, now: datetime) -> bool:
+    """Only a check says so. None, an old one, or one that nobody can read does not."""
+    check = _checked(data)
+    return (
+        check is not None
+        and -CLOCKS <= now - time_of(check["at"]) <= CLOCK_KEEP
+        and abs(check["seconds_off"]) <= CLOCK_OFF_MAX.total_seconds()
+    )
+
+
+def _with_no_clock(copy: dict, now: datetime, center: Center) -> dict:
+    """With a wrong clock, an old rating can look new. So no reading gives a level, and
+    a High is possible everywhere. What the copy knows of a High stays."""
+    highs = [x for x in copy["readings"] if has_high(x, now)]
+    return {
+        **copy,
+        "readings": [],
+        "held": [*copy["held"], *highs],
+        "possible_high": [*copy["possible_high"], *lost(center, now)],
+        "zones_on_map": [],
+    }
+
+
 def _of_row(
     row: Row | None,
     now: datetime,
@@ -436,6 +477,7 @@ def tick(
     clock: Callable[[], datetime],
     keep: timedelta = KEEP,
     center: Center = NWAC,
+    check: Mapping | None = None,
 ) -> dict | None:
     """One turn of the collector: delete what is over, read the center when it is
     time, and store the result. The old parts go before the request, so they also
@@ -446,12 +488,15 @@ def tick(
     take the place of a newer one.
 
     It asks the clock after it has the lock. An older time, such as the start of
-    the run, would make what another collector has just stored a thing to come."""
+    the run, would make what another collector has just stored a thing to come.
+
+    "check" is a new check of the clock (forecast_loop.checked). Without one, the check
+    of the row stays, and gets old."""
     if not setting.on:
         rows.clear()
         return None
     with rows.locked():
-        return _turn(setting, rows, fetcher, wanted, clock(), keep, center)
+        return _turn(setting, rows, fetcher, wanted, clock(), keep, center, check)
 
 
 def _turn(
@@ -462,8 +507,14 @@ def _turn(
     now: datetime,
     keep: timedelta,
     center: Center,
+    check: Mapping | None,
 ) -> dict | None:
     row = rows.read()
+    check = check or _checked(row and row.data)
+
+    def with_check(kept: Kept) -> Kept:
+        return replace(kept, copy={**kept.copy, "clock": check}) if kept.copy and check else kept
+
     if row is not None and (waiting := _waiting(row, now)):
         log.warning("forecast: the stored time is ahead of the clock, this turn waits")
         if waiting.data != row.data:
@@ -475,6 +526,7 @@ def _turn(
         # The first start, or somebody has deleted the row. It can have held a High.
         kept = needed(None, now, keep, center, wanted)
         log.warning("forecast: there is no copy")
+    kept = with_check(kept)
     if kept.too_old:
         log.warning("forecast: %d entries ended by age", kept.too_old)
     if row is not None and row.open_since is not None:
@@ -499,7 +551,7 @@ def _turn(
     )
     # The reader does not know the marks. One stays only for a zone that we want.
     marks = [x for x in (kept.copy or {}).get("ended", ()) if x["zone"] in wanted]
-    new = needed({**copy, "ended": marks}, now, keep, center)
+    new = with_check(needed({**copy, "ended": marks}, now, keep, center))
     if new.copy is None:
         if row is not None:
             rows.remove(row)
@@ -520,7 +572,11 @@ def for_page(
     old. A fault of the storage is raised, and the rules then have no level."""
     if not setting.on:
         return None
-    return _of_row(read(), now, keep, center, OPEN_MAX).copy
+    row = read()
+    copy = _of_row(row, now, keep, center, OPEN_MAX).copy
+    if copy is None or clock_is_right(row.data, now):
+        return copy
+    return _with_no_clock(copy, now, center)
 
 
 def has_table(db) -> bool:

@@ -115,7 +115,13 @@ class After:
         return then_the_other
 
 
+def right(now):
+    """A check of the clock that found no fault."""
+    return {"at": now.isoformat(), "seconds_off": 0}
+
+
 def turn(rows, fake, now=NOW, setting=ON, wanted=PQ, **more):
+    more = {"check": right(now)} | more
     return tick(setting, rows, fake, wanted, lambda: now, center=SAMPLE, **more)
 
 
@@ -583,7 +589,8 @@ class Ends(unittest.TestCase):
             self.assertEqual({x["rank"] for x in found["places"]}, {None}, hours)
             self.assertEqual({x["line"] and 1 for x in found["places"]}, {None}, hours)
             if hours >= 22:
-                self.assertEqual(feed.levels(copy, DAY), [], hours)
+                # Only the possible High of a clock that nobody has checked.
+                self.assertEqual([x for x in feed.levels(copy, DAY) if x.zone], [], hours)
         self.assertEqual(self.rows.row, before)
         self.assertNotIn("remove", self.rows.done)
 
@@ -843,6 +850,54 @@ class NoCopyTakesAHigh(unittest.TestCase):
         self.assertIn("this turn waits", line)
         for word in ("High", "zone-p", "zone-q", SAMPLE.name):
             self.assertNotIn(word, line)
+
+    def test_a_rating_needs_a_check_of_the_clock(self):
+        """No check is no proof that the clock is right."""
+        late = {"at": NOW.isoformat(), "seconds_off": 59 * 3600}
+        good = right(NOW)
+        wrong = [None, {}, [], "x", late, {**late, "seconds_off": -301}, {**good, "at": None}]
+        wrong += [{**late, "seconds_off": 301}, {**good, "seconds_off": "0"}]
+        wrong += [{**good, "seconds_off": x} for x in (None, 0.0, True)]
+        wrong += [right(NOW - 7.1 * HOUR), right(NOW + HOUR), {"seconds_off": 0}]
+        fine = [good, {**good, "seconds_off": 300}, {**good, "seconds_off": -300}]
+        fine += [right(NOW - 7 * HOUR), right(NOW + HOUR / 60)]
+        self.low()
+        row = self.rows.row
+        # With a mark, because 0.0 is equal to 0.
+        for check, is_right in (*((x, False) for x in wrong), *((x, True) for x in fine)):
+            data = {**json.loads(row[0]), "clock": check}
+            self.rows.row = (json.dumps(data), *row[1:])
+            found = self.look.page(page(self.rows), NOW)
+            if is_right:
+                self.assertIn(1, {x["rank"] for x in found["places"]}, check)
+                continue
+            self.assert_stops(NOW, check)
+            self.assertEqual({x["line"] and 1 for x in found["places"]}, {None}, check)
+
+    def test_a_wrong_clock_takes_no_high_away(self):
+        turn(self.rows, Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q))
+        before = self.look.item(page(self.rows), now=NOW)
+        self.assertEqual(before["line"]["published"]["word"], "High")
+        turn(self.rows, None, NOW, check={"at": NOW.isoformat(), "seconds_off": 3600})
+        copy = page(self.rows)
+        self.assertEqual(copy["readings"], [])
+        self.assertEqual([x["zone"] for x in copy["held"]], ["zone-p"])
+        self.assert_stops(NOW)
+
+    def test_a_check_stays_in_the_row_until_it_is_old(self):
+        self.low()
+        # A new check is stored with no request, also when nothing else is new.
+        later = {"at": (NOW + HOUR).isoformat(), "seconds_off": 3}
+        turn(self.rows, None, NOW + HOUR, check=later)
+        self.assertEqual(json.loads(self.rows.row[0])["clock"], later)
+        # The turns after it, and a restart, have no new one.
+        for hours, is_right in ((4, True), (7, True), (8, True), (8.1, False), (10, False)):
+            now, times = NOW + hours * HOUR, {"expires_time": (NOW + 40 * HOUR).isoformat()}
+            fake = Fake(layer(p=1, q=1), product(1, 1, 1, 1, **times), LOW_Q)
+            turn(self.rows, fake, now, check=None)
+            self.assertEqual(json.loads(self.rows.row[0])["clock"], later, hours)
+            found = self.look.page(page(self.rows, now), now)
+            self.assertEqual(1 in {x["rank"] for x in found["places"]}, is_right, hours)
 
     # K4
     def test_a_row_that_is_gone_can_have_held_a_high(self):

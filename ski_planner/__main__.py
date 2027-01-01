@@ -235,6 +235,7 @@ def run_poc(settings: config.Config) -> int:
         if settings.database_uri:
             fetcher = Once(fetcher)
         result = poc.run(fetcher, places, settings.results_dir, started, newest)
+        forecast.weather_read(fetcher.dates)
         todo: list[Callable[[], str]] = []
         if settings.database_uri:
             # The resorts first: the places wait a minute before their read.
