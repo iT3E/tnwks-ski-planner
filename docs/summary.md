@@ -59,9 +59,9 @@ and no field names it.
 | `places`, `zone`, `band` | Where. `places` is empty, and the others are `null`, when nobody can tell. A place with no reading has one row, with `zone` and `band` `null` when the rules do not know of a High there |
 | `may_be_high` | `true` when the center may have published High or Extreme |
 | `not_out` | `true` only when two things are proven: each known High behind the row is over before 07:00 local time of the ski day of this summary, and the forecast for this day is not out. For the second one, each band and center of the place has a reading, and all of them end before the day. Always there, and `false` in any doubt: a band, a center or a place with no reading, "No rating", a time or a credit that is missing or wrong, an old read, a reading that nobody can read, a reading for this day, or no High. `may_be_high` and `call` do not depend on it |
-| `center` | The center of the High behind the row, when `not_out` is `true` and there is only one, or else `null`. It can be another center than the one of the place, so write "a High from" it, and not "the forecast for this place" |
+| `center` | The center of the High behind the row, when `not_out` is `true` and there is only one, or else `null`. It can be another center than the one of the place, so write "a rating from" it, and not "the forecast for this place" |
 | `text` | The warning to show first when `may_be_high` is `true`, or else `null` |
-| `call` | The call for the place. "No call today" when `may_be_high` is `true`, or when there is no answer of the backcountry rules. Else the call of those rules for the day; in place of the text over their ranked list it says that there is no rank |
+| `call` | The call for the place. "No call for this day" when `may_be_high` is `true`, or when there is no answer of the backcountry rules. Else the call of those rules for the day; in place of the text over their ranked list it says that there is no rank |
 | `reasons` | One reason or more, each with `code` and `text`. The reason of the reading itself is the first, then those in the [answer of the backcountry rules](backcountry.md) |
 | `official_forecast` | The link to the official forecast, or `null` when no center is known |
 | `source` | `null`, or for a rating that may be High and is not over: `center`, `issued_at`, `valid_from`, `valid_to`, `read_at` and `url` |

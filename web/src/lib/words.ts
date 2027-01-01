@@ -242,9 +242,12 @@ const creditOut = (credit: Credit | null, now: number, day?: string) =>
 const possibly = (row: NotUsable) => row.may_be_high !== false;
 const rowOut = (row: NotUsable, now: number, day?: string) =>
   outOfTerm(row.source, now, day, !possibly(row));
-/** Every published word that is not surely under High belongs to the top. */
+/**
+ * Every published word that is not surely under High belongs to the top, also one that the
+ * page does not know. Only "No rating" does not: it stands in the lower list with its credit.
+ */
 const top = (credit: Partial<Credit> | null | undefined) =>
-  whole(credit) && !surelyBelow(credit.rating);
+  whole(credit) && !surelyBelow(credit.rating) && !/^\s*no rating\s*$/i.test(credit.rating);
 
 /**
  * The sentences that the page may show now. After good_until a fact is too old. One
@@ -356,19 +359,15 @@ export type Held = Pick<NotUsable, "text" | "call" | "reasons" | "official_forec
 };
 /**
  * Only a clear "true" of the server says it. All else says nothing. The center is the one of
- * the High behind the row, and the place can belong to another center. So its name never
- * stands with the forecast of the day. When a reason already says that the forecast is not
- * out yet, the page does not say it again.
+ * the rating behind the row, and the place can belong to another center. So its name never
+ * stands with the forecast of the day.
  */
 function notOutText(row: NotUsable): string | null {
   if (!possibly(row) || row.not_out !== true) return null;
-  const told = (row.reasons ?? []).some((r) => r.code === "forecast_not_out");
   const center = typeof row.center === "string" && row.center.trim();
-  const says = [
-    !told && "The forecast for this day is not out yet.",
-    center && "This warning is about a possible High from " + center + ".",
-  ];
-  return says.filter(Boolean).join(" ") || null;
+  const plain = "The forecast for this day is not out yet.";
+  if (!center) return plain;
+  return plain + " This warning is about a rating from " + center + " that ends before this ski day starts.";
 }
 /**
  * Ratings that may be High are one box when the warning, the call, the reasons and the link

@@ -136,7 +136,10 @@ WebGL2RenderingContext.prototype.getParameter = function (name) {
 };"""
 numbers: dict = {}
 # The words of the danger scale, and the word that the page never uses.
-ABOUT = "This warning is about a possible High from Sample Avalanche Center."
+ABOUT = (
+    "This warning is about a rating from Sample Avalanche Center "
+    "that ends before this ski day starts."
+)
 RATING_WORDS = re.compile(r"\b(low|moderate|considerable|high|extreme|safe)\b", re.I)
 
 
@@ -687,11 +690,6 @@ class NextPage(unittest.TestCase):
             self.day(page, SNOWY)
         return page, page.get_by_role("region", name="Automatic summary")
 
-    def no_rating(self, part):
-        """No word of a rating, but for the one sentence about the center of a possible High."""
-        text = part.inner_text().replace(ABOUT, "")
-        self.assertNotRegex(text, RATING_WORDS)
-
     def high(self, page):
         return page.get_by_role("region", name="Avalanche danger")
 
@@ -703,7 +701,12 @@ class NextPage(unittest.TestCase):
         links = part.get_by_role("link")
         expect(links.first).to_have_text("Official forecast: example.org/sample-forecast")
         self.assertEqual(links.count(), page.get_by_role("link", name="Official forecast:").count())
-        for gone in ("No call today", "newer or higher", "Example Zone", "Sample Avalanche Center"):
+        for gone in (
+            "No call for this day",
+            "newer or higher",
+            "Example Zone",
+            "Sample Avalanche Center",
+        ):
             expect(page.get_by_text(gone)).to_have_count(0)
         self.assertNotRegex(part.inner_text(), RATING_WORDS)
 
@@ -721,7 +724,7 @@ class NextPage(unittest.TestCase):
             "No data for the terrain of this place",
         ):
             expect(part.get_by_text(text, exact=True)).to_be_visible()
-        expect(part.get_by_text("No call today", exact=True)).to_have_count(2)
+        expect(part.get_by_text("No call for this day", exact=True)).to_have_count(2)
         expect(part.get_by_text("Source: Sample Avalanche Center. Issued")).to_have_count(issued)
         self.assertNotRegex(part.inner_text(), RATING_WORDS)
         self.assertEqual(page.evaluate("scrollY"), 0)
@@ -861,10 +864,10 @@ class NextPage(unittest.TestCase):
             made["ratings_not_usable"] = made["ratings_not_usable"][3:]
 
         page, part = self.with_ratings(no_high, until=until)
-        expect(part.get_by_text("No call today")).to_be_visible()
+        expect(part.get_by_text("No call for this day")).to_be_visible()
         expect(self.high(page)).to_have_count(0)
         self.open_a_resort(page)
-        expect(part.get_by_text("No call today")).to_be_visible()
+        expect(part.get_by_text("No call for this day")).to_be_visible()
         page.clock.fast_forward("03:00:00")
         # No possible High, so the text stands in the summary.
         expect(part.get_by_text("The ratings here are out of date.")).to_be_visible()
@@ -940,7 +943,7 @@ class NextPage(unittest.TestCase):
                     held = page.get_by_role("slider", name="My drive limit")
                 expect(held).to_be_visible()
                 expect(self.high(page)).to_have_count(0)
-                words = re.compile("No call today|out of date|Avalanche ratings", re.I)
+                words = re.compile("No call for this day|out of date|Avalanche ratings", re.I)
                 expect(page.get_by_text(words)).to_have_count(0)
                 held.focus()
                 expect(held).to_be_focused()
@@ -953,6 +956,47 @@ class NextPage(unittest.TestCase):
                 expect(spoken).to_have_text("Avalanche warning at the top of this page")
                 expect(held).to_be_focused()
                 self.assertTrue(page.evaluate("document.activeElement === window.held"))
+                self.clean()
+
+    def test_3j2_a_new_place_in_a_box_is_announced(self):
+        """The box is there from the start. A place more is news, and the same answer is not."""
+
+        def one_place(made):
+            self.made = made
+            rows = made["ratings_not_usable"]
+            made["ratings_not_usable"] = [r for r in rows if r["zone"] == "Example Zone 1"][:1]
+
+        for places in (False, True):
+            with self.subTest(places=places):
+                page, _ = self.with_ratings(one_place)
+                held = page.get_by_role("slider", name="My drive limit")
+                if places:
+                    page.get_by_role("button", name="Backcountry weather").click()
+                    page.get_by_role("radio", name="Tuesday, January 5").click()
+                    held = page.get_by_role("button", name="Back to the resorts")
+                high = self.high(page)
+                box = high.get_by_text("newer or higher rating")
+                expect(box).to_have_count(1)
+                expect(high.get_by_text("Example Place 1, Example Zone 1")).to_have_count(1)
+                expect(high.get_by_text("Example Place 2")).to_have_count(0)
+                held.focus()
+                # A screen reader speaks when a new element comes in, so mark the one of now.
+                page.wait_for_timeout(300)
+                spoken = page.locator("[aria-live=polite][data-news]")
+                spoken.evaluate("(e) => [...e.children].forEach((x) => { x.dataset.old = '1'; })")
+                news = spoken.locator("span:not([data-old])")
+                reads = self.reads
+                page.clock.fast_forward("00:11:00")
+                page.wait_for_timeout(1200)
+                self.assertGreater(self.reads, reads)
+                expect(news).to_have_count(0)
+                (row,) = self.made["ratings_not_usable"]
+                self.made["ratings_not_usable"] = [row, row | {"places": ["q"]}]
+                page.clock.fast_forward("00:11:00")
+                expect(high.get_by_text("Example Place 2, Example Zone 1")).to_be_visible()
+                expect(box).to_have_count(1)
+                expect(news).to_have_text("Avalanche warning at the top of this page")
+                expect(held).to_be_focused()
                 self.clean()
 
     def open_a_resort(self, page):
@@ -1273,14 +1317,14 @@ class NextPage(unittest.TestCase):
                             expect(possible).to_be_visible()
                             expect(high.get_by_text("Example Place P, zone-p")).to_be_visible()
                             expect(high.get_by_text("not shown now")).to_have_count(0)
-                            self.no_rating(high)
+                            self.assertNotRegex(high.inner_text(), RATING_WORDS)
                         rest = [
                             r for r in made.get("ratings_not_usable", []) if not r["may_be_high"]
                         ]
                         if k == 2 and word == "ok":
-                            # Another call than "No call today", as the server sent it.
+                            # Another call than "No call for this day", as the server sent it.
                             self.assertTrue(rest)
-                            self.assertNotEqual(rest[0]["call"], "No call today")
+                            self.assertNotEqual(rest[0]["call"], "No call for this day")
                         name = "Avalanche ratings" if places else "Automatic summary"
                         part = page.get_by_role("region", name=name)
                         for row in rest:
@@ -1311,11 +1355,11 @@ class NextPage(unittest.TestCase):
                         for text in (
                             "The center has a newer or higher rating",
                             "Example Place P, zone-p, below treeline",
-                            "No call today",
+                            "No call for this day",
                         ):
                             expect(high.get_by_text(text)).to_be_visible()
                         expect(page.get_by_text("not shown now")).to_have_count(0)
-                        self.no_rating(high)
+                        self.assertNotRegex(high.inner_text(), RATING_WORDS)
                         # The other place has its rating with the credit, under the warning.
                         name = "Avalanche ratings" if places else "Automatic summary"
                         part = page.get_by_role("region", name=name)
@@ -1372,8 +1416,8 @@ class NextPage(unittest.TestCase):
                         continue
                     for text in ("Example Place P, zone-p", "Example Place Q, zone-p"):
                         expect(high.get_by_text(text)).to_be_visible()
-                    self.no_rating(high)
-                    expect(high.get_by_text("No call today")).not_to_have_count(0)
+                    self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                    expect(high.get_by_text("No call for this day")).not_to_have_count(0)
                 page.get_by_role("radio").nth(1).click()
                 self.shot(page, name)
                 self.clean()
@@ -1459,10 +1503,9 @@ class NextPage(unittest.TestCase):
                         said = all(r["not_out"] is True for r in same)
                         self.assertEqual(said, change is proven and same[0]["places"] != ["u"])
                         expect(card.get_by_text(ABOUT)).to_have_count(int(said))
-                        # Once: by a reason of the server, or else by the page.
-                        told = any(r["code"] == "forecast_not_out" for r in same[0]["reasons"])
-                        expect(card.get_by_text(not_out)).to_have_count(int(said and not told))
-                    self.no_rating(high)
+                        expect(card.get_by_text(not_out)).to_have_count(int(said))
+                        expect(card.get_by_text("not out yet")).to_have_count(int(said))
+                    self.assertNotRegex(high.inner_text(), RATING_WORDS)
                     # At the top, and no text runs out of the box or the page.
                     page.evaluate("scrollTo(0, 0)")
                     first = high.get_by_text("newer or higher rating").first.bounding_box()

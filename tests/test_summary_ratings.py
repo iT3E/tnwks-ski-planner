@@ -73,7 +73,7 @@ class OnlyWithALine(unittest.TestCase):
         self.assertEqual([r["code"] for r in row["reasons"]], codes)
         self.assertTrue(all(r["text"] for r in row["reasons"]))
         # The call of the rules for the day, and never softer when a High is possible.
-        call = "No call today" if high else page["call"]["text"]
+        call = "No call for this day" if high else page["call"]["text"]
         self.assertEqual((row["call"], row["may_be_high"]), (call, high))
         self.assertEqual(row["official_forecast"], LINK)
         self.assertNotRegex(json.dumps(made), r"\b(?:High|Low|Extreme|[Rr]ating: )\b")

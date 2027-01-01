@@ -194,7 +194,7 @@ test("the ratings that may not show come with their reasons, the possible High f
     band: "below_treeline",
     may_be_high: true,
     text: "A warning.",
-    call: "No call today",
+    call: "No call for this day",
     reasons: [reason],
     official_forecast: "https://example.org/forecast",
     source: null,
@@ -221,7 +221,7 @@ test("the ratings that may not show come with their reasons, the possible High f
   assert.deepEqual(high.map((h) => h.where), [
     ["Example Place, Zone 1, below treeline", "Example Place, Zone 1, new_band", "Place not known"],
   ]);
-  assert.deepEqual([high[0]?.text, high[0]?.call, high[0]?.reasons], ["A warning.", "No call today", [reason]]);
+  assert.deepEqual([high[0]?.text, high[0]?.call, high[0]?.reasons], ["A warning.", "No call for this day", [reason]]);
   assert.deepEqual(other.map((h) => [h.text, h.official_forecast]), [[null, null]]);
   // A place with no name keeps its ID, so that it is not lost.
   assert.match(summaryHeld(made({}), NOW, {}).high[0]?.where[0] ?? "", /^p-1, /);
@@ -295,7 +295,7 @@ const HELD = {
   band: "below_treeline",
   may_be_high: true,
   text: "A warning.",
-  call: "No call today",
+  call: "No call for this day",
   reasons: [{ code: "a", text: "A reason." }],
   official_forecast: "https://example.org/forecast",
   source: null as object | null,
@@ -408,7 +408,7 @@ test("a rating is over at its own end and hidden before its own start", () => {
       const possible = top?.possible[0];
       assert.deepEqual(
         [possible?.text, possible?.where.length, possible?.call],
-        high ? [undefined, undefined, undefined] : ["A warning.", 2, "No call today"],
+        high ? [undefined, undefined, undefined] : ["A warning.", 2, "No call for this day"],
         start,
       );
       assert.equal(top?.terms.length, high ? 1 : 0, start);
@@ -544,7 +544,7 @@ test("possible Highs that say the same are one box, and nothing of a row gets lo
 
 test("that the forecast is not out yet is said only when the server says so", () => {
   const plain = "The forecast for this day is not out yet.";
-  const about = "This warning is about a possible High from Example Center.";
+  const about = "This warning is about a rating from Example Center that ends before this ski day starts.";
   const named = plain + " " + about;
   const out = { ...HELD, not_out: true, center: "Example Center" };
   const said = (...rows: object[]) =>
@@ -556,14 +556,14 @@ test("that the forecast is not out yet is said only when the server says so", ()
     assert.deepEqual(said({ ...out, not_out }), [[null, [null]]], String(not_out));
   const { not_out: _n, ...absent } = out;
   assert.deepEqual(said(absent), [[null, [null]]]);
-  // A reason of the server that says it is enough.
-  const told = { ...out, reasons: [{ code: "forecast_not_out", text: "Not out yet" }] };
-  assert.deepEqual(said(told), [[about, [null]]]);
-  assert.deepEqual(said({ ...told, center: null }), [[null, [null]]]);
-  assert.deepEqual(said({ ...told, not_out: false }), [[null, [null]]]);
+  // Only the field counts, and not a reason of the server.
+  const why = { ...out, reasons: [{ code: "forecast_not_out", text: "It ends before." }] };
+  assert.deepEqual(said(why), [[named, [null]]]);
+  assert.deepEqual(said({ ...why, center: null }), [[plain, [null]]]);
+  assert.deepEqual(said({ ...why, not_out: false }), [[null, [null]]]);
   // The warning and the call stay.
   const [box] = heldOf(out).high;
-  assert.deepEqual([box?.text, box?.call, box?.where.length], ["A warning.", "No call today", 1]);
+  assert.deepEqual([box?.text, box?.call, box?.where.length], ["A warning.", "No call for this day", 1]);
   // Once for a box with many sources, and only beside its own places when it is not so for all.
   const more = { ...out, places: ["p-2"], source: SOURCE };
   assert.deepEqual(said(out, more), [[named, [null, null]]]);
@@ -583,9 +583,15 @@ test("a published word that is not surely below High is at the top", () => {
     "High",
     "Considerable to High",
     "A new word",
-    "No rating",
   ]);
-  assert.deepEqual(summaryRatings(all, NOW).list.map((r) => r.credit.rating), words.slice(0, 3));
+  // "No rating" is in the lower list, with its credit.
+  const list = summaryRatings(all, NOW).list;
+  assert.deepEqual(list.map((r) => r.credit.rating), [...words.slice(0, 3), "No rating"]);
+  assert.equal(list[3]?.credit.line, CREDIT.line);
+  const isTop = (rating: string) => hasTop(made({ ratings_not_shown: [row({ rating })] }));
+  assert.deepEqual(["No rating", "NO RATING", "  no rating "].map(isTop), [false, false, false]);
+  const others = ["No rating yet", "No", "Rating", "No rating, High above treeline", "No  rating"];
+  assert.deepEqual(others.map(isTop), others.map(() => true));
   assert.equal(hasTop(made({ ratings_not_shown: [row({ rating: "A new word" })] })), true);
   // The same for a sentence.
   const item = { kind: "published_danger", text: "One.", conflict: false, sources: [] };

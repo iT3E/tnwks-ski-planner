@@ -88,7 +88,7 @@ them again, and a test compares them with the code.
 | `call.remove_after` | The first end of a line, of a rank or of a High behind the sentence. At this time, an open page shows "No call. Read the official forecast" instead of the sentence. Null: no such time |
 | `call.credits`, `call.ours` | The ratings behind the sentence, and the text that it is our own result |
 | `late` | The text on the age of a level. It stands beside the link to the official forecast |
-| `failed_checks` | Names of failed checks. A fault of one place takes the line of that place, and the rank of all. A fault of the whole list takes each line. A High still gives "No call today" |
+| `failed_checks` | Names of failed checks. A fault of one place takes the line of that place, and the rank of all. A fault of the whole list takes each line. A High still gives "No call for this day" |
 | `places[].where` | `ranked`, then `high_or_extreme` (no number), then `not_ranked` (its own list, with no order) |
 | `places[].rank` | The rank number, or null. Places can share a number |
 | `places[].not_placed` | Null, or a fixed text that the center has a newer or higher rating, the link to the official forecast, and where the rating stands |
@@ -132,7 +132,7 @@ Each one takes the careful side.
 - "Three days" runs from 07:00 three days before the ski day to 17:00 on it.
 - "Colder than -5 C" includes -5 C.
 - A shared rank number counts its places: 1, 1, 3.
-- A High or Extreme that the app cannot place gives "No call today" and removes
+- A High or Extreme that the app cannot place gives "No call for this day" and removes
   each rank. That is a High with no terrain data, with an old read, from noon on,
   or in a zone or band that the list of the place may miss. When the list is not
   proven, each High of the centers of the place counts. When no center of the

@@ -35,14 +35,15 @@ summary, and the two kinds have their own head:
 - **Published**: a rating that counts and is not surely below High, with the line and the
   link of its credit, and our sentence when there is one. High and Extreme are read from
   `credit.rating` in the same way as `sounds_high` in `backcountry/danger.py`. A word that
-  the page does not know is here too.
+  the page does not know is here too, but "No rating" stands in the lower list.
 - **Not clear**: a row of `ratings_not_usable` that may be High, with the texts of the
-  server: the warning, "No call today", the reasons, and the link to the official forecast.
-  The page never says the rating there. Rows of the day with the same warning, call, reasons
+  server: the warning, "No call for this day", the reasons, and the link to the official
+  forecast. The page never says the rating there. Rows of the day with the same warning, call, reasons
   and link are one box that names every place, with each source beside its own places. When
   `not_out` is `true`, the box also says that the forecast for this day is not out yet, and
-  that the warning is about a possible High from `center`, only for the places where it is
-  so. That center can be another one than that of the place, so its name never stands with
+  that the warning is about a rating from `center` that ends before this ski day starts. It
+  says so only for the places where it is so, and a reason of the server does not count for
+  it. That center can be another one than that of the place, so its name never stands with
   the forecast.
 
 The other rows of `ratings_not_usable` are below the sentences, without a tap. Rows that

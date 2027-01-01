@@ -101,7 +101,10 @@ export interface NotUsable {
   call: string;
   reasons: { code: string; text: string }[];
   official_forecast: string | null;
-  /** True: each High behind the row is proven to end before this ski day. */
+  /**
+   * True: it is proven that each known High behind the row is over before this ski day, and
+   * that the forecast for this day is not out.
+   */
   not_out?: boolean;
   /** The center of the High, when not_out is true and there is one. Not that of the place. */
   center?: string | null;

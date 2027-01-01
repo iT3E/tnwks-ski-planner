@@ -26,7 +26,7 @@ from ski_planner.web import api
 NEXT = DAY + timedelta(days=1)
 SEVEN = datetime.combine(NEXT, time(7), MOUNTAIN_TIME)
 SECOND = timedelta(seconds=1)
-CALL = "No call today"
+CALL = "No call for this day"
 
 
 def high(zone="zone-p", **changes):

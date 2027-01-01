@@ -186,7 +186,7 @@ class TheCall(unittest.TestCase):
                 row = next(r for r in build([], answer)["ratings_not_usable"] if "q" in r["places"])
                 self.assertNotIn("Lowest published danger first", row["call"])
                 if row["may_be_high"]:
-                    self.assertEqual(row["call"], "No call today")
+                    self.assertEqual(row["call"], "No call for this day")
                 elif name == "nothing":
                     self.assertEqual(row["call"], answer["call"]["text"])
                 self.assertEqual(row["may_be_high"], name == "possible High")
@@ -195,20 +195,20 @@ class TheCall(unittest.TestCase):
         """Their call is softer then, and the row does not take it."""
         old = make.level("zone-p", 4, read_at=NOW - 7 * HOUR, issued=NOW - 8 * HOUR)
         answer = rules([], places="p")
-        self.assertNotEqual(answer["call"]["text"], "No call today")
+        self.assertNotEqual(answer["call"]["text"], "No call for this day")
         (row,) = build([fact(old)], answer)["ratings_not_usable"]
-        self.assertEqual((row["may_be_high"], row["call"]), (True, "No call today"))
+        self.assertEqual((row["may_be_high"], row["call"]), (True, "No call for this day"))
 
     def test_a_high_that_lost_its_credit(self):
         answer = rules([make.level("zone-p", 4)], places="p")
         answer["places"][0]["line"]["published"]["credits"] = []
         answer["call"]["text"] = "No rank"
         (row,) = build([], answer)["ratings_not_usable"]
-        self.assertEqual((row["may_be_high"], row["call"]), (True, "No call today"))
+        self.assertEqual((row["may_be_high"], row["call"]), (True, "No call for this day"))
 
     def test_with_no_answer_there_is_no_call(self):
         made = build([fact(make.level("zone-p", 1))], None)
-        self.assertEqual(made["ratings_not_usable"][0]["call"], "No call today")
+        self.assertEqual(made["ratings_not_usable"][0]["call"], "No call for this day")
 
 
 class State(unittest.TestCase):

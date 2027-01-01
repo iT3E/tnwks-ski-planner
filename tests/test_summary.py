@@ -479,7 +479,7 @@ class Avalanche(unittest.TestCase):
                 self.assertEqual((row["places"], codes(row)), (["p-1"], [f"level_{reason}"]))
                 self.assertEqual((row["zone"], row["band"]), tuple(fact.detail.values()))
                 self.assertTrue(row["reasons"][0]["text"])
-                self.assertEqual(row["call"], "No call today")
+                self.assertEqual(row["call"], "No call for this day")
                 self.assertIsNone(row["source"])
                 self.assertEqual(row["official_forecast"], samples.PAGE)
                 self.assertEqual(made["places_not_shown"], ["p-1"])
