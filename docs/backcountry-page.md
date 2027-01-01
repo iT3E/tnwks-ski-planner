@@ -33,7 +33,8 @@ A rating is over by the clock. So three clocks count:
 | The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. A page that is late by more than the time to the next check never shows a level: that is 62 minutes, and some more when a turn of the collector takes long. When it is less late, see below |
 | The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay. A day with a rating that is or may be High keeps a caution with no level, and "No call for this day" |
 
-**No level counts more than 6 hours after its read, also on a late page.** The page can not know
+**While the collector runs, no level counts more than 6 hours after its read, also on a late
+page.** When it stands still, see "What is left". The page can not know
 how late it is. But the next check is in the row at most 65 minutes after the last one: an
 hour, and 5 minutes for the turn. So the age of a read counts to that time, or to the clock of
 the page when that is later. Measured with a center that goes silent: the oldest read behind a
@@ -61,8 +62,9 @@ that is over does not come back.
 - A server and a device that are wrong by the same time. Nobody sees that.
 - When the requests for the time fail, the check in the row gets old, up to 7 hours. In that
   time it does not show that the page on the server is late, and it is the same when the
-  collector stands still. A late page can then show a read that is over 6 hours old, when the
-  center gives no new one. The screen still sees it.
+  collector stands still. A late page can then show a read that is over 6 hours old: by as much
+  as the page is late. At 30 minutes late that is 6.5 hours. The screen still sees it from 5
+  minutes on, when the device is right.
 - The old page shows no ratings, so it has no such check.
 
 ## What the read costs
