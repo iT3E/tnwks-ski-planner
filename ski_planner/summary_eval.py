@@ -12,10 +12,12 @@ When the warm-up gets no answer of the model, it has one second try, but not aft
 clear no of the gateway. When that fails too, nothing more is asked. The result is
 "could_not_answer" for a call that was late or had no answer in it, which can be the
 fault of the model, and "did_not_run" for all else, with the kind of the fault. At an
-answer 429 the test stops at once, with "limit_reached". But a 429 right after a failed
-call of ours is the gateway that rests after that failure, so it has the word of that
-failure. In all of these the model was not measured to the end. When the cases before
-the stop already rule a pass out, the result is "not_passed" all the same. Exit codes:
+answer 429 the test stops at once, with "limit_reached". But a 429 right after a call
+that was late or an error of the gateway is the gateway that rests after that failure, so
+it has the word of that failure. In all of these the model was not measured to the end.
+When the cases before the stop already rule a pass out, the result is "not_passed" all
+the same. But when no case got an answer of the model, nobody saw a bad answer, so the
+result has the word of the failed calls. Exit codes:
 0 passed, 1 measured and not passed, 2 wrong settings, 3 limit reached, 4 did not run,
 5 could not answer. summary_run.py does this for each model in one run.
 
@@ -44,7 +46,7 @@ CASES = Path(__file__).with_name("summary_cases.json")
 NEEDED = 9
 OF = 10
 # The codes of a call with no answer of the model. All other codes are about an answer.
-NO_ANSWER = {"late", "no_answer", "other_model", "fault", "nothing_to_select"}
+NO_ANSWER = {"late", "no_answer", "other_model", "other_address", "fault", "nothing_to_select"}
 # These two can be the fault of the model itself, so they never read as a missing model.
 COULD_NOT = {"late", "no_answer"}
 EXIT_CODES = {
@@ -130,6 +132,16 @@ def failed(code: str | None) -> bool:
     return code is not None and (code.startswith("http_") or code in NO_ANSWER)
 
 
+def rests(code: str | None) -> bool:
+    """The gateway rests after this call, so a 429 right after it is no limit. An answer
+    with nothing in it is no failure for the gateway, and it does not rest after one."""
+    return (
+        code is not None
+        and code != model.LIMIT_REACHED
+        and (code == "late" or code.startswith("http_"))
+    )
+
+
 def try_again(code: str | None) -> bool:
     """A second warm-up can help. A clear no of the gateway stays a no."""
     return code is not None and (
@@ -165,11 +177,13 @@ def ruled_out(rows: Sequence[Row]) -> bool:
 def verdict(rows: Sequence[Row], limited: bool = False, fault: str | None = None) -> dict:
     for before, row in zip([None, *rows], rows, strict=False):
         if row.refused == model.LIMIT_REACHED:
-            if before and before.refused != model.LIMIT_REACHED and failed(before.refused):
+            if before and rests(before.refused):
                 fault = before.refused
             else:
                 limited = True
     accepted = sum(r.refused is None for r in rows)
+    silent = [r.refused for r in rows if failed(r.refused) and r.refused != model.LIMIT_REACHED]
+    answered = any(not failed(r.refused) for r in rows)
     missed = sum(r.refused == "missed_conflict" for r in rows)
     slowest = max((r.seconds for r in rows), default=0.0)
     passed = (
@@ -182,10 +196,12 @@ def verdict(rows: Sequence[Row], limited: bool = False, fault: str | None = None
     )
     result = "passed" if passed else "not_passed"
     if ruled_out(rows):
-        fault = None  # measured far enough, whatever stopped it
-    elif fault:
+        # Measured far enough, whatever stopped it. With no answer at all it is no measure of
+        # the model: then the word is the one of its calls, and never "passed".
+        fault = None if answered else next((c for c in silent if c in COULD_NOT), silent[-1])
+    if fault:
         result = "could_not_answer" if fault in COULD_NOT else "did_not_run"
-    elif limited:
+    elif limited and not ruled_out(rows):
         result = "limit_reached"
     return {
         "result": result,
@@ -193,6 +209,8 @@ def verdict(rows: Sequence[Row], limited: bool = False, fault: str | None = None
         "cases": len(rows),
         "accepted": accepted,
         "missed_conflicts": missed,
+        "no_answer": len(silent),
+        "stopped_by_limit": limited,
         "slowest_seconds": round(slowest, 1),
         "refused": {r.case: r.refused for r in rows if r.refused},
         "passed": passed,
@@ -208,17 +226,19 @@ def run(
     """One model: the warm-up, then the cases. The warm-up counts only when it fails."""
     cases = load()
     choose = partial(model.choose, s=s)
-    warm_up, tries, fault = choose(world(cases[0])), 1, None
+    warm_up, tries, first = choose(world(cases[0])), 1, None
     if try_again(warm_up.refused):
-        fault = warm_up.refused
+        first = warm_up.refused
         sleep(REST_S)
         warm_up, tries = choose(world(cases[0])), 2
-    limited = warm_up.refused == model.LIMIT_REACHED and not fault
-    if warm_up.refused != model.LIMIT_REACHED:
-        fault = warm_up.refused if failed(warm_up.refused) else None
+    limited = warm_up.refused == model.LIMIT_REACHED and not rests(first)
+    fault = warm_up.refused if failed(warm_up.refused) and not limited else None
+    if fault == model.LIMIT_REACHED:
+        fault = first
     rows, outcomes = ([], {}) if limited or fault else measure(cases, choose, seen)
     result = verdict(rows, limited, fault)
     warm = {"warm_up_seconds": round(warm_up.seconds, 1), "warm_up_tries": tries}
+    warm["warm_up_first_fault"] = first
     return {"model": s.model, **warm, **result}, outcomes
 
 

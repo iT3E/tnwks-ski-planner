@@ -251,6 +251,7 @@ One fault refuses all of the answer, and the fixed rules stand:
 | `repeated`, `too_many`, `too_few` | A fact two times in one kind, more than five items, or fewer than three when the fixed rules have three without the ratings |
 | `word_check` | A sentence has a forbidden word |
 | `late`, `no_answer`, `http_...`, `other_model` | The gateway, or an answer of a model that we did not ask |
+| `other_address` | The settings in the code have another address than the gateway. Nothing was sent |
 
 ## Measure a model
 
@@ -264,12 +265,14 @@ A warm-up that is late, has no answer in it, or ends with `http_408` or `http_5.
 second try after 30 seconds. Any other error of the warm-up is a clear no and has none.
 `readings.md` then has both summaries of each case with no label, for three readers, and
 `key.json` says which is which. The order is new in each run. When both have the same text,
-it is there once. A model goes on when two of the three prefer it.
+it is there once. A model goes on when two of the three prefer it. **Not decided yet:** how a
+case counts where the model and the fixed rules have the same text, so that there is nothing
+to prefer. That must be fixed before somebody reads.
 
 | `result` | Exit code | Meaning |
 | --- | --- | --- |
 | `passed` | 0 | Measured, and good enough |
-| `not_passed` | 1 | Measured, and not good enough |
+| `not_passed` | 1 | Measured, and not good enough. At least one case got an answer of the model |
 | `limit_reached` | 3 | The gateway said 429. The test stops at once, writes no readings, and says nothing about the model |
 | `did_not_run` | 4 | The model is not there, or the gateway refused the call or had an error. `fault` has the code, for example `http_404` for a model that is not there |
 | `could_not_answer` | 5 | The call was `late` or had `no_answer` in it. The model can be the reason, so do not read it as a missing model |
@@ -280,10 +283,16 @@ Exit code 2 is a wrong setting.
 answer, or a call over 30 seconds can not become a pass any more. Then the result is
 `not_passed`, whatever stops the test after that.
 
-After a failed call the gateway rests for some seconds and answers 429. So a 429 right
-after a failed call of the test has the word and the code of that call, and not
-`limit_reached`. The test can not see a failed call of another app: a rest after one still
-looks like a limit.
+**A model that never answered is no bad answer.** When no case got an answer of the model, the
+result is never `not_passed`. It is `could_not_answer` when a call was late or had no answer in
+it, else `did_not_run`. It is no pass either. `no_answer` in the result counts these calls.
+
+After a call that was late or ended with an error the gateway rests for some seconds and
+answers 429. So a 429 right after such a call of the test has the word and the code of that
+call, and not `limit_reached`. After an answer with nothing in it the gateway does not rest, so
+a 429 there is the limit. `stopped_by_limit` says if a limit ended the test, also when a pass
+was ruled out before. The test can not see a failed call of another app: a rest after one
+still looks like a limit.
 
 ### All models in one run
 
@@ -301,7 +310,7 @@ optional). Each line of its log is short and starts with `summary-test` and one 
 | `case` | One case of one model: accepted, or the reason. It comes at once |
 | `text` | One sentence of the blind reading, with a letter and no name of a model |
 | `key` | Who made each letter, one line for each case. Read it after the blind reading |
-| `model=` | The result of one model, with the reason when it did not run |
+| `model=` | The result of one model, with the reason when it did not run. `no-answer` counts the cases with no answer, `first-warm-up` is the fault before the second try, and `stopped-by=limit` says that a limit ended it |
 | `result=` | The last line: one word for each model, or `failed` with the reason |
 
 **The blind reading.** For each case the log has the text of the fixed rules once, and the
@@ -309,7 +318,9 @@ text of each model with an accepted answer once. Equal texts are one text with m
 maker in the key. The order of the letters is new in each case and in each run. A reader
 takes only the `text` lines first, for example with `grep '^summary-test text '`: the
 `case` lines name the models and say whose answers were accepted, and the key is in the same
-log. He reads all other lines only after he has chosen.
+log. He reads all other lines only after he has chosen. **One reader reads the `text` lines of
+one run only.** The fixed rules write the same text in each run, so who reads two runs can
+find them from what repeats.
 
 After the last line the process stays up for 30 minutes, whatever the result is, so that
 there is time to read. A SIGTERM ends it at once. The exit code is 1 when a model did not

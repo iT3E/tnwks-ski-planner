@@ -58,6 +58,7 @@ def reason(code: str) -> str:
 
 def names_of_the_key(s: model.Settings) -> set[str]:
     """One request. It follows no redirect, so the key goes to one host only."""
+    model.only_the_gateway(s)
     parts = urlsplit(s.url)
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = kind(parts.hostname, parts.port, timeout=20)
@@ -103,7 +104,8 @@ def one(s: model.Settings) -> tuple[dict, dict]:
     except Exception as e:
         # A fault in one model must not take the result of the others with it.
         found = summary_eval.verdict(rows, fault=f"error-{type(e).__name__}")
-        return {"model": s.model, "warm_up_seconds": 0.0, "warm_up_tries": 0, **found}, {}
+        warm = {"warm_up_seconds": 0.0, "warm_up_tries": 0, "warm_up_first_fault": None}
+        return {"model": s.model, **warm, **found}, {}
 
 
 def readings(done: list[tuple[dict, dict]]) -> list[str]:
@@ -148,11 +150,16 @@ def run() -> int:
     words = {found["model"]: found["result"].replace("_", "-") for found, _ in done}
     for found, _ in done:
         why = f" reason={reason(found['fault'])}" if found["fault"] else ""
+        end = ""
+        if found["warm_up_first_fault"]:
+            end += f" first-warm-up={reason(found['warm_up_first_fault'])}"
+        if found["stopped_by_limit"]:
+            end += " stopped-by=limit"
         say(
             f"model={found['model']} {words[found['model']]}{why} cases={found['cases']}"
             f" accepted={found['accepted']} missed-conflicts={found['missed_conflicts']}"
-            f" slowest={found['slowest_seconds']} warm-up={found['warm_up_seconds']}"
-            f" warm-up-tries={found['warm_up_tries']}"
+            f" no-answer={found['no_answer']} slowest={found['slowest_seconds']}"
+            f" warm-up={found['warm_up_seconds']} warm-up-tries={found['warm_up_tries']}{end}"
         )
     say("result=" + " ".join(f"{name}={word}" for name, word in words.items()))
     return 1 if {"did-not-run", "could-not-answer"} & set(words.values()) else 0

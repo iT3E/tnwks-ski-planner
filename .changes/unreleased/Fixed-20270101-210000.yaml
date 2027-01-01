@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The test of the summary models no longer says "not passed" for a model that never answered, and an empty answer no longer hides a limit. What counts as a pass is the same. The model step compares the address right before each request, and sends nothing when it is not the gateway'
+time: 2027-01-01T21:00:00.000000000Z

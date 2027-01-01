@@ -85,7 +85,6 @@ class Measured(unittest.TestCase):
             (["http_500", LIMIT], "did_not_run", "http_500"),
             # And the same for a case.
             ([None, None, "late", LIMIT], "could_not_answer", "late"),
-            ([None, None, "no_answer", LIMIT], "could_not_answer", "no_answer"),
         ):
             with self.subTest(codes):
                 self.is_(self.ends(*codes), result, fault)
@@ -98,12 +97,68 @@ class Measured(unittest.TestCase):
             ["not_json", "cut", LIMIT],
             [None, "not_json", "http_500", LIMIT],
             [(None, 30.5), LIMIT],
-            [("late", 120.0), LIMIT],
+            [None, ("late", 120.0), LIMIT],
+            [*["http_500"] * 9, "not_json"],
         ):
             with self.subTest(codes):
                 found = self.ends(None, *codes)
                 self.is_(found, "not_passed")
                 self.assertEqual((found["cases"], found["passed"]), (len(codes), False))
+
+    def test_a_model_that_never_answered_is_no_bad_answer(self):
+        for codes, result, fault in (
+            (["http_500", "http_500", LIMIT], "did_not_run", "http_500"),
+            (["http_500"] * 10, "did_not_run", "http_500"),
+            (["other_model"] * 10, "did_not_run", "other_model"),
+            ([("late", 120.0), LIMIT], "could_not_answer", "late"),
+            (["no_answer", "no_answer", LIMIT], "could_not_answer", "no_answer"),
+            # The model can be the reason of one of them, so it is never "missing".
+            (["late", *["http_500"] * 9], "could_not_answer", "late"),
+        ):
+            with self.subTest(codes):
+                found = self.ends(None, *codes)
+                self.is_(found, result, fault)
+                self.assertEqual((found["accepted"], found["passed"]), (0, False))
+                self.assertEqual(found["no_answer"], len([c for c in codes if c != LIMIT]))
+
+    def test_an_empty_answer_does_not_hide_the_limit(self):
+        for codes in (
+            [None, None, "no_answer", LIMIT],
+            [None, "no_answer", LIMIT],
+            [None, None, "other_model", LIMIT],
+            ["no_answer", LIMIT],  # the second try of the warm-up
+        ):
+            with self.subTest(codes):
+                found = self.ends(*codes)
+                self.is_(found, "limit_reached")
+                self.assertIs(found["stopped_by_limit"], True)
+        # Two of them rule a pass out. The limit is still in the result.
+        found = self.ends(None, None, "no_answer", "no_answer", LIMIT)
+        self.is_(found, "not_passed")
+        self.assertEqual((found["stopped_by_limit"], found["no_answer"]), (True, 2))
+        # A rest after our own failed call is no limit.
+        self.assertIs(self.ends(None, "http_500", LIMIT)["stopped_by_limit"], False)
+
+    def test_the_pass_rule(self):
+        """Written out here once more, so that no word of a stop can turn into a pass."""
+        kinds = (None, "not_json", "missed_conflict", "no_answer", "http_500", "late", LIMIT)
+        for base in itertools.product(kinds, repeat=3):
+            for seconds in (1.0, 30.0, 30.5):
+                codes = [*base, *[None] * 7]
+                rows = [
+                    summary_eval.Row(f"c{n}", c, seconds if n == 4 else 1.0)
+                    for n, c in enumerate(codes)
+                ]
+                if LIMIT in codes:
+                    rows = rows[: codes.index(LIMIT) + 1]
+                good = (
+                    len(rows) == 10
+                    and sum(r.refused is None for r in rows) >= 9
+                    and "missed_conflict" not in base
+                    and seconds <= 30
+                )
+                found = summary_eval.verdict(rows)
+                self.assertEqual((found["passed"], found["result"] == "passed"), (good, good), rows)
 
     def test_a_pass_that_is_still_possible_has_the_word_of_the_stop(self):
         for codes, result, fault in (
@@ -411,6 +466,25 @@ class Blind(unittest.TestCase):
             at = {list(f.values()).index(self.text_of(c, who)) for c, f in one.items()}
             self.assertGreater(len(at), 1, f"{who} has the same letter in each case")
 
+    def test_a_fault_in_the_texts_of_one_case_keeps_the_rest(self):
+        real, bad = summary_eval.texts, list(CASES)[3]
+
+        def texts(case, by, order):
+            if case["id"] == bad:
+                raise RuntimeError(KEY)
+            return real(case, by, order)
+
+        with mock.patch.object(summary_eval, "texts", texts):
+            said = self.log()
+        left = [c for c in CASES if c != bad]
+        self.assertIn(f"text case={bad} failed=RuntimeError", said)
+        self.assertEqual(list(self.blocks(said)), left)
+        keys = [s.split()[1] for s in said if s.startswith("key ")]
+        self.assertEqual(keys, [f"case={c}" for c in left])
+        self.assertEqual(sum(s.startswith("model=") for s in said), len(summary_run.MODELS))
+        self.assertTrue(said[-1].startswith("result="))
+        self.assertNotIn(KEY, "\n".join(said))
+
     def test_the_key_comes_after_all_texts(self):
         kinds = [line.split()[0] for line in self.log()]
         self.assertLess(
@@ -490,6 +564,12 @@ class Ends(unittest.TestCase):
             (["not_json"] * 11, (0, {"not-passed"})),
             (["http_404"], (1, {"did-not-run"})),
             (["late", "late"], (1, {"could-not-answer"})),
+            # An empty answer and then the limit: the limit.
+            (["not_json", "no_answer", LIMIT], (0, {"limit-reached"})),
+            # It never answered a case, so nobody saw a wrong answer.
+            (["not_json", "http_500", "http_500", LIMIT], (1, {"did-not-run"})),
+            (["not_json", *["http_500"] * 10], (1, {"did-not-run"})),
+            (["not_json", *["no_answer"] * 10], (1, {"could-not-answer"})),
         ):
             with self.subTest(codes):
                 self.assertEqual(self.all_models(*codes), expect)
@@ -501,6 +581,25 @@ class Ends(unittest.TestCase):
                 self.assertEqual(found, (0, {"not-passed"}))
                 self.assertIn(" not-passed cases=", self.said[-2])
                 self.assertIn(" missed-conflicts=1 ", self.said[-2])
+
+    def test_the_line_of_a_model_says_what_the_word_can_not(self):
+        self.all_models("late", "not_json", *["not_json"] * 2, "no_answer", LIMIT)
+        for line in self.said[-5:-1]:
+            self.assertIn(" not-passed cases=4 accepted=0 missed-conflicts=0 no-answer=1 ", line)
+            self.assertTrue(
+                line.endswith(" warm-up-tries=2 first-warm-up=late stopped-by=limit"), line
+            )
+        self.all_models(*["not_json"] * 11)
+        self.assertIn(" no-answer=0 ", self.said[-2])
+        self.assertTrue(self.said[-2].endswith(" warm-up-tries=1"), self.said[-2])
+
+    def test_the_list_of_names_goes_to_no_other_address(self):
+        other = model.Settings(GEMMA, "http://127.0.0.1:2", KEY)
+        with mock.patch("http.client.HTTPConnection") as connection:
+            with self.assertRaises(model.Refused) as caught:
+                summary_run.names_of_the_key(other)
+        self.assertEqual(str(caught.exception), "other_address")
+        connection.assert_not_called()
 
     def test_an_error_in_one_model_keeps_the_others(self):
         real = summary_eval.run

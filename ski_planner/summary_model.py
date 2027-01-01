@@ -72,6 +72,18 @@ class Settings:
     seconds: float = TIME_LIMIT_S
 
 
+def gateway_url() -> str:
+    scheme, host, port = GATEWAY
+    return f"{scheme}://{host}:{port}"
+
+
+def only_the_gateway(s: Settings) -> None:
+    """Right before each request with the key. So Settings made by hand, and not by
+    settings(), can not send it to another address. The error does not repeat it."""
+    if s.url != gateway_url():
+        raise Refused("other_address")
+
+
 def _gateway(url: str) -> str:
     """The address of the gateway, built from GATEWAY and never from the setting. Any
     other address is refused by its parsed parts. The error does not repeat it."""
@@ -88,8 +100,7 @@ def _gateway(url: str) -> str:
         or parts.fragment
     ):
         raise ConfigError("SUMMARY_MODEL_URL is not the address of the gateway")
-    scheme, host, port = GATEWAY
-    return f"{scheme}://{host}:{port}"
+    return gateway_url()
 
 
 def settings(env: Mapping[str, str] = os.environ) -> Settings | None:
@@ -294,6 +305,7 @@ def request_body(model: str, q: Question) -> dict:
 
 def _post(s: Settings, body: bytes) -> bytes:
     """One request. It follows no redirect, so the key goes to one host only."""
+    only_the_gateway(s)
     parts = urlsplit(s.url)
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = kind(parts.hostname, parts.port, timeout=s.seconds)

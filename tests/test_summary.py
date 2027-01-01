@@ -1435,7 +1435,30 @@ class Gateway(unittest.TestCase):
     def ask(self, act, seconds=5.0):
         url, seen = self.serve(act)
         world, _ = good_answer()
-        return model.choose(world, replace(LOCAL, url=url, seconds=seconds)), seen
+        here = ("http", "127.0.0.1", int(url.rsplit(":", 1)[1]))
+        with mock.patch.object(model, "GATEWAY", here):
+            return model.choose(world, replace(LOCAL, url=url, seconds=seconds)), seen
+
+    def test_settings_made_by_hand_reach_no_other_address(self):
+        _, text = good_answer()
+        url, seen = self.serve(lambda h: self.reply(h, envelope(text)))
+        port = int(url.rsplit(":", 1)[1])
+        world, _ = good_answer()
+        for gateway, given in (
+            (("http", "127.0.0.1", port + 1), url),
+            (("http", "localhost", port), url),
+            (("https", "127.0.0.1", port), url),
+            (("http", "127.0.0.1", port), url + "/other"),
+            (("http", "127.0.0.1", port), url.replace("//", "//user@")),
+        ):
+            s = replace(LOCAL, url=given)
+            with self.subTest(given, gateway=gateway), mock.patch.object(model, "GATEWAY", gateway):
+                self.assertEqual(model.choose(world, s).refused, "other_address")
+                with self.assertRaises(model.Refused) as caught:
+                    model._post(s, b"{}")
+                # The code alone: no address and no key.
+                self.assertEqual(str(caught.exception), "other_address")
+        self.assertEqual(seen, [])
 
     def test_a_good_answer(self):
         _, text = good_answer()
@@ -1579,6 +1602,14 @@ class ExitCheck(unittest.TestCase):
         self.assertEqual(makers, {("model", "rules")})
         self.assertGreater(len({v["A"] for v in key.values()}), 1)
         self.assertNotRegex(text.lower(), r"model|automatic")
+
+        def key_of_a_run():
+            with tempfile.TemporaryDirectory() as folder:
+                summary_eval.blind(cases, outcomes, Path(folder))
+                return (Path(folder) / "key.json").read_text(encoding="utf-8")
+
+        # Two runs can have the same order by chance. Twelve can not.
+        self.assertGreater(len({key_of_a_run() for _ in range(12)}), 1)
 
 
 class Samples(unittest.TestCase):
