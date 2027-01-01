@@ -335,6 +335,21 @@ class AGap(Case):
             self.assert_only_p_is_not_known(found, change)
             self.assertFalse(SNOW & found["p"][1], change)
 
+    def test_no_known_snow_is_never_no_snow(self):
+        """Zero in the known hours says nothing about the others. So the wind may move snow."""
+        self.votes = collected(gap(**{**WET, "wind_speed_10m": 20}), "icon_global")
+        self.row("dwd")["at_least"].update(snow_cm=0, missing_hours=40)
+        with_zero = self.look()
+        self.assertIn("wind_moves_snow", with_zero["p"][1])
+        self.assertEqual(with_zero, self.without())
+        self.assert_only_p_is_not_known(with_zero)
+
+    def test_all_of_the_snow_and_no_wind_is_still_no_vote(self):
+        self.row("dwd")["at_least"]["missing_hours"] = 0
+        found = self.look()
+        self.assert_only_p_is_not_known(found)
+        self.assertEqual(SNOW & found["p"][1], SNOW)
+
 
 class TheRuleAlone(unittest.TestCase):
     """The reader leaves these rows out. The rule and its check do not rely on that."""

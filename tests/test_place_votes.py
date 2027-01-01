@@ -1,6 +1,7 @@
 """The five votes of a backcountry place for the cautions. Each place is made up."""
 
 import json
+import logging
 import tempfile
 import unittest
 from dataclasses import replace
@@ -360,12 +361,20 @@ class AtLeast(unittest.TestCase):
                 least = self.least_of({"place-0": series})
                 self.assertEqual(least is not None, is_in, (late, hours, start.end))
 
+    def test_no_known_hour_is_never_zero(self):
+        begin, end = place_votes.window(DAY)
+        series = self.ends_early(0)["place-0"][0]
+        for hours in ({}, {begin + timedelta(hours=1): (None, -3)}):
+            part = place_votes.known(replace(series, hours=hours), begin, end, NOW)
+            self.assertIsNone(part)
+
     def test_a_sum_that_cannot_be_read_is_missing(self):
         for change in (
             {"snow_cm": None},
             {"snow_cm": -1},
             {"snow_cm": "much"},
             {"run": "now"},
+            {"missing_hours": -1},
         ):
             data = stored(source(self.gaps(precipitation={5}), "icon_global"))
             row = data[place_votes.KEY]["days"][DAY.isoformat()]["places"]["place-0"]["dwd"]
@@ -457,6 +466,17 @@ class Step(unittest.TestCase):
         self.assertIn("1 of 3 places", log.output[0])
         self.assertNotIn("place-", log.output[0])
         self.assertEqual(place_votes.read(data, DAY)["place-1"], ())
+
+    def test_the_log_names_no_place_with_a_fault(self):
+        """The text of a KeyError is the name of the place."""
+        listed = places.parse(text(3))
+        found = place_weather.read_forecasts(FakeFetcher(source()), listed, NOW)
+        del found["place-1"]
+        with self.assertLogs(place_votes.log, "ERROR") as log:
+            place_votes.collected(listed, found, NOW)
+        self.assertIn("KeyError", log.output[0])
+        said = "".join(logging.Formatter().format(r) for r in log.records)
+        self.assertNotIn("place-1", said)
 
     def test_the_number_in_the_log_is_the_places_with_all_five(self):
         def change(place, hour, row):
