@@ -3,6 +3,13 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.31.0 - 2027-01-01
+
+### Added
+
+* A rule that works out the caution "Slope above" from the shape of the ground. It is not checked yet, so each backcountry place would say "Slope above not known" and get no rank. It is off.
+* The rules for the backcountry places can use the five votes of the weather, and the known snow of a vote with a gap. It is off.
+
 ## v0.30.0 - 2027-01-01
 
 ### Added

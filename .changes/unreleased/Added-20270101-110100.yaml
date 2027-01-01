@@ -1,3 +1,0 @@
-kind: Added
-body: 'A rule that works out the caution "Slope above" from the shape of the ground. It is not checked yet, so each backcountry place would say "Slope above not known" and get no rank. It is off.'
-time: 2027-01-01T11:01:00.000000000Z
