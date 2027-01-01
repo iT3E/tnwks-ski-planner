@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.25.2 - 2027-01-01
+
+### Fixed
+
+* The text on the backcountry rules has the accepted exceptions to rules 1 and 3
+
 ## v0.25.1 - 2027-01-01
 
 ### Fixed
