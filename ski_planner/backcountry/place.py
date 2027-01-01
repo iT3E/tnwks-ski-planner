@@ -137,6 +137,8 @@ class Row:
     # forecast of the place for this day is not out. It changes no call: it only says why
     # the High is there. False when anything is in doubt.
     not_out: bool = False
+    # One of slope_above.STATES. It says something only for a line with a class.
+    slope_state: str = slope_above.STATE_NOT_CHECKED
 
 
 def _is_of_this_season(read_on: object, now: datetime) -> bool:
@@ -229,10 +231,10 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     if found.value is None:
         reasons.append(TERRAIN_NO_DATA)
     # The class shows with it, and the place has no rank.
-    if has_class and above == slope_above.NOT_KNOWN:
-        reasons.append(SLOPE_NOT_KNOWN)
-    elif has_class and slope_above.CHECK != slope_above.PASSED:
-        reasons.append(SLOPE_NOT_CHECKED)
+    state = slope_above.state_of(above)
+    if has_class and state != slope_above.STATE_KNOWN:
+        is_checked = state == slope_above.STATE_NOT_KNOWN
+        reasons.append(SLOPE_NOT_KNOWN if is_checked else SLOPE_NOT_CHECKED)
     known = cautions.weather_known(votes, ski_day, now)
     if not known:
         reasons.append(WEATHER_NOT_KNOWN)
@@ -255,6 +257,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         high_not_placed=high,
         weather_until=cautions.known_until(votes) if known else None,
         not_out=not_out,
+        slope_state=state,
     )
 
 

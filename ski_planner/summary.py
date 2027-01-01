@@ -137,10 +137,19 @@ def _not_known(
     return text
 
 
-def _with_terrain(credit: dict, *about) -> dict:
-    """Only when a class is missing, so that each other credit stays as it is."""
-    text = _not_known(*about)
-    return {**credit, "terrain": text} if text else credit
+def _with_terrain(
+    credit: dict, places: Collection[str], said: Mapping[str, Result], names: Mapping[str, str]
+) -> dict:
+    """The words for a missing class, and the class of each place that has one. Our class shows
+    only here, beside a rating that the center published."""
+    text = _not_known(places, said, names)
+    with_class = [i for i in places if i in said and said[i].terrain]
+    classes = [{"place": i, "name": names.get(i, i), **said[i].terrain} for i in with_class]
+    return {
+        **credit,
+        **({"terrain": text} if text else {}),
+        **({"classes": classes} if classes else {}),
+    }
 
 
 def _row(

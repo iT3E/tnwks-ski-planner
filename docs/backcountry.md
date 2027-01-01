@@ -93,6 +93,19 @@ The first line that applies counts (`terrain.slope_above`):
 "Slope above not known" shows the class, and the place is on the list with no order. A missing
 runout is no fault any more.
 
+The answer says which case it is, in `line.terrain.slope_above.state`:
+
+| State | Meaning | Words beside the class | Reason for no rank |
+| --- | --- | --- | --- |
+| `not_checked` | The rule has not passed its check. Each value of `CHECK` that is not `passed` counts as this, and so does an answer with no state or an unknown one | "Slope above not known" | `slope_above_not_checked` |
+| `not_known` | The rule has passed, and it has no answer for this place | "Slope above not known" | `slope_above_not_known` |
+| `known` | The rule has passed, and the answer is yes or no | "Slope above" for a yes, and nothing for a no | None from the slope |
+
+With a runout of the terrain model, a place has the caution "Slope above" before the check has
+passed. Then the words are "Slope above", the state is `not_checked`, and there is no rank. The
+second check (`check.py`) works the state out by itself. When the two differ, the place loses its
+line, and so its class.
+
 If the check has passed stands in one line only, `CHECK` in `slope_above.py`. It is not part of
 the terrain of a place. So a stored record can not turn the rule on: one that brings such a field
 is refused.
@@ -202,7 +215,7 @@ them again, and a test compares them with the code.
 | `places[].not_placed.not_out` | `true` only when it is proven that the known High is over, each band and center of the place has a reading, and all of them end before the day. Or else `false`. It changes neither the text nor the call |
 | `places[].line` | Danger and class, or the published danger alone, or null. Null means "No data": show the `reasons` |
 | `places[].line.published` | The highest danger, and in `credits` each rating as published, for each zone and band |
-| `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class. With no class, `class` is null and `not_known` has the words that must stand beside the danger. Else `not_known` is null |
+| `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class. With no class, `class` is null and `not_known` has the words that must stand beside the danger. Else `not_known` is null. `slope_above` has the `state` and the `notice` that must stand beside the class ([the slope above](#the-slope-above-a-place)), and it is null with no class |
 | `places[].line.conflicts` | Two sources that differ. The more careful one counts |
 | `places[].line.remove_after` | At this time, an open page removes the line, the class and the rank |
 | `places[].line.remove_rank_after` | At this time, an open page removes the rank |

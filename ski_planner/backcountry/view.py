@@ -10,11 +10,11 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 
 from ski_planner import forbidden_words
-from ski_planner.backcountry import check, danger, terrain, words
+from ski_planner.backcountry import check, danger, slope_above, terrain, words
 from ski_planner.backcountry import place as places_
 from ski_planner.backcountry.cautions import Caution, KnownSnow, Vote
 from ski_planner.backcountry.danger import Level
-from ski_planner.backcountry.place import Inputs, Line, Place, Row
+from ski_planner.backcountry.place import Inputs, Place, Row
 from ski_planner.backcountry.shared import utc
 
 SCHEMA = 1
@@ -222,7 +222,7 @@ def _ours(levels: Sequence[Level]) -> str | None:
 def _place(row: Row, ski_day: date, now: datetime) -> dict:
     line = row.line
     has_class = line is not None and line.terrain_class is not None
-    is_known = has_class and places_.SLOPE_NOT_KNOWN not in row.reasons
+    is_known = has_class and row.slope_state == slope_above.STATE_KNOWN
     return {
         "id": row.place.id,
         "official_forecast": row.place.link,
@@ -263,7 +263,7 @@ def _line(row: Row, ski_day: date) -> dict:
             "valid_to": _time(published.valid_to),
             "credits": [_credit(x) for x in published.used],
         },
-        "terrain": _terrain(line),
+        "terrain": _terrain(row),
         "ours": _ours(published.used),
         "conflicts": conflicts,
         "remove_after": _time(until),
@@ -271,14 +271,33 @@ def _line(row: Row, ski_day: date) -> dict:
     }
 
 
-def _terrain(line: Line) -> dict:
+def _terrain(row: Row) -> dict:
+    line = row.line
     if line.terrain_class is None:
-        return {"class": None, "not_known": words.TERRAIN_NOT_KNOWN, "ours": None, "notes": []}
+        return {
+            "class": None,
+            "not_known": words.TERRAIN_NOT_KNOWN,
+            "slope_above": None,
+            "ours": None,
+            "notes": [],
+        }
     return {
         "class": terrain.NAMES[line.terrain_class],
         "not_known": None,
+        "slope_above": _slope_above(row),
         "ours": _ours_terrain(line.published.used),
         "notes": list(words.CLASS_NOTES),
+    }
+
+
+def _slope_above(row: Row) -> dict:
+    """The state, and the words that stand beside the class. A place can have the caution before
+    the check has passed, from a runout of the terrain model. Then the caution is the notice."""
+    caution = next((c.name for c in row.cautions if c.code == "slope_above"), None)
+    is_known = row.slope_state == slope_above.STATE_KNOWN
+    return {
+        "state": row.slope_state,
+        "notice": caution or (None if is_known else words.SLOPE_NOT_KNOWN),
     }
 
 
@@ -344,6 +363,9 @@ class Result:
     credits: tuple[Mapping, ...] = field(default=(), repr=False)
     # The words that must stand beside the danger when our class is missing.
     not_known: str | None = None
+    # Our class, with all that must stand beside it. None when it is missing. Not in the text
+    # of the object either.
+    terrain: Mapping | None = field(default=None, repr=False)
 
     @property
     def is_high(self) -> bool:
@@ -381,7 +403,38 @@ def result_of(answer: Mapping | None, place_id: str | None, day: date, now: date
         published.get("danger"),
         tuple(published.get("credits") or ()),
         (line.get("terrain") or {}).get("not_known") if until else None,
+        _class_of(line.get("terrain"), place.get("reasons") or ()) if until else None,
     )
+
+
+def _class_of(land: Mapping | None, reasons: Sequence[Mapping]) -> Mapping | None:
+    """The class for the page, with the state of the slope above and why there is no rank. A
+    state that is missing or unknown counts as not checked. With no notes, or without the words
+    that the class is ours, it does not show."""
+    if not land or not (land.get("class") and land.get("ours") and land.get("notes")):
+        return None
+    slope = land.get("slope_above")
+    slope = slope if isinstance(slope, Mapping) else {}
+    texts = [r["text"] for r in reasons]
+    if slope.get("state") not in slope_above.STATES:
+        slope = {"state": slope_above.STATE_NOT_CHECKED, "notice": words.SLOPE_NOT_KNOWN}
+        texts.insert(0, words.REASONS[places_.SLOPE_NOT_CHECKED])
+    notice = slope.get("notice")
+    if slope["state"] != slope_above.STATE_KNOWN:
+        notice = notice or words.SLOPE_NOT_KNOWN
+    no_rank = [x for x in dict.fromkeys(texts) if x != notice]
+    if slope["state"] != slope_above.STATE_KNOWN and not any(
+        x.startswith("No rank") for x in no_rank
+    ):
+        no_rank.insert(0, words.NO_RANK_WORD)
+    return {
+        "class": land["class"],
+        "text": f"{words.CLASS}: {land['class'].capitalize()}",
+        "slope_above": {"state": slope["state"], "notice": notice},
+        "no_rank": no_rank,
+        "ours": land["ours"],
+        "notes": list(land["notes"]),
+    }
 
 
 def _reason(code: str) -> dict:

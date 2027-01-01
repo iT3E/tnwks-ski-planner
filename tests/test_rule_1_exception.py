@@ -87,7 +87,13 @@ class TheDangerAlone(unittest.TestCase):
                     )
                     self.assertEqual(
                         item["line"]["terrain"],
-                        {"class": None, "not_known": NOT_KNOWN, "ours": None, "notes": []},
+                        {
+                            "class": None,
+                            "not_known": NOT_KNOWN,
+                            "slope_above": None,
+                            "ours": None,
+                            "notes": [],
+                        },
                     )
                     self.assertEqual((item["rank"], item["where"]), (None, "not_ranked"))
                     self.assertIn({"code": "terrain_no_data", "text": NOT_KNOWN}, item["reasons"])

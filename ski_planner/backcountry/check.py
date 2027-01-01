@@ -100,11 +100,24 @@ def _hardest(ground: Terrain) -> tuple[int, bool] | None:
 
 def _slope_above(ground: Terrain) -> str:
     """A runout is a yes. Else the answer of the rule counts after its check only."""
-    runouts = {ground.runout_v2, ground.runout_v3}
-    if True in runouts:
+    runouts = (ground.runout_v2, ground.runout_v3)
+    if any(x is True for x in runouts):
         return "yes"
-    is_used = slope_above.CHECK == "passed" and runouts <= {None, False}
+    # 0 is no answer of ours, and Python takes it for False.
+    can_read = all(x is None or x is False for x in runouts)
+    is_used = slope_above.CHECK == "passed" and can_read
     return ground.slope_above if is_used and ground.slope_above in ("yes", "no") else "not known"
+
+
+def _slope_state_is_wrong(row: Row, ground: Terrain) -> bool:
+    """What the page says about the slope above, and why the place has no rank."""
+    if slope_above.CHECK != "passed":
+        right = "not_checked"
+    else:
+        right = "not_known" if _slope_above(ground) == "not known" else "known"
+    return row.slope_state != right or (
+        right != "known" and f"slope_above_{right}" not in row.reasons
+    )
 
 
 def _class_is_hard_enough(row: Row, inputs: Inputs) -> bool:
@@ -211,8 +224,11 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
         if row.line.terrain_class is None:
             if TERRAIN_CAUTIONS & {c.code for c in row.cautions} or row.line.found.cells:
                 found.append("terrain_without_a_class")
-        elif not _class_is_hard_enough(row, inputs):
-            found.append("class_is_too_easy")
+        else:
+            if not _class_is_hard_enough(row, inputs):
+                found.append("class_is_too_easy")
+            if _slope_state_is_wrong(row, inputs.terrain[row.place.id]):
+                found.append("slope_above_state_is_wrong")
     if row.rank is None:
         return found
     if now >= _at(ski_day, 17):

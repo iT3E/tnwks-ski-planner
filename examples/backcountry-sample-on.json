@@ -140,6 +140,10 @@
         "terrain": {
           "class": "challenging",
           "not_known": null,
+          "slope_above": {
+            "state": "known",
+            "notice": null
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",
@@ -244,6 +248,10 @@
         "terrain": {
           "class": "complex",
           "not_known": null,
+          "slope_above": {
+            "state": "known",
+            "notice": "Slope above"
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",
@@ -372,6 +380,10 @@
         "terrain": {
           "class": "complex",
           "not_known": null,
+          "slope_above": {
+            "state": "known",
+            "notice": null
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",
@@ -466,6 +478,7 @@
         "terrain": {
           "class": null,
           "not_known": "Terrain class not known",
+          "slope_above": null,
           "ours": null,
           "notes": []
         },
@@ -517,6 +530,10 @@
         "terrain": {
           "class": "challenging",
           "not_known": null,
+          "slope_above": {
+            "state": "known",
+            "notice": null
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",
@@ -608,6 +625,10 @@
         "terrain": {
           "class": "simple",
           "not_known": null,
+          "slope_above": {
+            "state": "not_known",
+            "notice": "Slope above not known"
+          },
           "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
           "notes": [
             "Model output, no field check",

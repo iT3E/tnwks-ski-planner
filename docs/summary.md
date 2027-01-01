@@ -155,6 +155,12 @@ valid to, link, and the time of the last good read. The details `zone` and `band
   the credit line. Else the field is not there. Give that answer to `summary.build` as `answer`. With no line,
   or no answer, the rating is in `ratings_not_usable` with the reasons of the place.
   `result_of` in `backcountry/view.py` is the only code that decides this.
+- When the line has our terrain class, the credit has the field `classes`, with one entry for each
+  place: `place`, `name`, `class`, `text` ("Terrain class: Simple"), `slope_above` with its `state`
+  (`not_checked`, `not_known` or `known`) and the `notice` that stands beside the class, `no_rank`
+  with the reasons why the place has no rank, `ours` and `notes`. A state that is missing or
+  unknown counts as `not_checked`, in the server and in the page. So our class is only ever beside a
+  published rating, and it goes when that rating goes. No fact for the model has it.
 - The ratings of a place with a line come from the credits of that line, so the summary and
   the rules speak about the same readings. Another rating of the place that counts stays only
   when it is higher. When no complete credit has the danger of the line, the place has no
