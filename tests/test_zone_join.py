@@ -1,6 +1,7 @@
 """Which zones and bands an area touches. All outlines, areas and heights here are made up."""
 
 import ast
+import inspect
 import math
 import random
 import signal
@@ -26,7 +27,6 @@ from ski_planner.zone_join import (
     Near,
     Zone,
     ZoneMap,
-    join,
 )
 
 CELL = 10.0
@@ -68,6 +68,12 @@ def ground(height=1000.0, size=SIZE, cell=CELL):
     """Flat, or the height of each cell from a function of its row and column."""
     make = height if callable(height) else lambda r, c: height
     return Ground(UTM, WEST, NORTH, cell, [[make(r, c) for c in range(size)] for r in range(size)])
+
+
+def join(area, zones, ground, near):
+    """NEAR is no argument of the code, so a test sets it in the module."""
+    with mock.patch.object(zone_join, "NEAR", near):
+        return zone_join.join(area, zones, ground)
 
 
 def ring_of(area):
@@ -942,12 +948,16 @@ class ItIsOff(Case):
     def test_near_is_not_decided(self):
         self.assertIsNone(zone_join.NEAR)
         area = leg((100, 200), (300, 700))
-        found = join(area, ZoneMap([A, B]), ground())
+        found = zone_join.join(area, ZoneMap([A, B]), ground())
         self.assertEqual((found.touched, found.fault), ((), "near_not_decided"))
         self.assertEqual(self.ask(area, near=Near(TINY, TINY)), {("a", BELOW)})
         for bad in (0, 0.0, -0.0, -1, -TINY, math.nan, math.inf, -math.inf, None, "1", True):
             for near in (Near(bad, TINY), Near(TINY, bad), Near(bad, bad)):
                 self.assertEqual(self.ask(area, near=near), "near_not_decided", near)
+
+    def test_no_caller_gives_a_near(self):
+        names = list(inspect.signature(zone_join.join).parameters)
+        self.assertEqual(names, ["area", "zones", "ground"])
 
     def test_nobody_calls_it(self):
         """The two loaders and place_join use it. Only place_join uses a loader, and nobody

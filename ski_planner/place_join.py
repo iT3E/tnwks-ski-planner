@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from ski_planner import zone_join
+from ski_planner import elevation_file, zone_join
 from ski_planner.area_file import BROKEN, MISSING, Areas, Drawn
 from ski_planner.elevation_file import Loaded
 from ski_planner.places import BANDS, Place, PlaceError, Route
@@ -69,7 +69,12 @@ class Versions:
     outlines: str
     elevation: tuple[str, ...]  # of the routes of this place: one when the place is known
     near: Near | None
-    rule: int = RULE
+    # The check of an elevation file with known points. When it gets stricter, an answer from a
+    # file that it would refuse now is old.
+    limit_m: float | None
+    shift_cells: int
+    least_points: int
+    rule: int
 
 
 @dataclass(frozen=True)
@@ -107,7 +112,7 @@ class PlaceJoined:
         return bool(self.touches)
 
 
-def join_places(inputs: Inputs, near: Near | None = zone_join.NEAR) -> tuple[PlaceJoined, ...]:
+def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
     """One answer for each place of the list, in its order. A list that is none is an error,
     because there is no place to give a fault to."""
     places = _checked(inputs.places)
@@ -133,7 +138,7 @@ def join_places(inputs: Inputs, near: Near | None = zone_join.NEAR) -> tuple[Pla
         height = _elevation(inputs, way)
         if height is None or height.loaded.fault:
             return height.loaded.fault if height else zone_join.ELEVATION_MISSING, ()
-        found = zone_join.join(drawn[way].area, inputs.outlines, height.loaded.ground, near)
+        found = zone_join.join(drawn[way].area, inputs.outlines, height.loaded.ground)
         return found.fault, found.touched
 
     def one(place: Place) -> PlaceJoined:
@@ -143,7 +148,11 @@ def join_places(inputs: Inputs, near: Near | None = zone_join.NEAR) -> tuple[Pla
             inputs.areas_version,
             inputs.outlines_version,
             tuple(sorted({h.version for h in heights if _is_version(h.version)})),
-            near,
+            zone_join.NEAR,
+            elevation_file.LIMIT_M,
+            elevation_file.SHIFT_CELLS,
+            elevation_file.LEAST_POINTS,
+            RULE,
         )
         stated = (versions.places, versions.areas, versions.outlines)
         faults = {

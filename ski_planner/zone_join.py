@@ -72,8 +72,8 @@ class Near:
     height_m: float
 
 
-# The Design Doc has no number for it. Until it has one, nothing is known. Only this value
-# is for use, and never one that is stored with a place or a map.
+# The Design Doc has no number for it. Until it has one, nothing is known. It is here and no
+# argument of join, so no caller can take an other one, for example one that is stored.
 NEAR: Near | None = None
 
 
@@ -163,11 +163,11 @@ class ZoneMap:
             self.is_broken = True
 
 
-def join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None = NEAR) -> Joined:
+def join(area: Area, zones: ZoneMap, ground: Ground) -> Joined:
     """Each input is checked before its use, and one of a wrong kind is a fault of the
     answer. So an error that comes out of here is a fault of this code."""
     try:
-        return Joined(_join(area, zones, ground, near))
+        return Joined(_join(area, zones, ground, NEAR))
     except _NotKnown as fault:
         return Joined(fault=str(fault))
 

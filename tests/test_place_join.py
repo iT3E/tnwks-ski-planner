@@ -1,15 +1,17 @@
 """The join of all areas of a place. All places, areas, outlines and heights are made up."""
 
 import ast
+import inspect
 import random
 import unittest
 from dataclasses import fields, replace
 from itertools import permutations
 from pathlib import Path
+from unittest import mock
 
 import test_zone_join as sample
 
-from ski_planner import place_join, utm
+from ski_planner import elevation_file, place_join, utm, zone_join
 from ski_planner.area_file import Areas, Drawn
 from ski_planner.backcountry import danger
 from ski_planner.elevation_file import Loaded
@@ -53,11 +55,22 @@ def inputs(places, areas, **more):
     return Inputs(**made | more)
 
 
+def joined(made, near=sample.CLOSE):
+    """NEAR is no argument of the code, so a test sets it in the module."""
+    with mock.patch.object(zone_join, "NEAR", near):
+        return join_places(made)
+
+
+def versions(**more):
+    made = Versions(ONE, TWO, THREE, (FOUR,), sample.CLOSE, None, 5, 3, 1)
+    return replace(made, **more)
+
+
 class Case(unittest.TestCase):
     def ask(self, places, areas, near=sample.CLOSE, **more):
         """All answers by the ID of the place. One that is not known has no touch and a
         reason, and one that is known has no reason."""
-        found = join_places(inputs(places, areas, **more), near)
+        found = joined(inputs(places, areas, **more), near)
         self.assertEqual([x.place_id for x in found], [p.id for p in places])
         for x, p in zip(found, places, strict=True):
             self.assertEqual([r.route_id for r in x.routes], [r.id for r in p.routes])
@@ -193,7 +206,7 @@ class TheListAndTheFile(Case):
             self.assertEqual(self.faults([place("p1", "r1")], bad), ((), ("area_broken",)))
         for bad in (None, full, Areas(None)):
             made = replace(inputs([place("p1", "r1")], {}), areas=bad)
-            self.assertEqual(join_places(made, sample.CLOSE)[0].routes[0].fault, "area_broken")
+            self.assertEqual(joined(made)[0].routes[0].fault, "area_broken")
 
     def test_an_area_that_the_list_does_not_know(self):
         """The list can have lost a route of this place. An other place is as before."""
@@ -236,7 +249,7 @@ class TheListAndTheFile(Case):
 
     def test_the_same_place_twice(self):
         places = [place("p1", "r1"), place("p1", "r2")]
-        found = join_places(inputs(places, {"r1": drawn(), "r2": drawn()}), sample.CLOSE)
+        found = joined(inputs(places, {"r1": drawn(), "r2": drawn()}))
         self.assertEqual([x.faults for x in found], [("place_twice_in_the_list",)] * 2)
         self.assertEqual([x.touches for x in found], [(), ()])
 
@@ -249,7 +262,7 @@ class TheListAndTheFile(Case):
         bad_routes = (replace(place("p1"), routes=None), replace(place("p1"), routes=("r1",)))
         for bad in (None, [], (), "p1", {"p1": 1}, [None], *([x] for x in bad_routes)):
             with self.assertRaises(PlaceError):
-                join_places(replace(inputs([place("p1")], {}), places=bad), sample.CLOSE)
+                joined(replace(inputs([place("p1")], {}), places=bad))
 
 
 class TheElevation(Case):
@@ -302,7 +315,7 @@ class TheVersions(Case):
         args = [place("p1", "r1")], {"r1": drawn()}
         new = "5" * 64
         now = self.ask(*args)["p1"].versions
-        self.assertEqual(now, Versions(ONE, TWO, THREE, (FOUR,), sample.CLOSE, place_join.RULE))
+        self.assertEqual(now, versions())
         others = [
             self.ask(*args, **{f"{name}_version": new})["p1"].versions
             for name in ("places", "areas", "outlines")
@@ -320,10 +333,24 @@ class TheVersions(Case):
             ],
         )
 
+    def test_each_number_of_the_code_is_in_the_answer(self):
+        """With a stricter check of the elevation an answer is old, also when no file changed."""
+        args = [place("p1", "r1")], {"r1": drawn()}
+        for module, name, value, want in (
+            (elevation_file, "LIMIT_M", 2.0, {"limit_m": 2.0}),
+            (elevation_file, "LIMIT_M", 1.0, {"limit_m": 1.0}),
+            (elevation_file, "SHIFT_CELLS", 4, {"shift_cells": 4}),
+            (elevation_file, "LEAST_POINTS", 4, {"least_points": 4}),
+            (place_join, "RULE", 2, {"rule": 2}),
+        ):
+            with mock.patch.object(module, name, value):
+                found = self.ask(*args)["p1"].versions
+            self.assertEqual(found, versions(**want))
+            self.assertNotEqual(found, versions())
+
     def test_an_answer_that_is_not_known_has_them_too(self):
         found = self.ask([place("p1", "r1", "r2")], {"r1": drawn()})["p1"]
-        want = Versions(ONE, TWO, THREE, (FOUR,), sample.CLOSE, place_join.RULE)
-        self.assertEqual(found.versions, want)
+        self.assertEqual(found.versions, versions())
 
     def test_an_input_with_no_version(self):
         args = [place("p1", "r1")], {"r1": drawn()}
@@ -356,12 +383,15 @@ class TheTexts(Case):
     def test_an_answer_in_a_log_has_no_id_and_no_text(self):
         areas = {"r1": drawn(of="p1", not_covered=("Made up.",))}
         made = inputs([place("p1", "r1")], areas)
-        for shown in (repr(made), repr(join_places(made, sample.CLOSE))):
+        for shown in (repr(made), repr(joined(made))):
             for word in ("p1", "r1", "Made up", "-121."):
                 self.assertNotIn(word, shown)
 
 
 class ItIsOff(unittest.TestCase):
+    def test_no_caller_gives_a_near(self):
+        self.assertEqual(list(inspect.signature(join_places).parameters), ["inputs"])
+
     def test_it_has_no_way_out(self):
         allowed = {"re", "collections", "collections.abc", "dataclasses", "ski_planner"}
         allowed |= {f"ski_planner.{x}" for x in ("area_file", "elevation_file", "places")}

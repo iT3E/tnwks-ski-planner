@@ -10,7 +10,7 @@ areas and heights. No real outline or place is in this repository.
 
 ```python
 zones = ZoneMap([Zone("sample-center", "Example Zone", parts, Limits(5000, 6000, FEET))])
-found = join(Area([Leg(line, each_side_m=200.0)], slopes), zones, ground, NEAR)
+found = join(Area([Leg(line, each_side_m=200.0)], slopes), zones, ground)
 found.touched  # Touched(center, zone, band), or nothing when there is a fault
 found.fault    # None, or why it is not known
 ```
@@ -113,7 +113,7 @@ with one that is not all text, the answer is `None`: the file does not say it.
 `ski_planner/place_join.py` joins all areas of each place. It is off too: no code calls it.
 
 ```python
-found = join_places(Inputs(places, ..., areas, ..., zones, ..., elevation), NEAR)
+found = join_places(Inputs(places, ..., areas, ..., zones, ..., elevation))
 found[0].touches   # Touch(zone, band, centers), or nothing when the place is not known
 found[0].faults    # the faults of the place as a whole
 found[0].routes    # for each route its fault or None, and its texts
@@ -121,7 +121,7 @@ found[0].versions  # what the answer rests on
 ```
 
 It starts from the routes in the list of places, and never from the file of the areas. Each area is
-joined alone, all with the same outlines and the same `Near`. The place touches all that one of its
+joined alone, all with the same outlines and the same `NEAR`. The place touches all that one of its
 areas touches. **It is known only when each of its routes is known and the place has no fault of its
 own.** If not, it has no zone and no band at all, and each route still has its own reason.
 
@@ -147,7 +147,9 @@ Two centers are no fault. All zones of both count. When they have a zone with th
 one `Touch` with both centers in the bands that both have there, so that both must have a level.
 
 **The versions.** Each answer has the version of the list, the areas, the outlines and the elevation,
-the value of `Near`, and `RULE`, the version of the rule in the code. An answer with other versions
+the value of `NEAR`, and `RULE`, the version of the rule in the code. It also has the three numbers
+of the check with known points: `LIMIT_M`, `SHIFT_CELLS` and `LEAST_POINTS`. When that check gets
+stricter, an answer from a file that it would now refuse is old. An answer with other versions
 than those of now is old, and nobody may use it. A version is the SHA-256 of what was read, and the
 caller makes it. That of the elevation must also cover the known points and what the caller states
 about the file, because they change what the reader gives. `RULE` goes up when this module, the join
@@ -208,8 +210,8 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
 
 ## Open
 
-1. **The distance and the height for "near".** The Design Doc has none. `NEAR` waits for them. The
-   hook may use only `NEAR`, and never a value that is stored with a place or a map.
+1. **The distance and the height for "near".** The Design Doc has none. `NEAR` waits for them. It is
+   a constant in the module and no argument, so no caller can use a value of its own.
 2. **The heights of the bands for each zone.** The Design Doc has none. The bands in the list of
    the places are written by hand, and such a list is never proven. The reader of the heights takes
    the unit from the source. `Limits` has two numbers, so it can not hold a gap or an overlap
