@@ -93,9 +93,13 @@ All of it is needed. Nothing here is set today.
 **Not built yet.** Without these, "on" shows no rating, no class and no rank for a real place.
 `avalanche_state` stays `missing`, and each High of the center stops the call for all places.
 
-- The zones and bands of each place, from its area and the published zone map.
-- The terrain of each place, from the terrain tool.
-- The five votes of the weather of each place, in the form of the rules.
+- The zones and bands of each place, from its area and the published zone map. Nothing shows
+  without them.
+- The terrain of each place, from the terrain tool. With the zones and without the terrain, a
+  place shows its published rating alone, with "Terrain class not known". It has no rank, and
+  a High there stops the call for all places.
+- The five votes of the weather of each place, in the form of the rules. Without them a place
+  has no rank.
 - The longest drive, which only sorts places that share a rank.
 - The proof for a place where no center publishes a forecast.
 

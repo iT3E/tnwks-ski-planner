@@ -250,7 +250,7 @@ def of_weather(votes: Sequence[Vote], ski_day: date, now: datetime) -> list[Caut
 
 
 def of_terrain(max_slope_deg: float, runout: bool, harder_near: bool) -> list[Caution]:
-    """Only for a place that has a line. Without one, nothing of ours on the
+    """Only for a place whose line has our class. Without it, nothing of ours on the
     terrain shows."""
     found = []
     steepest = steepness(max_slope_deg)

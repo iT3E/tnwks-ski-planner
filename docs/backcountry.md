@@ -4,8 +4,9 @@ The rules for backcountry places: published danger, terrain class, cautions
 and rank (Design Doc 0024, sections 4.1.3 and 5.3, Appendix B, ADR-106). The
 code is in `ski_planner/backcountry/`.
 
-**It is off.** No page and no command calls it yet. Two settings turn it on,
-and each needs the exact word `on`: `AVALANCHE_DATA` and `TERRAIN_CLASS`.
+**It is off.** Two settings turn it on, and each needs the exact word
+`on`: `AVALANCHE_DATA` and `TERRAIN_CLASS`. Then the page uses it
+([backcountry-page.md](backcountry-page.md)).
 When one of them is off, the code does not load the inputs. The result has
 only the link to the official forecast and the fixed texts.
 
@@ -13,7 +14,7 @@ only the link to the official forecast and the fixed texts.
 
 | Rule | Code | Tests in `tests/test_backcountry.py` |
 | --- | --- | --- |
-| 1. Both parts or neither | `place.line_of` | `BothPartsOrNeither` |
+| 1. Both parts, or the published danger alone | `place.line_of` | `BothPartsOrTheDangerAlone`, and `tests/test_rule_1_exception.py` |
 | 2. Never lower than published | `danger.published` | `NeverLowerThanPublished` |
 | 3. Only add caution | `cautions.of_weather`, `place.look_at` | `OnlyAddCaution` |
 | 4. Easier class only with agreement | `terrain.cell_class`, `terrain.with_margin` | `HarderClassOfTwo` |
@@ -45,10 +46,27 @@ accepted since 2027-01-01.
 - **Rule 1.** When our terrain class is missing, the page may show the published
   danger alone, with its valid time, center and link, and the words "Terrain class
   not known". That place gets no rank. Our class never shows without the published
-  danger. This is not built yet. Today `places[].line` is null for such a place.
+  danger. This is built, and it is off with the rest. How it works is below.
 - **Rule 3.** Harder terrain in a place, or less than 120 m (about 390 ft) away, adds
   one caution, and the caution counts in the rank. It can only move a place down among
   places with the same published danger. This is built, and it is off with the rest.
+
+The exception to rule 1 is for a missing class, and for nothing else:
+
+- `places[].line.terrain` then has `class: null` and the words in `not_known`. No other field
+  says anything of our terrain: no caution, no conflict, no count of cells. `no_caution`
+  is null, because nobody looked at the terrain.
+- Each other reason for silence is as strict as before: a level that is over, not out yet,
+  too old or not for the whole day, a clock that is not right, a possible High, zones that are
+  not proven, a place with no center. Then there is no line.
+- A High or Extreme of such a place shows, and it stops the call and the rank of each place, as
+  it did when it could not show. A place with a class does not do that: it stands
+  after the ranked places.
+- When the rules know of a High that is not in the line, there is no line.
+- The second check (`check.py`) refuses a rank without a class, a word about the terrain
+  without a class, and a rank beside such a High.
+- The summary has the same rating with the same words in its credit ([summary.md](summary.md)).
+- Both settings are still needed. `TERRAIN_CLASS` off turns all of it off.
 
 ## The numbers of the cautions
 
@@ -97,7 +115,7 @@ them again, and a test compares them with the code.
 | --- | --- |
 | `state` | `off` or `on`. With `off`, only `call.text` and the `id`, `official_forecast` and `notes` of each place exist |
 | `call.text` | The sentence above the list |
-| `call.not_placed` | Where a High stands that the app cannot place: center, zone, band, times and link. It has no rating, because the class is missing |
+| `call.not_placed` | Where a High stands that the app cannot place: center, zone, band, times and link. It has no rating, because no line shows it |
 | `call.remove_after` | The first end of a line, of a rank or of a High behind the sentence. At this time, an open page shows "No call. Read the official forecast" instead of the sentence. Null: no such time |
 | `call.credits`, `call.ours` | The ratings behind the sentence, and the text that it is our own result |
 | `late` | The text on the age of a level. It stands beside the link to the official forecast |
@@ -106,14 +124,14 @@ them again, and a test compares them with the code.
 | `places[].rank` | The rank number, or null. Places can share a number |
 | `places[].not_placed` | Null, or a fixed text that the center has a newer or higher rating, the link to the official forecast, and where the rating stands |
 | `places[].not_placed.not_out` | `true` only when it is proven that the known High is over, each band and center of the place has a reading, and all of them end before the day. Or else `false`. It changes neither the text nor the call |
-| `places[].line` | Danger and class, or null. Null means "No data": show the `reasons` |
+| `places[].line` | Danger and class, or the published danger alone, or null. Null means "No data": show the `reasons` |
 | `places[].line.published` | The highest danger, and in `credits` each rating as published, for each zone and band |
-| `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class |
+| `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class. With no class, `class` is null and `not_known` has the words that must stand beside the danger. Else `not_known` is null |
 | `places[].line.conflicts` | Two sources that differ. The more careful one counts |
 | `places[].line.remove_after` | At this time, an open page removes the line, the class and the rank |
 | `places[].line.remove_rank_after` | At this time, an open page removes the rank |
 | `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit |
-| `places[].no_caution` | The text for a place with a line and no caution. Null: do not write that there is none |
+| `places[].no_caution` | The text for a place with a class and no caution. Null: do not write that there is none |
 | `places[].notes` | Two fixed texts for each place, on each screen |
 
 The name of a band (`band`) is one of `below_treeline`, `near_treeline` and
@@ -124,6 +142,7 @@ What a page must do:
 - Show each credit (center, rating, issue time, valid time, link) next to the
   data that uses it, on each screen. A footer is not enough.
 - Show `ours` next to our class, cautions and rank.
+- Show `line.terrain.not_known` next to the danger when it is there.
 - Show `where: not_ranked` places with their reasons. Never leave them out.
 - Never use the colors of the danger scale for a class.
 
@@ -170,11 +189,11 @@ Each one takes the careful side.
   High stops the call.
 - A danger that is not a whole number, for example `"4"` or `4.0`, never counts as
   a level, and it does count as High.
-- A High with a line stands after the ranked places, and the others keep their
+- A High with a class stands after the ranked places, and the others keep their
   rank, as in the table of the design.
 - The zones and bands of a place count only when they come from its area and the
   published zone map. That calculation is not built, so no real place has a
-  class or a rank yet.
+  line or a rank yet.
 - The grid must have the 30 m cells of the coarser map. Another size is no data.
 - The class before the margin, the steepest slope and the runout must fit. The
   first match counts: (1) one of them is missing: no data. (2) Simple terrain:

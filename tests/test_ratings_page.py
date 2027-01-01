@@ -287,6 +287,66 @@ class FromTheRowToThePage(Case):
         self.assertIn(("p", "High"), shown(of_day(made.get(later + timedelta(minutes=1)))))
 
 
+class NoTerrainClass(Case):
+    """The zones of the places are proven, and the terrain tool has given nothing yet. The
+    published danger shows alone, with the words beside it (the exception to rule 1)."""
+
+    WORDS = "Terrain class not known"
+
+    def page(self, now=NOW, read=None):
+        def no_terrain(day, at):
+            return {**ground(day, at), "terrain": {}}
+
+        made = ratings_page.RatingsPage(ON, lambda: LISTED, read or self.read, proven, no_terrain)
+        self.found = made.answer(DAY, now)
+        names = ratings_page.Names(lambda: LISTED)
+        return answer(summary.Ratings(ON, made.answer, names, centers=CENTERS), now)
+
+    def beside(self, page):
+        rows = [
+            r for d in page["days"] for k in ("items", "ratings_not_shown") for r in d["summary"][k]
+        ]
+        return {(r["credit"]["rating"], r["credit"].get("terrain")) for r in rows if r["credit"]}
+
+    def test_a_low_level_and_a_moderate_one(self):
+        self.store({"p": 2, "q": 1}, product(1, 2, 2, 2), LOW_Q)
+        page = self.page()
+        self.assertEqual(page["avalanche_state"], "ok")
+        self.assertEqual(shown(of_day(page)), [("p", "Moderate"), ("q", "Low")])
+        self.assertEqual({words for _, words in self.beside(page)}, {self.WORDS})
+        self.assertEqual({p["rank"] for p in self.found["places"]}, {None})
+        for made in credits(of_day(page)):
+            self.assertIn(SAMPLE.name, made[1]["line"])
+
+    def test_a_high_stops_the_call(self):
+        self.store({"p": 4, "q": 1}, product(1, 4, 4, 4), LOW_Q)
+        page = self.page()
+        self.assertIn(("p", "High"), shown(of_day(page)))
+        self.assertIn(("High", self.WORDS + ". No call for this day"), self.beside(page))
+        self.assertEqual(self.found["call"]["text"], "No call for this day")
+
+    def test_a_possible_high_an_expired_one_a_wrong_clock_and_no_database(self):
+        self.store({"p": 4, "q": 1}, {}, LOW_Q)
+        made = of_day(self.page())
+        self.assertNotIn("p", {p for p, _ in shown(made)})
+        self.assertTrue(held(made)["p"][0])
+        self.assertEqual(self.found["call"]["text"], "No call for this day")
+
+        self.rows = MemoryRows()
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        later = NOW + 23 * HOUR  # both end 22 hours after NOW
+        self.store({}, now=later)
+        self.assertEqual(self.beside(self.page(later)), set())
+
+        for check in (None, {**right(NOW), "seconds_off": 900}, right(NOW - 8 * HOUR)):
+            self.rows = MemoryRows()
+            self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q, check=check)
+            self.assertEqual(self.beside(self.page()), set(), check)
+        page = self.page(read=mock.Mock(side_effect=OSError))
+        self.assertEqual((page["avalanche_state"], self.beside(page)), ("missing", set()))
+        self.assertEqual({p["line"] for p in self.found["places"]}, {None})
+
+
 class RealPlacesAreNotProven(Case):
     """What is not built yet: the zones and the terrain of a place, and its votes."""
 

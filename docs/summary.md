@@ -149,7 +149,10 @@ valid to, link, and the time of the last good read. The details `zone` and `band
   no credit, an old read or issue, a wrong time, or a word that is not on the published scale
   is in no sentence.
 - A rating of a backcountry place shows only when the answer of the backcountry rules has a
-  line for that place and day. Give that answer to `summary.build` as `answer`. With no line,
+  line for that place and day. When that line has no terrain class, the credit has one more
+  field, `terrain`: "Terrain class not known". It names the places when only some of them
+  have no class, and for a High it also says "No call for this day". The page shows it beside
+  the credit line. Else the field is not there. Give that answer to `summary.build` as `answer`. With no line,
   or no answer, the rating is in `ratings_not_usable` with the reasons of the place.
   `result_of` in `backcountry/view.py` is the only code that decides this.
 - The ratings of a place with a line come from the credits of that line, so the summary and
