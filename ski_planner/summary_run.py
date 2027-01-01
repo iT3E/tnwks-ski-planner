@@ -9,7 +9,8 @@ starts with "summary-test" and one word, so a reader can take one part at a time
 
     case    one case of one model: accepted, or the reason. It comes at once
     text    one sentence of the blind reading, with a letter and no name of a model
-    key     who made which letter. Read it after the blind reading
+    key     who made which letter, and which model has no accepted answer in that case.
+            Read it after the blind reading
     model=  the result of one model
     result= the last line: one word for each model
 
@@ -110,7 +111,9 @@ def one(s: model.Settings) -> tuple[dict, dict]:
 
 def readings(done: list[tuple[dict, dict]]) -> list[str]:
     """Says the texts of each case, and gives back the key as one line for each case."""
-    by = {f["model"]: out for f, out in done if f["result"] in ("passed", "not_passed")}
+    # An error in the program loses the answers of a model, so it has no part in the reading.
+    measured = ("passed", "not_passed")
+    by = {f["model"]: out for f, out in done if out and f["result"] in measured}
     order, key = random.SystemRandom(), []
     for case in summary_eval.load():
         name = case["id"]
@@ -122,8 +125,13 @@ def readings(done: list[tuple[dict, dict]]) -> list[str]:
         for letter, _, sentences in made:
             for n, sentence in enumerate(sentences, 1):
                 say(f"text case={name} {letter}{n}: {sentence}")
-        if made:
-            key.append(f"case={name} " + " ".join(f"{a}={'+'.join(who)}" for a, who, _ in made))
+        parts = [f"{a}={'+'.join(who)}" for a, who, _ in made]
+        # Only here: a text line must not say that a text is missing, or whose.
+        none = [who for who, out in by.items() if name not in out or out[name].refused]
+        if none:
+            parts.append("no-accepted-answer=" + "+".join(none))
+        if parts:
+            key.append(" ".join([f"case={name}", *parts]))
     return key
 
 

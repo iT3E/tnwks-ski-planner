@@ -351,11 +351,12 @@ class WholeRun(unittest.TestCase):
         for name in (*summary_run.MODELS, "model="):
             self.assertNotIn(name, texts)
         self.assertNotRegex(texts, r"\brules?\b")
-        # Only a model with a measure and an accepted answer is in the key.
+        # Only a model with a measure is in the key.
         self.assertEqual([k.split()[2] for k in keys], [f"case={c}" for c in CASES])
         for line in keys:
-            makers = sorted(re.findall(r"[=+]([^ =+]+)", line.split(" ", 3)[3]))
-            self.assertEqual(makers, sorted(["rules", LLAMA]))
+            made, none = line.split(" ", 3)[3].split(" no-accepted-answer=")
+            self.assertEqual(sorted(re.findall(r"[=+]([^ =+]+)", made)), sorted(["rules", LLAMA]))
+            self.assertEqual(none, QWEN)
 
     def test_it_says_no_key_and_no_address(self):
         with self.process() as proc:
@@ -413,7 +414,10 @@ class Blind(unittest.TestCase):
 
     def log(self):
         def choose(world, s):
-            return self.made[next(c for c, f in self.same.items() if f == world.facts), s.model]
+            got = self.made[next(c for c, f in self.same.items() if f == world.facts), s.model]
+            if isinstance(got, Exception):
+                raise got
+            return got
 
         said = []
         env = {"SUMMARY_MODEL_URL": LOCAL.url, "SUMMARY_MODEL_KEY": KEY, "RUN_DAY": ""}
@@ -465,6 +469,40 @@ class Blind(unittest.TestCase):
         for who in ("rules", *summary_run.MODELS):
             at = {list(f.values()).index(self.text_of(c, who)) for c, f in one.items()}
             self.assertGreater(len(at), 1, f"{who} has the same letter in each case")
+
+    def test_the_key_alone_says_who_has_no_accepted_answer(self):
+        bad = model.Outcome(None, "not_json", 1.0)
+        one, two, nobody, *rest = CASES
+        self.made[one, GEMMA] = bad
+        self.made[two, GEMMA] = self.made[two, SONNET] = bad
+        for who in summary_run.MODELS:
+            self.made[nobody, who] = bad
+        said = self.log()
+        keys = {s.split()[1][5:]: s.split()[2:] for s in said if s.startswith("key ")}
+        self.assertEqual(list(keys), list(CASES))
+        none = {c: [p for p in parts if p.startswith("no-acc")] for c, parts in keys.items()}
+        self.assertEqual(none[one], [f"no-accepted-answer={GEMMA}"])
+        self.assertEqual(none[two], [f"no-accepted-answer={GEMMA}+{SONNET}"])
+        # No text at all, so there is no letter, and the key still has the case.
+        self.assertEqual(keys[nobody], ["no-accepted-answer=" + "+".join(summary_run.MODELS)])
+        self.assertEqual([none[c] for c in rest], [[]] * len(rest))
+        # In each case each model is there once: with a letter, or with no accepted answer.
+        for case, parts in keys.items():
+            who = [w for p in parts for w in p.split("=")[1].split("+") if w != "rules"]
+            self.assertEqual(sorted(who), sorted(summary_run.MODELS), case)
+        texts = "\n".join(s for s in said if s.startswith("text "))
+        for word in (*summary_run.MODELS, nobody, "accepted"):
+            self.assertNotIn(word, texts)
+
+    def test_a_model_whose_answers_are_lost_is_not_in_the_key(self):
+        one, two, three, *_ = CASES
+        self.made[one, LLAMA] = self.made[two, LLAMA] = model.Outcome(None, "not_json", 1.0)
+        self.made[three, LLAMA] = RuntimeError(KEY)
+        said = self.log()
+        self.assertIn(f"{LLAMA}=not-passed", said[-1])
+        keys = [s for s in said if s.startswith("key ")]
+        self.assertEqual(len(keys), len(CASES))
+        self.assertNotIn(LLAMA, "\n".join(keys))
 
     def test_a_fault_in_the_texts_of_one_case_keeps_the_rest(self):
         real, bad = summary_eval.texts, list(CASES)[3]

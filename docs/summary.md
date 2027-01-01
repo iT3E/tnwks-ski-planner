@@ -265,9 +265,8 @@ A warm-up that is late, has no answer in it, or ends with `http_408` or `http_5.
 second try after 30 seconds. Any other error of the warm-up is a clear no and has none.
 `readings.md` then has both summaries of each case with no label, for three readers, and
 `key.json` says which is which. The order is new in each run. When both have the same text,
-it is there once. A model goes on when two of the three prefer it. **Not decided yet:** how a
-case counts where the model and the fixed rules have the same text, so that there is nothing
-to prefer. That must be fixed before somebody reads.
+it is there once. A case that is not in `key.json` has no accepted answer. A model goes on
+when two of the three prefer it, counted as below.
 
 | `result` | Exit code | Meaning |
 | --- | --- | --- |
@@ -309,7 +308,7 @@ optional). Each line of its log is short and starts with `summary-test` and one 
 | --- | --- |
 | `case` | One case of one model: accepted, or the reason. It comes at once |
 | `text` | One sentence of the blind reading, with a letter and no name of a model |
-| `key` | Who made each letter, one line for each case. Read it after the blind reading |
+| `key` | One line for each case: who made each letter, and after `no-accepted-answer=` each model that has none in that case. Read it after the blind reading |
 | `model=` | The result of one model, with the reason when it did not run. `no-answer` counts the cases with no answer, `first-warm-up` is the fault before the second try, and `stopped-by=limit` says that a limit ended it |
 | `result=` | The last line: one word for each model, or `failed` with the reason |
 
@@ -321,6 +320,28 @@ takes only the `text` lines first, for example with `grep '^summary-test text '`
 log. He reads all other lines only after he has chosen. **One reader reads the `text` lines of
 one run only.** The fixed rules write the same text in each run, so who reads two runs can
 find them from what repeats.
+
+**How the readings count.** This rule was fixed before the second run. Nobody changes it after
+a text of that run was read.
+
+1. Each reader ranks the letters of each case before the key is opened. Two letters can have
+   the same rank.
+2. Then the key is opened, and each model is compared only with the fixed rules, case by case:
+   ranked above them, below them, or a tie.
+3. Equal texts, one letter for the model and the rules, are a tie. A tie counts for nobody. The
+   report gives their number apart.
+4. A case where the model has no accepted answer is a tie too, because the page then shows the
+   text of the rules. The report gives their number apart from the equal texts.
+5. A reader prefers a model when it ranks above the rules in more cases than below. At least 5
+   cases must have a text of the model that differs from the one of the rules. With fewer,
+   this reader has no preference and the rules stay. Cases of points 3 and 4 are not among the
+   5. The number 5 is our own choice, and it has no source.
+6. A model goes on when two of the three readers prefer it. What counts as a pass of the test
+   above is a different question, and this does not change it.
+
+The `key` lines have all that the count needs. A model that is in no `key` line has no part in
+the reading, and its line `model=` has the result. A `text` line with `failed=` means that the
+texts of that case could not be made.
 
 After the last line the process stays up for 30 minutes, whatever the result is, so that
 there is time to read. A SIGTERM ends it at once. The exit code is 1 when a model did not
