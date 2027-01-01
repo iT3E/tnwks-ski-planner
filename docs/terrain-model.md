@@ -53,9 +53,22 @@ token. The limit of 8 GiB for a pass stays, so a run can finish and still fail.
 The form that starts the workflow still says "one small tile" for stage 2. That is the old
 text: stage 2 is the sample of the full square now.
 
-Stage 3 needs `stage_2_run`: the number of a run of stage 2 that a person has
-read. That run must have passed, with the same files. A run that breaks, or that
+Stage 3 needs `stage_2_run`: the long number at the end of the run's address, of a
+stage 2 that a person has read. The short number after the # and the whole address are
+refused. That run must have passed, with the same files. A run that breaks, or that
 reaches a limit, is no pass and no fail.
+
+**Merge nothing that touches `tools/terrain_model` or
+`.github/workflows/terrain-check.yaml` between the start of stage 2 and the end of
+stage 3**, also no update of a pinned action. Stage 3 takes a stage 2 with the same files
+only, so after such a merge the long stage 2 must run again. It holds until the end of
+stage 3, because a stage 3 that stops starts again with the same stage 2.
+
+Stage 3 downloads the counts of stage 2. So stage 2 first tries this way with the smallest
+`.jpg` or `.json` file that the repository keeps, and prints only its size. When that
+fails, it stops before the long part. This is no "no" of stage 2. When no such file is
+kept, it says so and goes on: then the first try is in stage 3. A run of stage 1 leaves
+such a file.
 
 **A "no" of stage 2 is an answer.** Nobody starts it again and again until a fast machine
 turns up: a person reads it and decides what changes. A stop by the speed check of stage 3

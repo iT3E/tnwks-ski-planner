@@ -742,7 +742,7 @@ def wait(seconds):
     end = time.perf_counter() + seconds
     while time.perf_counter() < end:
         pass
-flow.gc = types.SimpleNamespace(collect=lambda: wait(0.1))
+flow.gc = types.SimpleNamespace(collect=lambda: wait(0.5))
 flow.split_release, flow.get_start_idx, flow.calculation = split_release, get_start_idx, calculation
 flow_sample.install(flow, "calculation", 1, 5, 7, {folder!r}, {each})
 for release in (t.Flat([1] * 200), t.Flat([1] * 3 + [0] * 197)):
@@ -758,10 +758,10 @@ for release in (t.Flat([1] * 200), t.Flat([1] * 3 + [0] * 197)):
 
 
 class Sample(unittest.TestCase):
-    def few(self, each=1) -> tuple[list, list]:
+    def few(self, each=1, stand_in=STAND_IN) -> tuple[list, list]:
         with tempfile.TemporaryDirectory() as folder:
             words = {"tool": str(TOOL), "tests": str(Path(__file__).parent), "folder": folder}
-            code = [sys.executable, "-c", STAND_IN.format(**words, each=each)]
+            code = [sys.executable, "-c", stand_in.format(**words, each=each)]
             said = subprocess.run(code, capture_output=True, text=True, check=True).stdout
             return [json.loads(x) for x in said.splitlines()], flow_sample.read(Path(folder))
 
@@ -780,12 +780,25 @@ class Sample(unittest.TestCase):
         # The adding of the arrays is in the time of the last start cell, the one with the
         # lowest place. The clean-up after it is not.
         for part in (*runs[0], runs[1][0]):
-            self.assertGreaterEqual(part["clean_up"], 0.1)
+            self.assertGreaterEqual(part["clean_up"], 0.5)
             self.assertGreaterEqual(part["seconds"][0], 0.03)
             self.assertLess(part["seconds"][0], part["clean_up"])
         self.assertEqual([part["clean_up"] for part in runs[1][1:]], [0.0] * 3)
         # The time of each start cell is its own.
         for part in runs[0]:
+            for seconds, place in zip(part["seconds"], part["places"], strict=True):
+                self.assertGreaterEqual(seconds, 0.02 if place % 10 == 0 else 0.001)
+
+    def test_a_program_that_never_cleans_up(self):
+        """Version 2.0 does not call gc. Its time ends when it asks for the next start cell
+        after the last one, and the adding of the arrays comes after that."""
+        lines = STAND_IN.splitlines(keepends=True)
+        without = [line for line in lines if "gc" not in line]
+        self.assertEqual(len(lines) - len(without), 2)
+        _, runs = self.few(stand_in="".join(without))
+        self.assertEqual([len(part["seconds"]) for part in runs[0]], [5] * 4)
+        for part in (*runs[0], runs[1][0]):
+            self.assertGreaterEqual(part["clean_up"], 0.03)
             for seconds, place in zip(part["seconds"], part["places"], strict=True):
                 self.assertGreaterEqual(seconds, 0.02 if place % 10 == 0 else 0.001)
 
@@ -1694,6 +1707,13 @@ class Gate(unittest.TestCase):
             with self.subTest(ref=ref, stage=stage, number=number):
                 self.assertTrue(gate.refusal(ref, stage, number))
 
+    def test_a_wrong_number_is_told_which_one_is_right(self):
+        address = "https://github.com/a/b/actions/runs/12345678901"
+        for number in ("", "1", "#1", "12345", address, address + "/job/12345678901"):
+            with self.subTest(number):
+                said = gate.refusal(self.MAIN, "3", number)
+                self.assertIn("the long number at the end of the run's address", said)
+
     def test_only_a_stage_2_that_passed_with_the_same_files(self):
         self.assertIsNone(gate.refusal_of_run(self.GOOD, True))
         self.assertTrue(gate.refusal_of_run(self.GOOD, False))
@@ -1797,6 +1817,11 @@ class Gate(unittest.TestCase):
         self.assertIn('run-name: "' + gate.TITLE + '${{ inputs.stage }}"', text)
         self.assertNotIn("secrets.", text)
         self.assertNotRegex(text, r":\s*write\b")
+        # The gate of each stage has the token, and may read the kept files with it.
+        step = re.search(r"- name: May this stage start\n((?: {8}.*\n)+)", text).group(1)
+        self.assertIn("GH_TOKEN: $" + "{{ github.token }}", step)
+        self.assertNotIn("if:", step)
+        self.assertRegex(text, r"\n {6}actions: read\n")
         for used in re.findall(r"uses: (\S+)", text):
             self.assertRegex(used, r"@[0-9a-f]{40}$")
         # An input goes into a script as a variable, never as text.
@@ -1809,6 +1834,139 @@ class Gate(unittest.TestCase):
         text = (TOOL / "fetch.py").read_text()
         self.assertNotRegex(text, "[0-9a-f]{40}")
         self.assertEqual(json.loads((TOOL / "frozen.json").read_text())["version"], "1")
+
+
+class Download(unittest.TestCase):
+    """Stage 2 tries the download of stage 3 before its long part. Two stand-in hosts: the
+    second one has the files, and refuses a request with a token, as the real one does."""
+
+    def setUp(self):
+        self.pages, self.bodies, self.asked, self.refuses = [[]], {}, [], set()
+        test = self
+
+        class Host(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                test.answer(self)
+
+            def log_message(self, *_):
+                pass
+
+        self.hosts = [http.server.HTTPServer(("127.0.0.1", 0), Host) for _ in range(2)]
+        for host in self.hosts:
+            self.addCleanup(host.server_close)
+            threading.Thread(target=host.serve_forever, daemon=True).start()
+            self.addCleanup(host.shutdown)
+        self.api, self.store = (f"http://127.0.0.1:{x.server_port}" for x in self.hosts)
+
+    def answer(self, request):
+        path, has_token = request.path, request.headers["Authorization"] is not None
+        is_store = request.server is self.hosts[1]
+        self.asked.append(("store" if is_store else "api", path, has_token))
+        code, body = 200, self.bodies.get(path, b"")
+        listed = re.fullmatch(r"/repos/a/b/actions/artifacts\?per_page=100&page=(\d+)", path)
+        if has_token == is_store or (path in self.refuses and (is_store or listed)):
+            code, body = 403, b"no"
+        elif listed:
+            number = int(listed[1]) - 1
+            files = self.pages[number] if number < len(self.pages) else []
+            body = json.dumps({"total_count": 9, "artifacts": files}).encode()
+        elif not is_store:
+            code = 302
+        request.send_response(code)
+        request.send_header("Location", self.store + path)
+        # An answer that breaks off says that it is longer.
+        request.send_header("Content-Length", str(len(body) + 9 * path.startswith("/cut")))
+        request.end_headers()
+        request.wfile.write(body)
+
+    def file(self, name, body=b"made up", expired=False):
+        path = f"/{name}/zip"
+        self.bodies[path] = body
+        address, size = self.api + path, len(body)
+        found = {"name": name, "expired": expired, "size_in_bytes": size}
+        return {**found, "archive_download_url": address}
+
+    def started(self, stage="2") -> tuple[int, str]:
+        words = {"STAGE": stage, "STAGE_2_RUN": "", "GITHUB_REF": Gate.MAIN, "GH_TOKEN": "t0ken"}
+        words |= {"GITHUB_API_URL": self.api, "GITHUB_REPOSITORY": "a/b"}
+        with mock.patch.dict(os.environ, words), mock.patch("builtins.print") as said:
+            code = gate.main()
+        text = "\n".join(str(x.args[0]) for x in said.call_args_list)
+        for secret in ("t0ken", "http", "made up", "sheet"):
+            self.assertNotIn(secret, text)
+        return code, text
+
+    def downloads(self):
+        return [path for host, path, _ in self.asked if host == "store"]
+
+    def test_it_works(self):
+        self.pages = [[self.file("sheet.jpg", b"1" * 50), self.file("sheet.json", b"1" * 41)]]
+        code, said = self.started()
+        self.assertEqual(code, 0)
+        self.assertIn("works: 41 bytes", said)
+        self.assertEqual(self.downloads(), ["/sheet.json/zip"])  # the smallest one
+        self.assertEqual([x[2] for x in self.asked], [True, True, False])
+
+    def test_the_second_host_refuses(self):
+        self.pages = [[self.file("sheet.jpg")]]
+        self.refuses = {"/sheet.jpg/zip"}
+        code, said = self.started()
+        self.assertEqual(code, 1)
+        self.assertIn("refused with 403", said)
+        self.assertNotIn("may start", said)
+
+    def test_the_token_goes_to_the_second_host(self):
+        self.pages = [[self.file("sheet.jpg")]]
+        request = gate.urllib.request.Request
+        with mock.patch.object(request, "add_unredirected_header", request.add_header):
+            code, said = self.started()
+        self.assertEqual(self.asked[-1], ("store", "/sheet.jpg/zip", True))
+        self.assertEqual(code, 1)
+        self.assertIn("refused with 403", said)
+
+    def test_no_kept_file(self):
+        self.pages = [[self.file("image"), self.file("a.dockerbuild"), self.file("numbers.txt")]]
+        for pages in ([[]], self.pages):
+            self.pages = pages
+            code, said = self.started()
+            self.assertEqual(code, 0)
+            self.assertIn("The download was not tried", said)
+            self.assertIn("Stage 2 may start", said)
+        self.assertEqual(self.downloads(), [])
+
+    def test_an_expired_file(self):
+        gone = self.file("sheet.jpg", b"1", expired=True)
+        self.refuses = {"/sheet.jpg/zip"}
+        self.pages = [[gone]]
+        code, said = self.started()
+        self.assertEqual((code, self.downloads()), (0, []))
+        self.assertIn("The download was not tried", said)
+        self.pages = [[gone, self.file("counts.json")]]
+        self.assertEqual((self.started()[0], self.downloads()), (0, ["/counts.json/zip"]))
+
+    def test_a_file_on_a_later_page(self):
+        self.pages = [[self.file("image")], [self.file("counts.json")]]
+        self.assertIn("works: 7 bytes", self.started()[1])
+
+    def test_a_try_that_breaks(self):
+        self.pages = [[self.file("sheet.jpg", b"")]]
+        code, said = self.started()
+        self.assertEqual(code, 1)
+        self.assertIn("an empty file", said)
+        self.pages = [[self.file("cut.jpg")]]
+        code, said = self.started()
+        self.assertEqual(code, 1)
+        self.assertIn("IncompleteRead", said)
+        self.pages = [[{"name": "sheet.jpg"}]]
+        self.assertEqual(self.started()[0], 1)
+        self.refuses = {"/repos/a/b/actions/artifacts?per_page=100&page=1"}
+        self.assertEqual(self.started()[0], 1)
+
+    def test_only_stage_2_tries_it(self):
+        self.pages = [[self.file("sheet.jpg")]]
+        self.assertEqual(self.started("1")[0], 0)
+        self.assertEqual(self.started("3")[0], 1)
+        self.assertEqual(self.asked, [])
 
 
 @unittest.skipUnless(scripts_can_run(), "no script can run here")
