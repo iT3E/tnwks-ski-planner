@@ -126,8 +126,9 @@ class Row:
     # High or Extreme for a place without a line. It stops the call and each rank.
     high_not_placed: tuple[Level, ...] = field(default=(), repr=False)
     weather_until: datetime | None = None  # when the first vote is too old
-    # Each High in high_not_placed is proven to end before the ski day starts. It changes
-    # no call: it only says why the High is there. False when anything is in doubt.
+    # Each High in high_not_placed is proven to end before the ski day starts, and the
+    # forecast of the place for this day is not out. It changes no call: it only says why
+    # the High is there. False when anything is in doubt.
     not_out: bool = False
 
 
@@ -218,6 +219,9 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     else:
         where = AT_THE_END if line.danger >= danger.HIGH else RANKED
     high, not_out = ((), False) if line else _highs(place, inputs, ski_day, now)
+    # Also each band and center of the place has a reading, and all of them are over. One
+    # with no reading, or with another fault, can have a High for this day.
+    not_out = not_out and set(published.faults) == {danger.NOT_OUT}
     return Row(
         place=place,
         line=line,
@@ -252,15 +256,11 @@ def ends_before_day(level: Level, ski_day: date, now: datetime) -> bool:
     )
 
 
-# Such a reading can hold a High of the ski day that nobody has seen.
-IN_DOUBT = {danger.UNREADABLE, danger.NO_CREDIT, danger.NEWEST_NOT_READ}
-
-
 def _highs(
     place: Place, inputs: Inputs, ski_day: date, now: datetime
 ) -> tuple[tuple[Level, ...], bool]:
-    """The Highs, and Row.not_out: each of them ends before the ski day, and no other
-    reading for the place is in doubt."""
+    """The Highs, and if each of them ends before the ski day. So does each other reading
+    for the place: one that counts for the day is the forecast that is out."""
     if has_no_center(place, now):
         return (), False
     found = []
@@ -288,7 +288,7 @@ def _highs(
                 found.append(level)
                 not_out = not_out and ends_before_day(level, ski_day, now)
             elif not danger.is_apart(level, ski_day, now):
-                not_out = not_out and danger.fault(level, ski_day, now) not in IN_DOUBT
+                not_out = not_out and danger.fault(level, ski_day, now) == danger.NOT_OUT
         except Exception:  # noqa: BLE001  the text of the error can hold a value
             not_out = False
     return tuple(found), bool(found) and not_out

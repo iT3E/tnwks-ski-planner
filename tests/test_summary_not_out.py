@@ -48,6 +48,8 @@ def rows_of(answer, facts=(), day=NEXT, now=NOW, centers=CENTERS):
 
 
 class Case(unittest.TestCase):
+    NAME = "Sample Avalanche Center"
+
     def check(self, levels, not_out, center=None, **more):
         """One row, and the warning and the call are there in each case."""
         answer = rules(levels, **more)
@@ -61,8 +63,6 @@ class Case(unittest.TestCase):
 
 
 class Proven(Case):
-    NAME = "Sample Avalanche Center"
-
     def test_a_high_that_ends_the_evening_before(self):
         self.check([high()], True, self.NAME)
 
@@ -77,13 +77,6 @@ class Proven(Case):
         centers = {**CENTERS, "other-center": Center("other-center", "Other Sample Center", LINK)}
         (row,) = rows_of(rules([high(), other], touches=touches), centers=centers)
         self.assertEqual((row["not_out"], row["center"]), (True, None))
-
-    def test_a_place_beside_it_that_has_no_reading(self):
-        """The High of p is possible for q too, and it is the same High."""
-        rows = rows_of(rules([high()], places="pq"))
-        self.assertEqual([r["places"] for r in rows], [["p"], ["q"]])
-        for row in rows:
-            self.assertEqual((row["not_out"], row["center"]), (True, self.NAME))
 
     def test_the_end_is_before_seven(self):
         for end, not_out in ((SEVEN - SECOND, True), (SEVEN, False), (SEVEN + SECOND, False)):
@@ -101,6 +94,37 @@ class Proven(Case):
         (row,) = rows_of(rules([high()]), [fact(late)])
         self.assertEqual((row["not_out"], row["center"]), (False, None))
         self.assertTrue(row["may_be_high"])
+
+    def test_a_rating_in_the_facts_that_is_in_doubt(self):
+        """The rules have a proven High. The fact is another reading, and it has a fault."""
+        old = {"read_at": NOW - 7 * HOUR, "issued": NOW - 9 * HOUR, "valid_from": NOW - 9 * HOUR}
+        for changes in (
+            old,
+            {"valid_from": NOW - 300 * HOUR},
+            {"issued": NOW + HOUR},
+            {"link": "http://example.org/"},
+        ):
+            with self.subTest(changes):
+                (row,) = rows_of(rules([high()]), [fact(high(**changes))])
+                self.assertEqual((row["may_be_high"], row["call"]), (True, CALL))
+                self.assertEqual((row["not_out"], row["center"]), (False, None))
+
+    def test_a_lower_rating_in_the_facts_is_not_a_high(self):
+        """The rules know of a High that is over, and this row is about a Low."""
+        low = make.level("zone-p", 1)
+        self.assertTrue(view.judge(ON, low, NEXT, NOW).not_out)
+        rows = rows_of(rules([high()]), [fact(low)])
+        self.assertEqual(
+            [(r["may_be_high"], r["not_out"], r["center"]) for r in rows],
+            [(True, True, self.NAME), (False, False, None)],
+        )
+
+    def test_the_center_of_the_rating_in_the_facts_counts_too(self):
+        """Two centers, one in the rules and one in the fact: no name, and not one of them."""
+        other = high(center="other-center", center_name="Other Sample Center")
+        centers = {**CENTERS, "other-center": Center("other-center", "Other Sample Center", LINK)}
+        (row,) = rows_of(rules([high()]), [fact(other)], centers=centers)
+        self.assertEqual((row["not_out"], row["center"]), (True, None))
 
 
 class InDoubt(Case):
@@ -143,6 +167,49 @@ class InDoubt(Case):
         low = make.level("zone-p", 1, band=BANDS[1])
         self.check([high(), low], True, "Sample Avalanche Center", bands=BANDS[:2])
 
+    def test_a_place_beside_it_that_has_no_reading(self):
+        """The High of p is possible for q too, and nobody knows the forecast of q."""
+        rows = rows_of(rules([high()], places="pq"))
+        self.assertEqual([r["places"] for r in rows], [["p"], ["q"]])
+        self.assertEqual([r["may_be_high"] for r in rows], [True, True])
+        self.assertEqual([r["call"] for r in rows], [CALL, CALL])
+        self.assertEqual([r["not_out"] for r in rows], [True, False])
+        self.assertEqual([r["center"] for r in rows], [self.NAME, None])
+
+    def test_the_forecast_of_the_place_is_not_known(self):
+        """The High is over, and another band or center of the place can have a new one."""
+        other = {"center": "other-center", "center_name": "Other Sample Center"}
+        touches = (Touch("zone-p", BANDS[0], ("sample-center", "other-center")),)
+        old = {"read_at": NOW - 7 * HOUR, "issued": NOW - 9 * HOUR, "valid_from": NOW - 9 * HOUR}
+        cases = {
+            "no reading": None,
+            "too old": old,
+            "not read": {"danger": None, "rating": ""},
+            "the newest one not read": {"newest_not_read": True},
+            "No rating": {"danger": 0, "rating": "No rating"},
+        }
+        low = make.level("zone-p", 1)
+        for name, changes in cases.items():
+            for where, more in (
+                ({"band": BANDS[1]}, {"bands": BANDS[:2]}),
+                (other, {"touches": touches}),
+            ):
+                with self.subTest(name, where=where):
+                    # With a reading that is over like the High, it is proven.
+                    beside = replace(low, **where)
+                    self.check([high(), beside], True, self.NAME, **more)
+                    found = [] if changes is None else [replace(beside, **changes)]
+                    self.check([high(), *found], False, **more)
+
+    def test_the_forecast_for_the_day_is_out(self):
+        """A Low that counts for this day: the High is over, and the forecast is there."""
+        times = {"valid_from": SEVEN - 10 * HOUR, "valid_to": SEVEN + 20 * HOUR}
+        for band, bands in ((BANDS[0], BANDS[:1]), (BANDS[1], BANDS[:2])):
+            with self.subTest(band):
+                low = make.level("zone-p", 1, band=band, issued=NOW - HOUR, **times)
+                self.check([high(), low], False, bands=bands)
+                self.check([low, high()], False, bands=bands)
+
     def test_a_reading_that_breaks_the_rules(self):
         one = make.place("p")
         for levels, not_out in (([high()], True), ([high(), None], False), ([], False)):
@@ -160,6 +227,12 @@ class InDoubt(Case):
         (row,) = rows_of(rules([high()]), centers={})
         self.assertTrue(row["may_be_high"])
         self.assertEqual((row["not_out"], row["center"]), (False, None))
+
+    def test_one_of_two_centers_is_not_in_the_list(self):
+        other = high(center="other-center", center_name="Other Sample Center")
+        touches = (Touch("zone-p", BANDS[0], ("sample-center", "other-center")),)
+        (row,) = rows_of(rules([high(), other], touches=touches))
+        self.assertEqual((row["may_be_high"], row["not_out"], row["center"]), (True, False, None))
 
     def test_the_answer_does_not_say_it(self):
         for value in (None, "true", 1):
