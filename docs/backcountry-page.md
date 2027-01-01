@@ -51,7 +51,7 @@ Each place is in exactly one list. It has:
 | `terrain` | Null with no danger. Else our class with `ours`, `notes` and `slope_above`, or `not_known` when the class is missing |
 | `cautions` | Each with `name`, `reason`, `value`, `unit`, `limit`, `source`, the number of `votes` and `ours`. Units are in, mph and degrees |
 | `no_caution` | The text for a place where our rules found none, or null |
-| `new_snow` | The new snow on the line: `value` in inches or null, `unit`, `text` and `remove_after`. See "New snow on the line" |
+| `new_snow` | The new snow on the line: `value` in inches or null, `unit`, `text`, `counted` and `remove_after`. See "New snow on the line" |
 | `reasons` | Why there is no rank, each with `code` and `text`. A place with a High can have none |
 | `high` | The warning of a High that the app cannot place, with where it stands, or null |
 | `conflicts`, `ours`, `notes`, `official_forecast` | As in [backcountry.md](backcountry.md) |
@@ -69,9 +69,18 @@ This module can take a rank or a rating away, and never add one:
 
 ### New snow on the line
 
-`new_snow` is the highest of the five forecasts for the same three days as the caution for snow:
-from 7 AM three days before to 5 PM on the ski day. Water counts as snow in the cold, as in the
-caution. So when a caution for snow stands beside it, the number is the same one.
+`new_snow` is an **upper number** for the same three days as the caution for snow: from 7 AM three
+days before to 5 PM on the ski day. It is made in the same way as the number of the caution, so
+when a caution for snow stands beside it, the number is the same one. It is high on purpose, and no
+promise of snow. `text` says so.
+
+`counted` is null when the number is the highest snow of the five forecasts. Else it has a `code`
+and a `text`, and the page shows the text beside the number:
+
+| `code` | What is counted |
+| --- | --- |
+| `cold_water` | One forecast has an hour that is cold, so all water of all five counts as snow, also the rain. The number can be higher than each forecast |
+| `known_hours` | The snow in the known hours of one forecast. It is higher than all the rest |
 
 - It needs all five forecasts. With one missing, too old or not usable, `value` is null and the
   text says "not known". It is never 0 for that reason.

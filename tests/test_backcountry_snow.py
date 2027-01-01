@@ -67,11 +67,12 @@ class TheNumber(Quiet):
         found = item_of(snow_of(1.0, 3.0, 8.0, 2.0, 0.0))["new_snow"]
         self.assertEqual((found["value"], found["unit"]), (3.1, "in"))
 
-    def test_the_words_say_what_it_is(self):
-        text = item_of(snow_of(1.0, 3.0, 8.0, 2.0, 0.0))["new_snow"]["text"]
-        for part in ("New snow", "highest of the five forecasts", "three days"):
-            self.assertIn(part, text)
-        self.assertNotRegex(text, r"\bcm\b|not known")
+    def test_the_words_promise_nothing(self):
+        found = item_of(snow_of(1.0, 3.0, 8.0, 2.0, 0.0))["new_snow"]
+        for part in ("New snow in three days", "upper number", "no promise", "more danger"):
+            self.assertIn(part, found["text"])
+        self.assertNotRegex(found["text"], r"\bcm\b|not known|highest of the five")
+        self.assertIsNone(found["counted"])
 
     def test_it_is_the_number_of_the_caution(self):
         for cm in (12.0, 22.0, 40.0):
@@ -97,6 +98,46 @@ class TheNumber(Quiet):
         found = item_of(make.votes())["new_snow"]
         self.assertEqual(found["value"], 0.0)
         self.assertNotIn("not known", found["text"])
+
+
+class WhatIsCountedInIt(Quiet):
+    def counted(self, votes, at_least=()):
+        found = item_of(votes, at_least)["new_snow"]
+        return found["value"], found["counted"] and found["counted"]["code"]
+
+    def rain(self, coldest_c):
+        """Rain and no snow in each forecast. One of them has one cold hour."""
+        votes = make.votes(water_mm=30.0, rain_mm=30.0)
+        return (replace(votes[0], coldest_c=coldest_c), *votes[1:])
+
+    def test_water_in_the_cold_is_named(self):
+        self.assertEqual(self.counted(self.rain(-2.0)), (0.0, None))
+        self.assertEqual(self.counted(self.rain(-5.0)), (17.7, "cold_water"))
+        text = item_of(self.rain(-5.0))["new_snow"]["counted"]["text"]
+        for part in ("Water", "counted as snow", "may be cold", "higher than each forecast"):
+            self.assertIn(part, text)
+
+    def test_cold_with_no_more_from_the_water_is_not_named(self):
+        votes = tuple(replace(v, water_mm=5.0) for v in snow_of(*[8.0] * 5, coldest_c=-12.0))
+        self.assertEqual(self.counted(votes), (3.1, None))
+        dry = make.votes(coldest_c=-12.0)
+        self.assertEqual(self.counted(dry), (0.0, None))
+
+    def test_the_known_hours_are_named_when_the_number_is_theirs(self):
+        low = snow_of(1, 3, 8, 2, 0)
+        self.assertEqual(self.counted(low, [part_snow(22.0)]), (8.7, "known_hours"))
+        self.assertEqual(self.counted(low, [part_snow(5.0)]), (3.1, None))
+        text = item_of(low, [part_snow(22.0)])["new_snow"]["counted"]["text"]
+        self.assertIn("known hours", text)
+
+    def test_the_source_of_the_number_is_named_and_no_other(self):
+        cold = snow_of(1, 3, 8, 2, 0, coldest_c=-12.0)
+        self.assertEqual(self.counted(cold, [part_snow(5.0)]), (4.7, "cold_water"))
+        self.assertEqual(self.counted(cold, [part_snow(22.0)]), (8.7, "known_hours"))
+
+    def test_not_known_has_nothing_counted(self):
+        for votes in (self.rain(-5.0)[:4], ()):
+            self.assertEqual(self.counted(votes), (None, None))
 
 
 class NotKnown(Quiet):
@@ -200,6 +241,35 @@ class CheckOfTheRules(Quiet):
             with self.subTest(name):
                 self.assertIn("new_snow_is_wrong", self.found(votes, new_snow=value))
 
+    def test_a_wrong_source_of_the_number(self):
+        low = snow_of(1, 3, 8, 2, 0)
+        cold = snow_of(1, 3, 8, 2, 0, coldest_c=-12.0)
+        known = [part_snow(22.0)]
+        for name, votes, at_least, value in (
+            ("water when it is not cold", low, (), "cold_water"),
+            ("water not named", cold, (), None),
+            ("other source", cold, (), "known_hours"),
+            ("known hours not named", low, known, None),
+            ("known hours with none", low, (), "known_hours"),
+            ("unknown word", low, (), "x"),
+            ("not known", low[:4], (), "cold_water"),
+        ):
+            with self.subTest(name):
+                found = self.found(votes, at_least, new_snow_counts=value)
+                self.assertIn("new_snow_is_wrong", found)
+        dry = tuple(replace(v, water_mm=5.0) for v in snow_of(*[8.0] * 5, coldest_c=-12.0))
+        self.assertIn("new_snow_is_wrong", self.found(dry, new_snow_counts="cold_water"))
+        same = tuple(replace(v, water_mm=8.0) for v in snow_of(*[12.0] * 5, coldest_c=-12.0))
+        self.assertEqual(self.found(same), [])
+        self.assertIn("new_snow_is_wrong", self.found(same, new_snow_counts="cold_water"))
+
+    def test_the_lower_number_of_the_snow_alone_in_the_cold(self):
+        """Under the limit, so no caution stands beside it."""
+        votes = snow_of(1, 2, 4, 2, 0, coldest_c=-12.0)
+        self.assertEqual(self.found(votes), [])
+        found = self.found(votes, new_snow=Decimal("1.6"), new_snow_counts=None)
+        self.assertIn("new_snow_is_wrong", found)
+
     def test_a_place_that_nobody_can_read_has_none(self):
         inputs = inputs_of(make.votes())
         bad = replace(rules.unreadable(make.place("sample-a")), new_snow=Decimal(1))
@@ -284,6 +354,13 @@ class CheckOfTheList(Quiet):
         def put(**values):
             return lambda item, row, part: item["new_snow"].update(values)
 
+        cold = snow_of(1, 3, 8, 2, 0, coldest_c=-12.0)
+
+        def counted(**values):
+            return lambda item, row, part: item["new_snow"].update(
+                counted={**(item["new_snow"]["counted"] or {}), **values}
+            )
+
         def both(value):
             def change(item, row, part):
                 item["new_snow"]["value"] = row["new_snow"]["value"] = value
@@ -299,6 +376,12 @@ class CheckOfTheList(Quiet):
             ("unit", low, put(unit="cm"), "new_snow_unit"),
             ("words", low, put(text="New snow not known"), "new_snow_words"),
             ("no words", low[:4], put(text=""), "new_snow_words"),
+            ("other words", low, put(text="New snow: an upper number"), "new_snow_words"),
+            ("source left out", cold, put(counted=None), "new_snow_words"),
+            ("source too much", low, counted(code="cold_water", text="x"), "new_snow_words"),
+            ("other source", cold, counted(code="known_hours"), "new_snow_words"),
+            ("source with no words", cold, counted(text=""), "new_snow_words"),
+            ("source for not known", low[:4], counted(code="x", text="x"), "new_snow_words"),
             ("no end", low, put(remove_after=None), "new_snow_has_no_end"),
             ("over", low, put(remove_after="2027-01-16T03:00:00Z"), "new_snow_has_no_end"),
             ("beside the caution", high, both(4.0), "new_snow_is_not_of_the_caution"),

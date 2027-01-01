@@ -336,6 +336,8 @@ def _new_snow(row: Row) -> dict:
         "value": float(row.new_snow),
         "unit": "in",
         "text": words.NEW_SNOW,
+        "counted": row.new_snow_counts
+        and {"code": row.new_snow_counts, "text": words.NEW_SNOW_COUNTS[row.new_snow_counts]},
         "remove_after": row.weather_until.isoformat(),
     }
 

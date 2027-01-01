@@ -172,7 +172,8 @@
       "new_snow": {
         "value": 0.0,
         "unit": "in",
-        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
         "remove_after": "2027-01-16T15:00:00+00:00"
       },
       "reasons": [],
@@ -327,7 +328,8 @@
       "new_snow": {
         "value": 8.7,
         "unit": "in",
-        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
         "remove_after": "2027-01-16T15:00:00+00:00"
       },
       "reasons": [],
@@ -416,7 +418,8 @@
       "new_snow": {
         "value": 0.0,
         "unit": "in",
-        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
         "remove_after": "2027-01-16T15:00:00+00:00"
       },
       "reasons": [],
@@ -478,7 +481,8 @@
       "new_snow": {
         "value": 0.0,
         "unit": "in",
-        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
         "remove_after": "2027-01-16T15:00:00+00:00"
       },
       "reasons": [
@@ -531,7 +535,8 @@
       "new_snow": {
         "value": 0.0,
         "unit": "in",
-        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
         "remove_after": "2027-01-16T15:00:00+00:00"
       },
       "reasons": [
@@ -632,6 +637,7 @@
         "value": null,
         "unit": "in",
         "text": "New snow in three days: not known",
+        "counted": null,
         "remove_after": null
       },
       "reasons": [
@@ -662,7 +668,8 @@
       "new_snow": {
         "value": 0.0,
         "unit": "in",
-        "text": "New snow in three days: the highest of the five forecasts, from 7 AM three days before to 5 PM on the ski day",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
         "remove_after": "2027-01-16T15:00:00+00:00"
       },
       "reasons": [

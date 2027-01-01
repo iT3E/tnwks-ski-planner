@@ -78,7 +78,19 @@ def _of_new_snow(item: Mapping, row: Mapping, now: datetime) -> Iterable[str]:
         yield "new_snow_is_not_of_the_rules"
     if snow["unit"] != "in":
         yield "new_snow_unit"
-    if not snow["text"].startswith("New snow") or (value is None) != ("not known" in snow["text"]):
+    # It is an upper number, and the words must say so and name what is counted in it.
+    of_rules = row["new_snow"]
+    counted = snow["counted"]
+    if value is None:
+        words_fit = "not known" in snow["text"] and counted is None
+    else:
+        words_fit = (
+            "upper number" in snow["text"]
+            and snow["text"] == of_rules["text"]
+            and counted == of_rules["counted"]
+            and (counted is None or bool(counted["text"]))
+        )
+    if not words_fit:
         yield "new_snow_words"
     if (value is None) != (end is None) or (end and _at(end) <= now):
         yield "new_snow_has_no_end"

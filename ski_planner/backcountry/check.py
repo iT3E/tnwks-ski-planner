@@ -269,19 +269,23 @@ def _cautions_are_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) 
 
 
 def _new_snow_is_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> bool:
-    """The number on the line. It needs all five votes, it is the highest of them, and a
-    caution for snow has the same number. Half of the last decimal is the rounding."""
+    """The number on the line. It needs all five votes, it is the highest one, and a caution
+    for snow has the same number. What is named as counted in it must give this number, and
+    more than the snow of the votes. Half of the last decimal is the rounding."""
     votes = inputs.votes.get(row.place.id, ())
     codes = {c.code for c in row.cautions}
+    counts = row.new_snow_counts
     if row.new_snow is None:
-        return "weather_not_known" not in codes
+        return "weather_not_known" not in codes or counts is not None
     if "weather_not_known" in codes or not _weather_is_complete(votes, ski_day, now):
         return True
-    snow = [*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")]
-    snow += _known_snow(row, inputs)
+    of_snow = max([*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")])
+    most = {None: of_snow, "known_hours": max(_known_snow(row, inputs), default=0)}
     if _is_cold(votes):
-        snow += [1.5 * x for x in _numbers(votes, "water_mm")]
-    if abs(float(row.new_snow) - max(snow) / 2.54) > 0.051:
+        most["cold_water"] = 1.5 * max(_numbers(votes, "water_mm"))
+    if counts not in most or (counts is not None and most[counts] <= of_snow):
+        return True
+    if any(abs(float(row.new_snow) - x / 2.54) > 0.051 for x in (most[counts], max(most.values()))):
         return True
     return any(
         c.value != row.new_snow for c in row.cautions if c.code in ("new_snow", "much_new_snow")

@@ -142,6 +142,8 @@ class Row:
     slope_state: str = slope_above.STATE_NOT_CHECKED
     # In inches. None is "not known". It is on the line, and never part of the order.
     new_snow: Decimal | None = field(default=None, repr=False)
+    # What makes it higher than each forecast: a key of words.NEW_SNOW_COUNTS, or None.
+    new_snow_counts: str | None = field(default=None, repr=False)
 
 
 def _is_of_this_season(read_on: object, now: datetime) -> bool:
@@ -239,6 +241,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         is_checked = state == slope_above.STATE_NOT_KNOWN
         reasons.append(SLOPE_NOT_KNOWN if is_checked else SLOPE_NOT_CHECKED)
     known = cautions.weather_known(votes, ski_day, now)
+    new_snow, new_snow_counts = cautions.new_snow(votes, ski_day, now, at_least)
     if not known:
         reasons.append(WEATHER_NOT_KNOWN)
     if now >= danger.ski_hours(ski_day)[1]:
@@ -259,7 +262,8 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         rank=None,
         high_not_placed=high,
         weather_until=cautions.known_until(votes) if known else None,
-        new_snow=cautions.new_snow(votes, ski_day, now, at_least),
+        new_snow=new_snow,
+        new_snow_counts=new_snow_counts,
         not_out=not_out,
         slope_state=state,
     )
