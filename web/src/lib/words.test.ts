@@ -543,8 +543,9 @@ test("possible Highs that say the same are one box, and nothing of a row gets lo
 });
 
 test("that the forecast is not out yet is said only when the server says so", () => {
-  const named = "The forecast of Example Center for this day is not out yet.";
-  const plain = "The center's forecast for this day is not out yet.";
+  const plain = "The forecast for this day is not out yet.";
+  const about = "This warning is about a possible High from Example Center.";
+  const named = plain + " " + about;
   const out = { ...HELD, not_out: true, center: "Example Center" };
   const said = (...rows: object[]) =>
     heldOf(...rows).high.map((h) => [h.notOut, h.parts.map((p) => p.notOut)]);
@@ -555,6 +556,11 @@ test("that the forecast is not out yet is said only when the server says so", ()
     assert.deepEqual(said({ ...out, not_out }), [[null, [null]]], String(not_out));
   const { not_out: _n, ...absent } = out;
   assert.deepEqual(said(absent), [[null, [null]]]);
+  // A reason of the server that says it is enough.
+  const told = { ...out, reasons: [{ code: "forecast_not_out", text: "Not out yet" }] };
+  assert.deepEqual(said(told), [[about, [null]]]);
+  assert.deepEqual(said({ ...told, center: null }), [[null, [null]]]);
+  assert.deepEqual(said({ ...told, not_out: false }), [[null, [null]]]);
   // The warning and the call stay.
   const [box] = heldOf(out).high;
   assert.deepEqual([box?.text, box?.call, box?.where.length], ["A warning.", "No call today", 1]);

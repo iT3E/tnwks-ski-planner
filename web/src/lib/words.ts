@@ -343,7 +343,7 @@ export interface HeldPart {
   key: string;
   where: string[];
   source: NotUsable["source"];
-  /** That the forecast is not out yet, when it is not so for the whole box. */
+  /** About a forecast that is not out yet, when it is not so for the whole box. */
   notOut: string | null;
 }
 /** One box: ratings that say the same of more than one spot. */
@@ -354,13 +354,21 @@ export type Held = Pick<NotUsable, "text" | "call" | "reasons" | "official_forec
   parts: HeldPart[];
   notOut: string | null;
 };
-/** Only a clear "true" of the server says it. All else says nothing. */
+/**
+ * Only a clear "true" of the server says it. All else says nothing. The center is the one of
+ * the High behind the row, and the place can belong to another center. So its name never
+ * stands with the forecast of the day. When a reason already says that the forecast is not
+ * out yet, the page does not say it again.
+ */
 function notOutText(row: NotUsable): string | null {
   if (!possibly(row) || row.not_out !== true) return null;
+  const told = (row.reasons ?? []).some((r) => r.code === "forecast_not_out");
   const center = typeof row.center === "string" && row.center.trim();
-  return center
-    ? "The forecast of " + center + " for this day is not out yet."
-    : "The center's forecast for this day is not out yet.";
+  const says = [
+    !told && "The forecast for this day is not out yet.",
+    center && "This warning is about a possible High from " + center + ".",
+  ];
+  return says.filter(Boolean).join(" ") || null;
 }
 /**
  * Ratings that may be High are one box when the warning, the call, the reasons and the link

@@ -136,6 +136,7 @@ WebGL2RenderingContext.prototype.getParameter = function (name) {
 };"""
 numbers: dict = {}
 # The words of the danger scale, and the word that the page never uses.
+ABOUT = "This warning is about a possible High from Sample Avalanche Center."
 RATING_WORDS = re.compile(r"\b(low|moderate|considerable|high|extreme|safe)\b", re.I)
 
 
@@ -685,6 +686,11 @@ class NextPage(unittest.TestCase):
         if not too_old:
             self.day(page, SNOWY)
         return page, page.get_by_role("region", name="Automatic summary")
+
+    def no_rating(self, part):
+        """No word of a rating, but for the one sentence about the center of a possible High."""
+        text = part.inner_text().replace(ABOUT, "")
+        self.assertNotRegex(text, RATING_WORDS)
 
     def high(self, page):
         return page.get_by_role("region", name="Avalanche danger")
@@ -1267,7 +1273,7 @@ class NextPage(unittest.TestCase):
                             expect(possible).to_be_visible()
                             expect(high.get_by_text("Example Place P, zone-p")).to_be_visible()
                             expect(high.get_by_text("not shown now")).to_have_count(0)
-                            self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                            self.no_rating(high)
                         rest = [
                             r for r in made.get("ratings_not_usable", []) if not r["may_be_high"]
                         ]
@@ -1309,7 +1315,7 @@ class NextPage(unittest.TestCase):
                         ):
                             expect(high.get_by_text(text)).to_be_visible()
                         expect(page.get_by_text("not shown now")).to_have_count(0)
-                        self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                        self.no_rating(high)
                         # The other place has its rating with the credit, under the warning.
                         name = "Avalanche ratings" if places else "Automatic summary"
                         part = page.get_by_role("region", name=name)
@@ -1366,7 +1372,7 @@ class NextPage(unittest.TestCase):
                         continue
                     for text in ("Example Place P, zone-p", "Example Place Q, zone-p"):
                         expect(high.get_by_text(text)).to_be_visible()
-                    self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                    self.no_rating(high)
                     expect(high.get_by_text("No call today")).not_to_have_count(0)
                 page.get_by_role("radio").nth(1).click()
                 self.shot(page, name)
@@ -1381,7 +1387,14 @@ class NextPage(unittest.TestCase):
         levels = [
             make.level("zone-" + key, 4, valid_to=end - hours * HOUR) for key, hours in ends.items()
         ]
-        not_out = "The forecast of Sample Avalanche Center for this day is not out yet."
+        not_out = "The forecast for this day is not out yet."
+
+        def proven(data):
+            """The server has proven the end."""
+            for day in data["days"]:
+                for row in day["summary"]["ratings_not_usable"]:
+                    if row["may_be_high"]:
+                        row |= {"not_out": True, "center": "Sample Avalanche Center"}
 
         def as_today(data):
             """The reader of today can not prove the end."""
@@ -1390,6 +1403,7 @@ class NextPage(unittest.TestCase):
                     row |= {"not_out": False, "center": None}
 
         def one_reason_less(data):
+            as_today(data)
             for day in data["days"]:
                 for row in day["summary"]["ratings_not_usable"]:
                     if row["places"] == ["r"]:
@@ -1398,8 +1412,8 @@ class NextPage(unittest.TestCase):
         cases = (
             (PHONE, "next-one-box", as_today),
             (DESK, "desk-one-box", as_today),
-            (PHONE, "next-not-out", lambda data: None),
-            (DESK, "desk-not-out", lambda data: None),
+            (PHONE, "next-not-out", proven),
+            (DESK, "desk-not-out", proven),
             (PHONE, None, one_reason_less),
         )
         for size, name, change in cases:
@@ -1442,9 +1456,12 @@ class NextPage(unittest.TestCase):
                             len(times)
                         )
                         said = all(r["not_out"] is True for r in same)
-                        self.assertEqual(said, change is not as_today)
-                        expect(card.get_by_text(not_out, exact=True)).to_have_count(int(said))
-                    self.assertNotRegex(high.inner_text(), RATING_WORDS)
+                        self.assertEqual(said, change is proven)
+                        expect(card.get_by_text(ABOUT)).to_have_count(int(said))
+                        # Once: by a reason of the server, or else by the page.
+                        told = any(r["code"] == "forecast_not_out" for r in same[0]["reasons"])
+                        expect(card.get_by_text(not_out)).to_have_count(int(said and not told))
+                    self.no_rating(high)
                     # At the top, and no text runs out of the box or the page.
                     page.evaluate("scrollTo(0, 0)")
                     first = high.get_by_text("newer or higher rating").first.bounding_box()
