@@ -163,6 +163,12 @@ def _weather_is_complete(votes: Sequence, ski_day: date, now: datetime) -> bool:
     return shared.all_centers_voted(votes)
 
 
+def _is_cold(votes: Sequence) -> bool:
+    """The coldest hour of all votes is 23.0 F or less with one decimal, so below 23.05 F.
+    That is about -4.973 C. Our own numbers, and no call of the rule."""
+    return min(_numbers(votes, "coldest_c")) * 9 / 5 + 32 < 23.05
+
+
 def _known_snow(row: Row, inputs: Inputs) -> list[float]:
     return _numbers(inputs.at_least.get(row.place.id, ()), "snow_cm")
 
@@ -181,7 +187,7 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
     votes = inputs.votes.get(row.place.id, ())
     complete = _weather_is_complete(votes, ski_day, now)
     snow = _numbers(votes, "snow_cm") + _numbers(votes, "corrected_snow_cm")
-    if not complete or min(_numbers(votes, "coldest_c")) < -5:
+    if not complete or _is_cold(votes):
         snow += [1.5 * x for x in _numbers(votes, "water_mm")]
     most_snow = max(snow, default=0)
     # The snow of the known hours is no vote, so it is not in "complete" or in the wind.
@@ -233,9 +239,7 @@ def _cautions_are_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) 
     rain = max(_numbers(votes, "rain_mm"), default=0) / 25.4
     snow = [*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")]
     snow += _known_snow(row, inputs)
-    # -5 C is 23.0 F, and the rules round before they compare.
-    colds = _numbers(votes, "coldest_c")
-    if not _weather_is_complete(votes, ski_day, now) or min(colds) < -4.9:
+    if not _weather_is_complete(votes, ski_day, now) or _is_cold(votes):
         snow += [1.5 * x for x in _numbers(votes, "water_mm")]
     for caution in row.cautions:
         unit, limit, source = CAUTIONS[caution.code]
@@ -275,7 +279,7 @@ def _new_snow_is_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) -
         return True
     snow = [*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")]
     snow += _known_snow(row, inputs)
-    if min(_numbers(votes, "coldest_c")) < -4.9:
+    if _is_cold(votes):
         snow += [1.5 * x for x in _numbers(votes, "water_mm")]
     if abs(float(row.new_snow) - max(snow) / 2.54) > 0.051:
         return True

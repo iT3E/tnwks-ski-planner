@@ -206,6 +206,70 @@ class CheckOfTheRules(Quiet):
         self.assertTrue(check.faults([bad], inputs, DAY, NOW).names())
 
 
+class TheEdgeOfCold(Quiet):
+    """The rule rounds to 0.1 F, and 23.0 F is cold: from about -4.973 C. The water then
+    counts as snow, so the two sides of the edge have different numbers."""
+
+    WARM = (-4.0, -4.9, -4.95, -4.972)
+    COLD = (-4.973, -4.98, -5.0, -6.0)
+
+    def look(self, at, snow, water):
+        """One forecast of the five has this coldest hour."""
+        votes = [replace(v, water_mm=water) for v in snow_of(*[snow] * 5)]
+        inputs = inputs_of((replace(votes[0], coldest_c=at), *votes[1:]))
+        return rules.look_at(make.place("sample-a"), inputs, DAY, NOW), inputs
+
+    def names(self, row, inputs, **changes):
+        return check.faults([replace(row, **changes)], inputs, DAY, NOW).names()
+
+    def test_the_rule_and_its_check_agree(self):
+        for at, number in [(x, "2.4") for x in self.WARM] + [(x, "4.7") for x in self.COLD]:
+            with self.subTest(at=at):
+                row, inputs = self.look(at, 6.0, 8.0)
+                self.assertEqual(row.new_snow, Decimal(number))
+                self.assertEqual(self.names(row, inputs), [])
+
+    def test_a_day_at_the_edge_keeps_its_ranks(self):
+        for at in (*self.WARM, *self.COLD):
+            with self.subTest(at=at):
+                part = day_of(self.look(at, 6.0, 8.0)[1])
+                self.assertEqual(part["failed_checks"], [])
+                self.assertEqual(len(part["ranked"]), 2)
+
+    def test_the_number_of_the_other_side_is_a_fault(self):
+        for side, other in ((self.WARM, "4.7"), (self.COLD, "2.4")):
+            for at in side:
+                with self.subTest(at=at):
+                    row, inputs = self.look(at, 6.0, 8.0)
+                    found = self.names(row, inputs, new_snow=Decimal(other))
+                    self.assertIn("new_snow_is_wrong", found)
+
+    def test_a_caution_from_the_water_must_be_there_in_the_cold(self):
+        for at in self.COLD:
+            with self.subTest(at=at):
+                row, inputs = self.look(at, 6.0, 8.0)
+                self.assertIn("new_snow", [c.code for c in row.cautions])
+                self.assertIn("caution_is_missing", self.names(row, inputs, cautions=()))
+        for at in self.WARM:
+            with self.subTest(at=at):
+                row, inputs = self.look(at, 6.0, 8.0)
+                self.assertEqual(row.cautions, ())
+                self.assertNotIn("caution_is_missing", self.names(row, inputs))
+
+    def test_a_caution_with_the_water_is_wrong_when_it_is_not_cold(self):
+        for at in self.WARM:
+            with self.subTest(at=at):
+                row, inputs = self.look(at, 12.0, 16.0)
+                high = tuple(
+                    replace(c, value=Decimal("9.4")) if c.code == "new_snow" else c
+                    for c in row.cautions
+                )
+                self.assertIn("caution_is_wrong", self.names(row, inputs, cautions=high))
+        for at in self.COLD:
+            with self.subTest(at=at):
+                self.assertNotIn("caution_is_wrong", self.names(*self.look(at, 12.0, 16.0)))
+
+
 class CheckOfTheList(Quiet):
     def faults(self, votes, change):
         places = [make.place(n) for n in PLACES]
