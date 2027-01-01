@@ -55,6 +55,9 @@ WAIT_MAX = timedelta(hours=3)
 CLOCK_OFF_MAX = timedelta(minutes=5)
 # The weather is read each 6 hours. One hour more, so that the next check can come first.
 CLOCK_KEEP = timedelta(hours=7)
+# The collector checks the clock each hour, and a turn can take some minutes. So the next
+# check is in the row at most this long after the last one. Our own number.
+CLOCK_NEXT = timedelta(minutes=65)
 RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
 
 
@@ -578,9 +581,14 @@ def for_page(
         return None
     row = read()
     copy = _of_row(row, now, keep, center, OPEN_MAX).copy
-    if copy is None or clock_is_right(row.data, now):
-        return copy
-    return _with_no_clock(copy, now, center)
+    if copy is None:
+        return None
+    if not clock_is_right(row.data, now):
+        return _with_no_clock(copy, now, center)
+    # The clock of this page can be late, and the check shows that only when it is still to
+    # come for the page. So the true time can be as late as the next check.
+    latest = time_of(_checked(row.data)["at"]) + CLOCK_NEXT
+    return {**copy, "latest_now": latest.isoformat()}
 
 
 def has_table(db) -> bool:

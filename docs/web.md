@@ -81,7 +81,9 @@ With the part on, each answer has `server_time`. The page compares it with the c
 device when the answer comes. When they are more than 5 minutes apart, when there is no time
 that it can read, or when the clock went back since then, the page takes each published
 rating out. A box at the top of both screens says that the clock is the reason. The
-warnings that name no rating stay. The words of this check are in `web/src/lib/device-clock.ts`.
+warnings that name no rating stay. For each day whose answer had a rating that is or may be
+High, a second box says so, with no level, and "No call for this day". The days come from the
+answer and not from the clock of the device. The words of this check are in `web/src/lib/device-clock.ts`.
 
 The old page has no ratings. With the part on it has one line that says so, with a link to
 the new page.

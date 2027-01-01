@@ -4,8 +4,9 @@ The rules for backcountry places: published danger, terrain class, cautions
 and rank (Design Doc 0024, sections 4.1.3 and 5.3, Appendix B, ADR-106). The
 code is in `ski_planner/backcountry/`.
 
-**It is off.** No page and no command calls it yet. Two settings turn it on,
-and each needs the exact word `on`: `AVALANCHE_DATA` and `TERRAIN_CLASS`.
+**It is off.** Two settings turn it on, and each needs the exact word
+`on`: `AVALANCHE_DATA` and `TERRAIN_CLASS`. Then the page uses it
+([backcountry-page.md](backcountry-page.md)).
 When one of them is off, the code does not load the inputs. The result has
 only the link to the official forecast and the fixed texts.
 
@@ -13,7 +14,7 @@ only the link to the official forecast and the fixed texts.
 
 | Rule | Code | Tests in `tests/test_backcountry.py` |
 | --- | --- | --- |
-| 1. Both parts or neither | `place.line_of` | `BothPartsOrNeither` |
+| 1. Both parts, or the published danger alone | `place.line_of` | `BothPartsOrTheDangerAlone`, and `tests/test_rule_1_exception.py` |
 | 2. Never lower than published | `danger.published` | `NeverLowerThanPublished` |
 | 3. Only add caution | `cautions.of_weather`, `place.look_at` | `OnlyAddCaution` |
 | 4. Easier class only with agreement | `terrain.cell_class`, `terrain.with_margin` | `HarderClassOfTwo` |
@@ -31,6 +32,7 @@ only the link to the official forecast and the fixed texts.
 | The zones and bands are proven | `Place.bands_proven`, `danger.published` | `ZonesAreProven` |
 | Values that contradict each other | `cautions.fits`, `cautions.counts`, `cautions.terrain_fits` | `Contradictions` |
 | Harder terrain within 120 m | `terrain.place_class`, `cautions.of_terrain` | `HarderTerrainNear` |
+| The slope above a place | `slope_above.slope_above`, `terrain.slope_above` | `tests/test_slope_above.py` |
 | The second check | `check.faults` | `SecondCheckLooksAgain`, `SecondCheckOnItsOwn` |
 | The rules and the check round and count alike | `shared.steepness`, `shared.all_centers_voted`, `place.hold_back` | `OneRoundingAndOneVoteRule` |
 | The call ends with its ranks | `view._rank_until` | `TheCallEndsWithItsRanks` |
@@ -45,10 +47,111 @@ accepted since 2027-01-01.
 - **Rule 1.** When our terrain class is missing, the page may show the published
   danger alone, with its valid time, center and link, and the words "Terrain class
   not known". That place gets no rank. Our class never shows without the published
-  danger. This is not built yet. Today `places[].line` is null for such a place.
+  danger. This is built, and it is off with the rest. How it works is below.
 - **Rule 3.** Harder terrain in a place, or less than 120 m (about 390 ft) away, adds
   one caution, and the caution counts in the rank. It can only move a place down among
   places with the same published danger. This is built, and it is off with the rest.
+
+The exception to rule 1 is for a missing class, and for nothing else:
+
+- `places[].line.terrain` then has `class: null` and the words in `not_known`. No other field
+  says anything of our terrain: no caution, no conflict, no count of cells. `no_caution`
+  is null, because nobody looked at the terrain.
+- Each other reason for silence is as strict as before: a level that is over, not out yet,
+  too old or not for the whole day, a clock that is not right, a possible High, zones that are
+  not proven, a place with no center. Then there is no line.
+- A High or Extreme of such a place shows, and it stops the call and the rank of each place, as
+  it did when it could not show. A place with a class does not do that: it stands
+  after the ranked places.
+- When the rules know of a High that is not in the line, there is no line.
+- The second check (`check.py`) refuses a rank without a class, a word about the terrain
+  without a class, and a rank beside such a High.
+- The summary has the same rating with the same words in its credit ([summary.md](summary.md)).
+- Both settings are still needed. `TERRAIN_CLASS` off turns all of it off.
+
+## The slope above a place
+
+Design Doc 0024, version 1.3, section 4.1.3. An avalanche can run far out onto flat ground that
+the map calls simple. Then the caution "Slope above" is the only thing that says so.
+
+**It is not checked yet, so it gives no answer.** `slope_above.CHECK` is `not checked yet`. Until
+the rule has passed a check against our own run of the terrain model, each place with a class
+says "Slope above not known" and gets no rank. Each cell in a runout of that run must get "yes".
+With one missed cell the rule stays off. The check is not built. Only a change of that one line
+turns the rule on, and a test holds that no other code writes the state.
+
+The first line that applies counts (`terrain.slope_above`):
+
+| Case | The place |
+| --- | --- |
+| It is in a runout of the terrain model, when we have one. One yes is enough | The caution "Slope above". Before the check has passed, no rank |
+| The check has not passed | "Slope above not known", no rank |
+| Ground of 18 degrees or steeper stands above a cell of the place, and the straight line down to that cell is 18 degrees or steeper | The caution "Slope above" |
+| An elevation is missing where such a line can reach | "Slope above not known", no rank |
+| All other cases | No caution |
+
+"Slope above not known" shows the class, and the place is on the list with no order. A missing
+runout is no fault any more.
+
+The answer says which case it is, in `line.terrain.slope_above.state`:
+
+| State | Meaning | Words beside the class | Reason for no rank |
+| --- | --- | --- | --- |
+| `not_checked` | The rule has not passed its check. Each value of `CHECK` that is not `passed` counts as this, and so does an answer with no state or an unknown one | "Slope above not known" | `slope_above_not_checked` |
+| `not_known` | The rule has passed, and it has no answer for this place | "Slope above not known" | `slope_above_not_known` |
+| `known` | The rule has passed, and the answer is yes or no | "Slope above" for a yes, and nothing for a no | None from the slope |
+
+With a runout of the terrain model, a place has the caution "Slope above" before the check has
+passed. Then the words are "Slope above", the state is `not_checked`, and there is no rank. The
+second check (`check.py`) works the state out by itself. When the two differ, the place loses its
+line, and so its class.
+
+If the check has passed stands in one line only, `CHECK` in `slope_above.py`. It is not part of
+the terrain of a place. So a stored record can not turn the rule on: one that brings such a field
+is refused.
+
+`slope_above(elevation, inside, cell_m)` in `ski_planner/backcountry/slope_above.py` is the whole
+rule. It gets the heights in metres in rows, the cells of the place in the same shape, and the
+size of a cell in metres. It gives `yes`, `no` or `not known`. It needs the standard library only,
+so `tools/terrain_model` can call it too. For the answer of each single cell, as the check needs
+it: `Ground(elevation, cell_m).above(row, column)`.
+
+**`cell_m` is metres on the ground, with square cells, and never the size of a cell in a web map
+projection** (Web Mercator, EPSG:3857). There a cell of "30 m" is 20.5 m on the ground at 47 degrees
+north, and the rule would say "no" below a slope of 25 degrees. The terrain tool uses UTM
+(EPSG:32610), which fits. Nothing checks the projection yet: the code that reads the grid must.
+
+- **How far up it looks.** To (4,400 m minus the height of the cell) / tan(18 degrees). No ground
+  of Washington and Oregon is higher: Mount Rainier has 4,392 m. So a longer line meets no
+  ground, and the rule cuts off nothing. That is 13.6 km from sea level, 10.5 km from 1,000 m and
+  7.4 km from 2,000 m. **The grid must reach that far past the place on each side.** When it ends
+  earlier, the answer is "not known" and not "no".
+- **Steep ground** is steep by one of two ways: the plane through the 8 cells around, or the line
+  to one of them. Each of them alone makes some slopes too flat.
+- **The line** goes from the middle of a cell to the middle of a cell. 17.95 degrees counts as 18,
+  with the one rounding of all slopes here.
+- **Missing elevation** is a cell with no number, or one under -100 m or over 4,400 m, such as
+  -9999. It can be as high as the highest ground. A cell with a height and a missing cell beside
+  it can be steep.
+- **It warns too often**, and that is accepted: it sees no ridge between and no forest. It does not
+  see an avalanche that runs out flatter than 18 degrees.
+- **Open: a cell at the top of a slope** has no steep ground above it, so the rule says "no". Before
+  the check is built, read whether the terrain model counts such a start cell as runout. If it
+  does, what counts as a miss is a new decision of the design, not of the code.
+- **Open, for the step that builds the check: tie "passed" to what passed.** Today somebody can
+  change the limit, the way a slope is measured or the size of the cells, and `CHECK` stays as it
+  is. So that step has to keep the result of the check with the hash of `slope_above.py` and the
+  size of the cells, and a test has to compare them.
+- **A smooth elevation grid hides a short steep part.** With cells of 30 m more of it is hidden than
+  with 10 m. The check has to use the grid that the app will use.
+
+**What it costs.** Measured in the sandbox on made-up mountains, for one place. It is needed one
+time for each place and map, and never for a page.
+
+| Grid | Cells of the place | Time | More memory |
+| --- | --- | --- | --- |
+| 10 m, 24 x 24 km, 5.8 million cells | 8,700 | 7 seconds | 160 MB, and 250 MB for the grid as lists |
+| 30 m, 24 x 24 km, 640,000 cells | 900 | 1 second | 22 MB |
 
 ## The numbers of the cautions
 
@@ -58,28 +161,35 @@ limit always gives the caution, and a value just below it can give it too.
 
 | Code | Design | Limit in the code | Source | How sure |
 | --- | --- | --- | --- | --- |
-| `new_snow` | 10 cm in three days | 3.9 in | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
-| `much_new_snow` | 30 cm in three days | 11.8 in | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
-| `cold` | colder than -5 C | 23.0 F | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
-| `strong_wind` | 40 km/h or more | 24.8 mph | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
-| `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 (WEB-031) | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
-| `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements | medium: the abstract is read. 205 slab avalanches |
+| `new_snow` | 10 cm in three days | 3.9 in | Swiss avalanche leaflet, 2005 and 2026 | medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades |
+| `much_new_snow` | 30 cm in three days | 11.8 in | Swiss avalanche leaflet, 2005 and 2026 | medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades |
+| `cold` | colder than -5 C | 23.0 F | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
+| `strong_wind` | 40 km/h or more | 24.8 mph | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
+| `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
+| `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements, abstract | medium: the abstract is read. 205 slab avalanches |
 | `slope_from_18` | not in the design | 18.0 degrees | Our own rule | none: our own choice |
-| `slope_above` | a cell in the long runout |  | Terrain model, long runout | none: our own choice |
+| `slope_above` | 18 degrees, the ground above and the line down |  | Our own rule from the shape of the ground, or a runout of the terrain model | none: our own choice |
 | `harder_terrain_near` | less than 120 m away |  | Our own rule | none: our own choice |
-| `rain_on_snow` | any rain | 0.0 in | SLF avalanche leaflet, 2022 (WEB-030) | none: our own choice |
+| `rain_on_snow` | any rain | 0.0 in | Our own rule. The sign is in the Swiss avalanche leaflet, 2012 | none: our own choice |
 | `weather_not_known` | older than 12 hours | 12 hours | Our own rule | none: our own choice |
 
-"Low" means that the number comes from a search extract, and nobody on this
-project read the original. These numbers need a read of the original before the
-view goes on.
+"Medium" means that somebody read the passage, or the abstract, and not that the number is
+proven for the Cascades:
 
-Two limits are more careful than Appendix B of the design:
+- **Snow.** The leaflet calls 10 to 20 cm in 1 to 3 days critical in unfavorable conditions, 20 to
+  30 cm in medium ones and 30 to 50 cm in favorable ones. We use 10 cm in all conditions, because
+  the app cannot see the old snow surface, and 30 cm for the second caution.
+- **Strong wind.** The edition of 2012 has "over 40 km/h", as one of the unfavorable conditions for
+  new snow. The edition of 2005 has over 50 km/h, and the parts of 2026 that were read have no
+  number. It gives no height and no averaging time.
+- **Cold.** The editions of 2005 and 2012 have -5 to -10 °C. We use the warm end.
+- **Wind moves snow.** 4 m/s is the low end of most cases, not the lowest one. It was measured in
+  the Canadian prairies, not in mountains. Nothing in it is about falling snow.
+- **Steep ground.** Of Perla 1977 only the abstract was read.
+- **Rain.** "Any rain" is our own choice. The edition of 2012 names rain as a sign and gives no
+  amount. The edition of 2022 was not read, so no text names it.
 
-- **New snow** always uses 10 cm. The design has 20 cm when the wind is weak and
-  it is warm, but the app cannot see the old snow surface.
-- **Wind moves snow** starts at 4 m/s, where the paper saw dry snow start to
-  move. The 7.7 m/s of the design is the average.
+The page shows the source. So a source names only what was read, and has no number of our own notes.
 
 These numbers are our own, and need a check with real data before the view goes
 on: a level is valid for 72 hours at most, its issue time is 72 hours old at
@@ -97,7 +207,7 @@ them again, and a test compares them with the code.
 | --- | --- |
 | `state` | `off` or `on`. With `off`, only `call.text` and the `id`, `official_forecast` and `notes` of each place exist |
 | `call.text` | The sentence above the list |
-| `call.not_placed` | Where a High stands that the app cannot place: center, zone, band, times and link. It has no rating, because the class is missing |
+| `call.not_placed` | Where a High stands that the app cannot place: center, zone, band, times and link. It has no rating, because no line shows it |
 | `call.remove_after` | The first end of a line, of a rank or of a High behind the sentence. At this time, an open page shows "No call. Read the official forecast" instead of the sentence. Null: no such time |
 | `call.credits`, `call.ours` | The ratings behind the sentence, and the text that it is our own result |
 | `late` | The text on the age of a level. It stands beside the link to the official forecast |
@@ -106,14 +216,14 @@ them again, and a test compares them with the code.
 | `places[].rank` | The rank number, or null. Places can share a number |
 | `places[].not_placed` | Null, or a fixed text that the center has a newer or higher rating, the link to the official forecast, and where the rating stands |
 | `places[].not_placed.not_out` | `true` only when it is proven that the known High is over, each band and center of the place has a reading, and all of them end before the day. Or else `false`. It changes neither the text nor the call |
-| `places[].line` | Danger and class, or null. Null means "No data": show the `reasons` |
+| `places[].line` | Danger and class, or the published danger alone, or null. Null means "No data": show the `reasons` |
 | `places[].line.published` | The highest danger, and in `credits` each rating as published, for each zone and band |
-| `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class |
+| `places[].line.terrain` | Our class, the text that it is ours, and the notes that go with each class. With no class, `class` is null and `not_known` has the words that must stand beside the danger. Else `not_known` is null. `slope_above` has the `state` and the `notice` that must stand beside the class ([the slope above](#the-slope-above-a-place)), and it is null with no class |
 | `places[].line.conflicts` | Two sources that differ. The more careful one counts |
 | `places[].line.remove_after` | At this time, an open page removes the line, the class and the rank |
 | `places[].line.remove_rank_after` | At this time, an open page removes the rank |
-| `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit |
-| `places[].no_caution` | The text for a place with a line and no caution. Null: do not write that there is none |
+| `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit. That is 0 when only the known hours of a vote with a gap meet it |
+| `places[].no_caution` | The text for a place with a class and no caution. Null: do not write that there is none |
 | `places[].notes` | Two fixed texts for each place, on each screen |
 
 The name of a band (`band`) is one of `below_treeline`, `near_treeline` and
@@ -124,6 +234,7 @@ What a page must do:
 - Show each credit (center, rating, issue time, valid time, link) next to the
   data that uses it, on each screen. A footer is not enough.
 - Show `ours` next to our class, cautions and rank.
+- Show `line.terrain.not_known` next to the danger when it is there.
 - Show `where: not_ranked` places with their reasons. Never leave them out.
 - Never use the colors of the danger scale for a class.
 
@@ -142,6 +253,18 @@ Each one takes the careful side.
 - Names of zones and centers that differ only in spaces or capitals are not the
   same name, and not another place. They count as not known.
 - All five votes must be there with each value. Else the weather is not known.
+- **Snow with a gap.** When hours are missing in a vote, the page still knows the snow of the other
+  hours (`at_least` in [places.md](places.md)). It counts for "New snow" and "Much new snow" when it
+  meets their limit, and the highest number shows. It is no vote, so "Weather not known" and no rank
+  stay, and no other caution looks at it. The design does not name this case. **Not applied
+  yet:** the 1.5 cm for each mm of cold water. Only the plain snow of these hours counts. So
+  "New snow" or "Much new snow" can be missing at such a place, and not only in a close case: it can
+  happen with very little known snow, or with none. The place then still shows "Weather not known",
+  and it has no rank.
+- A vote that is missing, too old or broken costs its own place the rank, and no other place.
+- The second check (`check.py`) reads the same numbers by itself: a missing caution for known snow,
+  a caution with less snow than a vote or the known hours have, and a rank without five whole votes
+  are faults.
 - "Three days" runs from 07:00 three days before the ski day to 17:00 on it.
 - "Colder than -5 C" includes -5 C.
 - A shared rank number counts its places: 1, 1, 3.
@@ -170,20 +293,20 @@ Each one takes the careful side.
   High stops the call.
 - A danger that is not a whole number, for example `"4"` or `4.0`, never counts as
   a level, and it does count as High.
-- A High with a line stands after the ranked places, and the others keep their
+- A High with a class stands after the ranked places, and the others keep their
   rank, as in the table of the design.
 - The zones and bands of a place count only when they come from its area and the
   published zone map. That calculation is not built, so no real place has a
-  class or a rank yet.
+  line or a rank yet.
 - The grid must have the 30 m cells of the coarser map. Another size is no data.
-- The class before the margin, the steepest slope and the runout must fit. The
-  first match counts: (1) one of them is missing: no data. (2) Simple terrain:
-  accepted. (3) A cell in the runout of one of the two versions: accepted.
-  (4) 25 degrees or more: accepted. (5) Challenging, and 18 degrees or more:
-  accepted. (6) All else: no data. So harder terrain always has a caution that
-  says why.
-- The terrain tool does not give the slope and the runouts yet. So each real
-  place is no data.
+- The class before the margin, the steepest slope and the slope above must fit. The
+  first match counts: (1) the class or the slope is missing: no data. (2) Simple
+  terrain: accepted. (3) "Slope above": accepted. (4) 25 degrees or more: accepted.
+  (5) Challenging, and 18 degrees or more: accepted. (6) The slope above is not
+  known: the class shows, because it is the harder one, with no rank. (7) All else:
+  no data. So harder terrain with a rank always has a caution that says why.
+- The terrain tool does not give the class and the slope of a place yet. So each
+  real place is no data.
 - A vote more than the five is no fault. It must be complete, it can add a
   caution, and it never stands in for one of the five.
 - Each vote names its ski day, its hours and its model run.

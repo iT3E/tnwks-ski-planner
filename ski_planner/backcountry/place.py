@@ -5,14 +5,16 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
-from ski_planner.backcountry import cautions, danger, terrain, words
-from ski_planner.backcountry.cautions import Caution, Vote
+from ski_planner.backcountry import cautions, danger, slope_above, terrain, words
+from ski_planner.backcountry.cautions import Caution, KnownSnow, Vote
 from ski_planner.backcountry.danger import Level, MapZone, Published, Touch
 from ski_planner.backcountry.shared import age, utc
 from ski_planner.backcountry.terrain import Found, Terrain
 from ski_planner.skiday import MOUNTAIN_TIME
 
 TERRAIN_NO_DATA = "terrain_no_data"
+SLOPE_NOT_KNOWN = "slope_above_not_known"
+SLOPE_NOT_CHECKED = "slope_above_not_checked"
 WEATHER_NOT_KNOWN = "weather_not_known"
 DAY_IS_OVER = "day_is_over"
 RANK_HELD_BACK = "rank_held_back"
@@ -84,6 +86,8 @@ class Inputs:
     ended: Sequence[Ended] = ()  # readings that the storage has deleted at their end
     # The zones that our places touch. view.py fills it in from the places.
     known_zones: frozenset[str] = frozenset()
+    # The snow of the known hours, for a vote with a gap. Never a vote.
+    at_least: Mapping[str, Sequence[KnownSnow]] = field(default_factory=dict)
 
 
 def levels_of(inputs: Inputs) -> tuple[Level, ...]:
@@ -107,10 +111,12 @@ def zones_of(places: Iterable[Place]) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class Line:
-    """Rule 1: the published danger with its valid time, and our class."""
+    """Rule 1: the published danger with its valid time, and our class. The approved
+    exception: with no class, the published danger stands alone, and the place has no
+    rank. Our class never stands alone."""
 
     danger: int = field(repr=False)
-    terrain_class: int = field(repr=False)
+    terrain_class: int | None = field(repr=False)
     published: Published = field(repr=False)
     found: Found = field(repr=False)
 
@@ -123,13 +129,16 @@ class Row:
     reasons: tuple[str, ...]
     where: str = field(repr=False)
     rank: int | None = field(repr=False)
-    # High or Extreme for a place without a line. It stops the call and each rank.
+    # High or Extreme for a place without a line, or whose line has no class. It stops the
+    # call and each rank.
     high_not_placed: tuple[Level, ...] = field(default=(), repr=False)
     weather_until: datetime | None = None  # when the first vote is too old
     # Each High in high_not_placed is proven to end before the ski day starts, and the
     # forecast of the place for this day is not out. It changes no call: it only says why
     # the High is there. False when anything is in doubt.
     not_out: bool = False
+    # One of slope_above.STATES. It says something only for a line with a class.
+    slope_state: str = slope_above.STATE_NOT_CHECKED
 
 
 def _is_of_this_season(read_on: object, now: datetime) -> bool:
@@ -158,9 +167,13 @@ def has_no_center(place: Place, now: datetime) -> bool:
 
 
 def line_of(published: Published, found: Found) -> Line | None:
-    """The one function that joins the two parts: both of them, or neither."""
-    if published.danger is None or found.value is None:
+    """The one function that joins the two parts. With no published danger there is no
+    line, so our class never shows alone. With no class the line has the published danger
+    only, and nothing that the terrain model says of the place."""
+    if published.danger is None:
         return None
+    if found.value is None:
+        return Line(published.danger, None, published, terrain.NOTHING)
     return Line(published.danger, found.value, published, found)
 
 
@@ -197,28 +210,40 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         published = Published(None, (danger.NO_CENTER,))
     ground = inputs.terrain.get(place.id)
     found = terrain.place_class(ground)
-    runout = terrain.runout(ground) if ground else None
-    if not ground or not cautions.terrain_fits(found.model, ground.max_slope_deg, runout):
+    above = terrain.slope_above(ground) if ground else slope_above.NOT_KNOWN
+    if not ground or not cautions.terrain_fits(found.model, ground.max_slope_deg, above):
         found = terrain.NOTHING
     votes = tuple(inputs.votes.get(place.id, ()))
-    listed = cautions.of_weather(votes, ski_day, now)
+    at_least = tuple(inputs.at_least.get(place.id, ()))
+    listed = cautions.of_weather(votes, ski_day, now, at_least)
     line = line_of(published, found)
-    # Without a line, nothing of ours on the terrain shows.
-    if line:
-        listed += cautions.of_terrain(ground.max_slope_deg, runout, found.harder_near)
+    has_class = line is not None and line.terrain_class is not None
+    # Each High that has no place in the order, as if the place had no line.
+    high, not_out = ((), False) if has_class else _highs(place, inputs, ski_day, now)
+    if line and any(x not in published.used for x in high):
+        line = None  # the published danger alone could be less than this High
+    # Without a class, nothing of ours on the terrain shows.
+    if has_class:
+        listed += cautions.of_terrain(
+            ground.max_slope_deg, above == slope_above.YES, found.harder_near
+        )
     reasons = _reasons(place, published, inputs, now)
     if found.value is None:
         reasons.append(TERRAIN_NO_DATA)
+    # The class shows with it, and the place has no rank.
+    state = slope_above.state_of(above)
+    if has_class and state != slope_above.STATE_KNOWN:
+        is_checked = state == slope_above.STATE_NOT_KNOWN
+        reasons.append(SLOPE_NOT_KNOWN if is_checked else SLOPE_NOT_CHECKED)
     known = cautions.weather_known(votes, ski_day, now)
     if not known:
         reasons.append(WEATHER_NOT_KNOWN)
     if now >= danger.ski_hours(ski_day)[1]:
         reasons.append(DAY_IS_OVER)
-    if reasons or line is None:
+    if reasons or not has_class:
         where = NOT_RANKED
     else:
         where = AT_THE_END if line.danger >= danger.HIGH else RANKED
-    high, not_out = ((), False) if line else _highs(place, inputs, ski_day, now)
     # Also each band and center of the place has a reading, and all of them are over. One
     # with no reading, or with another fault, can have a High for this day.
     not_out = not_out and set(published.faults) == {danger.NOT_OUT}
@@ -232,6 +257,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         high_not_placed=high,
         weather_until=cautions.known_until(votes) if known else None,
         not_out=not_out,
+        slope_state=state,
     )
 
 

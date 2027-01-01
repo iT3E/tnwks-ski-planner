@@ -40,6 +40,9 @@ class Config:
     # Empty: no backcountry places. The list is private to the group, so it is
     # a file outside the image.
     places_file: Path | None = None
+    # The five votes of each place for the cautions, in places.json. Off, unless it
+    # has the exact word "on".
+    place_votes: bool = False
     # The avalanche part. Off, unless both of its settings have the exact word "on".
     avalanche: Avalanche = field(default_factory=Avalanche)
     # The forecast zones to read, with their published names.
@@ -84,6 +87,7 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         preview_dir=preview,
         database_uri=(env.get("DATABASE_URI") or "").strip(),
         places_file=Path(env["PLACES_FILE"]) if env.get("PLACES_FILE") else None,
+        place_votes=env.get("PLACE_VOTES") == "on",
         avalanche=avalanche_of(env),
         avalanche_zones=tuple(
             sorted({z.strip() for z in (env.get("AVALANCHE_ZONES") or "").split(";")} - {""})

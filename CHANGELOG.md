@@ -3,6 +3,56 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.32.0 - 2027-01-01
+
+### Added
+
+* A backcountry place can show its terrain class beside the published rating, and the words "Slope above not known" until the rule for the slope above has passed its check. It is off.
+* The answer of the server has a list of the backcountry places for each ski day: the rank where the rules give one, each caution with its value, unit and source, and the places with no rank in a list of their own with the reason for each. A second check reads the finished list. The caution for harder terrain near a place now gives its distance in feet. It is off, and no screen shows it yet.
+
+## v0.31.0 - 2027-01-01
+
+### Added
+
+* A rule that works out the caution "Slope above" from the shape of the ground. It is not checked yet, so each backcountry place would say "Slope above not known" and get no rank. It is off.
+* The rules for the backcountry places can use the five votes of the weather, and the known snow of a vote with a gap. It is off.
+
+## v0.30.0 - 2027-01-01
+
+### Added
+
+* A calculation of which avalanche zones and elevation bands the area of a backcountry place touches. Nothing uses it yet: it is off, and two of its numbers are not decided.
+* The calculation of the avalanche zones and elevation bands of a place ends at once for an area past the elevation grid, refuses numbers that no grid has and an area with no way in, and is faster. Nothing uses it yet: it is off.
+* Two readers turn an elevation file and the file of the drawn areas into the input for the avalanche zones of a place. What a file does not say for certain is "not known". Nothing uses them yet: they are off.
+* The reader of elevation files has its limit for known points in one place, and nobody has decided it, so it reads no file yet. Each known point must say its datum, and the points must be able to show a shift of the file. Nothing uses the reader: it is off.
+
+## v0.29.0 - 2027-01-01
+
+### Added
+
+* One command runs the test of the summary models for all models, prints its result in short lines and stays up for 30 minutes, so that the result can be read. A model that is not there is now "did not run", and one that gives no answer in two tries is "could not answer", and neither is "limit reached". The texts for the blind reading come in a new order in each run, with no name of a model. What counts as a pass is the same
+* The model step of the summary takes only the one address of the model gateway that is fixed in the code. Any other address stops with an error before a request. The step stays off.
+
+### Fixed
+
+* The test of the summary models no longer says "not passed" for a model that never answered, and an empty answer no longer hides a limit. What counts as a pass is the same. The model step compares the address right before each request, and sends nothing when it is not the gateway. The key of the blind reading names each model with no accepted answer, and the docs say how the readings count. When a text for the blind reading can not be made, the other cases are still written
+
+## v0.28.0 - 2027-01-01
+
+### Added
+
+* Backcountry places: the five votes of the weather centers for the cautions, from the hours that are read already. Off by default, and nothing uses them yet
+
+## v0.27.0 - 2027-01-01
+
+### Added
+
+* When our terrain class is missing, a backcountry place can show the published avalanche danger alone, with its credit and the words "Terrain class not known". It has no rank, and a High still stops the call. It is off.
+
+### Fixed
+
+* The avalanche part, still off: a wrong device clock keeps a caution for a High, a rating that is over does not come back, more danger texts count as a possible High, more cached time answers are refused, a copy that can not be read means no call for the day, and no level counts more than 6 hours after its read on a page whose clock is late.
+
 ## v0.26.1 - 2027-01-01
 
 ### Security

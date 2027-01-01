@@ -141,8 +141,10 @@ def level(fact: Fact) -> Level:
 
 
 def judged(fact: Fact, day: date, now: datetime, setting: Settings) -> Judged | None:
-    """What the backcountry rules say about it, or None while they are off."""
-    return judge(setting, level(fact), day, now)
+    """What the backcountry rules say about it, or None while they are off. The answer of the
+    page has no latest time. The rules have used it there, for this same "now", and usable()
+    and left_out() ask for the line that they made. So the age counts to now here."""
+    return judge(setting, replace(level(fact), latest_now=now), day, now)
 
 
 def center_of(fact: Fact, centers: Mapping[str, places.Center]) -> places.Center | None:

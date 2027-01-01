@@ -457,10 +457,22 @@ class Newest:
     """Writes places.json, eight times a day at most, or when the list changed.
     It never raises: the resorts do not wait for the places."""
 
-    def __init__(self, wait: Callable[[float], object] = sleep):
-        self.wait = wait
+    def __init__(
+        self,
+        wait: Callable[[float], object] = sleep,
+        extra: Callable[[Sequence[Place], Mapping, datetime], Mapping] | None = None,
+    ):
+        """extra makes more parts of the file from the same read (place_votes.py)."""
+        self.wait, self.extra = wait, extra
         self.read_at: datetime | None = None
         self.listed: tuple[Place, ...] | None = None
+
+    def _more(self, listed: Sequence[Place], forecasts: Mapping, now: datetime) -> Mapping:
+        try:
+            return self.extra(listed, forecasts, now) if self.extra else {}
+        except Exception as e:  # the weather of the places does not wait for it
+            log.error("the votes of the places stopped: %s", type(e).__name__)
+            return {}
 
     def update(self, fetcher, file: Path | None, folder: Path, now: datetime) -> str:
         """What happened, as a short code with no name of a place."""
@@ -480,7 +492,7 @@ class Newest:
                 # The old file stays and tells its age. The next run asks again.
                 return "no_forecast"
             data = results(listed, forecasts, read_stations(fetcher, listed, now), now)
-            poc.write(folder, data, FILE)
+            poc.write(folder, {**data, **self._more(listed, forecasts, now)}, FILE)
         except PlaceError as e:
             log.error("the list of places: %s", e)
             return "list_refused"

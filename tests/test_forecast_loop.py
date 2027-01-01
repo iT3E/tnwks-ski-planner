@@ -642,11 +642,29 @@ class TheClock(Base):
             (200, {}),
             (200, {**date, "Age": "40"}),
             (200, {**date, "X-Cache": "HIT"}),
+            (200, {**date, "X-Cache": "TCP_HIT"}),
+            (200, {**date, "X-Cache": "TCP_MEM_HIT"}),
+            (200, {**date, "X-Cache-Hits": "0, 2"}),
         ):
             found, asked, said = self.ask_time(answer)
             self.assertIsNone(found, answer)
             self.assertEqual(len(asked), 1, answer)
             self.assertIn("WARNING", said)
+
+    def test_a_normal_answer_with_no_cache_is_a_good_check(self):
+        """With one of these refused, no rating would ever show."""
+        date = {"Date": header(datetime.now(UTC))}
+        for more in (
+            {"Age": "0"},
+            {"X-Cache": "MISS"},
+            {"X-Cache": "TCP_MISS"},
+            {"X-Cache-Hits": "0"},
+            {"Age": "0", "X-Cache": "MISS, MISS", "X-Cache-Hits": "0, 0"},
+            {"CF-Cache-Status": "DYNAMIC", "Cache-Control": "max-age=60"},
+        ):
+            found, _, said = self.ask_time((200, {**date, **more}))
+            self.assertLess(abs(found["seconds_off"]), 5, more)
+            self.assertEqual(said, "", more)
 
     def test_each_turn_asks_and_a_failed_request_keeps_the_old_check(self):
         old = right(NOW - HOUR)

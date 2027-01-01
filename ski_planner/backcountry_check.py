@@ -1,0 +1,201 @@
+"""The second check on the backcountry list of the page (backcountry_page.py).
+
+It reads the finished part and the answer of the rules, and uses no function of the module that
+made it. Each fault has a name. One fault, and no place of the day has a value or a rank.
+"""
+
+from collections.abc import Iterable, Mapping
+from datetime import date, datetime
+
+from ski_planner.places import Center
+
+WORDS = {1: "Low", 2: "Moderate", 3: "Considerable", 4: "High", 5: "Extreme"}
+LISTS = ("ranked", "high_or_extreme", "not_ranked")
+# The unit of each caution with a value. None of them is metric.
+UNITS = {
+    "new_snow": "in",
+    "much_new_snow": "in",
+    "strong_wind": "mph",
+    "wind_moves_snow": "mph",
+    "rain_on_snow": "in",
+    "steep_ground": "degrees",
+    "slope_from_18": "degrees",
+}
+OF_TERRAIN = {"steep_ground", "slope_from_18", "slope_above", "harder_terrain_near"}
+OF_A_CREDIT = (
+    *("center", "zone", "band", "rating", "danger"),
+    *("issued_at", "valid_from", "valid_to", "read_at", "url"),
+)
+
+
+def _at(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+def _class(land: Mapping | None) -> str | None:
+    return (land or {}).get("class")
+
+
+def _of_credit(published: Mapping, now: datetime, centers: Mapping[str, Center]) -> Iterable[str]:
+    credits = published["credits"]
+    fixed = [c.name for c in centers.values()]
+    if (
+        not credits
+        or any(not c.get(k) for c in credits for k in OF_A_CREDIT)
+        or any(c["center"] not in fixed or _at(c["valid_to"]) <= now for c in credits)
+    ):
+        yield "credit_has_a_gap"
+    elif max(c["danger"] for c in credits) != published["danger"]:
+        yield "danger_is_not_the_published_one"
+
+
+def _of_cautions(item: Mapping, row: Mapping) -> Iterable[str]:
+    has_class = bool(_class(item["terrain"]))
+    needed = [c for c in row["cautions"] if has_class or c["code"] not in OF_TERRAIN]
+    there = {c["code"]: c for c in item["cautions"]}
+    if any(c["code"] not in there for c in needed):
+        yield "caution_is_missing"
+    if len(there) != len(item["cautions"]) or len(there) > len(needed):
+        yield "caution_is_not_of_the_rules"
+    for c in needed:
+        mine = there.get(c["code"], c)
+        if any(mine[k] != c[k] for k in ("name", "reason", "value", "limit", "votes")):
+            yield "caution_is_not_of_the_rules"
+        if not mine["source"] or mine["source"] != c["source"] or not mine["ours"]:
+            yield "caution_has_no_source"
+        unit = UNITS.get(c["code"])
+        if (mine["value"] is not None) != (unit is not None) or (unit and mine["unit"] != unit):
+            yield "caution_unit"
+    if item["no_caution"] and (item["cautions"] or not has_class):
+        yield "calm_beside_a_caution"
+
+
+def _of_terrain(item: Mapping, line: Mapping) -> Iterable[str]:
+    land = item["terrain"]
+    if not item["published"]:
+        if land:
+            yield "class_without_a_danger"
+        return
+    if not _class(land):
+        if not (land or {}).get("not_known"):
+            yield "class_is_not_of_the_rules"
+        return
+    if land["class"] != _class(line["terrain"]):
+        yield "class_is_not_of_the_rules"
+    if not (land.get("ours") and land.get("notes") and item["ours"]):
+        yield "class_is_not_marked_as_ours"
+    slope = land["slope_above"]
+    is_known = slope["state"] == "known"
+    if not is_known and not slope["notice"]:
+        yield "slope_notice_is_missing"
+    # "Known" stands with no reason of the slope, and with the notice of its caution only.
+    has_caution = any(c["code"] == "slope_above" for c in item["cautions"])
+    has_reason = any(r["code"].startswith("slope_above") for r in item["reasons"])
+    notice = "Slope above" if has_caution else None
+    if is_known == has_reason or (is_known and slope["notice"] != notice):
+        yield "slope_contradicts_itself"
+
+
+def _of_rank(item: Mapping, row: Mapping, now: datetime) -> Iterable[str]:
+    """Only for a place in the ranked list."""
+    danger = (item["published"] or {}).get("danger")
+    land = item["terrain"]
+    if item["rank"] is None or item["rank"] != row["rank"]:
+        yield "rank_is_not_of_the_rules"
+    if danger not in (1, 2, 3):
+        yield "rank_without_a_level_below_high"
+    if not _class(land) or land["slope_above"]["state"] != "known":
+        yield "rank_without_a_class"
+    if item["reasons"] or any(c["code"] == "weather_not_known" for c in item["cautions"]):
+        yield "rank_with_a_reason"
+    if not item["remove_rank_after"] or _at(item["remove_rank_after"]) <= now:
+        yield "rank_with_no_end"
+
+
+def _of_item(item: Mapping, where: str, row: Mapping | None, now: datetime, centers) -> list[str]:
+    found = []
+    if len(item["notes"]) != 2 or not all(item["notes"]):
+        found.append("note_is_missing")
+    if where != "ranked":
+        if item["rank"] is not None:
+            found.append("rank_outside_the_list")
+        if where == "not_ranked" and not any(r["text"] for r in item["reasons"]):
+            found.append("no_reason")
+    if row is None:
+        if item["published"] or item["terrain"] or item["cautions"] or not item["high"]:
+            found.append("value_without_an_answer")
+        return found
+    line = row["line"] or {}
+    published = item["published"]
+    danger = published["danger"] if published else 0
+    was = line["published"]["danger"] if line else 0
+    if (was >= 4 and danger < 4 or row["not_placed"]) and not item["high"]:
+        found.append("high_is_missing")
+    if (where == "high_or_extreme") != (danger >= 4 and bool(_class(item["terrain"]))):
+        found.append("high_in_the_wrong_list")
+    if published:
+        if danger != was:
+            found.append("danger_is_not_the_published_one")
+        if published["word"] != WORDS.get(danger):
+            found.append("word_is_not_of_the_danger")
+        found += _of_credit(published, now, centers)
+    found += _of_terrain(item, line)
+    found += _of_cautions(item, row)
+    if where == "ranked":
+        found += _of_rank(item, row, now)
+    return found
+
+
+def _of_order(ranked: list[Mapping]) -> Iterable[str]:
+    keys = [((x["published"] or {}).get("danger", 9), len(x["cautions"])) for x in ranked]
+    right = [1 + sum(other < key for other in keys) for key in keys]
+    if keys != sorted(keys) or [x["rank"] for x in ranked] != right:
+        yield "rank_order"
+
+
+def _of_call(part: Mapping, items: list[Mapping]) -> Iterable[str]:
+    call = part["call"]
+    warned = any(x["high"] for x in items)
+    is_high = warned or any(x["published"] and x["published"]["danger"] >= 4 for x in items)
+    if part["ranked"] and warned:
+        yield "rank_beside_a_possible_high"
+    if bool(part["ranked"]) != call["text"].startswith("Lowest published danger first"):
+        yield "call_is_wrong"
+    if is_high and not part["ranked"] and call["text"] != "No call for this day":
+        yield "call_is_wrong"
+    if part["ranked"] or part["high_or_extreme"]:
+        shown = [c for x in items if x["published"] for c in x["published"]["credits"]]
+        if not call["ours"] or any(c not in call["credits"] for c in shown):
+            yield "call_has_no_credit"
+
+
+def faults(
+    part: Mapping,
+    answer: Mapping | None,
+    day: date,
+    now: datetime,
+    names: Mapping[str, str],
+    centers: Mapping[str, Center],
+) -> list[str]:
+    """The names of the faults, and never a value or a place."""
+    is_for_day = bool(answer) and answer["state"] == "on" and answer["ski_day"] == str(day)
+    rows = {p["id"]: p for p in answer["places"]} if is_for_day else {}
+    placed = [(x, where) for where in LISTS for x in part[where]]
+    items = [x for x, _ in placed]
+    ids = [x["place"] for x in items]
+    found: set[str] = set()
+    if set(ids) != {*rows, *names}:
+        found.add("place_is_missing")
+    if len(ids) != len(set(ids)):
+        found.add("place_is_there_twice")
+    for item, where in placed:
+        if item["name"] != (names.get(item["place"]) or item["place"]):
+            found.add("name_is_wrong")
+        found.update(_of_item(item, where, rows.get(item["place"]), now, centers))
+    found.update(_of_order(part["ranked"]))
+    found.update(_of_call(part, items))
+    ends = [x[k] for x in items for k in ("remove_after", "remove_rank_after") if x[k]]
+    ends += [c["valid_to"] for x in items if x["published"] for c in x["published"]["credits"]]
+    if ends and not (part["good_until"] and _at(part["good_until"]) <= min(map(_at, ends))):
+        found.add("end_is_too_late")
+    return sorted(found)
