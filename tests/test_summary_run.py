@@ -24,6 +24,7 @@ LIMIT = model.LIMIT_REACHED
 GEMMA, LLAMA, QWEN = model.LOCAL_MODELS
 (SONNET,) = model.HOSTED_MODELS
 KEY = "test-value-of-the-key"
+HERE = ("http", "127.0.0.1", 1)  # the address of LOCAL
 
 
 def answers() -> dict[str, str]:
@@ -150,6 +151,7 @@ class Measured(unittest.TestCase):
         refused = mock.Mock(return_value=model.Outcome(None, "http_404", 0.0))
         with (
             mock.patch.dict("os.environ", env),
+            mock.patch.object(model, "GATEWAY", HERE),
             mock.patch.object(model, "choose", refused),
             mock.patch.object(summary_eval, "REST_S", 0),
             mock.patch("builtins.print"),
@@ -161,10 +163,12 @@ class Measured(unittest.TestCase):
 
 
 class WholeRun(unittest.TestCase):
-    """The real command against a server on this machine. No model is asked."""
+    """The whole run in a process of its own, against a server on this machine. No model
+    is asked. The address of the gateway is fixed in the code, so the process gets the one
+    of the server before it starts. One test starts the real command, with no change."""
 
     def setUp(self):
-        self.asked = []
+        self.asked, self.listed = [], 0
         self.came, self.block = threading.Event(), None
         good, test = answers(), self
 
@@ -179,6 +183,7 @@ class WholeRun(unittest.TestCase):
                 self.wfile.write(data)
 
             def do_GET(self):
+                test.listed += 1
                 rows = [{"id": name} for name in summary_run.MODELS]
                 self.reply(200, json.dumps({"data": rows}).encode())
 
@@ -207,7 +212,7 @@ class WholeRun(unittest.TestCase):
         self.url = f"http://127.0.0.1:{server.server_port}"
 
     @contextmanager
-    def process(self, **env):
+    def process(self, command=None, **env):
         given = {
             **os.environ,
             "PYTHONPATH": str(Path(summary_run.__file__).resolve().parents[1]),
@@ -217,7 +222,12 @@ class WholeRun(unittest.TestCase):
             "RUN_DAY": "",
             **env,
         }
-        command = [sys.executable, "-m", "ski_planner.summary_run"]
+        here = ("http", "127.0.0.1", int(self.url.rsplit(":", 1)[1]))
+        code = (
+            "import sys; from ski_planner import summary_model, summary_run; "
+            f"summary_model.GATEWAY = {here!r}; sys.exit(summary_run.main())"
+        )
+        command = command or [sys.executable, "-c", code]
         with subprocess.Popen(
             command, env=given, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
         ) as proc:
@@ -298,6 +308,15 @@ class WholeRun(unittest.TestCase):
         for word in (KEY, "Bearer", "127.0.0.1", "http://"):
             self.assertNotIn(word, out)
 
+    def test_the_real_command_asks_no_other_address(self):
+        command = [sys.executable, "-m", "ski_planner.summary_run"]
+        with self.process(command) as proc:
+            # All of its output, so an address in an error would be seen.
+            self.assertEqual(self.lines(proc), ["summary-test result=failed reason=settings"])
+            self.ends_at_once(proc, 1)
+            self.assertEqual(proc.stdout.read(), "")
+        self.assertEqual((self.listed, self.asked), (0, []))
+
     def test_an_error_stays_up_too(self):
         for env, why in (
             ({"RUN_DAY": "2001-01-01"}, "other-day"),
@@ -346,6 +365,7 @@ class Blind(unittest.TestCase):
         names = set(summary_run.MODELS)
         with (
             mock.patch.dict("os.environ", env),
+            mock.patch.object(model, "GATEWAY", HERE),
             mock.patch.object(summary_run, "names_of_the_key", return_value=names),
             mock.patch.object(model, "choose", choose),
             mock.patch.object(summary_run, "say", said.append),
@@ -404,6 +424,7 @@ class Ends(unittest.TestCase):
         self.said = []
         for patch in (
             mock.patch.object(summary_run, "say", self.said.append),
+            mock.patch.object(model, "GATEWAY", HERE),
             mock.patch.dict(
                 "os.environ",
                 {"SUMMARY_MODEL_URL": LOCAL.url, "SUMMARY_MODEL_KEY": KEY, "RUN_DAY": ""},
