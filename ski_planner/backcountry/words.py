@@ -79,3 +79,25 @@ REASONS = {
     "place_unreadable": "No data: the values of this place could not be read",
     "check_failed": "No data: a check of the result failed",
 }
+
+# New snow on the line of a place. It is information, and no part of the order.
+# It is made for a caution, so it is high on purpose, and the words must say so.
+NEW_SNOW = (
+    "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an "
+    "upper number for caution, and no promise of good snow. More new snow can also mean more "
+    "danger"
+)
+NEW_SNOW_COUNTS = {
+    "cold_water": (
+        "Water in the forecasts is counted as snow here, because it may be cold. So the number "
+        "can be higher than each forecast"
+    ),
+    "known_hours": "The snow in the known hours of one forecast is counted here",
+}
+NEW_SNOW_NOT_KNOWN = {
+    "value": None,
+    "unit": "in",
+    "text": "New snow in three days: not known",
+    "counted": None,
+    "remove_after": None,
+}

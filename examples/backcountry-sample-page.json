@@ -169,6 +169,13 @@
         }
       ],
       "no_caution": null,
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "reasons": [],
       "high": null,
       "conflicts": [
@@ -318,6 +325,13 @@
         }
       ],
       "no_caution": null,
+      "new_snow": {
+        "value": 8.7,
+        "unit": "in",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "reasons": [],
       "high": null,
       "conflicts": [
@@ -401,6 +415,13 @@
         }
       ],
       "no_caution": null,
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "reasons": [],
       "high": null,
       "conflicts": [],
@@ -457,6 +478,13 @@
       "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center",
       "cautions": [],
       "no_caution": null,
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "reasons": [
         {
           "code": "slope_above_not_known",
@@ -504,6 +532,13 @@
       "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center",
       "cautions": [],
       "no_caution": null,
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "reasons": [
         {
           "code": "terrain_no_data",
@@ -598,6 +633,13 @@
         }
       ],
       "no_caution": null,
+      "new_snow": {
+        "value": null,
+        "unit": "in",
+        "text": "New snow in three days: not known",
+        "counted": null,
+        "remove_after": null
+      },
       "reasons": [
         {
           "code": "weather_not_known",
@@ -623,6 +665,13 @@
       "ours": null,
       "cautions": [],
       "no_caution": null,
+      "new_snow": {
+        "value": 0.0,
+        "unit": "in",
+        "text": "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an upper number for caution, and no promise of good snow. More new snow can also mean more danger",
+        "counted": null,
+        "remove_after": "2027-01-16T15:00:00+00:00"
+      },
       "reasons": [
         {
           "code": "level_read_too_old",

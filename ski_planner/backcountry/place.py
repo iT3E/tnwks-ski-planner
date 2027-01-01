@@ -4,6 +4,7 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 from ski_planner.backcountry import cautions, danger, slope_above, terrain, words
 from ski_planner.backcountry.cautions import Caution, KnownSnow, Vote
@@ -84,8 +85,8 @@ class Inputs:
     # From the last answer of the map of a center, and empty when it failed.
     zones_on_map: Sequence[MapZone] = ()
     ended: Sequence[Ended] = ()  # readings that the storage has deleted at their end
-    # The zones that our places touch. view.py fills it in from the places.
-    known_zones: frozenset[str] = frozenset()
+    # The zones that our places touch, each with its center. view.py fills it in from the places.
+    known_zones: frozenset[tuple[str, str]] = frozenset()
     # The snow of the known hours, for a vote with a gap. Never a vote.
     at_least: Mapping[str, Sequence[KnownSnow]] = field(default_factory=dict)
 
@@ -98,12 +99,13 @@ def levels_of(inputs: Inputs) -> tuple[Level, ...]:
         return ()
 
 
-def zones_of(places: Iterable[Place]) -> frozenset[str]:
-    """The names of the zones that these places touch."""
+def zones_of(places: Iterable[Place]) -> frozenset[tuple[str, str]]:
+    """The center and the name of each zone that these places touch. Two centers can have a
+    zone of the same name, and only one of them is known then."""
     found = set()
     for place in places:
         try:
-            found |= {touch.zone for touch in place.touches}
+            found |= {(center, t.zone) for t in place.touches for center in t.centers}
         except (TypeError, AttributeError):  # a list that nobody can read
             continue
     return frozenset(found)
@@ -139,6 +141,10 @@ class Row:
     not_out: bool = False
     # One of slope_above.STATES. It says something only for a line with a class.
     slope_state: str = slope_above.STATE_NOT_CHECKED
+    # In inches. None is "not known". It is on the line, and never part of the order.
+    new_snow: Decimal | None = field(default=None, repr=False)
+    # What makes it higher than each forecast: a key of words.NEW_SNOW_COUNTS, or None.
+    new_snow_counts: str | None = field(default=None, repr=False)
 
 
 def _is_of_this_season(read_on: object, now: datetime) -> bool:
@@ -236,6 +242,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         is_checked = state == slope_above.STATE_NOT_KNOWN
         reasons.append(SLOPE_NOT_KNOWN if is_checked else SLOPE_NOT_CHECKED)
     known = cautions.weather_known(votes, ski_day, now)
+    new_snow, new_snow_counts = cautions.new_snow(votes, ski_day, now, at_least)
     if not known:
         reasons.append(WEATHER_NOT_KNOWN)
     if now >= danger.ski_hours(ski_day)[1]:
@@ -256,6 +263,8 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         rank=None,
         high_not_placed=high,
         weather_until=cautions.known_until(votes) if known else None,
+        new_snow=new_snow,
+        new_snow_counts=new_snow_counts,
         not_out=not_out,
         slope_state=state,
     )
@@ -306,7 +315,9 @@ def _highs(
         on_map = False
     for level in levels:
         try:
-            known = isinstance(level.zone, str) and level.zone in inputs.known_zones
+            # A name that is no text is not known, and its High must not get lost here.
+            is_text = isinstance(level.center, str) and isinstance(level.zone, str)
+            known = is_text and (level.center, level.zone) in inputs.known_zones
             proven = sure or (on_map and known)
             if not danger.concerns(place.touches, level, proven=proven):
                 continue
@@ -366,12 +377,23 @@ def _no_number(rows: Iterable[Row]) -> list[Row]:
 
 
 def hold_back(
-    rows: Iterable[Row], failed: Collection[str], inputs: Inputs, ski_day: date, now: datetime
+    rows: Iterable[Row],
+    failed: Collection[str],
+    inputs: Inputs,
+    ski_day: date,
+    now: datetime,
+    unseen: Mapping[str, tuple[Level, ...]] | None = None,
 ) -> list[Row]:
     """After a failed check: no line for these places, and no rank for any. A
-    High of a failed place still stops the call."""
+    High of a failed place still stops the call, also one that only the check saw: "unseen"
+    has those by the ID of the place."""
+
+    def each_high(place: Place) -> tuple[Level, ...]:
+        found = highs(place, inputs, ski_day, now)
+        return (*found, *(x for x in (unseen or {}).get(place.id, ()) if x not in found))
+
     return _no_number(
-        unreadable(row.place, CHECK_FAILED, highs(row.place, inputs, ski_day, now))
+        unreadable(row.place, CHECK_FAILED, each_high(row.place))
         if row.place.id in failed
         else _without_rank(row, RANK_CHECK_FAILED)
         for row in rows

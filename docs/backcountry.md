@@ -224,6 +224,7 @@ them again, and a test compares them with the code.
 | `places[].line.remove_rank_after` | At this time, an open page removes the rank |
 | `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit. That is 0 when only the known hours of a vote with a gap meet it |
 | `places[].no_caution` | The text for a place with a class and no caution. Null: do not write that there is none |
+| `places[].new_snow` | An upper number for the new snow of three days in inches, the same as in the caution, or null when it is not known. `counted` says if water in the cold or the known hours make it higher. Never part of the order |
 | `places[].notes` | Two fixed texts for each place, on each screen |
 
 The name of a band (`band`) is one of `below_treeline`, `near_treeline` and
@@ -274,15 +275,22 @@ Each one takes the careful side.
   proven, each High of the centers of the place counts. When no center of the
   place is known, each High of all centers counts. Only a High past its end
   time, or for after the ski day, does not count.
-- When a touched zone has no reading for the ski day, the zone can have a new name.
-  So each High of the centers of the place counts then, also one that belongs to
+- When a touched zone has no reading for the ski day, the zone can have a new name. Two centers
+  can have a zone of the same name, so a zone counts as read only with a reading of each of its
+  centers. So each High of the centers of the place counts then, also one that belongs to
   another place. When a center leaves out one zone and has a High in another one,
   no place has a rank.
 - That stop is smaller when the last answer of the map of the center, not older than
   6 hours, has the touched zone with a level from Low to Considerable. Then only the
-  place itself has no level, and a High in a zone that another place of ours touches
-  does not stop the call. A High in a zone that no place knows still does: it can be
+  place itself has no level, and a High in a zone that another place of ours touches, of
+  the same center, does not stop the call. A High in a zone that no place knows still does: it can be
   the new name, also when the old name is still on the map.
+- A High in a touched zone counts for the place by the name of the zone, whatever its center is.
+  This is the careful side, and less proof never leaves out a High that more proof would count.
+- The second check looks by its own way for a High that the row of a place does not show, in a
+  zone and band of the place or under a new name (`high_is_not_seen`). Then the place has the
+  warning, no place has a rank, and the call is "No call for this day".
+- A touch or a reading with no name of its center or zone gives no level.
 - `Place.forecast` says if a center publishes a forecast there. Only `none` changes a
   rule: a High far away is not about this place. The place has no level, no class
   and no rank, and the page says that this does not mean less danger. `none` needs

@@ -90,7 +90,7 @@ def view(
         failed += found.names()
         # A fault of the whole list holds back each line.
         held = [item.id for item in places] if found.whole else list(found.places)
-        rows = places_.hold_back(rows, held, inputs, ski_day, now)
+        rows = places_.hold_back(rows, held, inputs, ski_day, now, found.highs)
     return _json(rows, ski_day, now, sorted(set(failed)))
 
 
@@ -236,6 +236,7 @@ def _place(row: Row, ski_day: date, now: datetime) -> dict:
         "not_placed": _not_placed(row, now),
         "reasons": [{"code": code, "text": words.REASONS[code]} for code in row.reasons],
         "cautions": [_caution(c) for c in row.cautions],
+        "new_snow": _new_snow(row),
         # With no class nobody looked at the terrain, so the text would say too much.
         # Nor when the slope above is not known.
         "no_caution": words.NO_CAUTION if is_known and not row.cautions else None,
@@ -328,6 +329,19 @@ def weather_of(
     return {"votes": each(votes, Vote), "at_least": each(at_least, KnownSnow)}
 
 
+def _new_snow(row: Row) -> dict:
+    if row.new_snow is None:
+        return dict(words.NEW_SNOW_NOT_KNOWN)
+    return {
+        "value": float(row.new_snow),
+        "unit": "in",
+        "text": words.NEW_SNOW,
+        "counted": row.new_snow_counts
+        and {"code": row.new_snow_counts, "text": words.NEW_SNOW_COUNTS[row.new_snow_counts]},
+        "remove_after": row.weather_until.isoformat(),
+    }
+
+
 def _caution(caution: Caution) -> dict:
     return {
         "code": caution.code,
@@ -348,6 +362,7 @@ def _caution(caution: Caution) -> dict:
 # words.py and forbidden_words.py say. It has no rule of its own.
 
 HIGH_NOT_PLACED = words.HIGH_NOT_PLACED
+NEW_SNOW_NOT_KNOWN = words.NEW_SNOW_NOT_KNOWN
 NO_CALL_TODAY = words.NO_CALL_TODAY
 NOT_READ = danger.NOT_READ
 BAND_WORDS = words.BAND_WORDS

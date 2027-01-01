@@ -238,6 +238,9 @@ def fault(level: Level, ski_day: date, now: datetime) -> str | None:
         return NEWEST_NOT_READ
     if code := _broken(level, now):
         return code
+    # A touch with an empty name needs a reading with that name, so it gives no line either.
+    if not (_name(level.center) and _name(level.zone)):
+        return UNREADABLE
     how_old = read_age(level, now)
     if how_old is None:
         return UNREADABLE
@@ -290,17 +293,21 @@ def _centers(touches: Sequence[Touch]) -> set[str]:
 def zones_are_read(
     touches: Sequence[Touch], levels: Iterable[Level], ski_day: date, now: datetime
 ) -> bool:
-    """Each touched zone has a reading that is not apart from the ski day. If
-    not, the zone can have a new name, and its High stands under that name."""
+    """Each touched zone has a reading of each of its centers that is not apart from the ski
+    day. If not, the zone can have a new name, and its High stands under that name. Two centers
+    can have a zone of the same name, so the reading of one says nothing about the other."""
     live = set()
     for level in levels:
         try:
             # An old one that stayed does not show that the zone was read.
             if level.newest_not_read is False and not is_apart(level, ski_day, now):
-                live.add(level.zone)
+                live.add((level.center, level.zone))
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
             continue
-    return all(touch.zone in live for touch in touches)
+    return all(
+        bool(touch.centers) and all((center, touch.zone) in live for center in touch.centers)
+        for touch in touches
+    )
 
 
 def zones_are_on_map(touches: Sequence[Touch], on_map: Iterable[MapZone], now: datetime) -> bool:
@@ -323,14 +330,16 @@ def concerns(touches: Sequence[Touch], level: Level, *, proven: bool) -> bool:
     """Can this reading be about the place?
 
     No center is known: each reading. A list that is not proven: each reading of
-    the centers of the place. A proven list: its zones and bands, and the
-    readings of its zones that nobody can say where they belong.
+    the centers of the place. Each list, also a proven one: its zones and bands, and the
+    readings of its zones that nobody can say where they belong. Here the name of a zone
+    counts at each center, so that less proof never leaves out a reading.
     """
     centers = _centers(touches)
     if not centers:
         return True
-    if proven is not True or not all(_name(t.zone) and t.band in BANDS for t in touches):
-        return _name(level.center) in {"", *centers}
+    is_proven = proven is True and all(_name(t.zone) and t.band in BANDS for t in touches)
+    if not is_proven and _name(level.center) in {"", *centers}:
+        return True
     if _is_unclear(level, [touch.zone for touch in touches]):
         return True
     return any((level.zone, level.band) == (t.zone, t.band) for t in touches)

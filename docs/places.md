@@ -207,6 +207,8 @@ A window has `from`, `to` and these spreads:
   The first start is the person who asks. Only that one gets `minutes`. A
   `state` is `in_the_limit`, `close_to_the_limit`, `over_the_limit`,
   `no_route`, `road_closed` or `not_known`. `pass_status` is `not_known` until a source gives it.
+  With the avalanche part on there is also `ties`: see "The order inside one rank number" in
+  [backcountry-page.md](backcountry-page.md).
 
 Rules for the page:
 

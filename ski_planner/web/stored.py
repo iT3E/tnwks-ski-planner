@@ -33,6 +33,10 @@ class StoredResults:
         self._run_at: str | None = None
         self._failed = False
 
+    @property
+    def backcountry_on(self) -> bool:
+        return self._ratings.setting.on
+
     def get(self) -> dict:
         if self._data is None:
             raise api.NoResults("no_results")

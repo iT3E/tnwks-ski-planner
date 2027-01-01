@@ -7,6 +7,7 @@ made it. Each fault has a name. One fault, and no place of the day has a value o
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 
+from ski_planner.backcountry.view import HIGH_NOT_PLACED, HIGH_POSSIBLE
 from ski_planner.places import Center
 
 WORDS = {1: "Low", 2: "Moderate", 3: "Considerable", 4: "High", 5: "Extreme"}
@@ -22,10 +23,15 @@ UNITS = {
     "slope_from_18": "degrees",
 }
 OF_TERRAIN = {"steep_ground", "slope_from_18", "slope_above", "harder_terrain_near"}
+OF_SNOW = {"new_snow", "much_new_snow"}
 OF_A_CREDIT = (
     *("center", "zone", "band", "rating", "danger"),
     *("issued_at", "valid_from", "valid_to", "read_at", "url"),
 )
+
+
+# The names of the rules that the page has under another name.
+RENAMED = {"issued": "issued_at", "link": "url"}
 
 
 def _at(text: str) -> datetime:
@@ -49,6 +55,52 @@ def _of_credit(published: Mapping, now: datetime, centers: Mapping[str, Center])
         yield "danger_is_not_the_published_one"
 
 
+def _as_shown(source: Mapping) -> dict:
+    return {RENAMED.get(key, key): value for key, value in source.items()}
+
+
+def _of_ends(item: Mapping, row: Mapping | None) -> Iterable[str]:
+    """Each time, link, conflict and credit is the one of the rules. The page takes a rating
+    away by these times. A place with no rating or no rank has no end of one."""
+    row = row or {}
+    published = item["published"]
+    line = (published and row.get("line")) or {}
+    if item["remove_after"] != line.get("remove_after"):
+        yield "end_is_not_of_the_rules"
+    if item["remove_rank_after"] != (line.get("remove_rank_after") if item["rank"] else None):
+        yield "end_is_not_of_the_rules"
+    if item["conflicts"] != line.get("conflicts", []):
+        yield "conflict_is_not_of_the_rules"
+    if item["official_forecast"] != row.get("official_forecast"):
+        yield "link_is_not_of_the_rules"
+    if published:
+        of_rules = line.get("published") or {"credits": []}
+        if any(published[key] != of_rules.get(key) for key in ("valid_from", "valid_to")):
+            yield "end_is_not_of_the_rules"
+        if published["credits"] != [_as_shown(c) for c in of_rules["credits"]]:
+            yield "credit_is_not_of_the_rules"
+
+
+def _of_high(item: Mapping, row: Mapping | None, centers: Mapping[str, Center]) -> Iterable[str]:
+    """The warning of a High: the one of the rules, or the one for a place that they did not
+    look at, or for a High whose rating can not show. "high_is_missing" is its own fault."""
+    high = item["high"]
+    if not high:
+        return
+    text, link, sources = None, None, []
+    if row is None:
+        text = HIGH_POSSIBLE
+    elif row["not_placed"]:
+        was = row["not_placed"]
+        text, link = was["text"], was["official_forecast"]
+        fixed = [c.name for c in centers.values()]
+        sources = [_as_shown(s) for s in was["sources"] if s["center"] in fixed]
+    elif row["line"] and row["line"]["published"]["danger"] >= 4 and not item["published"]:
+        text = HIGH_NOT_PLACED
+    if high != {"text": text, "official_forecast": link, "sources": sources}:
+        yield "high_is_not_of_the_rules"
+
+
 def _of_cautions(item: Mapping, row: Mapping) -> Iterable[str]:
     has_class = bool(_class(item["terrain"]))
     needed = [c for c in row["cautions"] if has_class or c["code"] not in OF_TERRAIN]
@@ -68,6 +120,35 @@ def _of_cautions(item: Mapping, row: Mapping) -> Iterable[str]:
             yield "caution_unit"
     if item["no_caution"] and (item["cautions"] or not has_class):
         yield "calm_beside_a_caution"
+
+
+def _of_new_snow(item: Mapping, row: Mapping, now: datetime) -> Iterable[str]:
+    snow = item["new_snow"]
+    value, end = snow["value"], snow["remove_after"]
+    if value is not None and value != row["new_snow"]["value"]:
+        yield "new_snow_is_not_of_the_rules"
+    if snow["unit"] != "in":
+        yield "new_snow_unit"
+    # It is an upper number, and the words must say so and name what is counted in it.
+    of_rules = row["new_snow"]
+    counted = snow["counted"]
+    if value is None:
+        words_fit = "not known" in snow["text"] and counted is None
+    else:
+        words_fit = (
+            "upper number" in snow["text"]
+            and snow["text"] == of_rules["text"]
+            and counted == of_rules["counted"]
+            and (counted is None or bool(counted["text"]))
+        )
+    if not words_fit:
+        yield "new_snow_words"
+    if (value is None) != (end is None) or (end and _at(end) <= now):
+        yield "new_snow_has_no_end"
+    # 3.9 in is the limit of the caution.
+    of_cautions = {c["value"] for c in item["cautions"] if c["code"] in OF_SNOW}
+    if value is not None and of_cautions != ({value} if value >= 3.9 else set()):
+        yield "new_snow_is_not_of_the_caution"
 
 
 def _of_terrain(item: Mapping, line: Mapping) -> Iterable[str]:
@@ -121,8 +202,10 @@ def _of_item(item: Mapping, where: str, row: Mapping | None, now: datetime, cent
             found.append("rank_outside_the_list")
         if where == "not_ranked" and not any(r["text"] for r in item["reasons"]):
             found.append("no_reason")
+    found += [*_of_ends(item, row), *_of_high(item, row, centers)]
     if row is None:
-        if item["published"] or item["terrain"] or item["cautions"] or not item["high"]:
+        shown = item["published"] or item["terrain"] or item["cautions"]
+        if shown or item["new_snow"]["value"] is not None or not item["high"]:
             found.append("value_without_an_answer")
         return found
     line = row["line"] or {}
@@ -141,6 +224,7 @@ def _of_item(item: Mapping, where: str, row: Mapping | None, now: datetime, cent
         found += _of_credit(published, now, centers)
     found += _of_terrain(item, line)
     found += _of_cautions(item, row)
+    found += _of_new_snow(item, row, now)
     if where == "ranked":
         found += _of_rank(item, row, now)
     return found
@@ -196,6 +280,33 @@ def faults(
     found.update(_of_call(part, items))
     ends = [x[k] for x in items for k in ("remove_after", "remove_rank_after") if x[k]]
     ends += [c["valid_to"] for x in items if x["published"] for c in x["published"]["credits"]]
+    ends += [x["new_snow"]["remove_after"] for x in items if x["new_snow"]["remove_after"]]
+    ends += [s["valid_to"] for x in items if x["high"] for s in x["high"]["sources"]]
     if ends and not (part["good_until"] and _at(part["good_until"]) <= min(map(_at, ends))):
         found.add("end_is_too_late")
+    return sorted(found)
+
+
+def tie_faults(
+    ties: Iterable[Mapping], part: Mapping, longest: Mapping[str, int | None]
+) -> list[str]:
+    """The same for the order inside one rank number (backcountry_ties.py)."""
+    ties = list(ties)
+    numbers = {x["place"]: x["rank"] for x in part["ranked"]}
+    of_all = list(numbers.values())
+    there = [p for tie in ties for p in (*tie["places"], *tie["not_known"])]
+    found = set()
+    if sorted(there) != sorted(p for p, n in numbers.items() if of_all.count(n) > 1):
+        found.add("tie_is_not_whole")
+    of_ties = [{numbers.get(p) for p in (*t["places"], *t["not_known"])} for t in ties]
+    if any(len(n) != 1 for n in of_ties) or len(set().union(*of_ties)) != len(ties):
+        found.add("order_crosses_a_rank")
+    for tie in ties:
+        minutes = [longest.get(p) for p in tie["places"]]
+        if None in minutes:
+            found.add("drive_is_guessed")
+        elif minutes != sorted(minutes):
+            found.add("not_by_the_longest_drive")
+        if any(longest.get(p) is not None for p in tie["not_known"]):
+            found.add("known_drive_is_left_out")
     return sorted(found)

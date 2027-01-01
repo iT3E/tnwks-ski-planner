@@ -10,7 +10,7 @@ decimal, rounded DOWN, and a value is rounded to one decimal with a half going
 up. So each value at or above the metric limit meets the limit here.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -225,6 +225,47 @@ def _make(code: str, name: str, reason: str, value=None, votes=None) -> Caution:
     return Caution(code, name, reason, value, n.limit, n.unit, n.source, n.sureness, votes)
 
 
+def _snows_cm(values: Iterable[Sequence[float | None]], cold: bool) -> list[float]:
+    """The snow of each vote that has one: the higher of its two numbers. When it is cold,
+    its water counts as snow too."""
+    found = []
+    for snow, corrected, water, *_ in values:
+        parts = [part for part in (snow, corrected) if part is not None]
+        if cold and water is not None:
+            parts.append(water * COLD_SNOW_CM_PER_MM)
+        if parts:
+            found.append(max(parts))
+    return found
+
+
+def _is_cold(values: Iterable[Sequence[float | None]]) -> bool:
+    """ "Colder than" is "at or colder than" here."""
+    return any(_fahrenheit(v[5]) <= NUMBERS["cold"].limit for v in values if v[5] is not None)
+
+
+# What the number on the line has in it besides the snow of the five forecasts.
+COLD_WATER = "cold_water"
+KNOWN_HOURS = "known_hours"
+
+
+def new_snow(
+    votes: Sequence[Vote], ski_day: date, now: datetime, at_least: Sequence[KnownSnow] = ()
+) -> tuple[Decimal | None, str | None]:
+    """The number for the line of a place, and what makes it higher than the snow of each
+    forecast, or None. It is made for the same hours and in the same way as for the cautions
+    for snow, so it is an upper number. Not known when a vote is missing or does not count. It
+    is never part of the order."""
+    if not weather_known(votes, ski_day, now):
+        return None, None
+    values = [_values(vote) for vote in votes]
+    of_snow = max(snow_in(cm) for cm in _snows_cm(values, False))
+    number = max(snow_in(cm) for cm in _snows_cm(values, _is_cold(values)))
+    parts = [snow_in(cm) for x in at_least if (cm := _amount(x.snow_cm)) is not None]
+    if (part := max(parts, default=number)) > number:
+        return part, KNOWN_HOURS
+    return number, COLD_WATER if number > of_snow else None
+
+
 def of_weather(
     votes: Sequence[Vote], ski_day: date, now: datetime, at_least: Sequence[KnownSnow] = ()
 ) -> list[Caution]:
@@ -233,18 +274,9 @@ def of_weather(
     known = weather_known(votes, ski_day, now)
     values = [_values(vote) for vote in votes]
     winds = [_mph(v[4]) for v in values if v[4] is not None]
-    colds = [_fahrenheit(v[5]) for v in values if v[5] is not None]
     rains = [v[3] for v in values if v[3]]
-    # "Colder than" is "at or colder than" here, and a missing value is cold.
-    cold = not known or any(at <= NUMBERS["cold"].limit for at in colds)
-
-    snows_cm = []
-    for snow, corrected, water, *_ in values:
-        parts = [part for part in (snow, corrected) if part is not None]
-        if cold and water is not None:
-            parts.append(water * COLD_SNOW_CM_PER_MM)
-        if parts:
-            snows_cm.append(max(parts))
+    # A missing value is cold.
+    snows_cm = _snows_cm(values, not known or _is_cold(values))
     snows = [snow_in(cm) for cm in snows_cm]
     some_snow = not known or any(cm > 0 for cm in snows_cm)
     parts_in = [snow_in(cm) for x in at_least if (cm := _amount(x.snow_cm)) is not None]

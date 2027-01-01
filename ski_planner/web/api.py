@@ -82,6 +82,10 @@ class Results:
         self._seen: tuple | None = None
         self._data: Answer | None = None
 
+    @property
+    def backcountry_on(self) -> bool:
+        return self.ratings.setting.on
+
     def get(self) -> dict:
         with self._lock:
             try:
