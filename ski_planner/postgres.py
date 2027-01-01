@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from .facts import Fact
 from .rules import CENTERS, NO_ROUTE, Score, drive_state
 from .snow import CORRECTION_AFTER_DAYS
-from .store import Drive, NewCall, OldCall, Person
+from .store import Drive, NewCall, OldCall, PageRun, Person
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +121,20 @@ class PostgresStore:
             "INSERT INTO page_results (run_at, schema_version, data) VALUES (%s, %s, %s) "
             "ON CONFLICT (run_at) DO NOTHING",
             (data["run_at"], data["schema"], Jsonb(data)),
+        )
+
+    def page_run_before(self, at: datetime) -> PageRun | None:
+        row = self.db.execute(
+            "SELECT run_at, calls_stored FROM page_results WHERE run_at < %s "
+            "ORDER BY run_at DESC LIMIT 1",
+            (at,),
+        ).fetchone()
+        return PageRun(**row) if row else None
+
+    def calls_are_stored(self, run_at: datetime) -> None:
+        self.db.execute(
+            "UPDATE page_results SET calls_stored = true WHERE run_at = %s",
+            (run_at.replace(microsecond=0),),  # results.json has whole seconds
         )
 
     def save_places(self, data: Mapping) -> None:
@@ -232,10 +246,18 @@ class PostgresStore:
 
     def people(self) -> list[Person]:
         rows = self.db.execute(
-            "SELECT id, area_lat, area_lon, limit_minutes FROM people WHERE active ORDER BY id"
+            "SELECT id, area_lat, area_lon, limit_minutes, reference FROM people "
+            "WHERE CASE WHEN reference THEN NOT EXISTS "
+            "(SELECT FROM people WHERE active AND NOT reference) ELSE active END ORDER BY id"
         )
         return [
-            Person(str(r["id"]), float(r["area_lat"]), float(r["area_lon"]), r["limit_minutes"])
+            Person(
+                str(r["id"]),
+                float(r["area_lat"]),
+                float(r["area_lon"]),
+                r["limit_minutes"],
+                r["reference"],
+            )
             for r in rows
         ]
 
@@ -294,8 +316,8 @@ class PostgresStore:
         with self.db.transaction():
             added = self.db.execute(
                 "INSERT INTO calls (id, ski_day, window_start, window_end, rules_version, "
-                "outcome, pick, nearest, confidence, confidence_before_steps, steps, decided_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "outcome, pick, nearest, confidence, confidence_before_steps, steps, decided_at, "
+                "reference) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (id) DO NOTHING RETURNING id",
                 (
                     new.id,
@@ -309,6 +331,7 @@ class PostgresStore:
                     new.call.confidence_before_steps,
                     new.call.steps,
                     new.decided_at,
+                    new.reference,
                 ),
             ).fetchone()
             if added:
@@ -398,11 +421,16 @@ class PostgresStore:
                 [(new.id, picker, resort) for picker, resort in new.choices.items()],
             )
 
-    def call_before(self, ski_day: date, cutoff: datetime) -> OldCall | None:
+    def call_before(
+        self, ski_day: date, cutoff: datetime, complete_since: datetime | None = None
+    ) -> OldCall | None:
         row = self.db.execute(
-            "SELECT call_id FROM call_publications WHERE ski_day = %s AND published_at < %s "
-            "ORDER BY published_at DESC, n DESC LIMIT 1",
-            (ski_day, cutoff),
+            "SELECT p.call_id, c.outcome, c.reference FROM call_publications p "
+            "JOIN calls c ON c.id = p.call_id WHERE p.ski_day = %s AND p.published_at < %s "
+            "AND (%s::timestamptz IS NULL OR p.published_at >= %s AND c.reference "
+            "AND EXISTS (SELECT FROM call_choices x WHERE x.call_id = c.id)) "
+            "ORDER BY p.published_at DESC, p.n DESC LIMIT 1",
+            (ski_day, cutoff, complete_since, complete_since),
         ).fetchone()
         if row is None:
             return None
@@ -422,9 +450,11 @@ class PostgresStore:
         return OldCall(
             id=call,
             ski_day=ski_day,
+            outcome=row["outcome"],
             choices={r["picker"]: r["resort_id"] for r in choices},
             medians={r["resort_id"]: float(r["median_in"]) for r in medians},
             raw_votes={(r["center"], r["resort_id"]): float(r["raw_cm"]) for r in votes},
+            reference=row["reference"],
         )
 
     # --- score ---
@@ -435,14 +465,14 @@ class PostgresStore:
         with self.db.transaction(), self.db.cursor() as cur:
             cur.executemany(
                 "INSERT INTO scores (ski_day, picker, call_id, status, resort_id, station_id, "
-                "water_mm, best_water_mm, ratio, much_water, stations, computed_at) VALUES "
-                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "water_mm, best_water_mm, ratio, much_water, stations, computed_at, reference) VALUES "
+                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (ski_day, picker) DO UPDATE SET call_id = EXCLUDED.call_id, "
                 "status = EXCLUDED.status, resort_id = EXCLUDED.resort_id, "
                 "station_id = EXCLUDED.station_id, water_mm = EXCLUDED.water_mm, "
                 "best_water_mm = EXCLUDED.best_water_mm, ratio = EXCLUDED.ratio, "
                 "much_water = EXCLUDED.much_water, stations = EXCLUDED.stations, "
-                "computed_at = EXCLUDED.computed_at",
+                "computed_at = EXCLUDED.computed_at, reference = EXCLUDED.reference",
                 [
                     (
                         call.ski_day,
@@ -457,6 +487,7 @@ class PostgresStore:
                         s.much_water,
                         stations,
                         at,
+                        call.reference,
                     )
                     for s in scores
                 ],

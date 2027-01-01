@@ -3,12 +3,12 @@
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from ski_planner.backcountry import cautions, danger, terrain, words
 from ski_planner.backcountry.cautions import Caution, Vote
 from ski_planner.backcountry.danger import Level, MapZone, Published, Touch
-from ski_planner.backcountry.shared import utc
+from ski_planner.backcountry.shared import age, utc
 from ski_planner.backcountry.terrain import Found, Terrain
 from ski_planner.skiday import MOUNTAIN_TIME
 
@@ -61,6 +61,17 @@ class Place:
 
 
 @dataclass(frozen=True)
+class Ended:
+    """A reading of this zone and band was here, and it ended. It has no rating, so
+    no level can come from it. Only the reason of a missing level depends on it."""
+
+    center: str
+    zone: str
+    band: str
+    at: datetime
+
+
+@dataclass(frozen=True)
 class Inputs:
     """All that the rules read. A place with no entry has no data."""
 
@@ -70,6 +81,7 @@ class Inputs:
     longest_drive_min: Mapping[str, float] = field(default_factory=dict, repr=False)
     # From the last answer of the map of a center, and empty when it failed.
     zones_on_map: Sequence[MapZone] = ()
+    ended: Sequence[Ended] = ()  # readings that the storage has deleted at their end
     # The zones that our places touch. view.py fills it in from the places.
     known_zones: frozenset[str] = frozenset()
 
@@ -148,6 +160,30 @@ def line_of(published: Published, found: Found) -> Line | None:
     return Line(published.danger, found.value, published, found)
 
 
+def _reasons(place: Place, published: Published, inputs: Inputs, now: datetime) -> list[str]:
+    """The rules have said already that there is no level. When each reading that
+    is not here has ended, "past its end time" is the better reason than "no data".
+    The two mean the same for the line, the rank and a High."""
+    faults = list(published.faults)
+    if danger.NOT_READ not in faults:
+        return faults
+    try:
+        here = {(x.center, x.zone, x.band) for x in levels_of(inputs)}
+        wanted = {(center, t.zone, t.band) for t in place.touches for center in t.centers}
+        ended = {
+            (x.center, x.zone, x.band)
+            for x in inputs.ended
+            if timedelta(0) <= age(x.at, now) <= danger.ISSUE_MAX_AGE
+        }
+        gone = wanted - here
+        is_ended = bool(gone) and gone <= ended and all(t.centers for t in place.touches)
+    except Exception:  # noqa: BLE001  a mark that nobody can read changes nothing
+        return faults
+    if not is_ended:
+        return faults
+    return list(dict.fromkeys(danger.EXPIRED if x == danger.NOT_READ else x for x in faults))
+
+
 def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     """A place without its rank number."""
     published = danger.published(
@@ -166,7 +202,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     # Without a line, nothing of ours on the terrain shows.
     if line:
         listed += cautions.of_terrain(ground.max_slope_deg, runout, found.harder_near)
-    reasons = list(published.faults)
+    reasons = _reasons(place, published, inputs, now)
     if found.value is None:
         reasons.append(TERRAIN_NO_DATA)
     known = cautions.weather_known(votes, ski_day, now)

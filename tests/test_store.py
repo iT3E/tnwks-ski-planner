@@ -9,11 +9,12 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
+from unittest import mock
 
 from fakes import MemoryStore, forecast_fact, station_fact
 
 from ski_planner import facts, rules, skiday, units
-from ski_planner.store import Drive, NewCall, Person, ResortFacts, Vote
+from ski_planner.store import Drive, NewCall, PageRun, Person, ResortFacts, Vote
 
 UTC = UTC
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
@@ -110,6 +111,26 @@ class Contract:
         self.read("s1", NOW, found, key="snotel:692:WA:SNTL")
         got = self.store.station_readings(NOW - timedelta(hours=2))
         self.assertEqual(got, found[:1])
+
+    def test_a_call_and_its_score_say_that_they_are_of_the_reference(self):
+        for id, day_of_reference in (("a", False), ("b", True)):
+            at = NOW + timedelta(hours=day_of_reference)
+            new = replace(self.call(id, at), reference=day_of_reference)
+            self.assertTrue(self.store.publish(new))
+            old = self.store.call_before(DAY, at + timedelta(minutes=1))
+            self.assertEqual((old.id, old.reference), (id, day_of_reference))
+
+    def test_the_newest_complete_call_of_the_reference(self):
+        """An incomplete run has no choices, and it does not hide the one before."""
+        end = LATER + timedelta(hours=2)
+        self.store.publish(replace(self.call("a", NOW), reference=True))
+        self.store.publish(replace(self.call("b", LATER, 8.0), reference=True, choices={}))
+        self.assertEqual(self.store.call_before(DAY, end).id, "b")
+        self.assertEqual(self.store.call_before(DAY, end, NOW).id, "a")
+        self.assertIsNone(self.store.call_before(DAY, end, NOW + timedelta(seconds=1)))
+        self.assertIsNone(self.store.call_before(DAY, NOW, NOW - timedelta(hours=1)))
+        self.store.publish(self.call("c", LATER + timedelta(hours=1), 7.0))  # of a person
+        self.assertEqual(self.store.call_before(DAY, end, NOW).id, "a")
 
     def test_people_and_drives(self):
         self.assertEqual(self.store.people(), self.people_of_the_test())
@@ -218,7 +239,7 @@ class InPostgres(Contract, unittest.TestCase):
             db.execute("CREATE SCHEMA public")
         self.store = PostgresStore(URL)
         self.addCleanup(self.store.close)
-        self.assertEqual(self.store.migrate(), [1, 2, 3])
+        self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 6])
         for p in self.people_of_the_test():
             self.store.db.execute(
                 "INSERT INTO people (id, area_lat, area_lon, limit_minutes) "
@@ -280,6 +301,122 @@ class InPostgres(Contract, unittest.TestCase):
             self.assertEqual(postgres.stored_places(URL, 1, at(9)["run_at"]), {})
         self.assertEqual((self.rows("page_places"), self.rows("page_results")), (0, 1))
 
+    def test_the_reference_starts_are_off_while_a_person_exists(self):
+        """In both directions. setUp has added two people after the migration."""
+        reference = [
+            Person("5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0001", 47.04, -122.90, 240, True),
+            Person("5e0b7c1a-93d4-4f6e-8a21-0c4d5f3b0002", 46.60, -120.51, 240, True),
+        ]
+        run = self.store.db.execute
+        self.assertEqual(self.store.people(), self.people_of_the_test())
+        run("UPDATE people SET active = false WHERE id = %s", (FIRST,))
+        self.assertEqual(self.store.people(), self.people_of_the_test()[1:])
+        run("UPDATE people SET active = false WHERE NOT reference")
+        self.assertEqual(self.store.people(), reference)
+        run("DELETE FROM people WHERE NOT reference")
+        self.assertEqual(self.store.people(), reference)
+        run("INSERT INTO people (area_lat, area_lon, limit_minutes) VALUES (47.04, -122.90, 60)")
+        self.assertEqual(
+            [(p.limit_minutes, p.reference) for p in self.store.people()], [(60, False)]
+        )
+        run("DELETE FROM people")
+        self.assertEqual(self.store.people(), [])
+
+    def test_the_release_of_before_sees_no_reference_start(self):
+        """The query of 0.21.0 as it is, for a way back with no step by hand."""
+        before = "SELECT id, area_lat, area_lon, limit_minutes FROM people WHERE active ORDER BY id"
+        ids = [str(r["id"]) for r in self.store.db.execute(before)]
+        self.assertEqual(ids, [FIRST, SECOND])
+        self.store.db.execute("DELETE FROM people WHERE NOT reference")
+        self.assertEqual(self.store.db.execute(before).fetchall(), [])
+        self.assertEqual(len(self.store.people()), 2)
+
+    def test_a_publication_has_the_time_of_the_write(self):
+        self.store.publish(self.call("a", NOW))
+        row = self.one(
+            "SELECT published_at, stored_at BETWEEN now() - interval '1 minute' AND "
+            "clock_timestamp() AS fresh FROM call_publications"
+        )
+        self.assertEqual((row["published_at"], row["fresh"]), (NOW, True))
+
+    def test_the_view_of_the_page_never_has_a_reference_call(self):
+        self.store.publish(self.call("a", NOW))
+        self.assertEqual(self.one("SELECT id FROM current_calls")["id"], "a")
+        self.store.publish(replace(self.call("b", LATER, 8.0), reference=True))
+        # Not the reference call, and not the old one in its place.
+        self.assertEqual(self.rows("current_calls"), 0)
+        self.assertEqual(self.one("SELECT count(*) AS n FROM calls WHERE reference")["n"], 1)
+
+    def test_the_summary_keeps_the_reference_apart(self):
+        for id, day, reference, ratio in (("a", 30, False, 0.2), ("b", 31, True, 0.8)):
+            new = replace(self.call(id, NOW), ski_day=date(2026, 12, day), reference=reference)
+            self.store.publish(new)
+            old = self.store.call_before(new.ski_day, LATER)
+            score = rules.Score(
+                "rule", rules.SCORED, "white-pass", "692:WA:SNTL", 10 * ratio, 10.0, ratio, True
+            )
+            self.store.save_scores(old, [score], 13, LATER)
+        rows = self.store.db.execute(
+            "SELECT reference, days_scored, average_ratio, average_on_pick_days "
+            "FROM score_summary WHERE picker = 'rule' ORDER BY reference"
+        ).fetchall()
+        self.assertEqual(
+            [tuple(r.values()) for r in rows],
+            [(False, 1, D("0.2000"), D("0.2000")), (True, 1, D("0.8000"), D("0.8000"))],
+        )
+        # A score of the group on the same day takes the place of the reference one.
+        self.store.publish(replace(self.call("c", LATER, 8.0), ski_day=date(2026, 12, 31)))
+        old = self.store.call_before(date(2026, 12, 31), LATER + timedelta(hours=1))
+        self.store.save_scores(old, [replace(score, ratio=0.4)], 13, LATER)
+        self.assertEqual(self.one("SELECT count(*) AS n FROM scores WHERE reference")["n"], 0)
+
+    def test_a_database_with_data_of_before_gets_the_reference_starts(self):
+        from ski_planner import postgres
+
+        run = self.store.db.execute
+        run("DROP SCHEMA public CASCADE")
+        run("CREATE SCHEMA public")
+        before = [m for m in postgres.migrations() if m[0] < 4]
+        with mock.patch.object(postgres, "migrations", lambda: before):
+            self.assertEqual(self.store.migrate(), [1, 2, 3])
+        run("INSERT INTO people (area_lat, area_lon, limit_minutes) VALUES (47.04, -122.90, 60)")
+        run(
+            "INSERT INTO calls (id, ski_day, window_start, window_end, rules_version, outcome, "
+            "decided_at) VALUES ('old', '2026-12-31', now(), now(), '2', 'no_people', now())"
+        )
+        run(
+            "INSERT INTO call_publications (ski_day, call_id, published_at) "
+            "VALUES ('2026-12-31', 'old', now())"
+        )
+        self.assertEqual(self.store.migrate(), [4, 6])
+        self.assertEqual([p.reference for p in self.store.people()], [False])
+        row = self.one("SELECT id, reference FROM current_calls")
+        self.assertEqual((row["id"], row["reference"]), ("old", False))
+        self.assertIsNone(self.one("SELECT stored_at FROM call_publications")["stored_at"])
+
+    def test_the_runs_of_before_get_their_mark_from_the_read_of_the_sources(self):
+        """The run whose migration failed stored its page and read nothing."""
+        from ski_planner import postgres
+
+        run = self.store.db.execute
+        run("DROP SCHEMA public CASCADE")
+        run("CREATE SCHEMA public")
+        before = [m for m in postgres.migrations() if m[0] < 6]
+        with mock.patch.object(postgres, "migrations", lambda: before):
+            self.store.migrate()
+        good, stopped, failed = (NOW + timedelta(hours=6 * n) for n in range(3))
+        for at in (good, stopped, failed):
+            self.store.save_page({"run_at": at.isoformat(), "schema": 1})
+        for at in (good, stopped):
+            self.store.begin_run(at.isoformat(), at.replace(microsecond=250000))
+        self.store.finish_run(good.isoformat(), good, {})
+        self.assertEqual(self.store.migrate(), [6])
+        marks = {
+            at: self.store.page_run_before(at + timedelta(seconds=1)).calls_stored
+            for at in (good, stopped, failed)
+        }
+        self.assertEqual(marks, {good: True, stopped: False, failed: False})
+
     def test_the_view_shows_the_newest_call(self):
         self.store.publish(self.call("a", NOW))
         self.store.publish(self.call("b", LATER, 8.0))
@@ -317,6 +454,79 @@ class InPostgres(Contract, unittest.TestCase):
         self.store.publish(self.call("a", NOW))
         self.store.db.execute("DELETE FROM people WHERE id = %s", (FIRST,))
         self.assertEqual(self.one("SELECT count(*) AS n FROM call_drives")["n"], 2)
+
+    def test_a_lower_number_can_come_later(self):
+        """Number 5 is kept for a change that comes after 6."""
+        from ski_planner import postgres
+
+        later = sorted([*postgres.migrations(), (5, "CREATE TABLE of_number_5 (n integer)")])
+        with mock.patch.object(postgres, "migrations", lambda: later):
+            self.assertEqual(self.store.migrate(), [5])
+            self.assertEqual(self.store.migrate(), [])
+        self.assertEqual(self.one("SELECT count(*) AS n FROM of_number_5")["n"], 0)
+        self.one("SELECT count(days_no_new_water) AS n FROM score_summary")
+
+    def test_after_a_failed_migration_the_page_can_be_stored(self):
+        import psycopg
+
+        from ski_planner import postgres
+
+        bad = [*postgres.migrations(), (99, "CREATE TABLE half (n integer); SELECT no_such_thing")]
+        with (
+            mock.patch.object(postgres, "migrations", lambda: bad),
+            self.assertRaises(psycopg.Error),
+        ):
+            self.store.migrate()
+        self.assertIsNone(self.one("SELECT to_regclass('half') AS t")["t"])
+        self.store.save_page({"run_at": NOW.isoformat(), "schema": 1})
+        self.assertEqual(self.one("SELECT count(*) AS n FROM page_results")["n"], 1)
+
+    def test_the_summary_counts_each_day(self):
+        """A day with no data at the station of the pick, and one with no new water."""
+        water = {
+            DAY: {"s": None, "t": 20.0},
+            date(2027, 1, 1): {"s": 0.0, "t": 0.0},
+            date(2027, 1, 2): {"s": 5.0, "t": 20.0},
+        }
+        for day, measured in water.items():
+            self.store.publish(replace(self.call(f"d{day}", NOW), ski_day=day))
+            old = self.store.call_before(day, LATER)
+            found = rules.score(old.choices, {"white-pass": "s"}, measured)
+            self.store.save_scores(old, found, 2, LATER)
+        row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
+        self.assertEqual(
+            (row["days_scored"], row["days_no_station_data"], row["days_no_new_water"]), (1, 1, 1)
+        )
+        rows = self.store.db.execute("SELECT * FROM score_summary").fetchall()
+        for row in rows:
+            days = [row[k] for k in row if k.startswith("days_") and k != "days_no_pick_much_water"]
+            self.assertEqual(sum(days), 3, row["picker"])
+
+    def test_a_day_with_results_that_were_too_old_is_counted(self):
+        self.store.publish(self.call("a", NOW))
+        old = self.store.call_before(DAY, LATER)
+        both = {
+            rules.SCORE_TOO_OLD: "days_results_too_old",
+            rules.SCORE_CALLS_MISSING: "days_calls_missing",
+        }
+        for status, column in both.items():
+            self.store.save_scores(old, [rules.Score(p, status) for p in old.choices], 0, LATER)
+            row = self.one("SELECT * FROM score_summary WHERE picker = 'rule'")
+            days = {k: n for k, n in row.items() if k.startswith("days_") and n}
+            self.assertEqual(days, {column: 1})
+            self.assertIsNone(row["average_ratio"])
+
+    def test_the_time_of_the_page_before_a_time(self):
+        self.assertIsNone(self.store.page_run_before(LATER))
+        for at in (NOW, NOW + timedelta(hours=1)):
+            self.store.save_page({"run_at": at.isoformat(), "schema": 1})
+        self.store.calls_are_stored(NOW.replace(microsecond=5))
+        self.assertEqual(self.store.page_run_before(NOW + timedelta(minutes=1)), PageRun(NOW, True))
+        later = NOW + timedelta(hours=1)
+        self.assertEqual(
+            self.store.page_run_before(later + timedelta(minutes=1)), PageRun(later, False)
+        )
+        self.assertIsNone(self.store.page_run_before(NOW))
 
     def test_the_summary_of_the_score(self):
         self.store.publish(self.call("a", NOW))
