@@ -98,6 +98,24 @@ day.
 - When a zone could not be read in two updates in a row, the log has one warning with
   the number of zones and no name or level: "could not be read in two updates in a row".
 
+## Known gaps in the word lists
+
+These texts hold a High, or can hold one, and still pass beside levels that are all below High.
+The place then keeps its low level and its rank. The lists stay as they are until the first real
+answer is read, because a list of words has no end. **Each of these must be closed or accepted
+before the switch-on.**
+
+| Text | Why it passes |
+| --- | --- |
+| "The danger has not dropped from high to considerable." | "dropped from high to considerable" reads as a High that is over. The "not" before it does not count |
+| "We have confidence the level is high today." | "confidence ... is high" reads as words about the forecast |
+| "Despite uncertainty avalanche likelihood is high." | The same with "uncertainty" |
+| "Yesterday the danger was high. Today it is moderate on sheltered slopes, the same as yesterday on open slopes." | The lower level of today stands beside the High of yesterday, and the rest is not understood |
+| "No avalanche warning has expired" | "No avalanche warning" reads as "there is none" |
+
+The list is not complete. In the review, 22 of 55 sentences that were written to break these
+rules passed, before a warning that is over had its closed list.
+
 ## The copy
 
 `center_feed.update` returns it as plain JSON, and `feed.levels(copy, ski_day)`

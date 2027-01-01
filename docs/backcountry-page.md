@@ -125,7 +125,8 @@ All of it is needed. Nothing here is set today.
 **To check with the first real answer of the center**
 
 - The name and the empty form of the warning field. If it is always filled, each call stops.
-- What the danger text looks like, and if a normal one passes.
+- What the danger text looks like, and if a normal one passes. Then close or accept the known
+  gaps in [backcountry-feed.md](backcountry-feed.md#known-gaps-in-the-word-lists).
 - That each name in `AVALANCHE_ZONES` is on the map.
 
 **To do before.** The review of the rules, the check of the terrain, and the days of trial
