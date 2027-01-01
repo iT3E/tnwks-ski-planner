@@ -2,6 +2,7 @@
 value here is made up."""
 
 import unittest
+from contextlib import ExitStack
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -270,6 +271,80 @@ class OnlyTheCheckSeesIt(Case):
         self.assertEqual(held[0].high_not_placed, (first, second))
         held = rules.hold_back([row], ["p"], inputs, DAY, NOW, {"q": (second,)})
         self.assertEqual(held[0].high_not_placed, (first,))
+
+
+class OnlyTheRowShowsIt(Case):
+    """The line of the place shows a High, the rule does not find it again, and another fault
+    takes the line away."""
+
+    PLACE = place_of("p", ("x", "c1"))
+    LEVELS = (Q_LOW, level("c1", "x", 4))
+
+    @staticmethod
+    def two_faults():
+        def missing(row, *_):
+            return {"new_snow"} if row.place.id == "p" else set()
+
+        stack = ExitStack()
+        stack.enter_context(mock.patch.object(rules, "_highs", return_value=((), False)))
+        stack.enter_context(mock.patch.object(check, "_missing_cautions", missing))
+        return stack
+
+    def test_the_answer(self):
+        with self.two_faults():
+            answer, rows = self.page([self.PLACE, Q], self.LEVELS)
+        self.assertEqual(answer["failed_checks"], ["caution_is_missing"])
+        self.assertIsNone(rows["p"]["line"])
+        self.assertEqual(answer["call"]["text"], words.NO_CALL_TODAY)
+        self.assertEqual([r["rank"] for r in rows.values()], [None, None])
+        self.assertEqual(rows["p"]["not_placed"]["text"], words.HIGH_NOT_PLACED)
+        self.assertEqual([x["zone"] for x in rows["p"]["not_placed"]["sources"]], ["x"])
+        self.assertIsNone(rows["q"]["not_placed"])
+
+    def test_the_page(self):
+        places = [self.PLACE, Q]
+        asked = Asked(None, places, self.inputs(places, self.LEVELS))
+        with self.two_faults():
+            part = part_of(page_of(asked, names={"p": "Place P", "q": "Place Q"}))
+        self.assertEqual(part["call"]["text"], words.NO_CALL_TODAY)
+        self.assertEqual(part["ranked"], [])
+        self.assertEqual(items(part)["p"]["high"]["text"], words.HIGH_NOT_PLACED)
+        self.assertIsNone(items(part)["q"]["high"])
+
+    def held(self, row, unseen=None):
+        inputs = self.inputs([self.PLACE], [])  # so the rule finds no High of its own
+        return rules.hold_back([row], ["p"], inputs, DAY, NOW, unseen)[0]
+
+    def test_each_level_of_the_line(self):
+        for number in (1, 2, 3, 4, 5):
+            with self.subTest(number):
+                x = level("c1", "x", number)
+                row = rules.look_at(self.PLACE, self.inputs([self.PLACE], [x]), DAY, NOW)
+                self.assertEqual(row.line.danger, number)
+                held = self.held(row)
+                self.assertIsNone(held.line)
+                self.assertEqual(held.high_not_placed, (x,) if number >= 4 else ())
+
+    def test_the_warning_of_the_row(self):
+        listed = level("c1", ["x"], 4)  # a name can be a list, so nothing here may need a hash
+        other = level("c1", "x-new", 5)
+        row = rules.unreadable(self.PLACE, high=(listed,))
+        self.assertEqual(self.held(row).high_not_placed, (listed,))
+        both = self.held(row, {"p": (listed, other)})
+        self.assertEqual(both.high_not_placed, (listed, other))
+
+    def test_the_rule_is_still_asked(self):
+        x = level("c1", "x", 4)
+        row = rules.unreadable(self.PLACE)  # it shows nothing
+        held = rules.hold_back([row], ["p"], self.inputs([self.PLACE], [x]), DAY, NOW)[0]
+        self.assertEqual(held.high_not_placed, (x,))
+
+    def test_none_twice(self):
+        x = level("c1", "x", 4)
+        inputs = self.inputs([self.PLACE], [x])
+        row = rules.look_at(self.PLACE, inputs, DAY, NOW)
+        held = rules.hold_back([row], ["p"], inputs, DAY, NOW, {"p": (x,)})[0]
+        self.assertEqual(held.high_not_placed, (x,))
 
 
 class AHighInItsOwnZone(Case):
