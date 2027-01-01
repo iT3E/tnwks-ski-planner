@@ -4,7 +4,7 @@
 from the feed of avalanche.org, and `ski_planner/backcountry/feed.py` turns an
 answer into levels for the rules ([backcountry.md](backcountry.md)).
 
-**It is off, and nothing calls it yet.** It needs `AVALANCHE_DATA=on` and
+**It is off, and the page does not show it yet.** It needs `AVALANCHE_DATA=on` and
 `TERRAIN_CLASS=on`. With one of them off it makes no request and gives back no
 copy, so the caller deletes the old one
 ([backcountry-copy.md](backcountry-copy.md)). No test makes a request.
@@ -46,7 +46,10 @@ The page and its visitors never cause a request. The reader names itself
 | A level of the map that is not a whole number | No level |
 | A day or an elevation band with a name that we do not know | The answer counts as one that we cannot read, because the higher rating can stand there. A field with an unknown name may stay only when it is empty, true or false, or a full date. Any other text is refused, because a level has too many spellings. To check with the first real answer |
 | A field with "danger", "rating", "alpine", "treeline" or the name of a band in its name, at a place that we do not know ("operating" is no rating) | The same: the answer counts as one that we cannot read, except when the field is empty, true or false, or a full date. Only `id`, `zone_id`, `center_id`, `name`, `url`, `link` and `author` are never looked at |
-| `danger_level_text`, a normal field with words for people | A short text with "high" or "extreme", or a 4 or 5, beside bands that are all lower: the answer counts as one that we cannot read. Any other text is not looked at, and the map is the guard |
+| `danger_level_text`, a normal field with words for people, beside bands that are all below High | Each "high" and each "extreme" in it counts as a possible High: no level, and "No call for this day". Only these do not count: "not high", "never high", "no longer high" and "isn't high", when no word such as "yet", "until", "but", "later" or "rises" stands in the text, and words for the ground or the weather right after it, such as "high elevations", "high ridges", "high winds" or "extreme cold". In doubt it counts: "extreme caution" and "high north slopes" stop the call too. Else it may stay when it is empty, a word of the scale, or a sentence (5 words or more) with only the letters a to z and no "level 4" or "danger is at four". Each other text is one that we do not know ("four", "IV", "2 - Moderate"): no level for this place, and a possible High when the map has no level from 1 to 3. **To check with the first real answer**: what this field looks like, and if a level can stand in a field with another name, such as "hazard", "level" or "bottom_line". Nobody looks at those while the answer can be read |
+| `danger` or `danger_level_text` on the map, the words beside `danger_level` | The same check. A text that says High, or that we do not know, counts as a possible High of that zone, whatever the number says. "none" counts as empty |
+| A map with no level that we can read for a zone (no field, a text, a number that is not on the scale) | No level for its places. And a possible High, until an answer of now has a level from 1 to 3 for each of the three bands. "No rating" on the map can be read, and is none of these |
+| A field with "warning" in its name that is not empty, on the map or in the forecast, beside levels that are all below High | A possible High of that zone: no level, and "No call for this day". Empty is only: no field, null, "", [], {}, or an object with only such values. Each other form counts as a warning, also false. **To check with the first real answer**: the name of the field, its empty form, and whether a field that is always filled has "warning" in its name. If so, the call would stop on each day |
 | Very many levels of brackets | The same as cut JSON when the JSON reader gives up. Else the answer is searched for a High like each other one |
 | A forecast issued between 07:00 and 17:00 | No level: it does not cover all of the day itself, and it says nothing on the day after. A High in it still gives "No call for this day" |
 | A band with no rating | No level for a place that touches it |

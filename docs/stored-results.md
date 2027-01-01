@@ -36,6 +36,7 @@ new file with the next number.
 | `call_publications` | A change of the current call | `published_at` is the start of the run, `stored_at` the clock at the write |
 | `scores` | A day and a method | `ratio`: water at the station of the pick, divided by the most at any station |
 | `vote_errors` | A day, center and resort | Forecast against the station, for the correction after 30 days. The correction is off (`CORRECTION_ON` in `snow.py`) until the page has it too, so `factor` is 1 in each vote |
+| `forecast_copy` | A center | The copy of the published avalanche forecast. Off and empty. No other table gets a part of it: [backcountry-copy.md](backcountry-copy.md) |
 
 The view `current_calls` has the newest call of each day, and no row for a day whose
 newest call is of the reference (see below). `score_summary` has the averages of each

@@ -22,7 +22,17 @@ from datetime import UTC, datetime, timedelta
 
 from ski_planner.backcountry.view import settings as avalanche_settings
 
-from . import commands, config, place_page, place_weather, poc, register, reports, summary
+from . import (
+    commands,
+    config,
+    forecast_loop,
+    place_page,
+    place_weather,
+    poc,
+    register,
+    reports,
+    summary,
+)
 from .fetch import Fetcher, Once
 from .router import Router
 from .web import api, preview, server, stored
@@ -233,12 +243,14 @@ def run_poc(settings: config.Config) -> int:
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     places, newest = register.load(), reports.Newest()
     backcountry = place_weather.Newest(stop.wait)
+    forecast = forecast_loop.Loop(settings, stop, log_stop).start()  # off by default
     while True:
         started = datetime.now(UTC)
         fetcher = Fetcher(poc.HOSTS, settings.version, settings.contact, poc.API_HOSTS)
         if settings.database_uri:
             fetcher = Once(fetcher)
         result = poc.run(fetcher, places, settings.results_dir, started, newest)
+        forecast.weather_read(fetcher.dates)
         todo: list[Callable[[], str]] = []
         if settings.database_uri:
             # The resorts first: the places wait a minute before their read.
@@ -261,9 +273,11 @@ def run_poc(settings: config.Config) -> int:
         }
         print(json.dumps({"command": "poc", **result, **numbers}), flush=True)
         if settings.interval is None:
+            forecast.finish()
             # One missing source is normal. With no vote at all the run failed.
             return 0 if result["votes"] else 1
         if stop.wait(poc.next_run(started, now, settings.interval)):
+            forecast.finish()
             return 0
 
 

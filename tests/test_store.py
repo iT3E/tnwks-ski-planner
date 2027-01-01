@@ -239,7 +239,7 @@ class InPostgres(Contract, unittest.TestCase):
             db.execute("CREATE SCHEMA public")
         self.store = PostgresStore(URL)
         self.addCleanup(self.store.close)
-        self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 6])
+        self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 5, 6])
         for p in self.people_of_the_test():
             self.store.db.execute(
                 "INSERT INTO people (id, area_lat, area_lon, limit_minutes) "
@@ -388,11 +388,65 @@ class InPostgres(Contract, unittest.TestCase):
             "INSERT INTO call_publications (ski_day, call_id, published_at) "
             "VALUES ('2026-12-31', 'old', now())"
         )
-        self.assertEqual(self.store.migrate(), [4, 6])
+        self.assertEqual(self.store.migrate(), [4, 5, 6])
         self.assertEqual([p.reference for p in self.store.people()], [False])
         row = self.one("SELECT id, reference FROM current_calls")
         self.assertEqual((row["id"], row["reference"]), ("old", False))
         self.assertIsNone(self.one("SELECT stored_at FROM call_publications")["stored_at"])
+
+    def the_schema(self):
+        """Each column, each rule of a table, and the text of each view."""
+        ask = self.store.db.execute
+        columns = ask(
+            "SELECT table_name, column_name, ordinal_position, data_type, is_nullable, "
+            "column_default FROM information_schema.columns WHERE table_schema = 'public' "
+            "ORDER BY table_name, ordinal_position"
+        ).fetchall()
+        rules = ask(
+            "SELECT conrelid::regclass::text AS at, conname, pg_get_constraintdef(oid) AS rule "
+            "FROM pg_constraint WHERE connamespace = 'public'::regnamespace "
+            "ORDER BY at, conname"
+        ).fetchall()
+        views = ask(
+            "SELECT viewname, definition FROM pg_views WHERE schemaname = 'public' "
+            "ORDER BY viewname"
+        ).fetchall()
+        return columns, rules, views
+
+    def test_migration_5_after_migration_6(self):
+        """The live database has number 6 already. Number 5 comes later, and changes no
+        table, view or row of the others."""
+        from ski_planner import postgres
+
+        in_order = self.the_schema()
+        run = self.store.db.execute
+        run("DROP SCHEMA public CASCADE")
+        run("CREATE SCHEMA public")
+        live = [m for m in postgres.migrations() if m[0] != 5]
+        with mock.patch.object(postgres, "migrations", lambda: live):
+            self.assertEqual(self.store.migrate(), [1, 2, 3, 4, 6])
+        run("INSERT INTO people (area_lat, area_lon, limit_minutes) VALUES (47.04, -122.90, 60)")
+        run(
+            "INSERT INTO calls (id, ski_day, window_start, window_end, rules_version, outcome, "
+            "decided_at) VALUES ('old', '2026-12-31', now(), now(), '2', 'no_people', now())"
+        )
+        self.store.save_page({"run_at": NOW.isoformat(), "schema": 1})
+        before = self.the_schema()
+        tables = ("people", "calls", "page_results")
+        rows = [run(f"SELECT * FROM {name}").fetchall() for name in tables]
+        self.assertTrue(all(rows))
+
+        self.assertEqual(self.store.migrate(), [5])
+
+        self.assertEqual(self.store.migrate(), [])
+        after = self.the_schema()
+        self.assertEqual(after, in_order)
+        others = [[x for x in part if x.get("table_name") != "forecast_copy"] for part in after]
+        others[1] = [x for x in others[1] if x["at"] != "forecast_copy"]
+        self.assertEqual(others, list(before))
+        self.assertEqual([run(f"SELECT * FROM {name}").fetchall() for name in tables], rows)
+        self.one("SELECT count(days_no_new_water) AS n FROM score_summary")
+        self.assertEqual(self.rows("forecast_copy"), 0)
 
     def test_the_runs_of_before_get_their_mark_from_the_read_of_the_sources(self):
         """The run whose migration failed stored its page and read nothing."""
@@ -454,17 +508,6 @@ class InPostgres(Contract, unittest.TestCase):
         self.store.publish(self.call("a", NOW))
         self.store.db.execute("DELETE FROM people WHERE id = %s", (FIRST,))
         self.assertEqual(self.one("SELECT count(*) AS n FROM call_drives")["n"], 2)
-
-    def test_a_lower_number_can_come_later(self):
-        """Number 5 is kept for a change that comes after 6."""
-        from ski_planner import postgres
-
-        later = sorted([*postgres.migrations(), (5, "CREATE TABLE of_number_5 (n integer)")])
-        with mock.patch.object(postgres, "migrations", lambda: later):
-            self.assertEqual(self.store.migrate(), [5])
-            self.assertEqual(self.store.migrate(), [])
-        self.assertEqual(self.one("SELECT count(*) AS n FROM of_number_5")["n"], 0)
-        self.one("SELECT count(days_no_new_water) AS n FROM score_summary")
 
     def test_after_a_failed_migration_the_page_can_be_stored(self):
         import psycopg

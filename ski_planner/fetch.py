@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Collection
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -53,6 +54,10 @@ class Once:
     def requests(self) -> dict[str, int]:
         return self._fetcher.requests
 
+    @property
+    def dates(self) -> list[tuple[str | None, datetime]]:
+        return self._fetcher.dates
+
     def get(self, url: str) -> bytes:
         if url not in self._answers:
             try:
@@ -94,6 +99,9 @@ class Fetcher:
         self._next: dict[str, float] = {}
         self._robots: dict[str, RobotFileParser] = {}
         self.requests: dict[str, int] = {}
+        # The Date header of each answer, and our own clock when it came. The loop of
+        # the forecast compares them (forecast_loop.checked).
+        self.dates: list[tuple[str | None, datetime]] = []
 
     def get(self, url: str) -> bytes:
         parts = urlsplit(url)
@@ -144,6 +152,8 @@ class Fetcher:
             wait = WAIT_S[min(attempt, len(WAIT_S) - 1)]
             try:
                 with self._open(request, timeout=TIMEOUT_S) as answer:
+                    headers = getattr(answer, "headers", None) or {}
+                    self.dates.append((headers.get("Date"), datetime.now(UTC)))
                     body = answer.read(MAX_BYTES + 1)
                 if len(body) > MAX_BYTES:
                     raise SourceError("answer_too_large")
