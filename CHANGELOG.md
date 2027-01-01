@@ -3,6 +3,15 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.24.1 - 2027-01-01
+
+### Fixed
+
+* The summary puts the highest published avalanche rating first and names each rating that it leaves out, and it knows the links of all avalanche centers in the list. This part is still off
+* The summary shows an avalanche rating only where the backcountry rules have a line for the place, names each one that may not show with the reason and the official forecast, also names a place with no reading, says when two ratings for one band differ, and checks its sentences with the shared word list. A line of the backcountry rules now also ends when the rating was issued 72 hours ago. This part is still off
+* The page puts each published or possible High avalanche rating first, says when the ratings are missing or out of date, and reads the results again while it stays open.
+* The results say with avalanche_state if the avalanche part is off, has ratings, or has none to show. The summary never says less than the line of the backcountry rules, keeps the warning of each possible High, and a fault in it no longer hides the ratings without a word. This part is still off
+
 ## v0.24.0 - 2027-01-01
 
 ### Added
