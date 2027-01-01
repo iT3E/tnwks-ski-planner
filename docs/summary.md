@@ -348,11 +348,13 @@ a text of that run was read.
 7. A case whose texts could not be made is left out for every model. It is no win, no loss, no
    tie and not one of the 5. The report gives the number of such cases apart. Before any model
    goes on, somebody must find the cause of each such failure. If the answer of one model
-   caused it, that is a fault to fix first, because leaving the case out would hide it.
+   caused it, that is a fault to fix before this model goes on, because leaving the case out
+   would hide it. Point 10 says which models wait for a new run.
 8. Only a full reading counts. A reading is not full when it is not finished, when a letter has
    no rank, or when the reader saw a name or the key before all cases were ranked. Then
    another reader takes the place. Without three full readings no model goes on. Two of two is
-   not enough. The report gives the number of readings that did not count and the reason for
+   not enough. The first three full readings count, in the order in which they were finished. A
+   later one is named in the report and not counted. The report gives the number of readings that did not count and the reason for
    each, with no name of a person, so that no reading disappears. Only the reasons of points 8
    and 9 rule a reading out, and never what the reader preferred.
 9. A reader is somebody who has not used the app. The fixed rules write the "Automatic summary"
@@ -360,8 +362,10 @@ a text of that run was read.
    not be a reader, and who knows the texts of the fixed rules from work on this code or from
    its review can not be one either. Such a reading is not blind.
 10. After a fault of point 7 is fixed, each model that `failed-by=` names needs a new run with
-    new readers. When it names `rules` or `unknown`, all models need one. The report names the
-    earlier run and its result too, so that no run disappears.
+    new readers. When it names `rules` or `unknown`, all models need one. A model that
+    `failed-by=` does not name can go on with the run that is there, when the cause is known.
+    With `rules` or `unknown` none can. The report names the earlier run and its result too, so
+    that no run disappears.
 11. When more than one model can go on, the count does not choose between them. The Design Doc
     says who gives the go (section 9, phase 7). The ranks that the readers gave two models
     against each other are not used for it.
