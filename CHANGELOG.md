@@ -3,6 +3,16 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.34.0 - 2027-01-01
+
+### Added
+
+* Each backcountry place has the new snow of three days on its line: an upper number in inches, or not known. The words say that it is for caution, and when water counts as snow in the cold. It is never part of the order, and two checks read it. The answer with the drives gives the order of places that share one rank number, by the longest drive, with no minutes of another person. It is off, and no screen shows it yet.
+
+### Fixed
+
+* When two avalanche centers have a zone of the same name, the forecast of one no longer counts as read for the other. A possible High of the other one then stops the call. The second check looks for a High that the rules missed, and then the call is "No call for this day". A rating with no name of its center or zone gives no level. The part is off.
+
 ## v0.33.0 - 2027-01-01
 
 ### Added

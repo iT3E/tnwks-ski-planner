@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'When two avalanche centers have a zone of the same name, the forecast of one no longer counts as read for the other. A possible High of the other one then stops the call. The second check looks for a High that the rules missed, and then the call is "No call for this day". A rating with no name of its center or zone gives no level. The part is off.'
-time: 2027-01-01T23:30:00.000000000Z
