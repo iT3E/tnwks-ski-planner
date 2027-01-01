@@ -40,7 +40,7 @@ send no request and need the standard library only. No real file is in this repo
 needs rasterio and numpy, is made for one fixed square, and does not check the unit or the datum.
 
 ```python
-found = elevation_file.load(path, known_points, limit_m, Stated(height_unit=METRES), box)
+found = elevation_file.load(path, known_points, Stated(height_unit=METRES), box)
 found.ground  # or None
 found.fault   # None, or why it is not known
 ```
@@ -62,15 +62,32 @@ A cell with the "no data" value has no height, and a place that touches it is "n
 cell with a height of 0 or less, over 4,400 m, or of 9999 in the unit of the file, declared or not.
 
 **Known points.** A file can say a wrong thing about itself. So the caller gives three or more
-points with a known height, in WGS 84 and metres. If one of them misses by more than `limit_m`, the
-file is refused (`known_point_missed`). `limit_m` has no default. The points must also be able to find
-a fault: if they fit as well with the rows upside down, or with feet for metres, the answer is
-`known_points_prove_nothing`. A point outside the file or beside a hole is refused too.
+points with a known height in metres: `KnownPoint(lon, lat, height_m, datum)`. If one of them misses
+by more than `LIMIT_M`, the file is refused (`known_point_missed`).
+
+- **The limit** is the constant `LIMIT_M` in the module, and no argument, so no caller can take a wider
+  one. Nobody has decided it. While it is `None`, each file gives `limit_not_decided`.
+- **The datum** of each point is `WGS84` or `NAD83_2011`, as its source says it. A point in NAD83(2011) is
+  moved to WGS 84 by the code that moves the grid. Only "NAD83", or another datum, gives
+  `known_points_not_usable`. The two are 1 to 2 m apart, and neither the file nor the heights would
+  show that.
+- **The points must be able to find a fault.** If they fit as well with the rows upside down, with
+  feet for metres or metres for feet, or moved by 5 cells to one of the four sides, the answer is
+  `known_points_prove_nothing`. A point that leaves the file with such a move shows nothing. The 5
+  cells are our own choice, with no source. A shift of fewer cells can stay unseen.
+- A point outside the file or beside a hole is refused too.
+
+**How to make the file.** Say to the program that changes the grid that the source is EPSG:6318,
+which is NAD83(2011) in degrees, and take EPSG:6339 (zone 10) or 6340 (zone 11) as the target. Then it
+does not change the datum, and only this reader moves the grid. Do not take EPSG:32610 as the target for a
+source in NAD83: the file then says WGS 84 and can be 1 to 2 m off, and nobody sees it.
 
 The reader knows files with no packing, LZW and Deflate, in strips or tiles, with 16, 32 or 64 bits.
 Others give `elevation_form_not_known`. A made-up grid of 24 x 24 km with cells of 10 m takes about
-5 seconds and 50 MB. With a box it reads only the blocks that the box needs. 25 million cells is the
-most.
+5 seconds and 50 MB in blocks of some rows. With all rows in one block it takes more than 300 MB, and
+the largest file about 400 MB, so give a job room for that. With a box it reads only the blocks that
+the box needs. 25 million cells is the most. A packed block that holds more than its cells is
+read up to its last cell and no further.
 
 ### Areas
 
@@ -155,8 +172,9 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
    by 1 or 2 cm, or a ring that touches itself, would make places "not known". Only the first real
    outlines can show if that happens.
 4. **The elevation** of each place. The reader was never tried on a real file.
-   - Nobody has decided the limit for the known points, and there are no points yet.
-   - The points do not find all faults. On flat ground they do not see a shift of half a cell, and
+   - Nobody has decided `LIMIT_M`, and there are no points yet.
+   - The points do not find all faults. On flat ground they do not see a shift of half a cell,
+     and a shift of fewer than 5 cells is not tested. And
      a hole that is filled with a height that can be real is not seen at all.
    - The common elevation of 10 m is a grid in degrees. A person must first change it to UTM.
    - WGS 84 and NAD83(2011) move against each other by about 2 cm a year. The change is the one

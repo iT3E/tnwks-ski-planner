@@ -44,8 +44,14 @@ _IN_METRES = {METRES: 1.0, FEET: 0.3048, US_FEET: 1200 / 3937}
 WGS84, NAD83_2011 = "WGS84", "NAD83(2011)"
 EDGE, MIDDLE = "edge", "middle"  # what the corner of the file is: of the first cell
 
+# The most that a known point may miss, in metres. Nobody has decided it, and while it is None no
+# file is read. It is here and no argument of load, so no caller can take a wider one.
+LIMIT_M: float | None = None
 # Two points can both be right by chance, and "a few" are asked for.
 LEAST_POINTS = 3
+# The known points must see a shift of this many cells to each side. This is our own choice and
+# has no source. A shift of fewer cells can stay unseen.
+SHIFT_CELLS = 5
 # The memory for 8 bytes a cell is 200 MB. A square of 24 km has 5.8 million cells of 10 m.
 MOST_CELLS = 25_000_000
 # Marks of "no data" that a file can have and not declare. Most are 0, negative or far too
@@ -56,11 +62,13 @@ _MARK = 9999.0
 
 @dataclass(frozen=True)
 class KnownPoint:
-    """A point of an other source, for example a survey mark. The position is WGS 84."""
+    """A point of an other source, for example a survey mark. datum is WGS84 or NAD83_2011, as
+    the source says it. They are 1 to 2 m apart, and nobody would see that in the file."""
 
     lon: float = field(repr=False)
     lat: float = field(repr=False)
     height_m: float = field(repr=False)
+    datum: str
 
 
 @dataclass(frozen=True)
@@ -89,15 +97,16 @@ class _NotKnown(Exception):
 def load(
     path: Path,
     known: Sequence[KnownPoint],
-    limit_m: float,
     stated: Stated | None = None,
     box: Sequence[float] | None = None,
 ) -> Loaded:
     """box is west, south, east and north in degrees: only these cells are read. Each known
-    point must fit the file to limit_m, in the box or not. The limit has no default."""
+    point must fit the file to LIMIT_M, in the box or not."""
+    if not _is_number(LIMIT_M) or LIMIT_M <= 0:
+        return Loaded(fault=LIMIT)
     try:
         with path.open("rb") as file:
-            return Loaded(_load(_Tiff(file), known, limit_m, stated or Stated(), box))
+            return Loaded(_load(_Tiff(file), known, LIMIT_M, stated or Stated(), box))
     except _NotKnown as fault:
         return Loaded(fault=str(fault))
     except OSError:
@@ -105,8 +114,6 @@ def load(
 
 
 def _load(tiff: "_Tiff", known, limit_m, stated: Stated, box) -> zone_join.Ground:
-    if not _is_number(limit_m) or limit_m <= 0:
-        raise _NotKnown(LIMIT)
     grid = _Grid(tiff, stated)
     _check_points(grid, known, limit_m)
     top, bottom, left, right = (0, tiff.height, 0, tiff.width) if box is None else grid.window(box)
@@ -264,9 +271,12 @@ class _Grid:
                 [h * times if 0 < h <= most and h != none and h != _MARK else nan for h in row],
             )
 
-    def place(self, lon: float, lat: float) -> tuple[float, float]:
+    def place(self, lon: float, lat: float, datum: str = WGS84) -> tuple[float, float]:
         """The row and the column, with the part of the cell."""
         east, north = self.to_grid(lon, lat)
+        if datum == NAD83_2011:
+            east_m, north_m = _from_nad83(self.zone, east, north)
+            east, north = east + east_m, north + north_m
         return (self.north_m - north) / self.cell_m, (east - self.west_m) / self.cell_m
 
     def window(self, box: Sequence[float]) -> tuple[int, int, int, int]:
@@ -301,20 +311,21 @@ class _Grid:
 
 def _check_points(grid: _Grid, known: Sequence[KnownPoint], limit_m: float) -> None:
     """Each point must fit. And the points must be able to find a fault: with the rows the
-    other way, or with feet for metres, one of them must miss. Points on flat ground, or a
-    limit that is too wide, prove nothing."""
+    other way, with feet for metres, or some cells to one side, one of them must miss. Points on
+    flat ground, or a limit that is too wide, prove nothing."""
     if not isinstance(known, Sequence) or len({_as_tuple(p)[:2] for p in known}) < LEAST_POINTS:
         raise _NotKnown(POINTS)
-    pairs, mirrored = [], []
+    pairs, mirrored, places = [], [], []
     for point in known:
-        lon, lat, height = _as_tuple(point)
+        lon, lat, height, datum = _as_tuple(point)
         if not (abs(lon - utm.middle(grid.zone)) <= 7 and 0 <= lat <= 84):
             raise _NotKnown(POINTS)
-        place = grid.place(lon, lat)
+        place = grid.place(lon, lat, datum)
         found = grid.height_at(*place)
         if math.isnan(found):
             raise _NotKnown(POINTS)  # outside the file, or beside a cell with no height
         pairs.append((found, height))
+        places.append((*place, height))
         mirrored.append((grid.height_at(*place, is_mirrored=True), height))
 
     def fits(those: list[tuple[float, float]], times: float = 1.0) -> bool:
@@ -324,13 +335,18 @@ def _check_points(grid: _Grid, known: Sequence[KnownPoint], limit_m: float) -> N
         raise _NotKnown(MISSED)
     if fits(mirrored) or fits(pairs, 0.3048) or fits(pairs, 1 / 0.3048):
         raise _NotKnown(NO_PROOF)
+    for down, right in ((-SHIFT_CELLS, 0), (SHIFT_CELLS, 0), (0, -SHIFT_CELLS), (0, SHIFT_CELLS)):
+        moved = [(grid.height_at(r + down, c + right), height) for r, c, height in places]
+        # A point that leaves the file or comes to a hole shows nothing.
+        if fits([pair for pair in moved if not math.isnan(pair[0])]):
+            raise _NotKnown(NO_PROOF)
 
 
-def _as_tuple(point: KnownPoint) -> tuple[float, float, float]:
+def _as_tuple(point: KnownPoint) -> tuple[float, float, float, str]:
     found = (point.lon, point.lat, point.height_m) if isinstance(point, KnownPoint) else ()
-    if not found or not all(map(_is_number, found)):
+    if not found or not all(map(_is_number, found)) or point.datum not in (WGS84, NAD83_2011):
         raise _NotKnown(POINTS)
-    return found
+    return *found, point.datum
 
 
 # From ITRF2014 to NAD83(2011) at 2010.0, EPSG 8970: metres, thousandths of a second of arc,
@@ -521,7 +537,7 @@ class _Tiff:
         if not isinstance(text, str):
             raise _NotKnown(UNIT)
         found = []
-        for head, body in re.findall(r"<Item\b([^>]*)>([^<]*)<", text):
+        for head, body in re.findall(r"<Item\b([^<>]*)>([^<]*)<", text):
             role = re.search(r"""\brole\s*=\s*["']([^"']*)["']""", head)
             if role:
                 found.append((role[1].lower(), body))
@@ -555,6 +571,8 @@ class _Tiff:
         cells = self._wide * high
         if not self._offsets[i] and not self._lengths[i]:
             return array("d", [math.nan]) * cells  # left out: no cell has a height
+        if not self._offsets[i] or not self._lengths[i]:
+            raise _NotKnown(FILE_BROKEN)
         size = array(self._code).itemsize
         want = cells * size
         data = self._take(self._offsets[i], self._lengths[i])

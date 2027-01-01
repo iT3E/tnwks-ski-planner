@@ -1,0 +1,3 @@
+kind: Added
+body: "The reader of elevation files has its limit for known points in one place, and nobody has decided it, so it reads no file yet. Each known point must say its datum, and the points must be able to show a shift of the file. Nothing uses the reader: it is off."
+time: 2027-01-01T23:00:00.000000000Z

@@ -6,8 +6,11 @@ import math
 import random
 import struct
 import tempfile
+import time
+import tracemalloc
 import unittest
 import zlib
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -52,7 +55,7 @@ def degrees(east_m, north_m):
 def point(row, column, more=0.0):
     """A point in the cells, where 0.5 is the middle of the first one."""
     lon, lat = degrees(WEST + column * CELL, NORTH - row * CELL)
-    return KnownPoint(lon, lat, height(row - 0.5, column - 0.5) + more)
+    return KnownPoint(lon, lat, height(row - 0.5, column - 0.5) + more, WGS84)
 
 
 POINTS = (point(4.2, 7.9), point(20.5, 33.1), point(35.0, 12.6))
@@ -195,7 +198,8 @@ class Case(unittest.TestCase):
 
     def ask(self, data, known=POINTS, limit_m=LIMIT, stated=None, box=None):
         self.path.write_bytes(data)
-        found = load(self.path, known, limit_m, stated, box)
+        with mock.patch.object(elevation_file, "LIMIT_M", limit_m):
+            found = load(self.path, known, stated, box)
         self.assertEqual(found.ground is None, found.fault is not None)
         return found
 
@@ -270,8 +274,9 @@ class Forms(Case):
     def test_a_broken_file(self):
         for data in (b"", b"II", b"no picture at all", b"II*\0" + b"\xff" * 20):
             self.assertEqual(self.fault(data), "elevation_file_broken")
-        self.assertEqual(load(self.path.parent, POINTS, LIMIT).fault, "elevation_file_broken")
-        self.assertEqual(load(Path("/no/file"), POINTS, LIMIT).fault, "elevation_file_broken")
+        with mock.patch.object(elevation_file, "LIMIT_M", LIMIT):
+            self.assertEqual(load(self.path.parent, POINTS).fault, "elevation_file_broken")
+            self.assertEqual(load(Path("/no/file"), POINTS).fault, "elevation_file_broken")
         for tag in (256, 257, 273, 279):
             self.assertEqual(self.fault(tiff(tags={tag: None})), "elevation_file_broken", tag)
         short = {279: (4, [10] * 6)}
@@ -324,6 +329,28 @@ class Forms(Case):
         large |= {273: (4, [8]), 279: (4, [100])}
         self.assertEqual(self.fault(tiff(tags=large)), "too_many_cells")
 
+    def test_a_small_block_can_not_fill_the_memory(self):
+        """Each block has the real cells first and then 64 or 4 MB of zeros."""
+        cells = b"".join(stepped(row, "f", "<", 1) for row in HILL)
+        for packing, packed in (
+            (8, zlib.compress(cells + bytes(64 << 20), 9)),
+            (5, lzw(cells + bytes(4 << 20))),
+        ):
+            form = {"packing": packing, "strip": ROWS}
+            at = len(tiff(**form))
+            data = tiff(**form, tags={273: (4, [at]), 279: (4, [len(packed)])})
+            self.assertEqual(len(data), at)
+            data += packed
+            self.assertLess(len(data), 100_000)
+            tracemalloc.start()
+            try:
+                ground = self.good(data)
+                most = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            self.same(ground)
+            self.assertLess(most, 2_000_000, packing)
+
 
 class Corner(Case):
     def test_rows_from_the_south(self):
@@ -348,6 +375,7 @@ class Corner(Case):
 
     def test_a_grid_that_is_turned_or_not_square(self):
         turned = [CELL, 0.1, 0, WEST, 0.1, -CELL, 0, NORTH, 0, 0, 0, 0, 0, 0, 0, 1]
+        halves = [[0 if i == k else x for i, x in enumerate(turned)] for k in (1, 4)]
         for tags in (
             {33550: None, 33922: None, 34264: (12, turned)},
             {33550: (12, [CELL, CELL + 0.01, 0.0])},
@@ -357,6 +385,8 @@ class Corner(Case):
             {33922: (12, [0.0] * 12)},
             {33922: (12, [0.0, 0.0, 0.0, WEST, 1e9, 0.0])},
             {34264: (12, turned)},
+            # Turned in one of the two numbers only.
+            *({33550: None, 33922: None, 34264: (12, half)} for half in halves),
         ):
             self.assertIn(
                 self.fault(tiff(tags=tags)), ("grid_not_known", "row_direction_not_known")
@@ -388,6 +418,12 @@ class System(Case):
             self.assertEqual(self.fault(tiff(geo=geo)), "grid_not_known", geo)
         self.assertEqual(self.fault(tiff(tags={34735: None})), "grid_not_known")
         self.assertEqual(self.fault(tiff(geo={3072: 32611})), "known_points_not_usable")
+
+    def test_a_key_that_is_there_two_times(self):
+        kind, values = geo_tag(GEO)
+        for zone in (32610, 32611):
+            twice = [*values[:3], values[3] + 1, 3072, 0, 1, zone, *values[4:]]
+            self.assertEqual(self.fault(tiff(tags={34735: (kind, twice)})), "grid_not_known")
 
     def test_the_unit_of_the_grid(self):
         silent = {3076: None}
@@ -465,6 +501,12 @@ class System(Case):
         for geo in ({4096: None, 4099: 9002}, {4096: 6360, 4099: 9003}):
             self.assertEqual(self.fault(tiff(geo=geo)), "known_point_missed")
 
+    def test_a_text_that_does_not_end(self):
+        start = time.monotonic()
+        self.good(tiff(tags={42112: (2, "<Item" * 40_000)}))
+        self.good(tiff(tags={42112: (2, "<Item " * 40_000 + '<Item role="unittype">m</Item>')}))
+        self.assertLess(time.monotonic() - start, 5)
+
     def test_numbers_that_are_not_the_heights(self):
         for role, text in (("scale", "0.1"), ("scale", "0"), ("offset", "500"), ("offset", "x")):
             tags = {42112: (2, f'<Item name="X" sample="0" role="{role}">{text}</Item>')}
@@ -519,14 +561,33 @@ class NoData(Case):
         want = [[None] * COLUMNS if 7 <= r < 14 else HILL[r] for r in range(ROWS)]
         self.same(self.good(tiff(empty=(1,))), want)
 
+    def test_a_block_with_a_place_or_a_length_only(self):
+        """Only a block with none of the two is left out. The others are no hole."""
+        blocks = -(-ROWS // 7)
+        for packing in (1, 5, 8):
+            whole = tiff(packing=packing)
+            where, sizes = [8] * blocks, [COLUMNS * 7 * 4] * blocks
+            for tag, values in ((273, where), (279, sizes)):
+                new = list(values)
+                new[2] = 0
+                other = {273: (4, where), 279: (4, sizes), tag: (4, new)}
+                data = tiff(packing=packing, tags=other)
+                self.assertEqual(len(data), len(whole))
+                known = (*POINTS, point(17.5, 20.5))
+                found = self.fault(data, known=known)
+                self.assertEqual(found, "elevation_file_broken", (packing, tag))
+
     def test_a_mask_is_not_read(self):
         self.assertEqual(self.fault(tiff(pictures=(1, 4))), "no_data_value_not_known")
 
 
 class Points(Case):
-    def test_the_limit_has_no_default(self):
-        limit = inspect.signature(load).parameters["limit_m"]
-        self.assertIs(limit.default, inspect.Parameter.empty)
+    def test_the_limit_is_not_decided(self):
+        """It is in the module, and no caller can give an other one."""
+        self.assertIsNone(elevation_file.LIMIT_M)
+        self.assertEqual([*inspect.signature(load).parameters], ["path", "known", "stated", "box"])
+        self.path.write_bytes(tiff())
+        self.assertEqual(load(self.path, POINTS).fault, "limit_not_decided")
         for bad in (None, 0, -1, math.nan, math.inf, "1", True, 10**400):
             self.assertEqual(self.fault(tiff(), limit_m=bad), "limit_not_decided", bad)
 
@@ -544,19 +605,95 @@ class Points(Case):
         rows[20][33] = NOTHING
         self.assertEqual(self.fault(tiff(rows)), "known_points_not_usable")
         outside = [point(r, c) for r, c in ((-3, 5), (5, -3), (ROWS + 3, 5), (5, COLUMNS + 3))]
-        outside += [KnownPoint(20.0, 46.9, 1100.0), KnownPoint(-121.7, -46.9, 1100.0)]
-        outside += [KnownPoint(math.nan, 46.9, 1.0), KnownPoint(-121.7, 46.9, None), (1, 2, 3)]
+        outside += [KnownPoint(20.0, 46.9, 1100.0, WGS84), KnownPoint(-121.7, -46.9, 1100.0, WGS84)]
+        outside += [KnownPoint(math.nan, 46.9, 1.0, WGS84), KnownPoint(-121.7, 46.9, None, WGS84)]
+        outside += [(1, 2, 3), (1, 2, 3, WGS84)]
         for bad in outside:
             self.assertEqual(self.fault(tiff(), known=[*POINTS, bad]), "known_points_not_usable")
         for few in (None, (), POINTS[:2], (*POINTS[:2], POINTS[0])):
             self.assertEqual(self.fault(tiff(), known=few), "known_points_not_usable")
+
+    def test_the_datum_of_a_point(self):
+        """The same numbers are 1 to 2 m apart in the two systems: 1 m of height on this ground."""
+        steep = [[1000 + 70.0 * r + 30.0 * c for c in range(COLUMNS)] for r in range(ROWS)]
+        places = ((4.2, 7.9), (20.5, 33.1), (35.0, 12.6))
+
+        def known(datum):
+            for r, c in places:
+                lon, lat = degrees(WEST + c * CELL, NORTH - r * CELL)
+                yield KnownPoint(lon, lat, 1000 + 70 * (r - 0.5) + 30 * (c - 0.5), datum)
+
+        files = {WGS84: tiff(steep), NAD83_2011: tiff(steep, geo={3072: 6339})}
+        for of_file, data in files.items():
+            for datum in files:
+                fault = None if datum == of_file else MISS
+                self.assertEqual(self.fault(data, known=[*known(datum)], limit_m=0.1), fault)
+        for bad in ("NAD83", "NAD83(1991)", "wgs84", "", None, 7, [WGS84], math.nan):
+            self.assertEqual(
+                self.fault(files[WGS84], known=[*known(bad)]), "known_points_not_usable", bad
+            )
+            one = [*[*known(WGS84)], next(known(bad))]
+            self.assertEqual(self.fault(files[WGS84], known=one), "known_points_not_usable", bad)
+        with self.assertRaises(TypeError):
+            KnownPoint(-121.7, 46.9, 1100.0)
+
+    def test_points_that_do_not_see_a_shift(self):
+        """The ground is flat on one side of all points. Feet and rows turned over do show."""
+        places = ((9, 20), (20, 20), (20, 31), (31, 20))
+
+        def ask(shape, at):
+            rows = [[shape(r, c) for c in range(COLUMNS)] for r in range(ROWS)]
+            known = [replace(point(r + 0.5, c + 0.5), height_m=shape(r, c)) for r, c in at]
+            return self.fault(tiff(rows), known=known)
+
+        def hill(r, c):
+            return 1000.0 + 7 * r + 3 * c
+
+        def south(r):  # flat for 8 rows, and not so far that the rows turned over fit too
+            return min(r, 12) if r <= 20 else r - 8
+
+        self.assertIsNone(ask(hill, places))
+        flat = {
+            "east": (lambda r, c: hill(r, min(c, 20)), ((9, 20), (20, 20), (31, 20))),
+            "west": (lambda r, c: hill(r, max(c, 20)), ((9, 20), (20, 20), (31, 20))),
+            "south": (lambda r, c: hill(south(r), c), ((12, 9), (12, 20), (12, 31))),
+            "north": (lambda r, c: hill(39 - south(39 - r), c), ((27, 9), (27, 20), (27, 31))),
+        }
+        for side, (shape, at) in flat.items():
+            self.assertEqual(ask(shape, at), "known_points_prove_nothing", side)
+            # One more point that sees this side is enough.
+            more = {"west": (9, 31), "north": (33, 9)}.get(side, (9, 9))
+            self.assertIsNone(ask(shape, (*at, more)), side)
+
+    def test_a_shift_out_of_the_file_shows_nothing(self):
+        known = [point(3, c) for c in (10, 20, 30)]
+        self.assertEqual(self.fault(tiff(), known=known), "known_points_prove_nothing")
+        self.assertIsNone(self.fault(tiff(), known=[*known, point(12, 20)]))
+
+    def test_points_that_fit_with_the_wrong_unit(self):
+        """Each point is the top of a hill, or the bottom of a hole, and misses by almost the limit.
+        So each other fault shows, and only one of the two wrong units does not."""
+        places = ((8, 9), (17, 30), (27, 14))
+        for up, miss in ((-20, 190.0), (20, -190.0)):
+            rows = [
+                [
+                    150.0 + up * min(5.0, *(math.hypot(r - a, c - b) for a, b in places))
+                    for c in range(COLUMNS)
+                ]
+                for r in range(ROWS)
+            ]
+            known = [replace(point(r + 0.5, c + 0.5), height_m=150 + miss) for r, c in places]
+            found = self.fault(tiff(rows), known=known, limit_m=200)
+            self.assertEqual(found, "known_points_prove_nothing", up)
+            known = [replace(p, height_m=150 + math.copysign(35, miss)) for p in known]
+            self.assertIsNone(self.fault(tiff(rows), known=known, limit_m=40), up)
 
     def test_points_that_prove_nothing(self):
         middle = [point(ROWS / 2, c) for c in (5, 20, 40)]
         self.assertEqual(self.fault(tiff(), known=middle), "known_points_prove_nothing")
         self.assertEqual(self.fault(tiff(), limit_m=5000), "known_points_prove_nothing")
         low = [[h - 999 for h in row] for row in HILL]
-        known = [KnownPoint(p.lon, p.lat, p.height_m - 999) for p in POINTS]
+        known = [replace(p, height_m=p.height_m - 999) for p in POINTS]
         self.assertIsNone(self.fault(tiff(low), known=known))
         # Here the rows show, and feet and metres do not.
         found = self.fault(tiff(low), known=known, limit_m=200)
@@ -573,6 +710,27 @@ class Box(Case):
             ground = self.good(tiff(**form), box=box)
             self.same(ground, [row[10:20] for row in HILL[20:30]])
             self.assertEqual((ground.west_m, ground.north_m), (WEST + 100, NORTH - 200))
+
+    def test_the_box_has_four_corners(self):
+        """A line of latitude is not a row: two corners alone would leave cells out."""
+        west, south = degrees(WEST + 103, NORTH - 388)
+        east, north = degrees(WEST + 488, NORTH - 24)
+        corners = {(x, y): to_grid(x, y) for x in (west, east) for y in (south, north)}
+
+        def cells(some):
+            easts, norths = zip(*(corners[c] for c in some), strict=True)
+            return (
+                math.floor((NORTH - max(norths)) / CELL),
+                math.ceil((NORTH - min(norths)) / CELL),
+                math.floor((min(easts) - WEST) / CELL),
+                math.ceil((max(easts) - WEST) / CELL),
+            )
+
+        top, bottom, left, right = cells(corners)
+        self.assertNotEqual(cells([(west, south), (east, north)]), (top, bottom, left, right))
+        self.assertNotEqual(cells([(west, north), (east, south)]), (top, bottom, left, right))
+        ground = self.good(tiff(), box=(west, south, east, north))
+        self.same(ground, [row[left:right] for row in HILL[top:bottom]])
 
     def test_a_box_past_the_file(self):
         west, south = degrees(WEST - 500, NORTH - 5000)

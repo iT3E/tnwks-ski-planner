@@ -356,9 +356,15 @@ class TheOutlines(Case):
 
     def test_how_far_an_outline_can_go(self):
         area, middle = leg((450, 300), (550, 300)), utm.middle(UTM)
-        for east, want in ((44.9, {"a", "b", "c"}), (45.1, None)):
-            ring = [[middle - 7, 20.0], [middle + east, 20.0], [middle + east, 60.0]]
-            ring += [[middle - 7, 60.0], ring[0]]
+        for far, want in (
+            (44.9, {"a", "b", "c"}),
+            (45.1, None),
+            (-44.9, {"a", "b", "c"}),
+            (-45.1, None),
+        ):
+            near = -math.copysign(7, far)
+            ring = [[middle + near, 20.0], [middle + far, 20.0], [middle + far, 60.0]]
+            ring += [[middle + near, 60.0], ring[0]]
             found = self.ask(area, [A, B, zone("c", ring)])
             if want:
                 self.assertEqual({name for name, _ in found}, want)
