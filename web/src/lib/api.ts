@@ -125,6 +125,8 @@ export interface Results {
   floor_in: number;
   /** "off", "ok" or "missing". A server with no avalanche part does not send it. */
   avalanche_state?: string | null;
+  /** The clock of the server when it sent this. Only with the avalanche part on. */
+  server_time?: string | null;
   resorts: Resort[];
   days: { date: string; resorts: Row[]; summary?: Summary | null }[];
 }

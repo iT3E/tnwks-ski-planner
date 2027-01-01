@@ -32,6 +32,7 @@ from ski_planner import (
 )
 from ski_planner.backcountry.danger import Touch
 from ski_planner.backcountry.view import HIGH_NOT_PLACED, Place
+from ski_planner.fetch import SourceError
 from ski_planner.places import Center
 from ski_planner.web import api, preview, stored
 
@@ -240,7 +241,41 @@ class FromTheRowToThePage(Case):
         )
         second = timedelta(seconds=1)
         before, after = made.get(end - second), made.get(end + second)
-        self.assertIsNot(before, after)
+        self.assertIsNot(before["days"], after["days"])
+
+    def test_each_answer_has_the_time_of_the_server(self):
+        """The time when it goes out. With the part off there is no such field."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        made = api.Answer(results(), ratings_of(self.read))
+        first, second = made.get(NOW), made.get(NOW + timedelta(seconds=50))
+        self.assertIs(first["days"], second["days"])  # the same answer, and a new time
+        self.assertEqual(first["server_time"], NOW.isoformat())
+        self.assertEqual(second["server_time"], (NOW + timedelta(seconds=50)).isoformat())
+        broken = mock.Mock(side_effect=OSError)
+        self.assertIn("server_time", answer(ratings_of(broken)))  # also when it says "missing"
+        self.assertNotIn("server_time", answer(summary.NO_RATINGS))
+
+    def test_a_page_whose_clock_is_late(self):
+        """The collector is right, its center is silent, and only the page is late. The check
+        in the row is new each hour, and for a late page it is still to come."""
+        hour = timedelta(hours=1)
+        oldest = {}
+        for late in (10, 30, 59, 62, 120, 300):
+            self.rows = MemoryRows()
+            self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+            silent = {"p": 1, "q": 1}, SourceError("x"), SourceError("x")
+            ages = []
+            for minute in range(0, 10 * 60, 5):
+                now = NOW + timedelta(minutes=minute)
+                if minute and minute % 60 == 0:
+                    self.store(*silent, now=now)
+                found = self.rules(now - timedelta(minutes=late))
+                if any(p["rank"] for p in found["places"]):
+                    ages.append((now - NOW) / hour)
+            oldest[late] = max(ages, default=None)
+        self.assertEqual([oldest[x] for x in (62, 120, 300)], [None] * 3, oldest)
+        self.assertLess(max(oldest[x] for x in (10, 30, 59)), 7, oldest)
+        self.assertGreater(oldest[10], 6)  # the test sees a rank at all
 
     def test_a_new_high_is_there_after_a_minute(self):
         self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)

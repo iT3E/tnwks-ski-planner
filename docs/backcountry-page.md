@@ -23,6 +23,32 @@ model gets a part of it.
 So a new High is on the page at most one minute after the collector has stored it. The
 collector asks the center each 3 hours.
 
+## When a clock is wrong
+
+A rating is over by the clock. So three clocks count:
+
+| Clock | Who looks | What happens |
+| --- | --- | --- |
+| The one of the collector | The collector, each hour, against the weather service ([backcountry-copy.md](backcountry-copy.md)) | No level, no rank and no call. At most one hour after the machine wakes, and the page reads again after at most 11 minutes more |
+| The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. From 62 minutes late on there is never a level. When it is less late, it can show a level whose read is up to 7 hours old, and not 6 |
+| The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay |
+
+The screen also covers a page on the server that is only a bit late: the device of a visitor is
+right, so the two do not fit, and no rating shows.
+
+`server_time` is the time when the answer goes out, and not when it was made. It is there only
+with the avalanche part on.
+
+A page that stays open hides each rating at its own end, also with no network. When the clock
+of the device goes back more than 5 minutes behind the time of the last answer, the ratings go too.
+
+**What is left.**
+
+- A server and a device that are wrong by the same time. Nobody sees that.
+- When the requests for the time fail, the check in the row gets old, up to 7 hours. In that
+  time it does not show that the page on the server is late. The screen still does.
+- The old page shows no ratings, so it has no such check.
+
 ## What the read costs
 
 One more connection and one more query for each answer that the server makes. That is at most

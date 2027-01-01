@@ -85,6 +85,9 @@ ratings. After `good_until` it shows `after_good_until` in the place of both.
 | `ok` | The summary of each day is whole, and one published rating or more shows on one of the days. The places and days with no rating are named in `ratings_not_usable` |
 | `missing` | The part is on, and there is no answer of the rules, no rating that may show, or a fault |
 
+`server_time` is there when `avalanche_state` is not `off`: the clock of the server when it sent
+the answer. A page with another clock shows no rating ([web.md](web.md)).
+
 A fault in the summary does not stop the results. The log has the class of the fault and
 nothing else. With the part on, the server then gives the ratings with no weather, or else
 the weather with no ratings, or else `null`.

@@ -83,7 +83,11 @@ function DayWarnings({ date, parts }: { date: string; parts: Top }) {
   );
 }
 
-function Missing({ links }: { links: { name: string; url: string }[] }) {
+const NOT_LOADED = "The avalanche information could not be loaded";
+const WRONG_CLOCK = "No avalanche ratings: check the clock of this device";
+
+function Missing(props: { head: string; text?: string; links: { name: string; url: string }[] }) {
+  const { links } = props;
   const head = useId();
   return (
     <section
@@ -92,10 +96,10 @@ function Missing({ links }: { links: { name: string; url: string }[] }) {
     >
       <h2 id={head} tabIndex={-1} className={HEAD + " flex gap-2"}>
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
-        The avalanche information could not be loaded
+        {props.head}
       </h2>
       <p className="mt-1 text-[15px] leading-snug">
-        There can be a danger that this page does not show. Read the official forecast.
+        {props.text} There can be a danger that this page does not show. Read the official forecast.
       </p>
       {links.map((l) => (
         <Forecast key={l.url} url={l.url}>
@@ -117,6 +121,7 @@ export function Warnings(props: {
   names: Record<string, string>;
   now: number;
   missing: boolean;
+  wrongClock: boolean;
   links: { name: string; url: string }[];
   /** The results that this is from. With none yet, all that comes in is new. */
   data: Results | null;
@@ -131,7 +136,7 @@ export function Warnings(props: {
     return parts ? [{ date, parts }] : [];
   });
   const box = useRef<HTMLDivElement>(null);
-  const any = rows.length > 0 || props.missing;
+  const any = rows.length > 0 || props.missing || props.wrongClock;
 
   // Without the times of the reads, or each read would make an old warning new.
   const ids = rows.flatMap(({ date, parts }) => [
@@ -141,6 +146,7 @@ export function Warnings(props: {
     ...parts.possible.flatMap((h) => h.where.map((w) => [date, "possible", w, h.text].join("|"))),
   ]);
   if (props.missing) ids.push("missing");
+  if (props.wrongClock) ids.push("clock");
   const list = JSON.stringify(ids);
   const loaded = props.data !== null;
   const seen = useRef<string[]>(props.data ? ids : []);
@@ -158,7 +164,9 @@ export function Warnings(props: {
     if (!fresh.length) return;
     const text = fresh.every((id) => id === "missing")
       ? "Avalanche information not loaded"
-      : "Avalanche warning";
+      : fresh.every((id) => id === "missing" || id === "clock")
+        ? "Avalanche ratings not shown"
+        : "Avalanche warning";
     setNews((old) => ({ text, turn: old.turn + 1 }));
     // After the browser has put the page in its place again.
     const frame = requestAnimationFrame(() =>
@@ -203,7 +211,16 @@ export function Warnings(props: {
         </div>
       )}
       <div ref={box} className={cn("scroll-mt-4 gap-5", any ? "grid" : "hidden", props.className)}>
-        {props.missing && <Missing links={props.links} />}
+        {props.wrongClock && (
+          <Missing
+            head={WRONG_CLOCK}
+            text="The time on this device and the time of our server are more than 5 minutes apart. So this page can not tell if a rating is still good. Set the clock, and the ratings come back."
+            links={props.links}
+          />
+        )}
+        {props.missing && (
+          <Missing head={NOT_LOADED} links={props.wrongClock ? [] : props.links} />
+        )}
         {rows.map(({ date, parts }) => (
           <DayWarnings key={date} date={date} parts={parts} />
         ))}
