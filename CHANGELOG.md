@@ -3,6 +3,14 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.23.2 - 2027-01-01
+
+### Fixed
+
+* The terrain check reads the result of version 3.0, tries both versions on a made-up hill first, and keeps the counts of one version when the other one breaks.
+* The terrain check times a random sample of the full square before the long run, and stops when the machine of the long run is too slow.
+* The terrain check uses all four cores and less memory for version 3.0, and a run without start cells or without a measured memory is a fault.
+
 ## v0.23.1 - 2027-01-01
 
 ### Fixed

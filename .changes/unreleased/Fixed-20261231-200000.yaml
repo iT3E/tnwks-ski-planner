@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'The terrain check reads the result of version 3.0, tries both versions on a made-up hill first, and keeps the counts of one version when the other one breaks.'
-time: 2026-12-31T20:00:00.000000000Z
