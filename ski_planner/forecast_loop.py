@@ -132,7 +132,8 @@ class Loop:
             each = EACH if self._one_turn() else AGAIN
             if self._settings.interval is None:
                 return
-            left = started + each - clock()
+            # Never more than one time, also when somebody sets the clock in a turn.
+            left = min(started + each - clock(), each)
             if self._stop.wait(max(left.total_seconds(), 60)):
                 return
 

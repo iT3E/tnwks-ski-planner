@@ -186,6 +186,44 @@ class EachHour(Base):
         # The center is asked each 3 hours only: a map and two zones.
         self.assertEqual(len(self.fake.asked), 5 * 3)
 
+    def test_a_clock_that_is_set_in_a_turn(self):
+        """The next turn still comes within the hour."""
+        for hours in (-120, -24 * 400, 120):
+            # The start of a turn, and the time after it, for two turns.
+            times = iter([NOW, NOW + hours * HOUR] * 2)
+            self.patch(forecast_loop, "clock", lambda times=times: next(times))
+            self.patch(forecast_store, "tick", mock.Mock())
+            stop = mock.Mock()
+            stop.wait.side_effect = (False, True)
+            self.assertEqual(self.run_loop(stop, INTERVAL_MINUTES="360"), [])
+            waits = [call.args[0] for call in stop.wait.call_args_list]
+            self.assertEqual(waits, [3600 if hours < 0 else 60] * 2, hours)
+
+    def test_a_turn_that_waits_long_for_the_lock(self):
+        """N2: the time of the turn is the one after the lock, not its start."""
+        time = Time(HOUR / 60)
+        self.patch(forecast_loop, "clock", lambda: time.now)
+        rows = self.rows
+        locked = rows.locked
+
+        @contextlib.contextmanager
+        def late():
+            # Another collector has the lock for 3 hours, and it stores a good read.
+            time.now += 3 * HOUR
+            calm = Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q)
+            forecast_store.tick(ON, other, calm, PQ, lambda: time.now, center=SAMPLE)
+            rows.row, rows.changes = other.row, other.changes
+            with locked():
+                yield
+
+        other = MemoryRows()
+        rows.locked = late
+        self.assertEqual(self.run_loop(time), [])
+        # It sees that this read is new: no request, and no time ahead of its own.
+        self.assertEqual(self.fake.asked, [])
+        self.assertNotIn("ahead_since", rows.row[0])
+        self.assertEqual(rows.row, other.row)
+
     def test_a_part_goes_at_its_end_with_no_weather_read(self):
         time = Time(30 * HOUR)
         self.patch(forecast_loop, "clock", lambda: time.now)
