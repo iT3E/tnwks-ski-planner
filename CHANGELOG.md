@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.25.1 - 2027-01-01
+
+### Fixed
+
+* The request to the model of the summary is the same with and without avalanche ratings. Code cuts the answer to the free places and keeps the conflicts first. A summary without ratings does not change, and the avalanche part is still off
+
 ## v0.25.0 - 2027-01-01
 
 ### Added
