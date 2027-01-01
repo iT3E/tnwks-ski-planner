@@ -3,6 +3,16 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.26.0 - 2027-01-01
+
+### Added
+
+* The page can read the stored avalanche forecast for each answer, and give it to the rules and the summary. A database that fails gives no level and no rank, and the weather stays. It is off.
+
+### Fixed
+
+* With the avalanche part on, the collector asks the weather service for the time each hour, and the page shows no rating when the clock of the device is wrong. More danger texts that name a High stop the call. It is off.
+
 ## v0.25.2 - 2027-01-01
 
 ### Fixed
