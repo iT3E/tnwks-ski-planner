@@ -1861,6 +1861,7 @@ class NextPage(unittest.TestCase):
 
     def test_3u_the_clock_of_the_device_is_wrong(self):
         def ratings(made):
+            made["items"] = None  # the sentences of the weather
             made["ratings_not_shown"] = [
                 published("High", "Example Zone 5"),
                 published("Moderate", "Example Zone 6"),

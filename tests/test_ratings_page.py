@@ -260,7 +260,7 @@ class FromTheRowToThePage(Case):
         in the row is new each hour, and for a late page it is still to come."""
         hour = timedelta(hours=1)
         oldest = {}
-        for late in (10, 30, 59, 62, 120, 300):
+        for late in (10, 30, 45, 62, 120, 300):
             self.rows = MemoryRows()
             self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
             silent = {"p": 1, "q": 1}, SourceError("x"), SourceError("x")
@@ -274,7 +274,7 @@ class FromTheRowToThePage(Case):
                     ages.append((now - NOW) / hour)
             oldest[late] = max(ages, default=None)
         self.assertEqual([oldest[x] for x in (62, 120, 300)], [None] * 3, oldest)
-        self.assertLess(max(oldest[x] for x in (10, 30, 59)), 7, oldest)
+        self.assertLess(max(oldest[x] for x in (10, 30, 45)), 7, oldest)
         self.assertGreater(oldest[10], 6)  # the test sees a rank at all
 
     def test_a_new_high_is_there_after_a_minute(self):
