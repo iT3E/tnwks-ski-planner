@@ -3,6 +3,15 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.30.0 - 2027-01-01
+
+### Added
+
+* A calculation of which avalanche zones and elevation bands the area of a backcountry place touches. Nothing uses it yet: it is off, and two of its numbers are not decided.
+* The calculation of the avalanche zones and elevation bands of a place ends at once for an area past the elevation grid, refuses numbers that no grid has and an area with no way in, and is faster. Nothing uses it yet: it is off.
+* Two readers turn an elevation file and the file of the drawn areas into the input for the avalanche zones of a place. What a file does not say for certain is "not known". Nothing uses them yet: they are off.
+* The reader of elevation files has its limit for known points in one place, and nobody has decided it, so it reads no file yet. Each known point must say its datum, and the points must be able to show a shift of the file. Nothing uses the reader: it is off.
+
 ## v0.29.0 - 2027-01-01
 
 ### Added
