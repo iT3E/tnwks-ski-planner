@@ -9,7 +9,7 @@ import json
 import logging
 import math
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
@@ -75,8 +75,9 @@ class Start:
 class Results:
     """The newest results.json. It reads the file again when it changed."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, ratings: summary.Ratings = summary.NO_RATINGS):
         self.path = folder / FILE
+        self.ratings = ratings
         self._lock = threading.Lock()
         self._seen: tuple | None = None
         self._data: Answer | None = None
@@ -90,7 +91,7 @@ class Results:
                     data = json.loads(self.path.read_text(encoding="utf-8"))
                     if data.get("schema") != SCHEMA:
                         raise NoResults("other_schema")
-                    self._data, self._seen = Answer(data), seen
+                    self._data, self._seen = Answer(data, self.ratings), seen
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 raise NoResults("no_results") from None
             return self._data.get(datetime.now(UTC))
@@ -99,34 +100,36 @@ class Results:
 class Answer:
     """The results for the page. They stay in the memory for hours. The summary
     depends on the time of the call (how old is a report, a station value), so it
-    is made again when it is older than SUMMARY_FOR."""
+    is made again when it is older than SUMMARY_FOR, and with the avalanche part on also
+    when the first rating in it is over."""
 
-    def __init__(self, data: Mapping):
-        self._data, self._page = data, page_data(data)
+    def __init__(self, data: Mapping, ratings: summary.Ratings = summary.NO_RATINGS):
+        self._data, self._page, self._ratings = data, page_data(data), ratings
         self._lock = threading.Lock()
         self._full: dict | None = None
         self._made: datetime | None = None
+        self._until: datetime | None = None
 
     def get(self, now: datetime) -> dict:
         with self._lock:
-            if self._made is None or not timedelta(0) <= now - self._made < SUMMARY_FOR:
-                days = [
-                    {**day, "summary": day_summary(self._data, day["date"], now)}
-                    for day in self._page["days"]
-                ]
-                self._full, self._made = {**self._page, "days": days}, now
+            if self._is_old(now):
+                texts = [day["date"] for day in self._page["days"]]
+                made, state = summary.for_page(self._data, texts, now, self._ratings)
+                days = [{**day, "summary": made[day["date"]]} for day in self._page["days"]]
+                self._full = {**self._page, "days": days, "avalanche_state": state}
+                self._made = now
+                self._until = None if state == summary.OFF else _next_end(made.values(), now)
             return self._full
 
+    def _is_old(self, now: datetime) -> bool:
+        if self._made is None or not timedelta(0) <= now - self._made < SUMMARY_FOR:
+            return True
+        return self._until is not None and now >= self._until
 
-def day_summary(data: Mapping, day: str, now: datetime) -> dict | None:
-    """The summary of one day, or None. The forecasts matter more than the
-    summary, so a fault in it does not stop the page."""
-    try:
-        return summary.for_day(data, date.fromisoformat(day), now)
-    except Exception as e:
-        # The text of the fault can hold words of a source.
-        log.warning("no summary: %s", type(e).__name__)
-        return None
+
+def _next_end(made: Iterable[Mapping | None], now: datetime) -> datetime | None:
+    ends = [datetime.fromisoformat(m["good_until"]) for m in made if m and m["good_until"]]
+    return min((end for end in ends if end > now), default=None)
 
 
 def page_data(data: Mapping) -> dict:

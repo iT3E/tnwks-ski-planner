@@ -2,11 +2,15 @@
 
     python3 -m ski_planner.summary_eval [--blind FOLDER]
 
-asks the local model of the settings (docs/summary.md) about ten frozen cases:
+asks the model of the settings (docs/summary.md) about ten frozen cases:
 one warm-up call that does not count, then one call for each case. It passes with
 nine accepted answers, no missed conflict, and each answer in 30 seconds. The
 last part of the exit check needs people: --blind writes both summaries of each
 case with no label, and the key to a second file.
+
+At an answer 429 the test stops at once. The result is then "limit_reached": the
+model was not measured. Exit codes: 0 passed, 1 measured and not passed, 2 wrong
+settings, 3 limit reached.
 
 The cases are made up. No number in them is a forecast or a report.
 """
@@ -88,7 +92,7 @@ def results(case: Mapping) -> dict:
 
 
 def world(case: Mapping) -> sr.World:
-    return sr.World(sf.usable(sf.from_results(results(case), DAY, NOW), DAY), DAY)
+    return sr.World(sf.usable(sf.from_results(results(case), DAY, NOW), DAY, NOW), DAY)
 
 
 @dataclass(frozen=True)
@@ -105,23 +109,31 @@ def measure(
     for case in cases:
         got = outcomes[case["id"]] = choose(world(case))
         rows.append(Row(case["id"], got.refused, got.seconds))
+        if got.refused == model.LIMIT_REACHED:
+            break
     return rows, outcomes
 
 
-def verdict(rows: Sequence[Row]) -> dict:
+def verdict(rows: Sequence[Row], limited: bool = False) -> dict:
+    limited = limited or any(r.refused == model.LIMIT_REACHED for r in rows)
     accepted = sum(r.refused is None for r in rows)
     missed = sum(r.refused == "missed_conflict" for r in rows)
     slowest = max((r.seconds for r in rows), default=0.0)
+    passed = (
+        not limited
+        and len(rows) >= 10
+        and accepted >= NEEDED
+        and missed == 0
+        and slowest <= model.TIME_LIMIT_S
+    )
     return {
+        "result": "limit_reached" if limited else "passed" if passed else "not_passed",
         "cases": len(rows),
         "accepted": accepted,
         "missed_conflicts": missed,
         "slowest_seconds": round(slowest, 1),
         "refused": {r.case: r.refused for r in rows if r.refused},
-        "passed": len(rows) >= 10
-        and accepted >= NEEDED
-        and missed == 0
-        and slowest <= model.TIME_LIMIT_S,
+        "passed": passed,
         "still_open": "Two of three blind readings prefer the model",
     }
 
@@ -161,9 +173,13 @@ def main(argv: list[str] | None = None) -> int:
     cases = load()
     choose = partial(model.choose, s=s)
     warm_up = choose(world(cases[0]))
-    rows, outcomes = measure(cases, choose)
-    found = {"model": s.model, "warm_up_seconds": round(warm_up.seconds, 1), **verdict(rows)}
+    limited = warm_up.refused == model.LIMIT_REACHED
+    rows, outcomes = ([], {}) if limited else measure(cases, choose)
+    result = verdict(rows, limited)
+    found = {"model": s.model, "warm_up_seconds": round(warm_up.seconds, 1), **result}
     print(json.dumps(found, indent=2))
+    if result["result"] == "limit_reached":
+        return 3
     if args.blind:
         blind(cases, outcomes, args.blind)
     return 0 if found["passed"] else 1

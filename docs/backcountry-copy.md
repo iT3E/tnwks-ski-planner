@@ -157,6 +157,6 @@ storage, and then no place has a level.
   still hold it until their own retention ends.
 - **The results of the page.** `page_results` keeps each result, and no row is deleted.
   So **a rating of a center, and anything that comes from one, never goes into a stored
-  result**: no level, no "No call today" and no avalanche rank. The page adds this part
+  result**: no level, no "No call for this day" and no avalanche rank. The page adds this part
   at view time, with `forecast_page.inputs`. A test runs the collector with a High in the
   copy, and looks for each word of it in the stored results.

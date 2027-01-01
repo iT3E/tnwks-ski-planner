@@ -83,8 +83,39 @@ export interface Summary {
     places: string[];
     zone: string | null;
     band: string | null;
+    conflict?: boolean;
     credit: Credit | null;
   }[];
+  /** Ratings that may not show, those that may be High first. No field has the rating. */
+  ratings_not_usable?: NotUsable[];
+  /** What to show in place of the sentences and the ratings after good_until. */
+  after_good_until?: { text: string; official_forecasts: string[] } | null;
+}
+export interface NotUsable {
+  places: string[];
+  zone: string | null;
+  band: string | null;
+  may_be_high: boolean;
+  /** The warning to show first, when it may be High. */
+  text: string | null;
+  call: string;
+  reasons: { code: string; text: string }[];
+  official_forecast: string | null;
+  /**
+   * True: it is proven that each known High behind the row is over before this ski day, and
+   * that the forecast for this day is not out.
+   */
+  not_out?: boolean;
+  /** The center of the High, when not_out is true and there is one. Not that of the place. */
+  center?: string | null;
+  source: {
+    center: string | null;
+    issued_at: string | null;
+    valid_from: string | null;
+    valid_to: string | null;
+    read_at: string | null;
+    url: string | null;
+  } | null;
 }
 export interface Results {
   run_at: string;
@@ -92,6 +123,8 @@ export interface Results {
   too_old_after_hours: number;
   report_old_after_hours: number;
   floor_in: number;
+  /** "off", "ok" or "missing". A server with no avalanche part does not send it. */
+  avalanche_state?: string | null;
   resorts: Resort[];
   days: { date: string; resorts: Row[]; summary?: Summary | null }[];
 }

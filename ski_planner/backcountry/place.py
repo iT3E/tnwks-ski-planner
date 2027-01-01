@@ -126,6 +126,10 @@ class Row:
     # High or Extreme for a place without a line. It stops the call and each rank.
     high_not_placed: tuple[Level, ...] = field(default=(), repr=False)
     weather_until: datetime | None = None  # when the first vote is too old
+    # Each High in high_not_placed is proven to end before the ski day starts, and the
+    # forecast of the place for this day is not out. It changes no call: it only says why
+    # the High is there. False when anything is in doubt.
+    not_out: bool = False
 
 
 def _is_of_this_season(read_on: object, now: datetime) -> bool:
@@ -214,6 +218,10 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         where = NOT_RANKED
     else:
         where = AT_THE_END if line.danger >= danger.HIGH else RANKED
+    high, not_out = ((), False) if line else _highs(place, inputs, ski_day, now)
+    # Also each band and center of the place has a reading, and all of them are over. One
+    # with no reading, or with another fault, can have a High for this day.
+    not_out = not_out and set(published.faults) == {danger.NOT_OUT}
     return Row(
         place=place,
         line=line,
@@ -221,8 +229,9 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         reasons=tuple(reasons),
         where=where,
         rank=None,
-        high_not_placed=() if line else highs(place, inputs, ski_day, now),
+        high_not_placed=high,
         weather_until=cautions.known_until(votes) if known else None,
+        not_out=not_out,
     )
 
 
@@ -234,9 +243,28 @@ def highs(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> tuple[L
     centers counts. When the map still has the zone, with a level below High, only
     a High in a zone that no place of ours knows can be this new name.
     """
+    return _highs(place, inputs, ski_day, now)[0]
+
+
+def ends_before_day(level: Level, ski_day: date, now: datetime) -> bool:
+    """It is proven that this reading is over before the ski day starts at 07:00. fault()
+    says so only for the newest forecast, read in time, with its credit and its times."""
+    return (
+        level.is_guess is False
+        and danger.fault(level, ski_day, now) == danger.NOT_OUT
+        and utc(level.valid_to) < utc(danger.ski_hours(ski_day)[0])
+    )
+
+
+def _highs(
+    place: Place, inputs: Inputs, ski_day: date, now: datetime
+) -> tuple[tuple[Level, ...], bool]:
+    """The Highs, and if each of them ends before the ski day. So does each other reading
+    for the place: one that counts for the day is the forecast that is out."""
     if has_no_center(place, now):
-        return ()
+        return (), False
     found = []
+    not_out = True
     levels = levels_of(inputs)
     try:
         sure = place.bands_proven is True and danger.zones_are_read(
@@ -254,13 +282,16 @@ def highs(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> tuple[L
         try:
             known = isinstance(level.zone, str) and level.zone in inputs.known_zones
             proven = sure or (on_map and known)
-            if danger.may_be_high(level, ski_day, now) and danger.concerns(
-                place.touches, level, proven=proven
-            ):
+            if not danger.concerns(place.touches, level, proven=proven):
+                continue
+            if danger.may_be_high(level, ski_day, now):
                 found.append(level)
-        except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
-            continue
-    return tuple(found)
+                not_out = not_out and ends_before_day(level, ski_day, now)
+            elif not danger.is_apart(level, ski_day, now):
+                not_out = not_out and danger.fault(level, ski_day, now) == danger.NOT_OUT
+        except Exception:  # noqa: BLE001  the text of the error can hold a value
+            not_out = False
+    return tuple(found), bool(found) and not_out
 
 
 def unreadable(place: Place, reason: str = PLACE_UNREADABLE, high: tuple[Level, ...] = ()) -> Row:

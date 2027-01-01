@@ -384,7 +384,7 @@ class ToThePage(unittest.TestCase):
             {n: make.votes() for n in "pq"},
         )
         found = view.view(ON, places, lambda: inputs, DAY, NOW)
-        self.assertEqual(found["call"]["text"], "No call today")
+        self.assertEqual(found["call"]["text"], "No call for this day")
         self.assertEqual({x["rank"] for x in found["places"]}, {None})
         self.assertNotIn('"High"', json.dumps(found))
 
@@ -401,7 +401,7 @@ class ToThePage(unittest.TestCase):
         ground, votes = {"p": make.ground()}, {"p": make.votes(read_at=later)}
         inputs = Inputs(feed.levels(copy, DAY), ground, votes)
         found = view.view(ON, [place], lambda: inputs, DAY, later)
-        self.assertEqual(found["call"]["text"], "No call today")
+        self.assertEqual(found["call"]["text"], "No call for this day")
         item = found["places"][0]
         self.assertEqual((item["line"], item["rank"]), (None, None))
         self.assertIn("newest forecast could not be read", item["reasons"][0]["text"])
@@ -468,7 +468,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
 
     def assert_stops(self, copy, msg=None, now=LATER):
         found = self.page(copy, now)
-        self.assertEqual(found["call"]["text"], "No call today", msg)
+        self.assertEqual(found["call"]["text"], "No call for this day", msg)
         self.assertEqual({x["rank"] for x in found["places"]}, {None}, msg)
 
     def item(self, copy, name="p", now=LATER):
@@ -678,7 +678,9 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             self.assertEqual(line is not None, counts, (hour, minute))
             high = product(1, 1, 1, 4, **times)
             copy = update(Fake(layer(p=4, q=1), high, LOW_Q), wanted=PQ)
-            self.assertEqual(self.page(copy, NOW)["call"]["text"] == "No call today", not counts)
+            self.assertEqual(
+                self.page(copy, NOW)["call"]["text"] == "No call for this day", not counts
+            )
 
     # F5
     def test_a_date_that_no_clock_can_hold(self):
@@ -1586,7 +1588,7 @@ class RandomAnswers(unittest.TestCase):
             if is_high and level < 4:
                 self.stops += 1
                 self.assertEqual(ranks, set(), (msg, n, seen[n]))
-                self.assertEqual(found["call"]["text"], "No call today", (msg, n, seen[n]))
+                self.assertEqual(found["call"]["text"], "No call for this day", (msg, n, seen[n]))
             if line:
                 self.assertEqual(level, max(good[n]["bands"][i] for i in mine), (msg, n))
                 self.assertLessEqual(on_map[n], max(good[n]["bands"]), (msg, n))

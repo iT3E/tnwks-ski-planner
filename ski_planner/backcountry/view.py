@@ -6,9 +6,10 @@ loaded, so no danger, class, caution or rank exists that could leak.
 
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 
+from ski_planner import forbidden_words
 from ski_planner.backcountry import check, danger, terrain, words
 from ski_planner.backcountry import place as places_
 from ski_planner.backcountry.cautions import Caution
@@ -170,12 +171,17 @@ def _not_placed(row: Row, now: datetime) -> dict | None:
         "text": words.HIGH_POSSIBLE if only_guesses else words.HIGH_NOT_PLACED,
         "official_forecast": row.place.link,
         "sources": [_source(x) for x in _shown(row, now)],
+        "not_out": row.not_out,
     }
 
 
 def _until(row: Row) -> datetime:
     published = row.line.published
-    return min(utc(published.read_at) + danger.LEVEL_MAX_AGE, utc(published.valid_to))
+    return min(
+        utc(published.read_at) + danger.LEVEL_MAX_AGE,
+        min(utc(x.issued) for x in published.used) + danger.ISSUE_MAX_AGE,
+        utc(published.valid_to),
+    )
 
 
 def _rank_until(row: Row, ski_day: date) -> datetime:
@@ -260,3 +266,134 @@ def _caution(caution: Caution) -> dict:
         "votes": caution.votes,
         "ours": "Our own caution",
     }
+
+
+# --- for the summary ----------------------------------------------------------
+# No other module reaches past this one. This part only passes on what danger.py,
+# words.py and forbidden_words.py say. It has no rule of its own.
+
+HIGH_NOT_PLACED = words.HIGH_NOT_PLACED
+NO_CALL_TODAY = words.NO_CALL_TODAY
+NOT_READ = danger.NOT_READ
+BAND_WORDS = words.BAND_WORDS
+
+
+@dataclass(frozen=True)
+class Result:
+    """What the finished answer of view() says about one place."""
+
+    until: datetime | None  # a rating may show until then. None: no rating may show
+    reasons: tuple[dict, ...]  # why no rating may show, each with code and text
+    official_forecast: str | None
+    not_placed: Mapping | None = None  # a High that may be there, with text and sources
+    # The danger of the line, and the credits of the readings behind it. Not in the text
+    # of the object, so that a log cannot show them.
+    danger: int | None = field(default=None, repr=False)
+    credits: tuple[Mapping, ...] = field(default=(), repr=False)
+
+
+def fits(answer: Mapping | None, day: date) -> bool:
+    """A finished answer of view() for this ski day."""
+    return bool(answer) and answer["state"] == "on" and answer["ski_day"] == day.isoformat()
+
+
+def result_of(answer: Mapping | None, place_id: str | None, day: date, now: datetime) -> Result:
+    """The one spot that says if a rating of a place may show: only where the place
+    has a line, so the danger never stands without the class. With no answer, or
+    one of another day or for another place, nothing may show."""
+    rows = answer.get("places", ()) if answer else ()
+    place = next((p for p in rows if p["id"] == place_id), {})
+    is_for_day = fits(answer, day)
+    line = place.get("line") if is_for_day else None
+    until = None
+    if line:
+        end = datetime.fromisoformat(line["remove_after"])
+        until = end if utc(end) > utc(now) else None
+    # The reasons of another day say nothing about this one.
+    reasons = tuple(place.get("reasons") or ()) if is_for_day and not until else ()
+    if not until and not reasons:
+        reasons = (_reason(NOT_READ),)
+    not_placed = place.get("not_placed") if is_for_day else None
+    published = (line.get("published") or {}) if until else {}
+    return Result(
+        until,
+        reasons,
+        place.get("official_forecast"),
+        not_placed,
+        published.get("danger"),
+        tuple(published.get("credits") or ()),
+    )
+
+
+def _reason(code: str) -> dict:
+    return {"code": code, "text": words.REASONS[code]}
+
+
+def results(
+    setting: Settings, answer: Mapping | None, day: date, now: datetime
+) -> dict[str, Result]:
+    """What the answer says about each of its places. Empty while the settings are off."""
+    ids = [p["id"] for p in answer.get("places", ())] if setting.on and answer else []
+    return {i: result_of(answer, i, day, now) for i in ids}
+
+
+def without_credit(result: Result) -> Result:
+    """The place has a line, and its danger can not show with a complete credit. The
+    place is then held back like one with no line, and a High keeps its warning."""
+    is_high = result.danger is not None and result.danger >= danger.HIGH
+    high = {"text": words.HIGH_NOT_PLACED, "sources": []} if is_high else None
+    return Result(None, (_reason(danger.NO_CREDIT),), result.official_forecast, high)
+
+
+def call_beside(answer: Mapping | None, day: date) -> str:
+    """The call of the rules for this day, as it can stand beside a place with no line.
+    The text over a ranked list is no text for a place that is not in the list."""
+    text = (answer.get("call") or {}).get("text") if fits(answer, day) else None
+    return words.NO_RANK if text == words.RANKED else text or words.NO_CALL_TODAY
+
+
+@dataclass(frozen=True)
+class Judged:
+    """What the rules say about one reading. The danger is not in the text of the
+    object, so that a log cannot show it."""
+
+    apart: bool  # it says nothing about this ski day
+    reason: str | None  # why it does not count. None: it counts
+    text: str | None  # the fixed text of the reason
+    may_be_high: bool = field(repr=False)
+    may_be_shown: bool  # a reader can see the rating as it is, with its credit
+    not_out: bool  # it is proven to end before the ski day starts
+    until: datetime | None  # no reader may see it after this time
+
+
+def judge(setting: Settings, level: Level, ski_day: date, now: datetime) -> Judged | None:
+    """None while the settings are off. That is never the same as "it counts"."""
+    if not setting.on:
+        return None
+    reason = danger.fault(level, ski_day, now)
+    shown = danger.may_be_shown(level, now)
+    ends = [utc(level.valid_to)] if shown else []
+    if reason is None:
+        ends.append(utc(level.read_at) + danger.LEVEL_MAX_AGE)
+        ends.append(utc(level.issued) + danger.ISSUE_MAX_AGE)
+    return Judged(
+        apart=danger.is_apart(level, ski_day, now),
+        reason=reason,
+        text=None if reason is None else words.REASONS[reason],
+        may_be_high=danger.may_be_high(level, ski_day, now),
+        may_be_shown=shown,
+        not_out=places_.ends_before_day(level, ski_day, now),
+        until=min(ends, default=None),
+    )
+
+
+def number_of(rating: object) -> int | None:
+    """The number of a published word, or None when it is not on the scale."""
+    scale = {word.lower(): number for number, word in danger.WORDS.items()}
+    scale["no rating"] = danger.NO_RATING
+    return scale.get(rating.strip().lower()) if isinstance(rating, str) else None
+
+
+def refused_words(text: str) -> list[str]:
+    """The parts that a text on a backcountry place may not have."""
+    return forbidden_words.refused_in_backcountry(text)

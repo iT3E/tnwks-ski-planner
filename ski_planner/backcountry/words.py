@@ -2,11 +2,18 @@
 ski_planner/forbidden_words.py: both of its lists count here."""
 
 OFF_CALL = "No call. Read the official forecast"
-NO_CALL_TODAY = "No call today"
+NO_CALL_TODAY = "No call for this day"
 NOT_OUT = "The forecast for this day is not out yet"
 DAY_IS_OVER = "This ski day is over"
 NO_RANK = "No rank. The data for a rank is missing. Read the official forecast"
 RANKED = "Lowest published danger first, then the fewest cautions. This is not a permission to go"
+
+# The bands of shared.BANDS in a sentence. The data fields keep the codes.
+BAND_WORDS = {
+    "below_treeline": "below treeline",
+    "near_treeline": "near treeline",
+    "above_treeline": "above treeline",
+}
 
 CLASS_NOTES = ("Model output, no field check", "Simple terrain can still avalanche")
 WEAK_LAYER = "This app cannot see a hidden weak layer in the snow."
@@ -39,7 +46,9 @@ REASONS = {
         "The official danger level is missing: the newest forecast could not be read"
     ),
     "level_read_too_old": "The official danger level is missing: the last read is more than 6 hours old",
-    "forecast_not_out": NOT_OUT,
+    "forecast_not_out": (
+        "The official danger level is missing: the last one ends before this ski day"
+    ),
     "level_ends_too_early": "The official danger level is missing: it ends before the end of the ski day",
     "level_valid_too_long": "The official danger level is missing: its valid time is longer than 72 hours",
     "zones_not_proven": (

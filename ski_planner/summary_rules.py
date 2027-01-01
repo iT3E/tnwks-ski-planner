@@ -8,14 +8,16 @@ same check. Design Doc, section 4.1.6.
 Pure functions: no network, no clock, no database.
 """
 
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from . import facts, rules, skiday
+from ski_planner.backcountry.view import BAND_WORDS, refused_words
+
+from . import facts, forbidden_words, rules, skiday
 from .summary_facts import (
+    BACKCOUNTRY,
     DANGER,
     FORECAST,
     MEASURED,
@@ -30,6 +32,8 @@ from .summary_facts import (
     WIND,
     Fact,
     is_avalanche,
+    level,
+    spot,
 )
 
 SUMMARY_VERSION = "1"
@@ -64,13 +68,6 @@ SOURCE = {
     "report": "Page of the resort",
 }
 
-# Rule 6 of the backcountry view: no sentence calls a place safe, in any words.
-FORBIDDEN = re.compile(
-    r"\b(?:(?:un)?safe\w*|(?:no|low|little|zero|free of|without)\W+(?:\w+\W+)?(?:risk|danger|hazard)"
-    r"|(?:risk|danger|hazard)\W?free|harmless|secure|stable|green light|good to go|go for it)\b",
-    re.IGNORECASE,
-)
-
 
 @dataclass(frozen=True)
 class Item:
@@ -81,8 +78,10 @@ class Item:
 class World:
     """The facts of one summary, by ID and by kind."""
 
-    def __init__(self, found: Sequence[Fact], day: date):
+    def __init__(self, found: Sequence[Fact], day: date, maybe_high: Sequence[Fact] = ()):
         self.day = day
+        # Ratings that do not count, and may be High. Only for a word beside others.
+        self.maybe_high = tuple(maybe_high)
         self.by_id = {f.id: f for f in found}
         self.facts = tuple(self.by_id.values())
         # Only resorts get an order. Backcountry places never do (4.1.3, rule 7).
@@ -322,11 +321,19 @@ def _w_missing(found, world, name) -> str:
 
 def _w_danger(found, world, name) -> str:
     f = found[0]
-    where = ", ".join(str(f.detail[k]) for k in ("zone", "band") if f.detail.get(k))
+    zone, band = f.detail.get("zone"), f.detail.get("band")
+    where = ", ".join(str(x) for x in (zone, BAND_WORDS.get(band, band)) if x)
     places = _and([name(f) for f in found])
+    beside = ""
+    if differs(found, world):
+        beside += " Another rating for this zone and band is different. The higher one counts."
+    # Only the place counts here: the zone or the band can be what is missing. A
+    # rating with no place can be about each place.
+    if {f.place_id for f in world.maybe_high} & {None, *(f.place_id for f in found)}:
+        beside += " We could not use another rating for this place, and it may be higher."
     return (
         f"{f.credit.center} published {f.credit.rating} for {places}"
-        f"{f' ({where})' if where else ''}. Read the full forecast before you go."
+        f"{f' ({where})' if where else ''}.{beside} Read the official forecast."
     )
 
 
@@ -418,20 +425,33 @@ def required(world: World, room: int = MAX_ITEMS) -> list[Item]:
     return out[: min(MAX_CONFLICTS, room)]
 
 
-def danger(world: World) -> list[Item]:
-    """One item for each published rating. Code always shows these, and never the
-    model. The order is the name of the center and the zone: it ranks no place."""
+def differs(found: Sequence[Fact], world: World) -> bool:
+    """Another published rating for the same place, zone and band is not the same."""
+    here = {spot(f) for f in found}
+    return len({level(f).danger for f in world.of(DANGER) if spot(f) in here}) > 1
+
+
+def ratings(world: World) -> list[tuple[Fact, ...]]:
+    """The published ratings, one group for each center, zone and band. The highest
+    danger is first. Then the name of the center, the zone and the band count."""
     groups: dict[tuple, list[Fact]] = {}
     for f in world.of(DANGER):
         key = f.credit, f.detail.get("zone"), f.detail.get("band")
         groups.setdefault(key, []).append(f)
-    items = [Item("published_danger", tuple(f.id for f in found)) for found in groups.values()]
-    return sorted(
-        (i for i in items if fits(i, world)),
-        key=lambda i: [
-            (f.credit.center, str(f.detail.get("zone")), f.place_id) for f in world.get(i)
-        ],
-    )
+
+    def order(found):
+        f = found[0]
+        where = [str(f.detail.get(k) or "") for k in ("zone", "band")]
+        return -level(f).danger, f.credit.center, *where, f.place_id or ""
+
+    return sorted((tuple(g) for g in groups.values()), key=order)
+
+
+def danger(world: World) -> list[Item]:
+    """One item for each published rating, the highest danger first. Code always
+    shows these, and never the model."""
+    items = [Item("published_danger", tuple(f.id for f in found)) for found in ratings(world)]
+    return [i for i in items if fits(i, world)]
 
 
 def offers(world: World) -> dict[str, list[Item]]:
@@ -504,13 +524,19 @@ def select(world: World) -> list[Item]:
 
 
 def write(item: Item, world: World, names: Mapping[str, str]) -> str | None:
-    """The sentence, or None when the word check refuses it."""
+    """The sentence, or None when a place has no name or the word check refuses it."""
+    for f in world.get(item):
+        if f.place_id not in names and (f.place_id is not None or f.kind == DANGER):
+            return None
     text = KINDS[item.kind].write(
         world.get(item), world, lambda f: " ".join(names[f.place_id].split())[:60]
     )
+    found = world.get(item)
+    strict = any(f.kind == DANGER or f.place_kind == BACKCOUNTRY for f in found)
+    refused = refused_words if strict else forbidden_words.refused
     # The words of the center are its own, and they stay as published.
     ours = text
-    for f in world.get(item):
+    for f in found:
         if f.credit:
             ours = ours.replace(f"{f.credit.center} published {f.credit.rating} for", "")
-    return None if FORBIDDEN.search(ours) else text
+    return None if refused(ours) else text

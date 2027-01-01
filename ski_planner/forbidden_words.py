@@ -69,6 +69,9 @@ _REFUSED_IN_BACKCOUNTRY = _one_of(
     r"(?:well|fully|completely)[ -]protected",
     r"(?:solid|strong|good|settled|well[ -]bonded|healthy|firm)[ -]snow ?pack",
     rf"snow ?pack{_GAP}{_FEW_WORDS}(?:{_IS_GOOD}|settled|well[ -]bonded|healthy|firm)",
+    r"no problems?",
+    r"sheltered from",
+    r"(?:well|strongly|firmly)[ -]bonded",
 )
 
 

@@ -897,6 +897,12 @@ const readLine = () => "The last read was " + say.ago(state.data.run_at) + ", " 
 const oldNote = () =>
   h("p", { className: "old", role: "status" }, h("b", null, "These forecasts are old. "), readLine() + " New snow and wind can be different now.");
 
+/** This page has no ratings, and says so when the server has some. No field: it has none. */
+const onlyNew = () =>
+  "avalanche_state" in state.data && state.data.avalanche_state !== "off"
+    ? [h("p", { className: "old" }, "Avalanche warnings are only on the new page. ", h("a", { href: "/next/" }, "Open the new page"))]
+    : [];
+
 function tooOldPage() {
   const [head, more] = say.NO_PICK.forecasts_too_old;
   return h("div", { className: "deep" }, h("h1", null, head), h("p", null, readLine()), h("p", null, more));
@@ -986,7 +992,7 @@ function render() {
   bar();
   if (!state.data.days.length) {
     tabs("resorts");
-    $("page").replaceChildren(h("div", { className: "deep" }, h("h1", null, "No forecast yet"), h("p", null, "No weather center gave a value.")));
+    $("page").replaceChildren(...onlyNew(), h("div", { className: "deep" }, h("h1", null, "No forecast yet"), h("p", null, "No weather center gave a value.")));
     return;
   }
   const strip = document.querySelector(".days")?.scrollLeft;
@@ -994,7 +1000,7 @@ function render() {
   // An old file is no base for a place to go: only this text stays.
   const [tab, page] = age === "too_old" && !location.hash.startsWith("#/backcountry") ? ["resorts", tooOldPage()] : route();
   tabs(tab);
-  $("page").replaceChildren(...(age === "old" ? [oldNote()] : []), page);
+  $("page").replaceChildren(...onlyNew(), ...(age === "old" ? [oldNote()] : []), page);
   if (strip) document.querySelector(".days")?.scrollTo({ left: strip });
 }
 

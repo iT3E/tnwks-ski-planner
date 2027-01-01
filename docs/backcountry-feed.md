@@ -41,7 +41,7 @@ The page and its visitors never cause a request. The reader names itself
 | Case | Result |
 | --- | --- |
 | No answer | The old reading stays with its old read time. After 6 hours the rules drop it. When the map is higher than this old reading, the old reading goes away at once, so it can not come back before the next update |
-| An answer that gives no level, or one we cannot read. Cut JSON is one of these | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call today", and the page says that the newest forecast could not be read. It ends at its end time, or 72 hours after its issue time when that is earlier, because an end time can be wrong |
+| An answer that gives no level, or one we cannot read. Cut JSON is one of these | The old reading goes away at once. An old High that is not over moves to `held`: it gives no level, it still gives "No call for this day", and the page says that the newest forecast could not be read. It ends at its end time, or 72 hours after its issue time when that is earlier, because an end time can be wrong |
 | A link that is longer than 300 characters or has a control character | No level, because the storage would refuse the whole copy |
 | A level of the map that is not a whole number | No level |
 | A day or an elevation band with a name that we do not know | The answer counts as one that we cannot read, because the higher rating can stand there. A field with an unknown name may stay only when it is empty, true or false, or a full date. Any other text is refused, because a level has too many spellings. To check with the first real answer |
@@ -53,8 +53,8 @@ The page and its visitors never cause a request. The reader names itself
 | Very many levels of brackets | The same as cut JSON when the JSON reader gives up. Else the answer is searched for a High like each other one |
 | A forecast issued between 07:00 and 17:00 | No level: it does not cover all of the day itself, and it says nothing on the day after. A High in it still gives "No call for this day" |
 | A band with no rating | No level for a place that touches it |
-| The map of the center is higher than each band | No level, because one of the two is not up to date. A High on the map still gives "No call today" |
-| A High that is not over, for an earlier ski day | No level. It still gives "No call today" |
+| The map of the center is higher than each band | No level, because one of the two is not up to date. A High on the map still gives "No call for this day" |
+| A High that is not over, for an earlier ski day | No level. It still gives "No call for this day" |
 
 A rating has no date in the feed, only "current" or "tomorrow". Only "current" is
 read. A forecast from 17:00 or later is for the next ski day, and one from before

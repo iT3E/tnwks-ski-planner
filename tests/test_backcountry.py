@@ -751,9 +751,9 @@ class NoRankWithoutALevel(unittest.TestCase):
 
     def test_the_table_of_cases(self):
         high = self.call_of(p=4, q=5)
-        self.assertEqual(high["call"]["text"], "No call today")
+        self.assertEqual(high["call"]["text"], "No call for this day")
         self.assertEqual({x["rank"] for x in high["places"]}, {None})
-        self.assertEqual(self.call_of(p=4, q=None)["call"]["text"], "No call today")
+        self.assertEqual(self.call_of(p=4, q=None)["call"]["text"], "No call for this day")
         mixed = self.call_of(p=4, q=3)
         self.assertEqual(
             [(x["id"], x["rank"], x["where"]) for x in mixed["places"]],
@@ -762,7 +762,7 @@ class NoRankWithoutALevel(unittest.TestCase):
         # The zone of r is not read. It can have a new name, so the High of the
         # same center can be about r, and no place has a rank.
         unread = self.call_of(p=4, q=3, r=None)
-        self.assertEqual(unread["call"]["text"], "No call today")
+        self.assertEqual(unread["call"]["text"], "No call for this day")
         self.assertEqual({x["rank"] for x in unread["places"]}, {None})
         self.assertEqual(self.call_of(p=3, q=2, r=None)["places"][0]["rank"], 1)
         self.assertEqual(self.call_of(p=None)["call"]["text"], words.NO_RANK)
@@ -1041,7 +1041,7 @@ class HighWithNoPlace(unittest.TestCase):
     SEVEN = datetime(2027, 1, 16, 7, 0, tzinfo=place.danger.MOUNTAIN_TIME)
 
     def assert_no_call(self, found):
-        self.assertEqual(found["call"]["text"], "No call today")
+        self.assertEqual(found["call"]["text"], "No call for this day")
         self.assertEqual({x["rank"] for x in found["places"]}, {None})
         items = {x["id"]: x for x in found["places"]}
         self.assertEqual(items["p"]["not_placed"]["text"], words.HIGH_NOT_PLACED)
@@ -1109,7 +1109,7 @@ class HighWithNoPlace(unittest.TestCase):
         found = page(P_AND_Q, two_places([make.level("zone-p", 4, valid_to=end)]))
         self.assertEqual(found["call"]["not_placed"][0]["valid_to"], end.isoformat())
         placed = page(P_AND_Q[:1], two_places([make.level("zone-p", 4)]))
-        self.assertEqual(placed["call"]["text"], "No call today")
+        self.assertEqual(placed["call"]["text"], "No call for this day")
         self.assertEqual(placed["call"]["credits"][0]["valid_to"], (NOW + 22 * HOUR).isoformat())
         # The read is one hour old, so in five hours it is too old.
         self.assertEqual(placed["call"]["remove_after"], (NOW + 5 * HOUR).isoformat())
@@ -1152,7 +1152,7 @@ class ZonesAreProven(unittest.TestCase):
         border = replace(make.place("p"), bands_proven=False)
         levels = [make.level("zone-p", 1), make.level("zone-p", 4, make.BANDS[1])]
         found = page([border, make.place("q")], two_places(levels))
-        self.assertEqual(found["call"]["text"], "No call today")
+        self.assertEqual(found["call"]["text"], "No call for this day")
         self.assertEqual({x["rank"] for x in found["places"]}, {None})
 
     def test_no_code_says_that_a_list_is_proven(self):
@@ -1385,7 +1385,7 @@ class EachHighIsFound(unittest.TestCase):
 
     def assert_stops(self, inputs, places=P_AND_Q, msg=None):
         found = page(places, inputs)
-        self.assertEqual(found["call"]["text"], "No call today", msg)
+        self.assertEqual(found["call"]["text"], "No call for this day", msg)
         self.assertEqual({x["rank"] for x in found["places"]}, {None}, msg)
 
     def test_a_band_or_a_zone_with_a_name_that_is_not_known(self):
@@ -1438,7 +1438,7 @@ class EachHighIsFound(unittest.TestCase):
                 inputs = two_places([self.LOW, replace(far, center=center)])
                 found = page([bad, make.place("q")], inputs)
                 text = found["call"]["text"]
-                self.assertEqual(text == "No call today", stops, (bad.touches, center))
+                self.assertEqual(text == "No call for this day", stops, (bad.touches, center))
 
     def test_a_place_with_a_band_that_is_not_known_is_not_proven(self):
         touch = make.place("p").touches[0]
@@ -1482,7 +1482,7 @@ class EachHighIsFound(unittest.TestCase):
 
         def text(*levels):
             found = page(P_AND_Q, two_places(list(levels)))
-            self.assertEqual(found["call"]["text"], "No call today")
+            self.assertEqual(found["call"]["text"], "No call for this day")
             return next(x for x in found["places"] if x["id"] == "p")["not_placed"]["text"]
 
         self.assertEqual(
@@ -1552,11 +1552,11 @@ class AZoneOnTheMap(unittest.TestCase):
         self.assertEqual(items["q"]["where"], "high_or_extreme")
         # Without the map, the High of the other zone stops the call, as before.
         found, _ = self.look([low], on_map=(), q=[self.HIGH_OF_Q])
-        self.assertEqual(found["call"]["text"], "No call today")
+        self.assertEqual(found["call"]["text"], "No call for this day")
 
     def assert_stops(self, levels, msg=None, **more):
         found, items = self.look([make.level("zone-r", 1), *levels], **more)
-        self.assertEqual(found["call"]["text"], "No call today", msg)
+        self.assertEqual(found["call"]["text"], "No call for this day", msg)
         self.assertEqual({x["rank"] for x in items.values()}, {None}, msg)
 
     def test_a_high_under_a_new_name_still_stops_the_call(self):
@@ -1682,7 +1682,7 @@ class PlacesWithoutACenter(unittest.TestCase):
             item = replace(self.FAR, **changes)
             self.assertFalse(place.has_no_center(item, NOW), changes)
             found, items = self.look(item)
-            self.assertEqual(found["call"]["text"], "No call today", changes)
+            self.assertEqual(found["call"]["text"], "No call for this day", changes)
             self.assertNotIn("no_center", {x["code"] for x in items["p"]["reasons"]})
         self.assertEqual(place.Place("p", (), make.LINK).forecast, "not_known")
 
@@ -1718,7 +1718,7 @@ class OtherDays(unittest.TestCase):
                 other = make.level("zone-p", number, **changes)
                 found = page(P_AND_Q, two_places([good, other]))
                 self.assertIsNone({x["id"]: x for x in found["places"]}["p"]["line"])
-                self.assertEqual(found["call"]["text"] == "No call today", number == 4)
+                self.assertEqual(found["call"]["text"] == "No call for this day", number == 4)
 
     def test_times_that_nobody_can_read_are_never_apart(self):
         after = self.END + HOUR
@@ -1726,7 +1726,7 @@ class OtherDays(unittest.TestCase):
             high = make.level("zone-p", 4, valid_from=start, valid_to=end)
             self.assertFalse(danger.is_apart(high, DAY, NOW))
             found = page(P_AND_Q, two_places([make.level("zone-p", 1), high]))
-            self.assertEqual(found["call"]["text"], "No call today")
+            self.assertEqual(found["call"]["text"], "No call for this day")
 
     def test_only_a_reading_that_is_apart_says_why(self):
         for changes, code in (
@@ -1786,7 +1786,7 @@ class AgesAreTrueHours(unittest.TestCase):
         lost = view.view(ON, [make.place("p")], lambda: None, DAY, NOW)
         self.assertEqual(lost["failed_checks"], ["inputs_not_loaded"])
         once = simple_inputs(levels=iter([make.level("zone-p", 1), make.level("zone-q", 4)]))
-        self.assertEqual(page(P_AND_Q, once)["call"]["text"], "No call today")
+        self.assertEqual(page(P_AND_Q, once)["call"]["text"], "No call for this day")
 
 
 class OneRoundingAndOneVoteRule(unittest.TestCase):
@@ -1849,7 +1849,7 @@ class OneRoundingAndOneVoteRule(unittest.TestCase):
             self.assertEqual(q["line"]["published"]["danger"], 2)
             self.assertEqual([x["code"] for x in q["reasons"]], ["rank_check_failed"])
             self.assertEqual(r["where"], "high_or_extreme")
-            self.assertEqual(found["call"]["text"], "No call today")
+            self.assertEqual(found["call"]["text"], "No call for this day")
 
 
 class TheCallEndsWithItsRanks(unittest.TestCase):
