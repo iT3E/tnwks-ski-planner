@@ -104,8 +104,54 @@ Only that area is broken. The others stay good. An entry of `no_corridor` gives 
 with an other `schema`, without one of its lists, or with an area that has no ID or the ID of an other
 one gives no area at all.
 
-A place can have more than one area. Then the caller must take all of them, and one with a fault
-makes the place "not known".
+A record can also have `not_covered`, a list of texts on what its area does not cover. The reader
+carries them as they are, also beside a broken area, and no rule reads them. With no such list, or
+with one that is not all text, the answer is `None`: the file does not say it.
+
+## A place with several areas
+
+`ski_planner/place_join.py` joins all areas of each place. It is off too: no code calls it.
+
+```python
+found = join_places(Inputs(places, ..., areas, ..., zones, ..., elevation), NEAR)
+found[0].touches   # Touch(zone, band, centers), or nothing when the place is not known
+found[0].faults    # the faults of the place as a whole
+found[0].routes    # for each route its fault or None, and its texts
+found[0].versions  # what the answer rests on
+```
+
+It starts from the routes in the list of places, and never from the file of the areas. Each area is
+joined alone, all with the same outlines and the same `Near`. The place touches all that one of its
+areas touches. **It is known only when each of its routes is known and the place has no fault of its
+own.** If not, it has no zone and no band at all, and each route still has its own reason.
+
+| Fault of a route | When |
+| --- | --- |
+| `area_missing` | The file has no area for the route, or says that there is none |
+| `area_broken` | The area is broken, or the whole file is |
+| `area_of_an_other_place` | The file has the area under an other place |
+| `route_twice_in_the_list` | Two routes of the list have this ID, also in two places. Each of them has the fault |
+| `elevation_missing` | There is no elevation for the route |
+| all others | The fault of the reader of the elevation, or of the join of this one area |
+
+| Fault of a place | When |
+| --- | --- |
+| `place_twice_in_the_list` | Two places have this ID |
+| `place_without_a_route` | There is no area to ask for |
+| `area_not_in_the_list` | The file has a route of this place that the list does not know. If the list does not know the place of it either, nobody can say where it belongs, and each place has this fault |
+| `two_utm_zones` | The elevation of its routes is in two UTM zones |
+| `two_elevation_versions` | The elevation of its routes has two versions. Two parts of one file are good |
+| `version_missing` | An input has no version, or one that is no SHA-256 |
+
+Two centers are no fault. All zones of both count. When they have a zone with the same name, it is
+one `Touch` with both centers in the bands that both have there, so that both must have a level.
+
+**The versions.** Each answer has the version of the list, the areas, the outlines and the elevation,
+the value of `Near`, and `RULE`, the version of the rule in the code. An answer with other versions
+than those of now is old, and nobody may use it. A version is the SHA-256 of what was read, and the
+caller makes it. That of the elevation must also cover the known points and what the caller states
+about the file, because they change what the reader gives. `RULE` goes up when this module, the join
+of one area or a reader can give an other answer for the same input.
 
 ## The rules
 
@@ -179,7 +225,11 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
    - The common elevation of 10 m is a grid in degrees. A person must first change it to UTM.
    - WGS 84 and NAD83(2011) move against each other by about 2 cm a year. The change is the one
      of 2010, so it is some tenths of a metre off now.
-5. **The hook.** `ratings_page.rule_places` must turn each `Touched` into a `Touch`, and set
-   `bands_proven` only when there is no fault.
-   It must take all areas of a place. The file of the areas also has a text on the parts of a way
-   that an area does not cover. No code reads it, and what it means for the answer is open.
+5. **The hook.** `ratings_page.rule_places` must turn each `Touch` of `place_join` into one of the
+   rules, and set `bands_proven` only when the place is known. It must refuse an answer with old
+   versions. Nothing stores an answer yet.
+6. **What the Design Doc does not say** for a place with several areas: two UTM zones, two versions
+   of the elevation, an ID that is there two times, and a place with no route. Each is "not known"
+   here. One grid for all routes of a place closes the first two.
+7. **The center in the list of places.** Nothing compares it with the centers that the area touches.
+8. **The texts on what an area does not cover.** They are data beside the place. No page shows them.

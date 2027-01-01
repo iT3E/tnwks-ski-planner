@@ -950,9 +950,11 @@ class ItIsOff(Case):
                 self.assertEqual(self.ask(area, near=near), "near_not_decided", near)
 
     def test_nobody_calls_it(self):
-        """The two loaders use its types. Nobody else does, and nobody uses a loader."""
+        """The two loaders and place_join use it. Only place_join uses a loader, and nobody
+        uses place_join."""
         package = Path(zone_join.__file__).parent
         loaders = {"area_file.py", "elevation_file.py"}
+        places = package / "place_join.py"
         for path in sorted(package.rglob("*.py")):
             names = set()
             for node in ast.walk(ast.parse(path.read_text())):
@@ -960,9 +962,11 @@ class ItIsOff(Case):
                     names |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
                 elif isinstance(node, ast.Import):
                     names |= {a.name for a in node.names}
-            off = {"ski_planner.area_file", "ski_planner.elevation_file"}
-            if path.parent != package or path.name not in loaders:
-                off.add("ski_planner.zone_join")
+            off = {"ski_planner.place_join"}
+            if path != places:
+                off |= {"ski_planner.area_file", "ski_planner.elevation_file"}
+                if path.parent != package or path.name not in loaders:
+                    off.add("ski_planner.zone_join")
             self.assertFalse(names & off, path.name)
 
     def test_the_fault_of_one_input(self):

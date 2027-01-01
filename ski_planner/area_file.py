@@ -29,6 +29,9 @@ class Drawn:
     place_id: str = field(repr=False)
     area: zone_join.Area | None = None
     fault: str | None = None
+    # What the area does not cover, in the words of the file. It is no part of a fault and no
+    # rule reads it. None: the file does not say it in a form that is whole.
+    not_covered: tuple[str, ...] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -75,12 +78,19 @@ def _drawn(file: object) -> dict[str, Drawn]:
             # With no ID nobody would miss the area.
             if not all(isinstance(x, str) and x.strip() for x in ids) or ids[0] in found:
                 raise _Broken
+            texts = _texts(record.get("not_covered"))
             try:
                 area = _area(record) if name == "corridors" else None
-                found[ids[0]] = Drawn(ids[1], area, None if area else MISSING)
+                found[ids[0]] = Drawn(ids[1], area, None if area else MISSING, texts)
             except _Broken:
-                found[ids[0]] = Drawn(ids[1], fault=BROKEN)
+                found[ids[0]] = Drawn(ids[1], fault=BROKEN, not_covered=texts)
     return found
+
+
+def _texts(value: object) -> tuple[str, ...] | None:
+    """All texts as they are, or None. With one left out, the others would look complete."""
+    is_whole = isinstance(value, list) and all(isinstance(x, str) for x in value)
+    return tuple(value) if is_whole else None
 
 
 def _is(value: object, number: int) -> bool:

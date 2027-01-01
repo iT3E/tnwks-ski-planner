@@ -124,6 +124,20 @@ class Areas(Case):
         self.assertEqual(found.drawn["w1"].fault, "area_broken")
         self.no_file(text.replace('"schema": 2', '"schema": 1, "schema": 2').encode())
 
+    def test_what_an_area_does_not_cover(self):
+        """The texts as they are, also beside a broken area. A list that is not whole is none."""
+        texts = ["A made-up text.", "", " An other one. "]
+        for more in ({}, {"legs": []}):
+            plain = self.ask(file(record(**more))).drawn["w1"]
+            full = self.ask(file(record(not_covered=texts, **more))).drawn["w1"]
+            self.assertEqual((plain.not_covered, full.not_covered), (None, tuple(texts)))
+            self.assertEqual((full.area, full.fault), (plain.area, plain.fault))
+            self.assertNotIn("made-up", repr(full))
+        self.assertEqual(self.ask(file(record(not_covered=[]))).drawn["w1"].not_covered, ())
+        for bad in (None, "A text.", {"a": 1}, 7, ["A text.", None], ["A text.", 7]):
+            found = self.ask(file(record(not_covered=bad))).drawn["w1"]
+            self.assertEqual((found.not_covered, found.fault), (None, None))
+
     def test_a_way_with_no_area_is_named(self):
         found = self.ask(file(record(), none=[{"route_id": "w2", "place_id": "p1", "why": "x"}]))
         self.assertEqual(found.drawn["w2"], area_file.Drawn("p1", None, "area_missing"))
