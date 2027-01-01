@@ -224,6 +224,7 @@ them again, and a test compares them with the code.
 | `places[].line.remove_rank_after` | At this time, an open page removes the rank |
 | `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit. That is 0 when only the known hours of a vote with a gap meet it |
 | `places[].no_caution` | The text for a place with a class and no caution. Null: do not write that there is none |
+| `places[].new_snow` | The highest new snow of the five forecasts in inches, or null when it is not known. Never part of the order |
 | `places[].notes` | Two fixed texts for each place, on each screen |
 
 The name of a band (`band`) is one of `below_treeline`, `near_treeline` and

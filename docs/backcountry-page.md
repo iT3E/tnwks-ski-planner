@@ -39,7 +39,7 @@ shows it yet. `examples/backcountry-sample-page.json` is a sample with invented 
 | `list_missing` | Null, or the text that the list of places could not be read. Then the three lists are empty |
 | `late` | The text on the age of a level. It stands beside the link to the official forecast |
 | `failed_checks` | The names of failed checks, and never a value |
-| `good_until` | The first end of a rating, a rank or the source of a High in the lists. Null: nothing in them ends |
+| `good_until` | The first end of a rating, a rank, a `new_snow` or the source of a High in the lists. Null: nothing in them ends |
 
 Each place is in exactly one list. It has:
 
@@ -51,6 +51,7 @@ Each place is in exactly one list. It has:
 | `terrain` | Null with no danger. Else our class with `ours`, `notes` and `slope_above`, or `not_known` when the class is missing |
 | `cautions` | Each with `name`, `reason`, `value`, `unit`, `limit`, `source`, the number of `votes` and `ours`. Units are in, mph and degrees |
 | `no_caution` | The text for a place where our rules found none, or null |
+| `new_snow` | The new snow on the line: `value` in inches or null, `unit`, `text` and `remove_after`. See "New snow on the line" |
 | `reasons` | Why there is no rank, each with `code` and `text`. A place with a High can have none |
 | `high` | The warning of a High that the app cannot place, with where it stands, or null |
 | `conflicts`, `ours`, `notes`, `official_forecast` | As in [backcountry.md](backcountry.md) |
@@ -65,6 +66,43 @@ This module can take a rank or a rating away, and never add one:
   High, so there is no rank and no call.
 - `backcountry_check.py` reads the finished lists by its own way. After one fault, each place of
   the day is in `not_ranked` with no value, and a High still stops the call.
+
+### New snow on the line
+
+`new_snow` is the highest of the five forecasts for the same three days as the caution for snow:
+from 7 AM three days before to 5 PM on the ski day. Water counts as snow in the cold, as in the
+caution. So when a caution for snow stands beside it, the number is the same one.
+
+- It needs all five forecasts. With one missing, too old or not usable, `value` is null and the
+  text says "not known". It is never 0 for that reason.
+- A caution for snow can then still be there, from the forecasts and hours that are known. Its
+  reason says so, or "Weather not known" stands beside it. Show both, and take no number from the
+  caution for the line.
+- After `remove_after` the number is old: show "not known".
+- It is **never part of the order**. More new snow can also mean more danger, so the page never
+  shows it as a plus.
+
+### The order inside one rank number
+
+`POST /api/place-drives` has a field `ties` when the part is on and the results are there. It has
+one entry for each rank number that two or more places share on that day:
+
+| Field | Meaning |
+| --- | --- |
+| `places` | The IDs in the order of the longest drive, the shortest first |
+| `not_known` | The places of the same number with no known longest drive. They have no position |
+
+- The longest drive is the longest of all starts and of **all routes** of the place. One route or
+  one start with no known drive, and the place is in `not_known`.
+- It has no minutes, and `minutes` stays null for each start but the first.
+- `null` means that no order passed its check. With no field or null, keep the order of `ranked`.
+- The order never goes from one rank number to another. The page uses an entry only when its
+  places are just the ones that share a number in the lists that it shows. Else it keeps the order
+  of `ranked`.
+- Equal drives keep the order of `ranked`.
+
+Each route of a place has its own drive on the page. The order goes by the longest one, so the
+drive of one route alone does not explain it.
 
 ## When a clock is wrong
 
@@ -164,7 +202,7 @@ All of it is needed. Nothing here is set today.
   a High there stops the call for all places.
 - The check of the rule for the slope above a place ([backcountry.md](backcountry.md)), and the
   elevation around each place for it. Until it has passed, no place has a rank.
-- The longest drive, which only sorts places that share a rank.
+- On the page: `new_snow` and the order of `ties`. The server has both.
 - The proof for a place where no center publishes a forecast.
 
 `rule_places` and `no_ground` in `ratings_page.py` are the two functions that they replace.
