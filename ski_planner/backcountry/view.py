@@ -14,7 +14,7 @@ from ski_planner.backcountry import check, danger, terrain, words
 from ski_planner.backcountry import place as places_
 from ski_planner.backcountry.cautions import Caution
 from ski_planner.backcountry.danger import Level
-from ski_planner.backcountry.place import Inputs, Place, Row
+from ski_planner.backcountry.place import Inputs, Line, Place, Row
 from ski_planner.backcountry.shared import utc
 
 SCHEMA = 1
@@ -22,8 +22,8 @@ SCHEMA = 1
 
 @dataclass(frozen=True)
 class Settings:
-    """Both are off by default. The class never shows without the danger and
-    the danger never without the class, so one "off" turns both off."""
+    """Both are off by default, and one "off" turns both off. The published danger alone
+    is only for a place whose class is missing, not for a setting that is off."""
 
     avalanche_data: bool = False
     terrain_class: bool = False
@@ -71,7 +71,7 @@ def view(
             inputs, levels=places_.levels_of(inputs), known_zones=places_.zones_of(places)
         )
     except Exception:  # noqa: BLE001  any fault of a source is "No data"
-        inputs = Inputs()
+        inputs = _nothing_loaded(now)
         failed.append("inputs_not_loaded")
     rows = []
     for item in places:
@@ -92,6 +92,27 @@ def view(
         held = [item.id for item in places] if found.whole else list(found.places)
         rows = places_.hold_back(rows, held, inputs, ski_day, now)
     return _json(rows, ski_day, now, sorted(set(failed)))
+
+
+def _nothing_loaded(now: datetime) -> Inputs:
+    """Nobody can say what the centers publish, so a High of any zone is possible. It
+    stops the call and each rank, and the page says that the forecast could not be read."""
+    unknown = Level(
+        center="",
+        zone="",
+        band="",
+        danger=None,
+        issued=None,
+        valid_from=None,
+        valid_to=None,
+        read_at=now,
+        center_name="",
+        rating=danger.WORDS[danger.HIGH],
+        link="",
+        newest_not_read=True,
+        is_guess=True,
+    )
+    return Inputs(levels=(unknown,))
 
 
 def _json(rows: Sequence[Row], ski_day: date, now: datetime, failed: list[str]) -> dict:
@@ -145,8 +166,7 @@ def _credit(level: Level) -> dict:
 
 
 def _source(level: Level) -> dict:
-    """Where a rating stands, without the rating: the class is missing, and the
-    danger never shows without it."""
+    """Where a rating stands, without the rating: the place has no line that shows it."""
     return {k: v for k, v in _credit(level).items() if k not in ("rating", "danger")}
 
 
@@ -160,11 +180,14 @@ def _unique(levels: Iterable[Level]) -> list[Level]:
 
 
 def _shown(row: Row, now: datetime) -> list[Level]:
+    """The sources of a High with no line. A line shows its High itself, with the credit."""
+    if row.line:
+        return []
     return [x for x in row.high_not_placed if danger.may_be_shown(x, now)]
 
 
 def _not_placed(row: Row, now: datetime) -> dict | None:
-    if not row.high_not_placed:
+    if not row.high_not_placed or row.line:
         return None
     only_guesses = all(x.is_guess is True for x in row.high_not_placed)
     return {
@@ -198,6 +221,7 @@ def _ours(levels: Sequence[Level]) -> str | None:
 
 def _place(row: Row, ski_day: date, now: datetime) -> dict:
     line = row.line
+    has_class = line is not None and line.terrain_class is not None
     return {
         "id": row.place.id,
         "official_forecast": row.place.link,
@@ -207,7 +231,8 @@ def _place(row: Row, ski_day: date, now: datetime) -> dict:
         "not_placed": _not_placed(row, now),
         "reasons": [{"code": code, "text": words.REASONS[code]} for code in row.reasons],
         "cautions": [_caution(c) for c in row.cautions],
-        "no_caution": words.NO_CAUTION if line and not row.cautions else None,
+        # With no class nobody looked at the terrain, so the text would say too much.
+        "no_caution": words.NO_CAUTION if has_class and not row.cautions else None,
         "notes": list(words.PLACE_NOTES),
     }
 
@@ -236,15 +261,22 @@ def _line(row: Row, ski_day: date) -> dict:
             "valid_to": _time(published.valid_to),
             "credits": [_credit(x) for x in published.used],
         },
-        "terrain": {
-            "class": terrain.NAMES[line.terrain_class],
-            "ours": _ours_terrain(published.used),
-            "notes": list(words.CLASS_NOTES),
-        },
+        "terrain": _terrain(line),
         "ours": _ours(published.used),
         "conflicts": conflicts,
         "remove_after": _time(until),
         "remove_rank_after": rank_until,
+    }
+
+
+def _terrain(line: Line) -> dict:
+    if line.terrain_class is None:
+        return {"class": None, "not_known": words.TERRAIN_NOT_KNOWN, "ours": None, "notes": []}
+    return {
+        "class": terrain.NAMES[line.terrain_class],
+        "not_known": None,
+        "ours": _ours_terrain(line.published.used),
+        "notes": list(words.CLASS_NOTES),
     }
 
 
@@ -290,6 +322,12 @@ class Result:
     # of the object, so that a log cannot show them.
     danger: int | None = field(default=None, repr=False)
     credits: tuple[Mapping, ...] = field(default=(), repr=False)
+    # The words that must stand beside the danger when our class is missing.
+    not_known: str | None = None
+
+    @property
+    def is_high(self) -> bool:
+        return self.danger is not None and self.danger >= danger.HIGH
 
 
 def fits(answer: Mapping | None, day: date) -> bool:
@@ -299,8 +337,8 @@ def fits(answer: Mapping | None, day: date) -> bool:
 
 def result_of(answer: Mapping | None, place_id: str | None, day: date, now: datetime) -> Result:
     """The one spot that says if a rating of a place may show: only where the place
-    has a line, so the danger never stands without the class. With no answer, or
-    one of another day or for another place, nothing may show."""
+    has a line. When the line has no class, not_known has the words that go with the
+    rating. With no answer, or one of another day or for another place, nothing may show."""
     rows = answer.get("places", ()) if answer else ()
     place = next((p for p in rows if p["id"] == place_id), {})
     is_for_day = fits(answer, day)
@@ -322,6 +360,7 @@ def result_of(answer: Mapping | None, place_id: str | None, day: date, now: date
         not_placed,
         published.get("danger"),
         tuple(published.get("credits") or ()),
+        (line.get("terrain") or {}).get("not_known") if until else None,
     )
 
 
@@ -340,8 +379,7 @@ def results(
 def without_credit(result: Result) -> Result:
     """The place has a line, and its danger can not show with a complete credit. The
     place is then held back like one with no line, and a High keeps its warning."""
-    is_high = result.danger is not None and result.danger >= danger.HIGH
-    high = {"text": words.HIGH_NOT_PLACED, "sources": []} if is_high else None
+    high = {"text": words.HIGH_NOT_PLACED, "sources": []} if result.is_high else None
     return Result(None, (_reason(danger.NO_CREDIT),), result.official_forecast, high)
 
 

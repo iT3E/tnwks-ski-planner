@@ -17,6 +17,9 @@ from ski_planner.backcountry.shared import age, steepness, utc
 from ski_planner.backcountry.terrain import Terrain
 from ski_planner.skiday import MOUNTAIN_TIME
 
+# The cautions that say something of our terrain. None shows without the class.
+TERRAIN_CAUTIONS = {"steep_ground", "slope_from_18", "slope_above", "harder_terrain_near"}
+
 
 @dataclass(frozen=True)
 class Faults:
@@ -58,6 +61,8 @@ def _danger_is_the_published_one(row: Row, inputs: Inputs, ski_day: date, now: d
         if age(x.valid_from, x.valid_to) > timedelta(days=3):
             return False
         if not timedelta(0) <= age(x.read_at, now) <= timedelta(hours=6):
+            return False
+        if not x.latest_now or age(x.read_at, x.latest_now) > timedelta(hours=6):
             return False
         if not timedelta(0) <= age(x.issued, now) <= timedelta(days=3):
             return False
@@ -154,7 +159,7 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
         "rain_on_snow": max(_numbers(votes, "rain_mm"), default=0) > 0,
         "weather_not_known": not complete,
     }
-    if row.line is not None:
+    if row.line is not None and row.line.terrain_class is not None:
         ground = inputs.terrain[row.place.id]
         slope = steepness(ground.max_slope_deg)
         needed["steep_ground"] = slope >= 25
@@ -178,7 +183,10 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
     if row.line is not None:
         if not _danger_is_the_published_one(row, inputs, ski_day, now):
             found.append("danger_is_not_the_published_one")
-        if not _class_is_hard_enough(row, inputs):
+        if row.line.terrain_class is None:
+            if TERRAIN_CAUTIONS & {c.code for c in row.cautions} or row.line.found.cells:
+                found.append("terrain_without_a_class")
+        elif not _class_is_hard_enough(row, inputs):
             found.append("class_is_too_easy")
     if row.rank is None:
         return found
@@ -186,10 +194,16 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
         found.append("rank_for_a_past_day")
     if row.line is None or not 1 <= row.line.danger <= 3:
         found.append("rank_without_a_level_below_high")
+    if row.line is None or row.line.terrain_class is None:
+        found.append("rank_without_a_class")
     votes = inputs.votes.get(row.place.id, ())
     if row.reasons or not _weather_is_complete(votes, ski_day, now):
         found.append("rank_with_missing_data")
     return found
+
+
+def _is_high_with_no_class(row: Row) -> bool:
+    return row.line is not None and row.line.terrain_class is None and row.line.danger >= 4
 
 
 def faults(rows: Sequence[Row], inputs: Inputs, ski_day: date, now: datetime) -> Faults:
@@ -204,7 +218,7 @@ def faults(rows: Sequence[Row], inputs: Inputs, ski_day: date, now: datetime) ->
             places[row.place.id] = tuple(found)
     whole = set()
     ranked = [row for row in rows if row.rank is not None and row.line is not None]
-    if ranked and any(row.high_not_placed for row in rows):
+    if ranked and any(row.high_not_placed or _is_high_with_no_class(row) for row in rows):
         whole.add("rank_beside_a_high_that_has_no_place")
     for a in ranked:
         for b in ranked:

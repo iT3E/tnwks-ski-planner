@@ -86,6 +86,14 @@ SHEETS = {
         "next-high-opened",
         "desk-high-opened",
         "next-high-source",
+        "next-no-class",
+        "desk-no-class",
+        "next-wrong-clock",
+        "next-places-wrong-clock",
+        "next-hidden-high",
+        "desk-wrong-clock",
+        "desk-places-wrong-clock",
+        "desk-hidden-high",
     ],
     "next-faults": [
         "next-no-pick",
@@ -736,7 +744,7 @@ class NextPage(unittest.TestCase):
             "Example Place 1, Example Zone 1, below treeline",
             "Example Place 1, Example Zone 1, near treeline",
             "Place not known, Example Zone 2, below treeline",
-            "No data for the terrain of this place",
+            "Terrain class not known",
         ):
             expect(part.get_by_text(text, exact=True)).to_be_visible()
         expect(part.get_by_text("No call for this day", exact=True)).to_have_count(2)
@@ -1164,13 +1172,23 @@ class NextPage(unittest.TestCase):
                 self.over(page)
                 self.clean()
 
-    def server_data(self, answer, now=make.NOW, change=lambda data: None, places="pq", **faults):
+    def server_data(
+        self,
+        answer,
+        now=make.NOW,
+        change=lambda data: None,
+        places="pq",
+        ground=None,
+        **faults,
+    ):
         """What the code of the server makes at this time from made-up ratings: "answer"
-        gives the levels of a day. The first day of the sample stays the same."""
+        gives the levels of a day, and "ground" has the places with a terrain class. The
+        first day of the sample stays the same."""
+        ground = places if ground is None else ground
         moved = preview.moved(EXAMPLE.read_text(), make.NOW) | {"run_at": zulu(now)}
         ratings = summary.Ratings(
             make.ON,
-            lambda day, at: rules(answer(day), day, at, places=places, ground=places),
+            lambda day, at: rules(answer(day), day, at, places=places, ground=ground),
             NAMES | {key: "Place " + key.upper() for key in places},
             CENTERS,
         )
@@ -1189,10 +1207,11 @@ class NextPage(unittest.TestCase):
         now=make.NOW,
         results=None,
         places="pq",
+        ground=None,
         **faults,
     ):
         """The page with such an answer. The clock of the browser is that of the sample."""
-        data = self.server_data(answer, now, change, places, **faults)
+        data = self.server_data(answer, now, change, places, ground, **faults)
         dates = [d["date"] for d in data["days"]]
         listed = json.loads(PLACES.read_text())
         listed |= {"old_after_hours": 12, "too_old_after_hours": 24, "run_at": zulu(now)}
@@ -1412,6 +1431,33 @@ class NextPage(unittest.TestCase):
                 expect(page.get_by_text(weather[0]["text"], exact=True)).to_have_count(0)
                 box, card = part.bounding_box(), page.get_by_role("article").first.bounding_box()
                 self.assertLess(box["y"] + box["height"], card["y"])
+                self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+                part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)")
+                self.shot(page, name)
+                self.clean()
+
+    def test_3x2_a_place_with_no_terrain_class(self):
+        """The exception to rule 1: the published danger alone, with the words beside it."""
+        words = "Terrain class not known"
+        levels = {make.DAY: [make.level("zone-p", 3), make.level("zone-q", 1)]}
+        for size, name in ((PHONE, "next-no-class"), (DESK, "desk-no-class")):
+            with self.subTest(name):
+                page, data = self.server_answer(
+                    lambda day: levels.get(day, []), size=size, ground="q"
+                )
+                made = data["days"][0]["summary"]
+                rows = [
+                    r for k in ("items", "ratings_not_shown") for r in made[k] if r.get("credit")
+                ]
+                found = {tuple(r["places"]): r["credit"].get("terrain") for r in rows}
+                self.assertEqual(found, {("p",): words, ("q",): None})
+                page.get_by_role("button", name="Backcountry weather").click()
+                page.get_by_role("radio").first.click()
+                part = page.get_by_role("region", name="Avalanche ratings, Saturday, January 16")
+                expect(part.get_by_text("Published rating: Considerable")).to_be_visible()
+                note = part.get_by_text(words, exact=True)
+                expect(note).to_have_count(1)
+                expect(note).to_be_visible()
                 self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
                 part.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40)")
                 self.shot(page, name)
@@ -1848,6 +1894,7 @@ class NextPage(unittest.TestCase):
                     self.clean()
 
     WRONG_CLOCK = "No avalanche ratings: check the clock of this device"
+    HIDDEN = "The last answer of our server had a rating that is or may be High."
 
     def no_rating(self, page):
         """The box says why, and no published rating is on the page."""
@@ -1869,6 +1916,10 @@ class NextPage(unittest.TestCase):
                 published("Moderate", "Example Zone 6"),
             ]
 
+        def alone(made):
+            ratings(made)
+            made["ratings_not_usable"] = []
+
         def server(minutes):
             return (
                 f"window.serverTime = () => new Date(Date.now() + {minutes} * 60000).toISOString()"
@@ -1886,8 +1937,11 @@ class NextPage(unittest.TestCase):
                     box = self.no_rating(page)
                     pick = page.get_by_role("heading", level=1)
                     self.assertLess(box.bounding_box()["y"], pick.bounding_box()["y"])
-                    # A warning that names no rating stays, and so does the weather.
+                    # A warning that names no rating stays, and so does the weather. The High
+                    # that is gone leaves a caution in the same box: one box for one day.
+                    expect(self.high(page)).to_have_count(1)
                     expect(self.high(page)).to_contain_text("could not use")
+                    expect(self.high(page)).to_contain_text(self.HIDDEN)
                     expect(part.get_by_text(self.sentence, exact=True)).to_be_visible()
                     self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
                     if name == "behind":
@@ -1897,9 +1951,20 @@ class NextPage(unittest.TestCase):
                     if name == "behind":
                         self.shot(page, f"{kind}-places-wrong-clock")
                     self.clean()
+        for size, kind in ((PHONE, "next"), (DESK, "desk")):
+            with self.subTest(kind=kind, name="no other warning"):
+                page, _ = self.with_ratings(alone, size=size, script=server(6))
+                self.no_rating(page)
+                expect(self.high(page)).to_have_count(1)
+                expect(self.high(page)).to_contain_text("read this first")
+                expect(self.high(page)).to_contain_text(self.HIDDEN)
+                expect(page.get_by_text("could not use")).to_have_count(0)
+                self.shot(page, f"{kind}-hidden-high")
+                self.clean()
         for minutes in (4, -4):
             with self.subTest(minutes=minutes):
                 page, _ = self.with_ratings(ratings, script=server(minutes))
+                expect(page.get_by_text(self.HIDDEN)).to_have_count(0)
                 expect(page.get_by_text("Published rating: High", exact=True)).to_have_count(1)
                 expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_have_count(0)
                 self.clean()

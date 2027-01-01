@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cameOver, due, GIVE_UP_MS, type Tries } from "./again.ts";
 import { askCall, type Call, readResults, type Results, type Start } from "./api.ts";
 import { readStarts, writeStarts } from "./starts.ts";
-import { clockFits, withoutRatings } from "./device-clock.ts";
+import { clockFits, highDays, wentBack, withoutRatings } from "./device-clock.ts";
 import { summaryEnds } from "./words.ts";
 
 export interface Planner {
@@ -10,6 +10,8 @@ export interface Planner {
   data: Results | null;
   /** The clock of this device does not fit to the one of the server. */
   wrongClock: boolean;
+  /** With a wrong clock: the days whose answer had a rating that is or may be High. */
+  hiddenHigh: string[];
   /** The first read failed, and there is nothing to show. */
   failed: boolean;
   /** The last read failed, and the results on the page are from this time. */
@@ -37,6 +39,9 @@ export function usePlanner(): Planner {
   const answers = useRef(new Map<string, Call>());
   const tries = useRef<Tries>({ read: 0, tried: 0, fails: 0, overs: 0, busy: false });
   const ends = useRef<number[]>([]);
+  // The latest time of this device since the last answer.
+  const latest = useRef(0);
+  const [back, setBack] = useState(false);
 
   const read = useCallback(async (signal?: AbortSignal) => {
     const stop = new AbortController();
@@ -51,6 +56,8 @@ export function usePlanner(): Planner {
       const overs = cameOver(ends.current, at) ? tries.current.overs + 1 : 0;
       tries.current = { ...tries.current, read: at, fails: 0, overs };
       setCame({ results: next, at });
+      latest.current = at;
+      setBack(false);
       setFailed(false);
       setDay((old) =>
         next.days.some((d) => d.date === old) ? old : (next.days[0]?.date ?? null),
@@ -80,6 +87,9 @@ export function usePlanner(): Planner {
   // would stop while the device sleeps.
   useEffect(() => {
     const look = () => {
+      const at = Date.now();
+      setBack(wentBack(latest.current, at));
+      latest.current = Math.max(latest.current, at);
       if (!document.hidden && due(tries.current, Date.now(), ends.current)) void read();
     };
     const wake = () => {
@@ -96,9 +106,13 @@ export function usePlanner(): Planner {
     };
   }, [read]);
 
-  const wrongClock = came !== null && !clockFits(came.results, came.at, now);
+  const wrongClock = came !== null && !clockFits(came.results, came.at, now, back);
   const data = useMemo(
     () => came && (wrongClock ? withoutRatings(came.results) : came.results),
+    [came, wrongClock],
+  );
+  const hiddenHigh = useMemo(
+    () => (came && wrongClock ? highDays(came.results) : []),
     [came, wrongClock],
   );
 
@@ -133,6 +147,7 @@ export function usePlanner(): Planner {
   return {
     data,
     wrongClock,
+    hiddenHigh,
     failed: failed && !data,
     since: failed && data ? tries.current.read : null,
     day,

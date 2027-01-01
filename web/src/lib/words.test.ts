@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Call, Report, Results, Summary } from "./api.ts";
 import {
@@ -741,4 +742,21 @@ test("a link that is not https is never a link of the page", () => {
     const held = made({ ratings_not_usable: [{ ...HELD, official_forecast: url }] });
     assert.equal(summaryHeld(held, NOW, {}).high[0]?.official_forecast, null, url);
   }
+});
+
+test("the words about a missing terrain class stay beside the rating", () => {
+  const terrain = "Terrain class not known";
+  const item = { kind: "published_danger", text: "One.", conflict: false, sources: [] };
+  const all = made({
+    items: [{ ...item, credit: { ...CREDIT, ours: "Ours.", terrain } }],
+    ratings_not_shown: [row({ rating: "Low", terrain }), row({ rating: "High" }), row({ terrain })],
+  });
+  assert.deepEqual(summaryRatings(all, NOW).list.map((r) => r.credit.terrain), [terrain]);
+  // One rating with the words and one without them are never one box.
+  const high = summaryPublished(all, NOW, {});
+  assert.deepEqual(high.map((p) => p.credit.terrain).sort(), [terrain, terrain, undefined]);
+  // Each rating on the screen goes through this one part.
+  const source = readFileSync(new URL("../components/day-summary.tsx", import.meta.url), "utf8");
+  const body = source.split("export function CreditLine")[1]?.split("\n}\n")[0] ?? "";
+  assert.ok(body.includes("{credit.terrain}"), body);
 });

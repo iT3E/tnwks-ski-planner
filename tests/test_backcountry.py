@@ -125,10 +125,10 @@ def with_cell(rows, r, c, value):
 PLACES_IN_ORDER = {place.RANKED: 0, place.AT_THE_END: 1, place.NOT_RANKED: 2}
 
 
-class BothPartsOrNeither(unittest.TestCase):
-    """Rule 1."""
+class BothPartsOrTheDangerAlone(unittest.TestCase):
+    """Rule 1, with its exception. More on it is in test_rule_1_exception.py."""
 
-    def test_a_line_has_both_parts(self):
+    def test_a_line_has_both_parts_or_says_that_the_class_is_missing(self):
         rng = random.Random(1)
         for _ in range(ROUNDS):
             places, inputs = random_inputs(rng)
@@ -140,31 +140,41 @@ class BothPartsOrNeither(unittest.TestCase):
                 inputs = with_ground(inputs, "p", v2=cells)
             for item in page(places, inputs)["places"]:
                 line = item["line"]
-                if item["id"] == "p" and kind < 2:
+                if item["id"] == "p" and kind == 0:
                     self.assertIsNone(line)
+                elif item["id"] == "p" and kind == 1:
+                    self.assertIsNone(line["terrain"]["class"])
+                    self.assertEqual(line["terrain"]["not_known"], "Terrain class not known")
+                    self.assertIsNone(item["rank"])
                 else:
                     self.assertIn(line["terrain"]["class"], terrain.NAMES.values())
                     self.assertIn(line["published"]["danger"], danger.WORDS)
                     self.assertTrue(line["published"]["valid_to"])
 
-    def test_without_a_line_no_class_and_no_level_is_in_the_text(self):
-        for inputs in (
-            simple_inputs(levels=[]),
-            simple_inputs(terrain={}),
-            simple_inputs(terrain={"p": make.ground(None, 1)}),
+    def test_a_part_that_is_missing_is_not_in_the_text(self):
+        names, levels = terrain.NAMES.values(), danger.WORDS.values()
+        for inputs, gone in (
+            (simple_inputs(levels=[]), (*names, *levels)),
+            (simple_inputs(levels=[], terrain={}), (*names, *levels)),
+            (simple_inputs(terrain={}), names),
+            (simple_inputs(terrain={"p": make.ground(None, 1)}), names),
         ):
             item = json.dumps(page([make.place("p")], inputs)["places"])
-            for word in (*terrain.NAMES.values(), *danger.WORDS.values()):
+            for word in gone:
                 self.assertNotIn(f'"{word}"', item)
 
     def test_line_of_is_the_only_maker_of_a_line(self):
-        calls = [
-            (path.name, node.lineno)
-            for path in SOURCES
-            for node in ast.walk(ast.parse(path.read_text()))
-            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Line"
-        ]
-        self.assertEqual([name for name, _ in calls], ["place.py"])
+        def calls(tree):
+            return sum(
+                isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Line"
+                for node in ast.walk(tree)
+            )
+
+        found = {path.name: calls(ast.parse(path.read_text())) for path in SOURCES}
+        self.assertEqual({name for name, n in found.items() if n}, {"place.py"})
+        tree = ast.parse(Path(place.__file__).read_text())
+        (maker,) = (n for n in tree.body if getattr(n, "name", "") == "line_of")
+        self.assertEqual(calls(maker), found["place.py"])
 
 
 class NeverLowerThanPublished(unittest.TestCase):
@@ -217,7 +227,12 @@ class OnlyAddCaution(unittest.TestCase):
         self.assertGreaterEqual(stand[after.where], stand[before.where])
         if before.line and after.line:
             self.assertGreaterEqual(after.line.danger, before.line.danger)
-            self.assertGreaterEqual(after.line.terrain_class, before.line.terrain_class)
+            # With no class the place has no rank, and that is never better.
+            if after.line.terrain_class is None:
+                self.assertEqual((after.where, after.rank), (place.NOT_RANKED, None))
+            else:
+                self.assertIsNotNone(before.line.terrain_class)
+                self.assertGreaterEqual(after.line.terrain_class, before.line.terrain_class)
         if before.rank and after.rank:
             self.assertGreaterEqual(after.rank, before.rank)
         if before.line is None:
@@ -307,7 +322,7 @@ class OnlyAddCaution(unittest.TestCase):
             # cell there never made the place complex, so nothing gets easier.
             self.assert_not_better(before, after)
             if inputs.terrain["p"].inside[r][c]:
-                self.assertIsNone(after.line)
+                self.assertIsNone(after.line.terrain_class)
 
     def test_missing_slope_or_runout_is_no_data(self):
         for change in (
@@ -318,7 +333,10 @@ class OnlyAddCaution(unittest.TestCase):
             {"runout_v3": 0},
         ):
             row = one(simple_inputs(terrain={"p": replace(make.ground(), **change)}))
-            self.assertEqual((row.line, row.reasons), (None, ("terrain_no_data",)))
+            self.assertEqual(
+                (row.line.terrain_class, row.reasons, row.where),
+                (None, ("terrain_no_data",), place.NOT_RANKED),
+            )
 
 
 class HarderClassOfTwo(unittest.TestCase):
@@ -1034,9 +1052,61 @@ def two_places(p, q=None, now=NOW, **changes) -> Inputs:
 P_AND_Q = [make.place("p"), make.place("q")]
 
 
+class TheLatestTime(unittest.TestCase):
+    """The page can be late. The age of a read counts to the latest time that it can be."""
+
+    def test_the_age_of_a_read(self):
+        read = NOW - 2 * HOUR
+        for latest, counts in ((NOW, True), (NOW + 4 * HOUR, True), (NOW + 5 * HOUR, False)):
+            level = make.level("zone-p", 1, read_at=read, latest_now=latest)
+            self.assertEqual(danger.fault(level, DAY, NOW) is None, counts, latest)
+            if not counts:
+                self.assertEqual(danger.fault(level, DAY, NOW), danger.OLD_READ)
+        # An earlier time never makes a read newer.
+        old = make.level("zone-p", 1, read_at=NOW - 7 * HOUR, latest_now=NOW - 5 * HOUR)
+        self.assertEqual(danger.fault(old, DAY, NOW), danger.OLD_READ)
+        on_map = danger.MapZone("sample-center", "zone-p", 1, read, NOW + 5 * HOUR)
+        touches = make.place("p").touches
+        self.assertFalse(danger.zones_are_on_map(touches, [on_map], NOW))
+        known = replace(on_map, latest_now=NOW + 3 * HOUR)
+        self.assertTrue(danger.zones_are_on_map(touches, [known], NOW))
+
+    def test_a_latest_time_that_is_missing(self):
+        """Nobody can tell then how old the read is. The clock of the page does not stand in."""
+        touches = make.place("p").touches
+        for latest in (None, "", NOW.isoformat(), NOW.replace(tzinfo=None), 0):
+            level = make.level("zone-p", 1, latest_now=latest)
+            self.assertEqual(danger.fault(level, DAY, NOW), danger.UNREADABLE, latest)
+            on_map = danger.MapZone("sample-center", "zone-p", 1, NOW - HOUR, latest)
+            self.assertFalse(danger.zones_are_on_map(touches, [on_map], NOW), latest)
+            found = view.view(ON, P_AND_Q, lambda x=level: two_places([x]), DAY, NOW)
+            items = {x["id"]: x for x in found["places"]}
+            self.assertEqual((items["p"]["line"], items["p"]["rank"]), (None, None), latest)
+            self.assertEqual(items["q"]["rank"], 1, latest)
+            # A High with the same fault is not lost.
+            high = make.level("zone-p", 4, latest_now=latest)
+            found = view.view(ON, P_AND_Q, lambda x=high: two_places([x]), DAY, NOW)
+            self.assertEqual(found["call"]["text"], "No call for this day", latest)
+            self.assertEqual({x["rank"] for x in found["places"]}, {None}, latest)
+
+    def test_the_second_check_needs_the_latest_time(self):
+        inputs = simple_inputs()
+        row = one(inputs)
+        bare = replace(inputs.levels[0], latest_now=None)
+        names = fault_names([row], replace(inputs, levels=[bare]))
+        self.assertIn("danger_is_not_the_published_one", names)
+
+    def test_the_second_check_looks_too(self):
+        inputs = simple_inputs()
+        row = one(inputs)
+        late = replace(inputs.levels[0], latest_now=inputs.levels[0].read_at + 7 * HOUR)
+        names = fault_names([row], replace(inputs, levels=[late]))
+        self.assertIn("danger_is_not_the_published_one", names)
+
+
 class HighWithNoPlace(unittest.TestCase):
     """A High that the app cannot place stops the call and each rank, and its
-    rating does not show, because the class is missing beside it."""
+    rating does not show, because no line has it."""
 
     SEVEN = datetime(2027, 1, 16, 7, 0, tzinfo=place.danger.MOUNTAIN_TIME)
 
@@ -1072,8 +1142,17 @@ class HighWithNoPlace(unittest.TestCase):
 
     def test_a_high_with_no_terrain_data(self):
         inputs = two_places([make.level("zone-p", 4)], terrain={"q": make.ground()})
-        items = self.assert_no_call(page(P_AND_Q, inputs))
+        found = page(P_AND_Q, inputs)
+        self.assertEqual(found["call"]["text"], "No call for this day")
+        self.assertEqual({x["rank"] for x in found["places"]}, {None})
+        items = {x["id"]: x for x in found["places"]}
         self.assertEqual(items["p"]["reasons"][0]["code"], "terrain_no_data")
+        self.assertEqual(items["q"]["reasons"][0]["code"], "rank_held_back")
+        # The line shows it, so no text says that the app can not place it.
+        self.assertEqual(items["p"]["line"]["published"]["word"], "High")
+        self.assertIsNone(items["p"]["not_placed"])
+        self.assertEqual(found["call"]["not_placed"], [])
+        self.assertIn("High", [c["rating"] for c in found["call"]["credits"]])
 
     def test_each_high_that_is_not_over_counts(self):
         for danger_, changes in (
@@ -1195,7 +1274,7 @@ class Contradictions(unittest.TestCase):
             ground = make.ground(model, 1, slope, runout)
             inputs = simple_inputs(terrain={"p": ground})
             row = one(inputs)
-            self.assertEqual(row.line is not None, fits, case)
+            self.assertEqual(row.line.terrain_class is not None, fits, case)
             self.assertEqual("terrain_no_data" in row.reasons, not fits, case)
             self.assertEqual(page([make.place("p")], inputs)["failed_checks"], [])
 
@@ -1207,7 +1286,7 @@ class Contradictions(unittest.TestCase):
                 rng.randint(1, 4), rng.randint(0, 4), rng.uniform(0, 45), rng.random() < 0.3
             )
             row = one(simple_inputs(terrain={"p": ground}))
-            if row.line and row.line.found.model > terrain.SIMPLE:
+            if row.line.terrain_class and row.line.found.model > terrain.SIMPLE:
                 self.assertTrue(why & codes(row), ground)
 
     def test_the_runout_of_both_versions(self):
@@ -1222,7 +1301,7 @@ class Contradictions(unittest.TestCase):
             ground = replace(make.ground(), runout_v2=v2, runout_v3=v3)
             self.assertIs(terrain.runout(ground), runout)
             row = one(simple_inputs(terrain={"p": ground}))
-            self.assertEqual(row.line is None, runout is None)
+            self.assertEqual(row.line.terrain_class is None, runout is None)
             self.assertEqual("slope_above" in codes(row), runout is True)
 
     def test_simple_terrain_near_harder_terrain_does_not_contradict(self):
@@ -1530,7 +1609,7 @@ class AZoneOnTheMap(unittest.TestCase):
     no reading of it. Then only the place itself has no level. The wide stop
     stays for each High that can be the one of the place."""
 
-    ON_MAP = danger.MapZone("sample-center", "zone-p", 2, NOW - HOUR)
+    ON_MAP = danger.MapZone("sample-center", "zone-p", 2, NOW - HOUR, NOW)
     HIGH_OF_Q = make.level("zone-q", 4)
 
     def look(self, levels, on_map=(ON_MAP,), places=None, q=()):
@@ -1923,7 +2002,7 @@ class HarderTerrainNear(unittest.TestCase):
         ground = make.ground(2, 2, 40.0, True)
         ground = replace(ground, v3=with_cell(ground.v3, 5, 5, None))
         row = one(simple_inputs(terrain={"p": ground}))
-        self.assertEqual((row.line, row.cautions), (None, ()))
+        self.assertEqual((row.line.terrain_class, row.cautions), (None, ()))
         self.assertEqual(row.reasons, ("terrain_no_data",))
 
 

@@ -64,6 +64,8 @@ export interface Credit {
   line: string;
   /** With a sentence of ours: that the center did not write it. */
   ours?: string;
+  /** Our terrain class is missing: the words that must stand beside the rating. */
+  terrain?: string;
 }
 /** Sentences of the server, from docs/summary.md. The page never writes one. */
 export interface Summary {

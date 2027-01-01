@@ -1,0 +1,3 @@
+kind: Added
+body: 'When our terrain class is missing, a backcountry place can show the published avalanche danger alone, with its credit and the words "Terrain class not known". It has no rank, and a High still stops the call. It is off.'
+time: 2027-01-01T09:00:00.000000000Z

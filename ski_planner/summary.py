@@ -121,25 +121,53 @@ def _when(at: datetime) -> str:
     return f"{sr.clock(at)}, {here:%B} {here.day}"
 
 
-def _row(item: sr.Item, world: sr.World, names: Mapping[str, str]) -> dict | None:
+def _not_known(
+    places: Collection[str], said: Mapping[str, Result], names: Mapping[str, str]
+) -> str | None:
+    """The words beside a rating of places with no terrain class, as on the page of the
+    rules. A High there stops the call for all places, so the words say that too."""
+    without = [i for i in places if i in said and said[i].not_known]
+    if not without:
+        return None
+    text = said[without[0]].not_known
+    if len(without) < len(places):
+        text += ": " + ", ".join(names.get(i, i) for i in without)
+    if any(said[i].is_high for i in without):
+        text += ". " + NO_CALL_TODAY
+    return text
+
+
+def _with_terrain(credit: dict, *about) -> dict:
+    """Only when a class is missing, so that each other credit stays as it is."""
+    text = _not_known(*about)
+    return {**credit, "terrain": text} if text else credit
+
+
+def _row(
+    item: sr.Item, world: sr.World, names: Mapping[str, str], said: Mapping[str, Result]
+) -> dict | None:
     text = sr.write(item, world, names)
     found = world.get(item)
     avalanche = [f for f in found if sf.is_avalanche(f)]
     if text is None or any(f.credit is None for f in avalanche):
         return None
+    places = list(dict.fromkeys(f.place_id for f in found if f.place_id))
+    credit = _credit(avalanche[0].credit) if avalanche else None
     return {
         "kind": item.kind,
         "text": text,
         "conflict": sr.KINDS[item.kind].conflict
         or (item.kind == sf.DANGER and sr.differs(found, world)),
-        "places": list(dict.fromkeys(f.place_id for f in found if f.place_id)),
+        "places": places,
         "fact_ids": list(item.ids),
         "sources": _sources(item, world),
-        "credit": _credit(avalanche[0].credit) if avalanche else None,
+        "credit": credit and _with_terrain(credit, places, said, names),
     }
 
 
-def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
+def _ratings_not_shown(
+    rows: list[dict], world: sr.World, names: Mapping[str, str], said: Mapping[str, Result]
+) -> list[dict]:
     """Each published rating that no sentence shows, the highest danger first."""
     shown = {i for row in rows if row["kind"] == sf.DANGER for i in row["fact_ids"]}
     out = []
@@ -148,12 +176,13 @@ def _ratings_not_shown(rows: list[dict], world: sr.World) -> list[dict]:
         if rest:
             credit = _credit(rest[0].credit)
             del credit["ours"]  # there is no sentence of ours
+            places = list(dict.fromkeys(f.place_id for f in rest if f.place_id))
             row = {
-                "places": list(dict.fromkeys(f.place_id for f in rest if f.place_id)),
+                "places": places,
                 "zone": rest[0].detail.get("zone"),
                 "band": rest[0].detail.get("band"),
                 "conflict": sr.differs(rest, world),
-                "credit": credit,
+                "credit": _with_terrain(credit, places, said, names),
             }
             out.append(row)
     return out
@@ -324,12 +353,12 @@ def build(
             pinned = [i for i in items if i.kind == "published_danger"]
             chosen = [*pinned, *outcome.items]
             # The word check is the last one, and it refuses all of the answer.
-            if all(_row(i, world, names) for i in outcome.items):
+            if all(_row(i, world, names, said) for i in outcome.items):
                 items, made_by = chosen, MODEL
             else:
                 log.warning("summary %s: fixed rules stand, word_check", day)
-    rows = [row for i in items if (row := _row(i, world, names))]
-    left = _ratings_not_shown(rows, world)
+    rows = [row for i in items if (row := _row(i, world, names, said))]
+    left = _ratings_not_shown(rows, world, names, said)
     held = {i: without_credit(r) if i in less else r for i, r in said.items()}
     held = {i: r for i, r in held.items() if not r.until}
     bad = _ratings_not_usable(refused, held, centers, call_beside(answer, day))
