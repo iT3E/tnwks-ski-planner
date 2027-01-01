@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.36.0 - 2027-01-01
+
+### Added
+
+* The rules for backcountry places take the decisions of version 1.5 of the design. A place whose area is not drawn in full no longer takes the rank from the others, a High at a place without our class puts only that place last, all elevation bands of a zone count, and the higher of two winds counts. A new table for the zones of each place is there and empty. All of it is off, and the page does not change
+
 ## v0.35.1 - 2027-01-01
 
 ### Fixed
