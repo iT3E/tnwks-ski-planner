@@ -13,28 +13,37 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from ski_planner import elevation_file, zone_join
-from ski_planner.area_file import BROKEN, MISSING, Areas, Drawn
+from ski_planner.area_file import BROKEN, MISSING, Areas, Drawn, NotCovered, fingerprint
 from ski_planner.elevation_file import Loaded
 from ski_planner.places import BANDS, Place, PlaceError, Route
-from ski_planner.zone_join import Ground, Near, ZoneMap
+from ski_planner.zone_join import Ground, Near, Zone, ZoneMap
 
-# The version of the rule: of this module, of zone_join and of the two readers. It goes up
-# when one of them can give an other answer for the same input.
+# The version of the rule: of this module, zone_join.py, area_file.py, elevation_file.py, utm.py,
+# units.py, and BANDS of places.py. It goes up when one of them can give an other answer for the
+# same input. A test has the hash of each, and fails until somebody has decided that.
 RULE = 1
 
 # The faults of a route, beside those of zone_join and of the readers.
 ROUTE_TWICE = "route_twice_in_the_list"
 OTHER_PLACE = "area_of_an_other_place"  # the file has the area under an other place
+CHANGED = "area_not_for_this_form_of_the_route"  # or the area does not say for which one
+WAY_MISSING = "way_of_the_route_missing"  # the area says so, or does not say that it is whole
 # The faults of a place.
 PLACE_TWICE = "place_twice_in_the_list"
 NO_ROUTE = "place_without_a_route"
 NOT_LISTED = "area_not_in_the_list"
+OF_NOBODY = "area_of_nobody"  # the list has neither its place nor its route
+NO_OUTLINE = "center_with_no_outline"
+OTHER_CENTER = "center_of_the_list_not_touched"
 TWO_UTM_ZONES = "two_utm_zones"
 TWO_ELEVATIONS = "two_elevation_versions"
 VERSION_MISSING = "version_missing"
+LIMITS_VERSION = "limits_version_does_not_fit"
 
 # A SHA-256. A name like "latest" stays the same when the input changes.
 _VERSION = re.compile(r"[0-9a-f]{64}")
+# The version of the heights of the bands when no zone has any.
+NO_LIMITS = "no_limits"
 
 
 @dataclass(frozen=True)
@@ -56,6 +65,10 @@ class Inputs:
     areas_version: str
     outlines: ZoneMap = field(repr=False)
     outlines_version: str
+    limits_version: str  # of the heights of the bands, or NO_LIMITS
+    # Each center that must have an outline, by the ID that the list of places uses. Where the
+    # zones of two centers lie over each other, nothing else shows that one of them is missing.
+    centers: Sequence[str]
     elevation: Mapping[str, Elevation] = field(repr=False)  # by the ID of the route
 
 
@@ -67,6 +80,8 @@ class Versions:
     places: str
     areas: str
     outlines: str
+    limits: str
+    centers: tuple[str, ...]
     elevation: tuple[str, ...]  # of the routes of this place: one when the place is known
     near: Near | None
     # The check of an elevation file with known points. When it gets stricter, an answer from a
@@ -89,12 +104,12 @@ class Touch:
 
 @dataclass(frozen=True)
 class RouteJoined:
-    """The fault of one route, or None. The texts say what its area does not cover. Nobody
-    here reads them, and None is "the file does not say it"."""
+    """The fault of one route, or None. The texts say what its area does not cover, and None is
+    "the file does not say it". Only their marks count here."""
 
     route_id: str = field(repr=False)
     fault: str | None
-    not_covered: tuple[str, ...] | None = field(default=None, repr=False)
+    not_covered: tuple[NotCovered, ...] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -105,6 +120,7 @@ class PlaceJoined:
     touches: tuple[Touch, ...]
     faults: tuple[str, ...]  # of the place as a whole
     routes: tuple[RouteJoined, ...]
+    areas_of_nobody: int  # in the whole file, so the same number at each place
     versions: Versions
 
     @property
@@ -124,9 +140,14 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
     strays = [(d.place_id, way) for way, d in drawn.items() if (d.place_id, way) not in listed]
     stray_places = {place_id for place_id, _ in strays}
     # If the list has neither the place nor the route, it can be of each place.
-    is_of_any = any(p not in place_ids and way not in route_ids for p, way in strays)
+    of_nobody = sum(p not in place_ids and way not in route_ids for p, way in strays)
+    zones = _zones(inputs.outlines)
+    centers = _centers(inputs.centers)
+    has_all_centers = bool(centers) and set(centers) <= {z.center for z in zones}
+    has_limits = any(z.limits is not None for z in zones)
 
-    def route(place: Place, way: str) -> tuple[str | None, tuple[zone_join.Touched, ...]]:
+    def route(place: Place, listed: Route) -> tuple[str | None, tuple[zone_join.Touched, ...]]:
+        way = listed.id
         if route_ids[way] > 1:
             return ROUTE_TWICE, ()
         if file_fault or way not in drawn:
@@ -135,6 +156,10 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
             return OTHER_PLACE, ()
         if drawn[way].fault:
             return drawn[way].fault, ()
+        if drawn[way].drawn_for != fingerprint(listed):
+            return CHANGED, ()
+        if not drawn[way].has_all_ways:
+            return WAY_MISSING, ()
         height = _elevation(inputs, way)
         if height is None or height.loaded.fault:
             return height.loaded.fault if height else zone_join.ELEVATION_MISSING, ()
@@ -147,6 +172,8 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
             inputs.places_version,
             inputs.areas_version,
             inputs.outlines_version,
+            inputs.limits_version,
+            centers,
             tuple(sorted({h.version for h in heights if _is_version(h.version)})),
             zone_join.NEAR,
             elevation_file.LIMIT_M,
@@ -154,17 +181,27 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
             elevation_file.LEAST_POINTS,
             RULE,
         )
-        stated = (versions.places, versions.areas, versions.outlines)
+        stated = [versions.places, versions.areas, versions.outlines]
+        if versions.limits != NO_LIMITS:
+            stated.append(versions.limits)
         faults = {
             PLACE_TWICE: place_ids[place.id] > 1,
             NO_ROUTE: not place.routes,
-            NOT_LISTED: is_of_any or place.id in stray_places,
+            NOT_LISTED: place.id in stray_places,
+            OF_NOBODY: of_nobody > 0,
+            NO_OUTLINE: not has_all_centers,
             TWO_UTM_ZONES: _differ([g.utm_zone for h in heights if (g := _ground(h))]),
             TWO_ELEVATIONS: len(versions.elevation) > 1,
             VERSION_MISSING: not all(map(_is_version, (*stated, *(h.version for h in heights)))),
+            LIMITS_VERSION: has_limits == (versions.limits == NO_LIMITS),
         }
-        found = [(r.id, *route(place, r.id)) for r in place.routes]
+        found = [(r.id, *route(place, r)) for r in place.routes]
         is_good = not any(faults.values()) and not any(fault for _, fault, _ in found)
+        if is_good and place.center:
+            # The page links to this center. Before all routes are known nobody can say it.
+            touched = {t.center for *_, touches in found for t in touches}
+            is_good = place.center.id in touched
+            faults[OTHER_CENTER] = not is_good
         return PlaceJoined(
             place.id,
             _together([t for *_, touched in found for t in touched]) if is_good else (),
@@ -173,6 +210,7 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
                 RouteJoined(way, fault, drawn[way].not_covered if (place.id, way) in own else None)
                 for way, fault, _ in found
             ),
+            of_nobody,
             versions,
         )
 
@@ -207,6 +245,17 @@ def _drawn(areas: object) -> tuple[Mapping[str, Drawn], str | None]:
     if areas.fault or not all(isinstance(d, Drawn) for d in areas.drawn.values()):
         return {}, areas.fault or BROKEN
     return areas.drawn, None
+
+
+def _zones(outlines: object) -> list[Zone]:
+    zones = outlines.zones if isinstance(outlines, ZoneMap) else ()
+    return [z for z in zones if isinstance(z, Zone) and isinstance(z.center, str)]
+
+
+def _centers(centers: object) -> tuple[str, ...]:
+    """Without repeats, or none at all: then nobody has said which ones there must be."""
+    is_good = isinstance(centers, list | tuple) and all(isinstance(c, str) for c in centers)
+    return tuple(sorted(set(centers))) if is_good else ()
 
 
 def _elevation(inputs: Inputs, way: str) -> Elevation | None:

@@ -104,9 +104,30 @@ Only that area is broken. The others stay good. An entry of `no_corridor` gives 
 with an other `schema`, without one of its lists, or with an area that has no ID or the ID of an other
 one gives no area at all.
 
-A record can also have `not_covered`, a list of texts on what its area does not cover. The reader
-carries them as they are, also beside a broken area, and no rule reads them. With no such list, or
-with one that is not all text, the answer is `None`: the file does not say it.
+Each record of an area also needs these two:
+
+```json
+{
+  "drawn_for": "the fingerprint of the route, 64 hex digits",
+  "not_covered": [{"text": "What the area does not cover.", "way_missing": false}]
+}
+```
+
+- **`not_covered`** has each text on what the area does not cover, with a mark. `way_missing` is
+  `true` when it is a way of this route that the area does not have, and `false` when it is anything
+  else. **A person must set each mark,** and somebody who does not know the class of the route. No
+  code guesses it from the text. A text with no mark, or with an other value, name or field beside
+  it, counts as a missing way. So does a record with no list, or with an entry that has no text. An
+  empty list says that nothing is missing.
+- **`drawn_for`** is the fingerprint of the route that the area was drawn for. `area_file.fingerprint`
+  makes it from a `Route` of the list: the ID, the name, `trailhead`, `distance`, `gain`,
+  `high_point`, `turn_around`, and `text` and `parking` of the winter access. A change of one of them
+  means that somebody must look at the area again. The season, the hazards, the aspects, the heights
+  of the bands and the sources do not say where the way goes, so they do not count. Each route has
+  its own, so a change of one route touches no other area. The list has no line of a route, so code
+  can not compare the two shapes.
+
+The reader carries the texts as they are, also beside a broken area.
 
 ## A place with several areas
 
@@ -116,7 +137,8 @@ with one that is not all text, the answer is `None`: the file does not say it.
 found = join_places(Inputs(places, ..., areas, ..., zones, ..., elevation))
 found[0].touches   # Touch(zone, band, centers), or nothing when the place is not known
 found[0].faults    # the faults of the place as a whole
-found[0].routes    # for each route its fault or None, and its texts
+found[0].routes    # for each route its fault or None, and its texts with their marks
+found[0].areas_of_nobody  # how many areas the list can not place
 found[0].versions  # what the answer rests on
 ```
 
@@ -130,6 +152,8 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | `area_missing` | The file has no area for the route, or says that there is none |
 | `area_broken` | The area is broken, or the whole file is |
 | `area_of_an_other_place` | The file has the area under an other place |
+| `area_not_for_this_form_of_the_route` | The fingerprint in the file is not the one of the route in the list, or there is none |
+| `way_of_the_route_missing` | A mark of its texts says so, or not each text has a good mark |
 | `route_twice_in_the_list` | Two routes of the list have this ID, also in two places. Each of them has the fault |
 | `elevation_missing` | There is no elevation for the route |
 | all others | The fault of the reader of the elevation, or of the join of this one area |
@@ -138,22 +162,37 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | --- | --- |
 | `place_twice_in_the_list` | Two places have this ID |
 | `place_without_a_route` | There is no area to ask for |
-| `area_not_in_the_list` | The file has a route of this place that the list does not know. If the list does not know the place of it either, nobody can say where it belongs, and each place has this fault |
+| `area_not_in_the_list` | The file has a route of this place that the list does not know |
+| `area_of_nobody` | The file has an area, and the list knows neither its place nor its route. Nobody can say where it belongs, so each place has this fault. `areas_of_nobody` is their number |
+| `center_with_no_outline` | A center that the caller states in `centers` has no zone in the outlines, or the caller states none. Each place has this fault |
+| `center_of_the_list_not_touched` | All routes are known, and their areas do not touch the center that the list names. With `none` or `not_known` in the list there is nothing to compare |
 | `two_utm_zones` | The elevation of its routes is in two UTM zones |
 | `two_elevation_versions` | The elevation of its routes has two versions. Two parts of one file are good |
 | `version_missing` | An input has no version, or one that is no SHA-256 |
+| `limits_version_does_not_fit` | It says `no_limits` and a zone has heights of the bands, or it is a SHA-256 and no zone has any |
+
+**The centers.** `centers` has the ID of each center that must have an outline, as in the list of
+places, and the outlines must use the same IDs. Where the zones of two centers lie over each other,
+the ground is covered also when one of them is missing, and only `centers` shows it.
 
 Two centers are no fault. All zones of both count. When they have a zone with the same name, it is
 one `Touch` with both centers in the bands that both have there, so that both must have a level.
 
-**The versions.** Each answer has the version of the list, the areas, the outlines and the elevation,
+**The versions.** Each answer has the version of the list, the areas, the outlines, the heights of the
+bands and the elevation, the stated centers,
 the value of `NEAR`, and `RULE`, the version of the rule in the code. It also has the three numbers
 of the check with known points: `LIMIT_M`, `SHIFT_CELLS` and `LEAST_POINTS`. When that check gets
 stricter, an answer from a file that it would now refuse is old. An answer with other versions
 than those of now is old, and nobody may use it. A version is the SHA-256 of what was read, and the
 caller makes it. That of the elevation must also cover the known points and what the caller states
-about the file, because they change what the reader gives. `RULE` goes up when this module, the join
-of one area or a reader can give an other answer for the same input.
+about the file, because they change what the reader gives. The heights of the bands have
+`limits_version`, also when they come from the same file as the outlines. With no heights it is the
+text `no_limits`, and never empty.
+
+`RULE` goes up when one of these can give an other answer for the same input: `place_join.py`,
+`zone_join.py`, `area_file.py`, `elevation_file.py`, `utm.py`, `units.py`, and `BANDS` of `places.py`. A
+test has the hash of each of them. After a change it fails, until somebody has decided if `RULE` goes
+up and has put in the new hash.
 
 ## The rules
 
@@ -182,7 +221,8 @@ of one area or a reader can give an other answer for the same input.
 | `outline_broken` | Lines of one part cross or touch, a ring is open, a hole is outside its ring or in another hole, a value is no longitude or latitude, a name is missing, a zone is of a wrong kind, or an outline close to the place goes more than 45 degrees from the middle of the grid. **One broken outline makes the map not known for each place**, because nobody can say where that zone is |
 | `area_broken` | A line or a slope of the area has no good form, or there is no leg. With the legs lost, an answer for a slope alone would look complete |
 | `ground_broken` | The grid has no form that can be read, it is more than 7 degrees from the middle of its UTM zone, its corner is no place on a UTM grid, or its cells are under 1 m or over 100 m |
-| `outside_the_outlines` | A piece of the area, or ground near it, is in no outline |
+| `outside_the_outlines` | All of the area is in no outline, and near to none |
+| `partly_outside_the_outlines` | The area touches a zone or is near to one, and a piece of it, or ground near it, is in no outline |
 | `elevation_missing` | The area goes past the grid, a cell of the area or one beside it has no height, or a height under -100 m or over 4,400 m |
 | `band_limits_missing` | A zone that the area touches has no limits, limits with no unit or an unknown one, or wrong ones |
 
@@ -233,5 +273,7 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
 6. **What the Design Doc does not say** for a place with several areas: two UTM zones, two versions
    of the elevation, an ID that is there two times, and a place with no route. Each is "not known"
    here. One grid for all routes of a place closes the first two.
-7. **The center in the list of places.** Nothing compares it with the centers that the area touches.
-8. **The texts on what an area does not cover.** They are data beside the place. No page shows them.
+7. **The marks and the fingerprints.** A person must set each mark, and the final file needs the
+   fingerprints. Before that, no place is known. No page shows the texts.
+8. **A proof that no center publishes a forecast.** The hook may use one only for a place whose only
+   faults are `outside_the_outlines`. `partly_outside_the_outlines` is no such place.

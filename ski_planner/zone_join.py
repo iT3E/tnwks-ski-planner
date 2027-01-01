@@ -25,7 +25,8 @@ NEAR_TOO_WIDE = "near_wider_than_the_grid"
 AREA_BROKEN = "area_broken"
 OUTLINE_BROKEN = "outline_broken"
 GROUND_BROKEN = "ground_broken"
-OUTSIDE = "outside_the_outlines"
+OUTSIDE = "outside_the_outlines"  # all of the area
+PARTLY_OUTSIDE = "partly_outside_the_outlines"  # it touches a zone, and also other ground
 ELEVATION_MISSING = "elevation_missing"
 LIMITS_MISSING = "band_limits_missing"
 
@@ -197,7 +198,9 @@ def _join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None) -> tupl
         raise _NotKnown(NEAR_TOO_WIDE)
     parts = grid.parts(zones, shapes, near.distance_m)
     # Ground outside each outline counts from the same distance as a zone does.
-    _check_cover(grid, parts, _grown(cells, grid.reach(near.distance_m)))
+    if not _is_all_covered(grid, parts, _grown(cells, grid.reach(near.distance_m))):
+        is_in_a_zone = any(True for _ in _touches(grid, parts, cells, near.distance_m))
+        raise _NotKnown(PARTLY_OUTSIDE if is_in_a_zone else OUTSIDE)
     found = set()
     for i, r, c in _touches(grid, parts, cells, near.distance_m):
         zone, (low, high) = zones.zones[i], heights[r, c]
@@ -650,8 +653,8 @@ def _around_in(line: Line, reach: float, cells: Mapping[int, set[int]]):
                     yield r, c
 
 
-def _check_cover(grid: _Grid, parts: list[_Part], cells: Cells) -> None:
-    """Raises when a piece of these cells is in no outline."""
+def _is_all_covered(grid: _Grid, parts: list[_Part], cells: Cells) -> bool:
+    """Is each piece of these cells in an outline?"""
     lines: dict[tuple[int, int], list[Line]] = {}
     for part in parts:
         for line in part.lines:
@@ -667,7 +670,8 @@ def _check_cover(grid: _Grid, parts: list[_Part], cells: Cells) -> None:
             else:
                 is_covered = any(part.has_middle(r, c) for part in parts)
             if not is_covered:
-                raise _NotKnown(OUTSIDE)
+                return False
+    return True
 
 
 def _piece(line: Line, low: float, high: float) -> Line:

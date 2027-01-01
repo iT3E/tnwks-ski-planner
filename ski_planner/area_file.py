@@ -5,13 +5,15 @@ the form. The file has the widths in feet, and from here on they are metres. No 
 repaired: what is not right makes that area "not known", and only that one. A file that is
 not right as a whole gives no area at all."""
 
+import hashlib
 import json
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ski_planner import units, zone_join
+from ski_planner.places import Route
 
 BROKEN = zone_join.AREA_BROKEN
 MISSING = "area_missing"  # the file says that this way has no area
@@ -20,6 +22,16 @@ MISSING = "area_missing"  # the file says that this way has no area
 # is: feet on EACH side of the line. An other version can mean an other thing.
 SCHEMA = METHOD = 2
 _WIDTH = "width_ft"  # the name is the unit
+_MARK = "way_missing"  # of a text in not_covered
+
+
+@dataclass(frozen=True)
+class NotCovered:
+    """A text on what the area does not cover, and its mark: is this a way of the route that is
+    missing in the area? No code reads the text. With no mark the way is missing."""
+
+    text: str = field(repr=False)
+    is_way_missing: bool = True
 
 
 @dataclass(frozen=True)
@@ -29,9 +41,14 @@ class Drawn:
     place_id: str = field(repr=False)
     area: zone_join.Area | None = None
     fault: str | None = None
-    # What the area does not cover, in the words of the file. It is no part of a fault and no
-    # rule reads it. None: the file does not say it in a form that is whole.
-    not_covered: tuple[str, ...] | None = field(default=None, repr=False)
+    # None: the file does not say it in a form that is whole, so a way can be missing.
+    not_covered: tuple[NotCovered, ...] | None = field(default=None, repr=False)
+    # The fingerprint of the route that the area was drawn for, as the file states it.
+    drawn_for: str | None = None
+
+    @property
+    def has_all_ways(self) -> bool:
+        return self.not_covered is not None and not any(x.is_way_missing for x in self.not_covered)
 
 
 @dataclass(frozen=True)
@@ -45,6 +62,22 @@ class Areas:
 
 class _Broken(Exception):
     pass
+
+
+def fingerprint(route: Route) -> str:
+    """What says where the way of a route goes, as one SHA-256: its ID and name, the start and
+    the start in winter, and the texts on the way. With a change of one of them an area must be
+    looked at again. The sources, the season and the hazards are no part of it."""
+    winter = route.winter_access
+    way = {
+        "form": 1,  # an other choice of fields is an other form
+        "winter_start": asdict(winter.parking) if winter.parking else None,
+        "winter_text": winter.text,
+        "trailhead": asdict(route.trailhead) if route.trailhead else None,
+    }
+    for name in ("id", "name", "distance", "gain", "high_point", "turn_around"):
+        way[name] = getattr(route, name)
+    return hashlib.sha256(json.dumps(way, sort_keys=True).encode()).hexdigest()
 
 
 def load(path: Path) -> Areas:
@@ -78,19 +111,37 @@ def _drawn(file: object) -> dict[str, Drawn]:
             # With no ID nobody would miss the area.
             if not all(isinstance(x, str) and x.strip() for x in ids) or ids[0] in found:
                 raise _Broken
-            texts = _texts(record.get("not_covered"))
+            more = {
+                "not_covered": _not_covered(record.get("not_covered")),
+                "drawn_for": _text(record.get("drawn_for")),
+            }
             try:
                 area = _area(record) if name == "corridors" else None
-                found[ids[0]] = Drawn(ids[1], area, None if area else MISSING, texts)
+                found[ids[0]] = Drawn(ids[1], area, None if area else MISSING, **more)
             except _Broken:
-                found[ids[0]] = Drawn(ids[1], fault=BROKEN, not_covered=texts)
+                found[ids[0]] = Drawn(ids[1], fault=BROKEN, **more)
     return found
 
 
-def _texts(value: object) -> tuple[str, ...] | None:
+def _not_covered(value: object) -> tuple[NotCovered, ...] | None:
     """All texts as they are, or None. With one left out, the others would look complete."""
-    is_whole = isinstance(value, list) and all(isinstance(x, str) for x in value)
-    return tuple(value) if is_whole else None
+    found = [_marked(x) for x in value] if isinstance(value, list) else [None]
+    return None if None in found else tuple(found)
+
+
+def _marked(value: object) -> NotCovered | None:
+    """Only the exact form takes the mark. All else with a text is a text with no mark."""
+    if isinstance(value, str):
+        return NotCovered(value)
+    text = value.get("text") if isinstance(value, dict) else None
+    if not isinstance(text, str):
+        return None
+    is_good = set(value) == {"text", _MARK} and text.strip() and type(value[_MARK]) is bool
+    return NotCovered(text, value[_MARK]) if is_good else NotCovered(text)
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _is(value: object, number: int) -> bool:
