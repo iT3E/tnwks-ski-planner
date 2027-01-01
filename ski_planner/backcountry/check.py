@@ -216,7 +216,7 @@ CAUTIONS = {
     "much_new_snow": ("in", 11.8, "Swiss avalanche leaflet"),
     "strong_wind": ("mph", 24.8, "Swiss avalanche leaflet"),
     "wind_moves_snow": ("mph", 8.9, "Li and Pomeroy"),
-    "rain_on_snow": ("in", 0, "SLF avalanche leaflet"),
+    "rain_on_snow": ("in", 0, "Our own rule"),
     "steep_ground": ("degrees", 25, "Perla"),
     "slope_from_18": ("degrees", 18, "Our own rule"),
     "slope_above": ("", None, "Our own rule"),

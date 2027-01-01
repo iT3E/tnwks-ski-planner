@@ -14,7 +14,7 @@ from backcountry_sample import CENTERS, DAY, NAMES, NOW, ON
 from test_ratings_page import results
 
 from ski_planner import backcountry_check, backcountry_page, summary
-from ski_planner.backcountry import check, slope_above, words
+from ski_planner.backcountry import cautions, check, slope_above, words
 from ski_planner.backcountry import place as rules
 from ski_planner.backcountry.view import Settings, view
 from ski_planner.places import Center
@@ -176,6 +176,32 @@ class TheCautions(Quiet):
         text = json.dumps(part_of(page_of(asked)))
         self.assertIn("rain_on_snow", text)
         self.assertIsNone(re.search(r"\d ?(cm|mm|m/s|km/h|km|m|C)\b", text))
+
+    def test_no_shown_text_has_a_reference_number_of_ours(self):
+        """Such as WEB-000: it is for our own notes, and a reader can do nothing with it."""
+        ours = re.compile(r"\b[A-Z]{2,5}-\d{2,}\b")
+        self.assertTrue(ours.search("A source (WEB-000)"))
+        wet = make.votes(
+            snow_cm=40.0, corrected_snow_cm=40.0, water_mm=40.0, rain_mm=3.0, wind_kmh=50.0
+        )
+        asked = Asked()
+        asked.inputs = replace(asked.inputs, votes={n: wet for n in NAMES})
+        answer = asked(DAY, NOW)
+        part = backcountry_page.make(answer, DAY, NOW, NAMES, CENTERS)
+        self.assertIn("rain_on_snow", json.dumps(part))
+        shown = [json.dumps(part), json.dumps(answer), json.dumps(words.REASONS)]
+        # Also the cautions that no place of this test has.
+        shown += [n.source for n in cautions.NUMBERS.values()]
+        shown += [text for text in vars(words).values() if isinstance(text, str)]
+        for text in shown:
+            self.assertIsNone(ours.search(text), text[:60])
+
+    def test_a_source_that_nobody_read_is_not_named(self):
+        """The edition of 2022 was not read, and of Perla only the abstract."""
+        sources = {code: n.source for code, n in cautions.NUMBERS.items()}
+        self.assertNotIn("2022", " ".join(sources.values()))
+        self.assertTrue(sources["rain_on_snow"].startswith("Our own rule"))
+        self.assertIn("abstract", sources["steep_ground"])
 
     def test_all_cautions_of_the_rules_are_there(self):
         asked = Asked()

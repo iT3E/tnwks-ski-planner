@@ -171,7 +171,7 @@
           "value": 27.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "Perla 1977, Slab avalanche measurements",
+          "source": "Perla 1977, Slab avalanche measurements, abstract",
           "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
@@ -303,7 +303,7 @@
           "value": 28.0,
           "limit": 8.9,
           "unit": "mph",
-          "source": "Li and Pomeroy 1997 (WEB-031)",
+          "source": "Li and Pomeroy 1997",
           "sureness": "medium: the passage in the original is read. The start of the range, the average is 7.7 m/s",
           "votes": 5,
           "ours": "Our own caution"
@@ -315,7 +315,7 @@
           "value": 38.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "Perla 1977, Slab avalanche measurements",
+          "source": "Perla 1977, Slab avalanche measurements, abstract",
           "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
@@ -405,7 +405,7 @@
           "value": 41.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "Perla 1977, Slab avalanche measurements",
+          "source": "Perla 1977, Slab avalanche measurements, abstract",
           "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"
@@ -572,7 +572,7 @@
           "value": 33.0,
           "limit": 25.0,
           "unit": "degrees",
-          "source": "Perla 1977, Slab avalanche measurements",
+          "source": "Perla 1977, Slab avalanche measurements, abstract",
           "sureness": "medium: the abstract is read. 205 slab avalanches",
           "votes": null,
           "ours": "Our own caution"

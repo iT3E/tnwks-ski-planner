@@ -33,12 +33,15 @@ SLACK_MM = 1.0
 LEAST_CM_PER_MM = 0.2
 MOST_CM_PER_MM = 5.0
 
-# The editions that were read. The one of 2022 (WEB-030) was not, and only rain names it.
+# The page shows these texts, so each one names only what was read, and has no number of our own
+# notes. Those numbers are here: the leaflet is WEB-030, and that edition, of 2022, was not read.
+# The edition of 2012 names rain as a sign and has no amount. Li and Pomeroy is WEB-031. Of Perla
+# only the abstract was read.
 LEAFLET_SNOW = "Swiss avalanche leaflet, 2005 and 2026"
 LEAFLET_WIND = "Swiss avalanche leaflet, 2012"
-SLF = "SLF avalanche leaflet, 2022 (WEB-030)"
-LI_POMEROY = "Li and Pomeroy 1997 (WEB-031)"
-PERLA = "Perla 1977, Slab avalanche measurements"
+RAIN = "Our own rule. The sign is in the Swiss avalanche leaflet, 2012"
+LI_POMEROY = "Li and Pomeroy 1997"
+PERLA = "Perla 1977, Slab avalanche measurements, abstract"
 SHAPE = "Our own rule from the shape of the ground, or a runout of the terrain model"
 OURS = "Our own rule"
 READ_SNOW = (
@@ -79,7 +82,7 @@ NUMBERS = {
             "slope_above", "18 degrees, the ground above and the line down", None, "", SHAPE, OWN
         ),
         Number("harder_terrain_near", "less than 120 m away", None, "", OURS, OWN),
-        Number("rain_on_snow", "any rain", Decimal("0.0"), "in", SLF, OWN),
+        Number("rain_on_snow", "any rain", Decimal("0.0"), "in", RAIN, OWN),
         Number("weather_not_known", "older than 12 hours", Decimal(12), "hours", OURS, OWN),
     )
 }

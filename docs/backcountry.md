@@ -165,12 +165,12 @@ limit always gives the caution, and a value just below it can give it too.
 | `much_new_snow` | 30 cm in three days | 11.8 in | Swiss avalanche leaflet, 2005 and 2026 | medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades |
 | `cold` | colder than -5 C | 23.0 F | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
 | `strong_wind` | 40 km/h or more | 24.8 mph | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
-| `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 (WEB-031) | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
-| `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements | medium: the abstract is read. 205 slab avalanches |
+| `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
+| `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements, abstract | medium: the abstract is read. 205 slab avalanches |
 | `slope_from_18` | not in the design | 18.0 degrees | Our own rule | none: our own choice |
 | `slope_above` | 18 degrees, the ground above and the line down |  | Our own rule from the shape of the ground, or a runout of the terrain model | none: our own choice |
 | `harder_terrain_near` | less than 120 m away |  | Our own rule | none: our own choice |
-| `rain_on_snow` | any rain | 0.0 in | SLF avalanche leaflet, 2022 (WEB-030) | none: our own choice |
+| `rain_on_snow` | any rain | 0.0 in | Our own rule. The sign is in the Swiss avalanche leaflet, 2012 | none: our own choice |
 | `weather_not_known` | older than 12 hours | 12 hours | Our own rule | none: our own choice |
 
 "Medium" means that somebody read the passage, or the abstract, and not that the number is
@@ -186,7 +186,10 @@ proven for the Cascades:
 - **Wind moves snow.** 4 m/s is the low end of most cases, not the lowest one. It was measured in
   the Canadian prairies, not in mountains. Nothing in it is about falling snow.
 - **Steep ground.** Of Perla 1977 only the abstract was read.
-- **Rain.** "Any rain" is our own choice. The edition of 2022 that it names was not read.
+- **Rain.** "Any rain" is our own choice. The edition of 2012 names rain as a sign and gives no
+  amount. The edition of 2022 was not read, so no text names it.
+
+The page shows the source. So a source names only what was read, and has no number of our own notes.
 
 These numbers are our own, and need a check with real data before the view goes
 on: a level is valid for 72 hours at most, its issue time is 72 hours old at
