@@ -323,5 +323,49 @@ class AHighThatStartsDuringTheDay(Case):
             self.assertEqual(found, {"p": ("high_is_not_seen",)} if is_seen else {})
 
 
+class AnEmptyName(Case):
+    """A touch or a reading with no name of its center or its zone gives no line."""
+
+    def no_line(self, place, levels):
+        answer, rows = self.page([place, Q], [Q_LOW, *levels])
+        self.assertEqual(answer["failed_checks"], [])
+        self.assertIsNone(rows["p"]["line"])
+        self.assertIsNone(rows["p"]["rank"])
+        return answer, rows
+
+    def test_in_the_list_and_in_the_reading(self):
+        for empty in ("", "  "):
+            for center, zone in ((empty, "x"), ("c1", empty)):
+                with self.subTest(center=center, zone=zone):
+                    self.no_line(place_of("p", (zone, center)), [level(center, zone)])
+
+    def test_a_high_beside_it_stops_the_call(self):
+        for center, zone in (("", "x"), ("c1", "")):
+            p = place_of("p", (zone, center))
+            answer, rows = self.no_line(p, [level(center, zone), level("c1", "x-new", 4)])
+            self.assertEqual(answer["call"]["text"], words.NO_CALL_TODAY)
+            self.assertIsNone(rows["q"]["rank"])
+
+    def test_in_one_of_two_centers(self):
+        p = place_of("p", ("x", "c1", ""))
+        self.no_line(p, [level("c1", "x"), level("", "x")])
+
+    def test_only_in_a_reading(self):
+        self.no_line(place_of("p", ("x", "c1")), [level("c1", "x"), level(" ", "x")])
+
+    def test_the_check_has_it_too(self):
+        good = place_of("p", ("x", "c1"))
+        row = rules.look_at(good, self.inputs([good], [level("c1", "x")]), DAY, NOW)
+        for center, zone in (("", "x"), ("c1", ""), (" ", " ")):
+            with self.subTest(center=center, zone=zone):
+                p = place_of("p", (zone, center))
+                inputs = self.inputs([p], [level(center, zone)])
+                found = check.faults([replace(row, place=p)], inputs, DAY, NOW).names()
+                self.assertIn("danger_is_not_the_published_one", found)
+        inputs = self.inputs([good], [level("c1", "x"), level("", "x")])
+        found = check.faults([row], inputs, DAY, NOW).names()
+        self.assertIn("danger_is_not_the_published_one", found)
+
+
 if __name__ == "__main__":
     unittest.main()

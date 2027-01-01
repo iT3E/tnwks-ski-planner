@@ -238,6 +238,9 @@ def fault(level: Level, ski_day: date, now: datetime) -> str | None:
         return NEWEST_NOT_READ
     if code := _broken(level, now):
         return code
+    # A touch with an empty name needs a reading with that name, so it gives no line either.
+    if not (_name(level.center) and _name(level.zone)):
+        return UNREADABLE
     how_old = read_age(level, now)
     if how_old is None:
         return UNREADABLE

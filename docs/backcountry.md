@@ -290,6 +290,7 @@ Each one takes the careful side.
 - The second check looks by its own way for a High that the row of a place does not show, in a
   zone and band of the place or under a new name (`high_is_not_seen`). Then the place has the
   warning, no place has a rank, and the call is "No call for this day".
+- A touch or a reading with no name of its center or zone gives no level.
 - `Place.forecast` says if a center publishes a forecast there. Only `none` changes a
   rule: a High far away is not about this place. The place has no level, no class
   and no rank, and the page says that this does not mean less danger. `none` needs

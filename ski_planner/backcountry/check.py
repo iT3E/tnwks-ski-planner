@@ -36,6 +36,10 @@ def _at(day: date, hour: int) -> datetime:
     return utc(datetime(day.year, day.month, day.day, hour, tzinfo=MOUNTAIN_TIME))
 
 
+def _have_names(*names: object) -> bool:
+    return all(isinstance(name, str) and bool(name.strip()) for name in names)
+
+
 def _danger_is_the_published_one(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> bool:
     if row.place.bands_proven is not True:
         return False
@@ -68,7 +72,9 @@ def _danger_is_the_published_one(row: Row, inputs: Inputs, ski_day: date, now: d
             return False
         if not timedelta(0) <= age(x.issued, now) <= timedelta(days=3):
             return False
-        if not (x.center_name and x.rating and x.link and x.issued):
+        if not (
+            _have_names(x.center, x.zone) and x.center_name and x.rating and x.link and x.issued
+        ):
             return False
     return bool(seen) and row.line.danger == max(x.danger for x in seen)
 
