@@ -17,6 +17,7 @@ import threading
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -57,21 +58,22 @@ def example(hours: float = 1) -> str:
     return json.dumps(file).replace(file["run_at"], read.strftime(stamp))
 
 
-def close(context):
-    """Each test closes its pages with this. First it takes the routes off and lets the
-    handlers that run come to their end: a context that closes ends the requests of a
-    handler, which then fails with "Response has been disposed".
+class PageTest(unittest.TestCase):
+    def close(self, context, most_s=None):
+        """Each test closes its pages with this. First it takes the routes off and lets the
+        handlers that run come to their end: a context that closes ends the requests of a
+        handler, which then fails with "Response has been disposed".
 
-    It hides nothing, so a fault of a handler still fails the test. A route that never
-    gets an answer must come off before, with page.unroute, or this waits forever."""
-    try:
-        for page in context.pages:
-            page.unroute_all(behavior="wait")
-    finally:
-        context.close()
+        It hides nothing, so a fault of a handler still fails the test. A route that never
+        gets an answer must come off before, with page.unroute, or this waits forever."""
+        try:
+            for page in context.pages:
+                page.unroute_all(behavior="wait")
+        finally:
+            context.close()
 
 
-class Pages(unittest.TestCase):
+class Pages(PageTest):
     @classmethod
     def setUpClass(cls):
         folder = tempfile.TemporaryDirectory()
@@ -123,7 +125,7 @@ class Pages(unittest.TestCase):
         context = (browser or self.browser).new_context(
             **size, color_scheme="dark" if dark else "light", reduced_motion="reduce"
         )
-        self.addCleanup(close, context)
+        self.addCleanup(self.close, context)
         context.add_init_script(
             "if (!localStorage.getItem('ski.starts')) localStorage.setItem('ski.starts', "
             + json.dumps(json.dumps(starts))
@@ -465,7 +467,7 @@ class Pages(unittest.TestCase):
         page.route("**/api/slow", handler)
         page.evaluate("() => { fetch('/api/slow').catch(() => {}); }")
         expect(page).to_have_title("the handler works")
-        close(page.context)
+        self.close(page.context)
 
     def test_a_handler_ends_before_its_page_closes(self):
         ended = []
@@ -484,6 +486,33 @@ class Pages(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "a fault of the handler"):
             self.closes(answer)
+
+    def test_a_route_without_an_answer_fails_its_test(self):
+        """close() stops waiting by itself, and says which test it was. The page gives an
+        answer after five seconds, so this test also ends when close() has no limit."""
+        page, held = self.open(), []
+
+        def never(route):
+            held.append(route)
+            page.evaluate("document.title = 'the handler works'")
+
+        page.route("**/api/never", never)
+        page.on("console", lambda m: m.text == "late" and held[0].abort())
+        page.evaluate("""() => {
+          fetch('/api/never').catch(() => {});
+          setTimeout(() => console.log('late'), 5000);
+        }""")
+        expect(page).to_have_title("the handler works")
+        with self.assertRaisesRegex(
+            self.failureException, "test_a_route_without_an_answer_fails_its_test.* no answer"
+        ):
+            self.close(page.context, most_s=1)
+
+    def test_each_test_says_its_name_when_it_starts(self):
+        """At once, in a line of its own: a job that is cut shows no list of faults."""
+        with mock.patch("builtins.print") as said:
+            self.setUp()
+        said.assert_called_once_with(f"starts: {self.id()}", flush=True)
 
     def test_backcountry_says_nothing_yet(self):
         page = self.open("#/backcountry")

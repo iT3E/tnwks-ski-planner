@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, StubRouter, close, example
+from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, PageTest, StubRouter, example
 from playwright.sync_api import expect, sync_playwright
 from test_summary_ratings import CENTERS, LINK, both, fact, make
 from test_summary_state import HOUR, NAMES, NEXT, rules
@@ -201,7 +201,7 @@ Response.prototype.json = async function () {
 """
 
 
-class NextPage(unittest.TestCase):
+class NextPage(PageTest):
     @classmethod
     def setUpClass(cls):
         folder = tempfile.TemporaryDirectory()
@@ -252,7 +252,7 @@ class NextPage(unittest.TestCase):
         context = self.browser.new_context(
             **size, reduced_motion="reduce" if still else "no-preference", locale="en-US"
         )
-        self.addCleanup(close, context)
+        self.addCleanup(self.close, context)
         text = json.dumps(json.dumps(starts))
         context.add_init_script(
             f"localStorage.getItem('ski.starts') ?? localStorage.setItem('ski.starts', {text})"
@@ -2063,7 +2063,7 @@ class NextPage(unittest.TestCase):
         """A cold start in 3D with the lowest detail. With no start the page asks
         for one and shows Crystal Mountain."""
         context = self.browser.new_context(**PHONE)
-        self.addCleanup(close, context)
+        self.addCleanup(self.close, context)
         page = context.new_page()
         wire = context.new_cdp_session(page)
         sizes, names = {}, {}
@@ -2141,7 +2141,7 @@ class NextPage(unittest.TestCase):
                     if name in EDGES:
                         self.edges(page, f"{kind}-{name}")
                     self.clean()
-                    close(page.context)
+                    self.close(page.context)
         print(json.dumps(numbers["maps"], indent=1))
 
     def edges(self, page, name):
