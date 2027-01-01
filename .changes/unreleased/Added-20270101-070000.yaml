@@ -1,0 +1,3 @@
+kind: Added
+body: 'The page can read the stored avalanche forecast for each answer, and give it to the rules and the summary. A database that fails gives no level and no rank, and the weather stays. It is off.'
+time: 2027-01-01T07:00:00.000000000Z

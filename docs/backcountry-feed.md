@@ -4,7 +4,7 @@
 from the feed of avalanche.org, and `ski_planner/backcountry/feed.py` turns an
 answer into levels for the rules ([backcountry.md](backcountry.md)).
 
-**It is off, and the page does not show it yet.** It needs `AVALANCHE_DATA=on` and
+**It is off** ([backcountry-page.md](backcountry-page.md) has the switch-on). It needs `AVALANCHE_DATA=on` and
 `TERRAIN_CLASS=on`. With one of them off it makes no request and gives back no
 copy, so the caller deletes the old one
 ([backcountry-copy.md](backcountry-copy.md)). No test makes a request.

@@ -1,0 +1,156 @@
+"""The avalanche part of the page: the forecast copy, the rules and the summary together
+(docs/backcountry-page.md). It is off by default, and then nobody makes a RatingsPage.
+
+Each answer of the page reads the copy again. Nothing of it is stored.
+"""
+
+import logging
+import threading
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from datetime import date, datetime
+
+from ski_planner import forecast_page, summary
+from ski_planner.backcountry.view import Inputs, Place, Settings, view
+
+log = logging.getLogger(__name__)
+
+# The longest that one answer waits for the database. The visitors wait with it.
+WAIT_S = 2.0
+
+
+def rule_places(data: Mapping) -> list[Place]:
+    """The places of the collector, for the rules.
+
+    The list says which center has the forecast, and not which zones and bands the area of
+    the place touches. So no place is proven: none has a level, a class or a rank, and each
+    High of a center stops the call for all of them."""
+    return [
+        Place(
+            p["id"],
+            (),
+            (p["avalanche_center"] or {}).get("url"),  # null: no center is known
+            forecast=p["avalanche_forecast"],
+        )
+        for p in data["places"]
+    ]
+
+
+def no_ground(ski_day: date, now: datetime) -> dict:
+    """The parts of Inputs that are not of a center: terrain, votes and longest_drive_min.
+    Nothing makes them yet, and a place without them is "No data"."""
+    return {}
+
+
+class OneRead:
+    """One read of the copy for all days of an answer, so that they rest on the same row.
+
+    The limits of a connection do not cover each way in which a database can hang. So the
+    read has a thread of its own, and the answer waits WAIT_S for it. A read that hangs
+    is the only one: no other starts beside it."""
+
+    def __init__(self, read: Callable[[datetime], Mapping | None], wait_s: float = WAIT_S):
+        self._read, self._wait_s = read, wait_s
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._at: datetime | None = None
+        self._copy: Mapping | None = None
+        self._fault: str | None = None
+        self._has_failed = False
+
+    def at(self, now: datetime) -> Mapping | None:
+        with self._lock:
+            if self._at != now:
+                self._copy, self._fault = self._ask(now)
+                self._at = now
+                self._tell()
+            if self._fault:
+                raise LookupError(self._fault)
+            return self._copy
+
+    def _ask(self, now: datetime) -> tuple[Mapping | None, str | None]:
+        if self._thread and self._thread.is_alive():
+            return None, "the last read still runs"
+        found: list[tuple[Mapping | None, str | None]] = []
+
+        def run() -> None:
+            try:
+                found.append((self._read(now), None))
+            except Exception as e:  # noqa: BLE001  its text can hold the address
+                found.append((None, type(e).__name__))
+
+        self._thread = threading.Thread(target=run, name="forecast-copy", daemon=True)
+        self._thread.start()
+        self._thread.join(self._wait_s)
+        return found[0] if found else (None, "no answer in time")
+
+    def _tell(self) -> None:
+        """One line for each change, and not one for each answer."""
+        if self._fault and not self._has_failed:
+            log.warning("no avalanche ratings from the database: %s", self._fault)
+        elif self._has_failed and not self._fault:
+            log.info("the avalanche ratings can be read again")
+        self._has_failed = bool(self._fault)
+
+
+class Names(Mapping):
+    """The name of each place, from the list as it is now."""
+
+    def __init__(self, listed: Callable[[], Mapping]):
+        self._listed = listed
+        self._data: Mapping | None = None
+        self._names: dict[str, str] = {}
+
+    def _all(self) -> dict[str, str]:
+        data = self._listed()
+        if data is not self._data:
+            self._names = {p["id"]: p["name"] for p in data["places"]}
+            self._data = data
+        return self._names
+
+    def __getitem__(self, key: str) -> str:
+        return self._all()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._all())
+
+    def __len__(self) -> int:
+        return len(self._all())
+
+
+class RatingsPage:
+    """Makes the finished answer of the rules for a ski day."""
+
+    def __init__(
+        self,
+        setting: Settings,
+        listed: Callable[[], Mapping],
+        read: Callable[[datetime], Mapping | None],
+        places: Callable[[Mapping], Sequence[Place]] = rule_places,
+        ground: Callable[[date, datetime], Mapping] = no_ground,
+        wait_s: float = WAIT_S,
+    ):
+        """listed gives the places of the collector, and read the copy. places and ground
+        are for what is not built yet: the zones of a place, its terrain and its votes."""
+        self._setting, self._listed = setting, listed
+        self._copy = OneRead(read, wait_s)
+        self._places, self._ground = places, ground
+
+    def _inputs(self, ski_day: date, now: datetime) -> Inputs:
+        parts = forecast_page.parts(self._copy.at(now), ski_day)
+        return Inputs(**parts, **self._ground(ski_day, now))
+
+    def answer(self, ski_day: date, now: datetime) -> dict:
+        places = self._places(self._listed())
+        return view(self._setting, places, lambda: self._inputs(ski_day, now), ski_day, now)
+
+
+def ratings(setting: Settings, uri: str, listed: Callable[[], Mapping]) -> summary.Ratings:
+    """What the summary needs. With the part off, or with no database and so no copy,
+    nothing is made that could open a connection."""
+    if not (setting.on and uri):
+        return summary.Ratings(setting)
+
+    def read(now: datetime) -> Mapping | None:
+        return forecast_page.read(setting, uri, now)
+
+    return summary.Ratings(setting, RatingsPage(setting, listed, read).answer, Names(listed))

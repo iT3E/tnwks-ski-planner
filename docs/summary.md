@@ -160,8 +160,8 @@ valid to, link, and the time of the last good read. The details `zone` and `band
   says nothing while the settings are off.
 - Make the answer of the rules at the same time as the summary. `summary.Ratings` holds the
   settings, the names, the centers and the function that makes that answer, and
-  `for_day` takes it as `ratings`. The server has no such function yet, so with the part on
-  it says `missing`.
+  `for_day` takes it as `ratings`. `ratings_page.py` makes it for the server:
+  [backcountry-page.md](backcountry-page.md).
 - The name and the link of a center come from the fixed list in `places.py`. A rating of a
   center that is not in it has no credit, so it does not count.
 - A rating of another day never counts: one that is past its end, or that starts when the ski

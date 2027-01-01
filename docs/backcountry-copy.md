@@ -5,7 +5,8 @@ published forecast. `ski_planner/forecast_store.py` keeps this copy, and deletes
 
 **It is off.** It needs `AVALANCHE_DATA=on` and `TERRAIN_CLASS=on`. With one of them off
 there is no request, no row, no lock and no line in the log: the collector only deletes
-what is left. The page is not connected yet.
+what is left, and the page asks nobody. [backcountry-page.md](backcountry-page.md) says how
+the page uses the copy, and what the switch-on needs.
 
 `AVALANCHE_ZONES` has the published names of the forecast zones to read, with `;` between
 them. Empty is the default: then nothing is read, and the log says so once.
@@ -15,14 +16,14 @@ them. Empty is the default: then nothing is read, and the log says so once.
 | Who | Call | What it does |
 | --- | --- | --- |
 | The collector (`forecast_loop.py`), at its start and then each hour | `tick` | Deletes what is over, asks the center when 3 hours are over, stores the result |
-| The page, for each view: not connected yet | `forecast_page.inputs`, which calls `for_page` | Reads the row and leaves out what is over. It never writes |
+| The page (`ratings_page.py`), for each answer that it makes | `forecast_page.read`, which calls `for_page` | Reads the row and leaves out what is over. It never writes |
 
-`forecast_page.inputs` gives the parts `levels`, `zones_on_map` and `ended` of `Inputs`.
-The page calls it inside the `load` of `view.view`, so that a fault of the storage leaves
+`forecast_page.parts` makes `levels`, `zones_on_map` and `ended` of `Inputs` from it.
+The page calls both inside the `load` of `view.view`, so that a fault of the storage leaves
 each place with no level.
 
-A copy in the memory of the page gets old. So the page calls it each time, and
-does not keep the result.
+A copy in the memory of the page gets old. So the page reads the row again for each
+answer that it makes. It keeps an answer for one minute, and never past the end of a rating.
 
 ## Beside the weather
 
@@ -158,5 +159,5 @@ storage, and then no place has a level.
 - **The results of the page.** `page_results` keeps each result, and no row is deleted.
   So **a rating of a center, and anything that comes from one, never goes into a stored
   result**: no level, no "No call for this day" and no avalanche rank. The page adds this part
-  at view time, with `forecast_page.inputs`. A test runs the collector with a High in the
+  at view time, with `ratings_page.py`. A test runs the collector with a High in the
   copy, and looks for each word of it in the stored results.
