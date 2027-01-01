@@ -118,9 +118,18 @@ def store_run(settings, places, fetcher, newest, now: datetime) -> str:
     try:
         with open_store(settings) as store:
             # First the page, and then the parts that nobody looks at yet.
-            store.migrate()
+            migrated = True
+            try:
+                store.migrate()
+            except Exception as e:
+                # It is one transaction, so the tables are as before, and the page
+                # needs only them. The run still ends as failed.
+                log_stop(e)
+                migrated = False
             file = settings.results_dir / poc.FILE
             store.save_page(json.loads(file.read_text(encoding="utf-8")))
+            if not migrated:
+                return "failed"
             way = Router(settings.router_url, settings.depart)
             commands.run_all(store, places, fetcher, newest, way, now)
         return "stored"

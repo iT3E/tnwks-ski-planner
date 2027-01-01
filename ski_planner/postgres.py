@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from .facts import Fact
 from .rules import CENTERS, NO_ROUTE, Score, drive_state
 from .snow import CORRECTION_AFTER_DAYS
-from .store import Drive, NewCall, OldCall, Person
+from .store import Drive, NewCall, OldCall, PageRun, Person
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +121,20 @@ class PostgresStore:
             "INSERT INTO page_results (run_at, schema_version, data) VALUES (%s, %s, %s) "
             "ON CONFLICT (run_at) DO NOTHING",
             (data["run_at"], data["schema"], Jsonb(data)),
+        )
+
+    def page_run_before(self, at: datetime) -> PageRun | None:
+        row = self.db.execute(
+            "SELECT run_at, calls_stored FROM page_results WHERE run_at < %s "
+            "ORDER BY run_at DESC LIMIT 1",
+            (at,),
+        ).fetchone()
+        return PageRun(**row) if row else None
+
+    def calls_are_stored(self, run_at: datetime) -> None:
+        self.db.execute(
+            "UPDATE page_results SET calls_stored = true WHERE run_at = %s",
+            (run_at.replace(microsecond=0),),  # results.json has whole seconds
         )
 
     def save_places(self, data: Mapping) -> None:
@@ -411,7 +425,7 @@ class PostgresStore:
         self, ski_day: date, cutoff: datetime, complete_since: datetime | None = None
     ) -> OldCall | None:
         row = self.db.execute(
-            "SELECT p.call_id, c.reference FROM call_publications p "
+            "SELECT p.call_id, c.outcome, c.reference FROM call_publications p "
             "JOIN calls c ON c.id = p.call_id WHERE p.ski_day = %s AND p.published_at < %s "
             "AND (%s::timestamptz IS NULL OR p.published_at >= %s AND c.reference "
             "AND EXISTS (SELECT FROM call_choices x WHERE x.call_id = c.id)) "
@@ -436,6 +450,7 @@ class PostgresStore:
         return OldCall(
             id=call,
             ski_day=ski_day,
+            outcome=row["outcome"],
             choices={r["picker"]: r["resort_id"] for r in choices},
             medians={r["resort_id"]: float(r["median_in"]) for r in medians},
             raw_votes={(r["center"], r["resort_id"]): float(r["raw_cm"]) for r in votes},

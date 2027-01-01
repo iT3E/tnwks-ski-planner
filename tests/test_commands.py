@@ -98,6 +98,11 @@ def sources(now=NOW, snow=SNOW, fail=(), water=None, page=None, bachelor=None):
     return FakeFetcher(answer)
 
 
+def page(at):
+    """The results of the page, as each run of the collector stores them first."""
+    return {"schema": 1, "run_at": at.isoformat(), "days": []}
+
+
 def station_answer(*inches):
     """The water at the station of White Pass at 07:00 of 30 and 31 December."""
     dates = ("2026-12-30 07:00", "2026-12-31 07:00")
@@ -163,6 +168,7 @@ class Flow(unittest.TestCase):
         self.store = MemoryStore(PEOPLE)
 
     def collect(self, now=NOW, **more):
+        self.store.save_page(page(now))
         return commands.collect(self.store, REGISTER, sources(now, **more), now)
 
     def decide(self, now=NOW, drives=None):
@@ -421,8 +427,10 @@ class ReferenceRuns:
     MORNING = datetime(2026, 12, 31, 18, 20, tzinfo=UTC)
 
     def run_at(self, at, way):
+        self.store.save_page(page(at))
         commands.collect(self.store, REGISTER, sources(at), at)
-        return commands.decide(self.store, REGISTER, way, at)[0]
+        calls = commands.decide(self.store, REGISTER, way, at)
+        return next(c for c in calls if c.ski_day == DAY)
 
     def rule_score(self):
         """The score of the rule for 31 December, or None when the day has none."""
@@ -438,6 +446,7 @@ class ReferenceRuns:
         self.assertIsNone(self.rule_score())
 
     def test_a_day_with_no_pick_is_not_a_day_with_no_complete_run(self):
+        self.store.save_page(page(NOW))
         commands.collect(self.store, REGISTER, sources(NOW, snow={}), NOW)
         new = commands.decide(self.store, REGISTER, FAR, NOW)[0]
         self.assertEqual(new.call.outcome, rules.NO_NEW_SNOW)
@@ -461,8 +470,131 @@ class ReferenceRuns:
     def test_a_complete_run_of_two_days_before_is_too_old(self):
         self.run_at(NOW - timedelta(days=1), FAR)
         self.forget_the_drives()
-        commands.collect(self.store, REGISTER, sources(NOW), NOW)
-        commands.decide(self.store, REGISTER, NoAnswerFor("white-pass"), NOW)
+        self.run_at(NOW, NoAnswerFor("white-pass"))
+        self.assertIsNone(self.rule_score())
+
+    def test_a_complete_run_can_stand_in_for_24_hours(self):
+        """The number itself, on both sides: until 20:00 Pacific of 30 December."""
+        evening = datetime(2026, 12, 31, 4, 0, tzinfo=UTC)
+        self.run_at(evening - timedelta(hours=24, seconds=1), FAR)
+        self.forget_the_drives()
+        self.run_at(evening - timedelta(hours=1), NoAnswerFor("white-pass"))
+        self.assertIsNone(self.rule_score())
+
+    def test_a_complete_run_of_just_24_hours_before_still_counts(self):
+        evening = datetime(2026, 12, 31, 4, 0, tzinfo=UTC)
+        self.run_at(evening - timedelta(hours=24), FAR)
+        self.forget_the_drives()
+        self.run_at(evening - timedelta(hours=1), NoAnswerFor("white-pass"))
+        self.assertEqual(self.rule_score().resort_id, "white-pass")
+
+    EVENING = datetime(2026, 12, 31, 4, 0, tzinfo=UTC)  # 20:00 Pacific
+
+    def test_a_stop_of_25_hours_gives_no_score_and_is_counted(self):
+        """The page showed no call on that evening. The call itself was complete."""
+        new = self.run_at(self.EVENING - timedelta(hours=25), FAR)
+        self.assertEqual(new.call.pick, "white-pass")
+        score = self.rule_score()
+        self.assertEqual((score.status, score.ratio), (rules.SCORE_TOO_OLD, None))
+        found = commands.score(self.store, REGISTER, self.MORNING)[DAY]
+        self.assertEqual({s.status for s in found}, {rules.SCORE_TOO_OLD})
+        self.assertEqual({s.picker for s in found}, {"rule", *new.choices})
+        self.assertEqual(self.scored_call(), new.id)
+
+    def test_a_stop_after_a_missing_drive_is_counted_too(self):
+        self.run_at(self.EVENING - timedelta(hours=25), NoAnswerFor("white-pass"))
+        self.assertEqual(self.rule_score().status, rules.SCORE_TOO_OLD)
+
+    def test_the_score_has_the_edge_of_the_page(self):
+        """At just 24 hours both have a call, and one second later none has."""
+        for more, there in ((0, True), (1, False)):
+            with self.subTest(more):
+                self.start_again()
+                at = self.EVENING - timedelta(hours=24, seconds=more)
+                self.run_at(at, FAR)
+                self.assertEqual(self.rule_score().status == rules.SCORED, there)
+                data = {"run_at": at.isoformat(), "days": [{"date": str(DAY), "resorts": []}]}
+                data["resorts"] = []
+                start = [api.Start(47.04, -122.90, 240)]
+                shown = api.make_call(data, DAY, start, FAR, (), self.EVENING)
+                self.assertEqual(shown["reason"] != "forecasts_too_old", there)
+
+    def test_an_unchanged_call_of_a_running_collector_is_scored(self):
+        """Its one publication is 30 hours old, and the page had newer results. Today a
+        pick cannot stay the same for so long, because the rules refuse an old run of a
+        model. So this test sets the state itself: a later run with no change stores the
+        page and the mark."""
+        self.run_at(self.EVENING - timedelta(hours=30), FAR)
+        later = self.EVENING - timedelta(hours=5)
+        self.store.save_page(page(later))
+        self.store.calls_are_stored(later)
+        self.assertEqual(self.publications(), 1)
+        self.assertEqual(self.rule_score().status, rules.SCORED)
+
+    def test_a_second_run_with_no_change_has_the_mark(self):
+        """The same as above with two real runs, one hour apart."""
+        first = self.run_at(NOW, FAR)
+        at = NOW + timedelta(hours=1)
+        self.assertEqual(self.run_at(at, FAR).id, first.id)
+        self.assertEqual(self.publications(), 1)
+        self.assertEqual(self.store.page_run_before(self.EVENING).run_at, at)
+        self.assertEqual(self.rule_score().status, rules.SCORED)
+
+    def test_a_page_with_no_calls_gives_no_score_and_is_counted(self):
+        """The calls stopped 30 hours before the evening, or in the last run only. The page
+        went on, as after a failed migration, and showed what nobody can judge now."""
+        for hours in (30, 11):
+            with self.subTest(hours):
+                self.start_again()
+                old = self.run_at(self.EVENING - timedelta(hours=hours), FAR)
+                self.store.save_page(page(self.EVENING - timedelta(hours=5)))
+                score = self.rule_score()
+                self.assertEqual((score.status, score.ratio), (rules.SCORE_CALLS_MISSING, None))
+                self.assertEqual(self.scored_call(), old.id)
+
+    def test_a_later_try_of_the_same_run_sets_the_mark(self):
+        at = self.EVENING - timedelta(hours=5)
+        self.run_at(at - timedelta(hours=6), FAR)
+        self.store.save_page(page(at))
+        self.assertFalse(self.store.page_run_before(self.EVENING).calls_stored)
+        self.run_at(at, FAR)
+        self.assertEqual(self.rule_score().status, rules.SCORED)
+
+    def test_a_run_that_stops_in_its_calls_has_no_mark(self):
+        at = self.EVENING - timedelta(hours=5)
+        with (
+            mock.patch.object(self.store, "publish", side_effect=RuntimeError("not expected")),
+            self.assertRaises(RuntimeError),
+        ):
+            self.run_at(at, FAR)
+        self.assertFalse(self.store.page_run_before(self.EVENING).calls_stored)
+
+    def test_the_mark_finds_the_page_of_a_run_with_parts_of_a_second(self):
+        at = NOW.replace(microsecond=123456)
+        self.store.save_page(page(NOW.replace(microsecond=0)))
+        commands.collect(self.store, REGISTER, sources(at), at)
+        commands.decide(self.store, REGISTER, FAR, at)
+        self.assertTrue(self.store.page_run_before(self.EVENING).calls_stored)
+
+    def test_the_score_names_the_call_that_it_judged(self):
+        """The complete one, and not the newer one that lacks a drive."""
+        good = self.run_at(NOW, FAR)
+        self.forget_the_drives()
+        newer = self.run_at(NOW + timedelta(hours=6), NoAnswerFor("white-pass"))
+        self.assertNotEqual(good.id, newer.id)
+        self.rule_score()
+        self.assertEqual(self.scored_call(), good.id)
+
+    def test_no_forecast_keeps_its_own_outcome(self):
+        """Also when a drive is missing: the drive is not the reason."""
+        for way in (NoAnswerFor("white-pass"), FAR):
+            new = commands.decide(self.store, REGISTER, way, NOW)[0]
+            self.assertEqual((new.call.outcome, new.choices), (rules.NO_FORECAST, {}))
+
+    def test_no_older_pick_stands_in_for_a_missing_forecast(self):
+        self.assertEqual(self.run_at(NOW - timedelta(hours=13), FAR).call.pick, "white-pass")
+        new = commands.decide(self.store, REGISTER, FAR, NOW)[0]
+        self.assertEqual(new.call.outcome, rules.NO_FORECAST)
         self.assertIsNone(self.rule_score())
 
     def test_a_run_asks_for_ten_minutes_and_the_next_one_goes_on(self):
@@ -487,6 +619,43 @@ class ReferenceInMemory(ReferenceRuns, unittest.TestCase):
     def forget_the_drives(self):
         self.store.the_drives.clear()
 
+    def start_again(self):
+        self.store = MemoryStore(REFERENCE)
+
+    def publications(self):
+        return sum(day == DAY for day, _, _ in self.store.publications)
+
+    def scored_call(self):
+        return self.store.scored_calls[DAY, "rule"]
+
+    def warnings_of(self, way):
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("ski_planner.commands", "WARNING") as log:
+            self.run_at(NOW, way)
+        return [r.getMessage() for r in log.records if "not complete" in r.getMessage()]
+
+    def test_a_warning_names_the_resort_that_has_no_drive(self):
+        said = self.warnings_of(NoAnswerFor("white-pass"))
+        self.assertEqual(
+            said[0], "day 2026-12-31: this run is not complete, no drive to white-pass"
+        )
+        for text in said:
+            for private in ("Olympia", "Yakima", "47.04", "46.6", REFERENCE[0].id):
+                self.assertNotIn(private, text)
+
+    def test_the_warning_is_short_when_no_resort_has_a_drive(self):
+        way = FakeRouter()
+        with mock.patch.object(way, "drive", side_effect=router.RouterError("timeout")):
+            said = self.warnings_of(way)
+        self.assertRegex(said[0], r"no drive to [a-z0-9-]+, [a-z0-9-]+, [a-z0-9-]+ and 15 more$")
+
+    def test_a_missing_drive_of_a_person_gives_no_such_warning(self):
+        self.store.the_people = PEOPLE
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("ski_planner.commands", "INFO") as log:
+            self.run_at(NOW, NoAnswerFor("white-pass"))
+        self.assertNotIn("not complete", " ".join(log.output))
+
     def test_the_log_of_a_day_with_no_complete_run(self):
         self.run_at(NOW, NoAnswerFor("white-pass"))
         logging.disable(logging.NOTSET)
@@ -510,6 +679,7 @@ class RunAll(unittest.TestCase):
         self.addCleanup(logging.disable, logging.NOTSET)
         self.store = MemoryStore(REFERENCE)
         at = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)
+        self.store.save_page(page(at))
         commands.collect(self.store, REGISTER, sources(at), at)
         commands.decide(self.store, REGISTER, FAR, at)
         self.store.the_drives.clear()
@@ -538,6 +708,23 @@ class RunAll(unittest.TestCase):
             self.run_all(FAR)
         self.assertEqual(self.store.scores, {})
         self.assertGreater(len(self.store.calls), self.before)
+
+    def test_the_log_has_both_errors_when_both_fail(self):
+        way = FakeRouter()
+        logging.disable(logging.NOTSET)
+        with (
+            mock.patch.object(self.store, "save_scores", side_effect=KeyError("private")),
+            mock.patch.object(way, "drive", side_effect=ZeroDivisionError("private")),
+            self.assertLogs("ski_planner", "ERROR") as log,
+        ):
+            try:
+                self.run_all(way)
+            except Exception as e:
+                main.log_stop(e)
+        said = " ".join(log.output)
+        self.assertIn("KeyError", said)
+        self.assertIn("ZeroDivisionError", said)
+        self.assertNotIn("private", said)
 
 
 class BothPaths(unittest.TestCase):
@@ -835,6 +1022,20 @@ class ReferenceInPostgres(ReferenceRuns, unittest.TestCase):
     def forget_the_drives(self):
         self.store.db.execute("DELETE FROM drives")
 
+    def start_again(self):
+        self.store.close()
+        _, self.store = empty_database(self)
+
+    def publications(self):
+        sql = "SELECT count(*) AS n FROM call_publications WHERE ski_day = %s"
+        return self.store.db.execute(sql, (DAY,)).fetchone()["n"]
+
+    def scored_call(self):
+        row = self.store.db.execute(
+            "SELECT call_id FROM scores WHERE ski_day = %s AND picker = 'rule'", (DAY,)
+        ).fetchone()
+        return row["call_id"]
+
 
 @unittest.skipUnless(os.environ.get("TEST_POSTGRES_URL"), "no TEST_POSTGRES_URL")
 class FlowInPostgres(unittest.TestCase):
@@ -883,6 +1084,7 @@ class FlowInPostgres(unittest.TestCase):
             evening, morning = [], []
             for n in range(2):
                 at = NOW + timedelta(minutes=n)
+                store.save_page(page(at))
                 commands.collect(store, REGISTER, sources(at), at)
                 calls = commands.decide(store, REGISTER, FakeRouter({"mt-spokane": 300}), at)
                 self.assertEqual(calls[0].call.pick, "white-pass")
