@@ -682,8 +682,8 @@ class Migration(unittest.TestCase):
     def test_it_changes_nothing_that_is_there(self):
         from ski_planner import poc, postgres
 
-        every = postgres.migrations()
-        before = [x for x in every if x[0] < 5]
+        # As on a database that runs already: number 6 came first.
+        before = [x for x in postgres.migrations() if x[0] != 5]
         run_at = "2026-12-31T04:57:00+00:00"
         page = {"run_at": run_at, "schema": poc.SCHEMA, "days": []}
         places = {"run_at": run_at, "schema": place_weather.SCHEMA, "places": [1]}
@@ -723,7 +723,8 @@ class Migration(unittest.TestCase):
         """A number that comes to main later still runs, and runs once."""
         from ski_planner import postgres
 
-        every = postgres.migrations()
+        # Number 6 needs the real number 4, so it is not in this test.
+        every = [x for x in postgres.migrations() if x[0] < 6]
         late = (4, "CREATE TABLE late_one (n integer)")
         with (
             mock.patch.object(postgres, "migrations", return_value=[x for x in every if x[0] != 4]),

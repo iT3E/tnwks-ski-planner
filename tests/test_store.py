@@ -432,8 +432,9 @@ class InPostgres(Contract, unittest.TestCase):
         )
         self.store.save_page({"run_at": NOW.isoformat(), "schema": 1})
         before = self.the_schema()
-        pages = run("SELECT * FROM page_results").fetchall()
-        self.assertTrue(pages)
+        tables = ("people", "calls", "page_results")
+        rows = [run(f"SELECT * FROM {name}").fetchall() for name in tables]
+        self.assertTrue(all(rows))
 
         self.assertEqual(self.store.migrate(), [5])
 
@@ -443,8 +444,8 @@ class InPostgres(Contract, unittest.TestCase):
         others = [[x for x in part if x.get("table_name") != "forecast_copy"] for part in after]
         others[1] = [x for x in others[1] if x["at"] != "forecast_copy"]
         self.assertEqual(others, list(before))
-        self.assertEqual(run("SELECT * FROM page_results").fetchall(), pages)
-        self.assertEqual((self.rows("people"), self.rows("calls")), (1, 1))
+        self.assertEqual([run(f"SELECT * FROM {name}").fetchall() for name in tables], rows)
+        self.one("SELECT count(days_no_new_water) AS n FROM score_summary")
         self.assertEqual(self.rows("forecast_copy"), 0)
 
     def test_the_runs_of_before_get_their_mark_from_the_read_of_the_sources(self):
@@ -507,17 +508,6 @@ class InPostgres(Contract, unittest.TestCase):
         self.store.publish(self.call("a", NOW))
         self.store.db.execute("DELETE FROM people WHERE id = %s", (FIRST,))
         self.assertEqual(self.one("SELECT count(*) AS n FROM call_drives")["n"], 2)
-
-    def test_a_lower_number_can_come_later(self):
-        """Number 5 is kept for a change that comes after 6."""
-        from ski_planner import postgres
-
-        later = sorted([*postgres.migrations(), (5, "CREATE TABLE of_number_5 (n integer)")])
-        with mock.patch.object(postgres, "migrations", lambda: later):
-            self.assertEqual(self.store.migrate(), [5])
-            self.assertEqual(self.store.migrate(), [])
-        self.assertEqual(self.one("SELECT count(*) AS n FROM of_number_5")["n"], 0)
-        self.one("SELECT count(days_no_new_water) AS n FROM score_summary")
 
     def test_after_a_failed_migration_the_page_can_be_stored(self):
         import psycopg
