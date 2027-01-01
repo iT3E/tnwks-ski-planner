@@ -518,9 +518,38 @@ class Blind(unittest.TestCase):
         self.assertIn(f"text case={bad} failed=RuntimeError", said)
         self.assertEqual(list(self.blocks(said)), left)
         keys = [s.split()[1] for s in said if s.startswith("key ")]
-        self.assertEqual(keys, [f"case={c}" for c in left])
+        self.assertEqual(keys, [f"case={c}" for c in CASES])
+        # The fault came in no text of its own, so nobody is named.
+        self.assertIn(f"key case={bad} failed-by=unknown(RuntimeError)", said)
         self.assertEqual(sum(s.startswith("model=") for s in said), len(summary_run.MODELS))
         self.assertTrue(said[-1].startswith("result="))
+        self.assertNotIn(KEY, "\n".join(said))
+
+    def test_the_key_says_whose_text_could_not_be_made(self):
+        broken = model.Outcome([object()], None, 1.0)  # an answer that the code can not write
+        one, two, rules, *rest = CASES
+        self.made[one, LLAMA] = self.made[two, LLAMA] = self.made[two, SONNET] = broken
+        real = summary.for_day
+
+        def for_day(data, *args, **kwargs):
+            if not kwargs.get("choose") and data == summary_eval.results(CASES[rules]):
+                raise ValueError(KEY)
+            return real(data, *args, **kwargs)
+
+        with mock.patch.object(summary, "for_day", for_day):
+            said = self.log()
+        kind = "AttributeError"
+        for case, found in (
+            (one, f"{LLAMA}({kind})"),
+            (two, f"{LLAMA}({kind})+{SONNET}({kind})"),
+            (rules, "rules(ValueError)"),
+        ):
+            self.assertIn(f"key case={case} failed-by={found}", said)
+        # No other model has a text in such a case, and the line there names nobody.
+        self.assertEqual(list(self.blocks(said)), rest)
+        failed = [s for s in said if s.startswith("text ") and "failed=" in s]
+        kinds = ((one, kind), (two, kind), (rules, "ValueError"))
+        self.assertEqual(failed, [f"text case={c} failed={k}" for c, k in kinds])
         self.assertNotIn(KEY, "\n".join(said))
 
     def test_the_key_comes_after_all_texts(self):

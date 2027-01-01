@@ -242,6 +242,15 @@ def run(
     return {"model": s.model, **warm, **result}, outcomes
 
 
+class NotWritten(Exception):
+    """Whose text of a case could not be made, with the kind of each error. Never its own
+    text, which can repeat an answer."""
+
+    def __init__(self, faults: Mapping[str, str]):
+        super().__init__(", ".join(f"{who}: {kind}" for who, kind in faults.items()))
+        self.faults = dict(faults)
+
+
 def texts(
     case: Mapping,
     by: Mapping[str, Mapping[str, model.Outcome]],
@@ -249,18 +258,26 @@ def texts(
 ) -> list[tuple[str, list[str], list[str]]]:
     """A letter, who made it, and the sentences: the rules once, and each one of "by" with
     an accepted answer. Equal texts are one text with more than one maker, because a text
-    that comes again would tell something about who made it."""
+    that comes again would tell something about who made it. When one can not be made, the
+    case has none, and NotWritten names each that failed."""
     here = partial(summary.for_day, results(case), DAY, NOW)
-    made = {"rules": here()}
+    write = {"rules": here}
     for who, outcomes in by.items():
         got = outcomes.get(case["id"])
         if got and not got.refused:
-            made[who] = here(choose=lambda _, got=got: got)
-    if len(made) == 1:
+            write[who] = partial(here, choose=lambda _, got=got: got)
+    if len(write) == 1:
         return []
     makers: dict[tuple[str, ...], list[str]] = {}
-    for who, one in made.items():
-        makers.setdefault(tuple(i["text"] for i in one["items"]), []).append(who)
+    faults: dict[str, Exception] = {}
+    for who, one in write.items():
+        try:
+            makers.setdefault(tuple(i["text"] for i in one()["items"]), []).append(who)
+        except Exception as e:
+            faults[who] = e
+    if faults:
+        kinds = {who: type(e).__name__ for who, e in faults.items()}
+        raise NotWritten(kinds) from next(iter(faults.values()))
     found = list(makers.items())
     order.shuffle(found)
     return [(a, who, list(said)) for a, (said, who) in zip(ascii_uppercase, found, strict=False)]

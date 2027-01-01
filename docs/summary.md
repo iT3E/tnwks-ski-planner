@@ -308,7 +308,7 @@ optional). Each line of its log is short and starts with `summary-test` and one 
 | --- | --- |
 | `case` | One case of one model: accepted, or the reason. It comes at once |
 | `text` | One sentence of the blind reading, with a letter and no name of a model |
-| `key` | One line for each case: who made each letter, and after `no-accepted-answer=` each model that has none in that case. Read it after the blind reading |
+| `key` | One line for each case: who made each letter, and after `no-accepted-answer=` each model that has none in that case. When the texts of a case could not be made, `failed-by=` has whose text it was and the kind of the error. Read it after the blind reading |
 | `model=` | The result of one model, with the reason when it did not run. `no-answer` counts the cases with no answer, `first-warm-up` is the fault before the second try, and `stopped-by=limit` says that a limit ended it |
 | `result=` | The last line: one word for each model, or `failed` with the reason |
 
@@ -338,10 +338,19 @@ a text of that run was read.
    5. The number 5 is our own choice, and it has no source.
 6. A model goes on when two of the three readers prefer it. What counts as a pass of the test
    above is a different question, and this does not change it.
+7. A case whose texts could not be made is left out for every model. It is no win, no loss, no
+   tie and not one of the 5. The report gives the number of such cases apart. Before any model
+   goes on, somebody must find the cause of each such failure. If the answer of one model
+   caused it, that is a fault to fix first, because leaving the case out would hide it.
 
 The `key` lines have all that the count needs. A model that is in no `key` line has no part in
-the reading, and its line `model=` has the result. A `text` line with `failed=` means that the
-texts of that case could not be made.
+the reading, and its line `model=` has the result.
+
+A `text` line with `failed=` means that the texts of that case could not be made. It has the
+kind of the error and no name, so a reader may see it. The `key` line of the case has
+`failed-by=` with each model whose text failed, or `rules` for the fixed rules. It says
+`unknown` when the error came outside of the writing of one text: then the program can not
+know the model.
 
 After the last line the process stays up for 30 minutes, whatever the result is, so that
 there is time to read. A SIGTERM ends it at once. The exit code is 1 when a model did not

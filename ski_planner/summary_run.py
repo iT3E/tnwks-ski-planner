@@ -9,8 +9,8 @@ starts with "summary-test" and one word, so a reader can take one part at a time
 
     case    one case of one model: accepted, or the reason. It comes at once
     text    one sentence of the blind reading, with a letter and no name of a model
-    key     who made which letter, and which model has no accepted answer in that case.
-            Read it after the blind reading
+    key     who made which letter, and which model has no accepted answer in that case, or
+            whose text could not be made. Read it after the blind reading
     model=  the result of one model
     result= the last line: one word for each model
 
@@ -120,7 +120,12 @@ def readings(done: list[tuple[dict, dict]]) -> list[str]:
         try:
             made = summary_eval.texts(case, by, order)
         except Exception as e:
-            say(f"text case={name} failed={type(e).__name__}")
+            # The name of a model is for the key only.
+            known = isinstance(e, summary_eval.NotWritten)
+            faults = e.faults if known else {"unknown": type(e).__name__}
+            say(f"text case={name} failed={next(iter(faults.values()))}")
+            by_whom = "+".join(f"{who}({kind})" for who, kind in faults.items())
+            key.append(f"case={name} failed-by={by_whom}")
             continue
         for letter, _, sentences in made:
             for n, sentence in enumerate(sentences, 1):
