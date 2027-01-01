@@ -19,13 +19,74 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 Each day of the results has a `summary`, or `null` when it could not be made. Its
 shape is in [summary.md](summary.md). The server makes it again after a minute, because
 it depends on the time of the call. The new page shows it under the pick, and hides it
-after `good_until`. A sentence with no source stays out.
+after `good_until`. A sentence with no source stays out, and the page says how many
+these are, with nothing of what they say.
 
 The data of an avalanche center is off on the server. When it is there, the page shows
 each published rating with the line and the link of its credit, without a tap: in a
 sentence, or in the list of `ratings_not_shown` under the sentences, also when there is
 no sentence. A rating whose credit is not complete is not shown, and the page says how
 many these are.
+
+Some things stand at the top of the column, above the pick, and at the top of the
+backcountry screen for the day that is chosen there. They are not a second time in the
+summary, and the two kinds have their own head:
+
+- **Published**: a rating that counts and is not surely below High, with the line and the
+  link of its credit, and our sentence when there is one. High and Extreme are read from
+  `credit.rating` in the same way as `sounds_high` in `backcountry/danger.py`. A word that
+  the page does not know is here too, but "No rating" stands in the lower list.
+- **Not clear**: a row of `ratings_not_usable` that may be High, with the texts of the
+  server: the warning, "No call for this day", the reasons, and the link to the official
+  forecast. The page never says the rating there. Rows of the day with the same warning, call, reasons
+  and link are one box that names every place, with each source beside its own places. When
+  `not_out` is `true`, the box also says that the forecast for this day is not out yet, and
+  that the warning is about a rating from `center` that ends before this ski day starts. It
+  says so only for the places where it is so, and a reason of the server does not count for
+  it. That center can be another one than that of the place, so its name never stands with
+  the forecast.
+
+The other rows of `ratings_not_usable` are below the sentences, without a tap. Rows that
+are the same in everything are one row with all of their places. A rating with no place says
+"Place not known". The source of a possible High stays when one of its times is missing, and
+the page says which time is not known.
+
+An open resort takes the place of the weather in the summary. The avalanche ratings stay.
+A warning that comes in later does not move the focus or the text that a person reads. A
+screen reader says it, and a person who has scrolled down gets a button to the top.
+
+At `good_until` the sentences and the ratings go away, also in a page that stays open or
+on a device that slept. The page then shows `after_good_until` at the top or in the
+summary, where the ratings were, and nothing when it is `null`. An end that nobody can read
+is over. Each rating also has its own times: the page hides it from `valid_to` on, and before
+`valid_from`. The start counts for the shown day, so the rating for tomorrow is there today.
+One that is or may be High shows when it starts before 5 PM of that day, because it then
+holds for a part of the ski hours. One that is surely below High shows when it holds at 7 AM.
+A rating with a word that the page does not know counts as one that may be High here. One
+line says that a rating is not shown and why. When the weather is too old to show, the
+ratings of each day are still there, because they have their own times.
+
+The backcountry screen has the same ratings under its days: those below High with their
+credit, and the places that have none, with the reasons and the link to the official forecast.
+
+`avalanche_state` in the results says if the part is on:
+
+| Value | On the new page |
+|---|---|
+| no field, `"off"` | Nothing |
+| `"ok"` | The ratings. A day with no `summary` is as `"missing"` |
+| `"missing"`, or a value that the page does not know | A box at the top of both screens: the information could not be loaded, with the links to the official forecasts that the page has |
+
+The old page has no ratings. With the part on it has one line that says so, with a link to
+the new page.
+
+The new page reads the results again when it is in sight and the last read is over 10
+minutes old, or when `good_until` of a day comes. When one of two High ratings ends, the other
+stays for up to 25 seconds, until the new answer is there. When the new answer is over too,
+as with a server clock that is a bit behind, the page asks again after 10 seconds and then
+seldom, for 2 minutes. After a read that failed it waits 1 minute, then 2, 4 and 8, and then 10. The
+results of before stay with their own times, and the page says from when they are. With no
+results at all, the backcountry screen says that something can be missing there.
 
 ## Where the results come from
 

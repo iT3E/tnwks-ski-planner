@@ -15,9 +15,20 @@ import { ResortList } from "@/components/resort-list";
 import { useOpened } from "@/components/use-opened";
 import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
+import { Unread, Warnings } from "@/components/warnings";
 import type { Call, Row } from "@/lib/api";
 import { usePlanner } from "@/lib/planner";
-import { ageOf, ago, known, NO_PICK, WORTH_IN } from "@/lib/words";
+import {
+  ageOf,
+  ago,
+  hasTop,
+  known,
+  longDay,
+  NO_PICK,
+  officialLinks,
+  ratingsMissing,
+  WORTH_IN,
+} from "@/lib/words";
 import type { Choice } from "@/scene/scene";
 
 // With no start there is no pick, and the page shows a mountain that has a map.
@@ -46,6 +57,7 @@ export function App() {
   const { data, day, call, now } = plan;
   const [choice, setChoice] = useState<Choice | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLElement>(null);
   const [asked, setOpened] = useOpened();
   const places = usePlaces();
   const [placesOpen, openPlaces] = usePlacesOpen();
@@ -54,6 +66,15 @@ export function App() {
   const names = useMemo(
     () => Object.fromEntries((data?.resorts ?? []).map((r) => [r.id, r.name])),
     [data],
+  );
+  // The summary can name a backcountry place too.
+  const spots = useMemo(
+    () => ({ ...Object.fromEntries((places?.places ?? []).map((p) => [p.id, p.name])), ...names }),
+    [places, names],
+  );
+  const links = useMemo(
+    () => officialLinks((places?.places ?? []).map((p) => p.avalanche_center), data),
+    [places, data],
   );
   const waits = plan.busy && !call;
   const id = waits ? null : shownResort(age === "too_old" ? null : call, rows);
@@ -78,15 +99,37 @@ export function App() {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   };
+  // The column scrolls by itself on a desk, and a warning at its top has to be in sight.
+  const warn = (date: string | null) => {
+    if (hasTop(data?.days.find((d) => d.date === date)?.summary)) column.current?.scrollTo(0, 0);
+  };
   const open = (next: string | null) => {
     setOpened(next);
+    warn(day);
     up();
   };
 
   if (placesOpen && places)
     return (
-      <Places data={places} starts={plan.starts} now={now} onBack={() => openPlaces(false)} />
+      <Places
+        data={places}
+        starts={plan.starts}
+        now={now}
+        results={data}
+        failed={plan.failed}
+        since={plan.since}
+        onRetry={plan.retry}
+        links={links}
+        names={spots}
+        onBack={() => openPlaces(false)}
+      />
     );
+  // With old weather there is no day to choose, so each day has its ratings.
+  const rated = data?.days.filter((d) => age === "too_old" || d.date === day) ?? [];
+  const choose = (next: string) => {
+    warn(next);
+    plan.setDay(next);
+  };
   return (
     <div className="lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27.5rem]">
       <div ref={top} className="relative lg:h-dvh">
@@ -99,10 +142,23 @@ export function App() {
           onChoose={setChoice}
         />
         {data && day && age !== "too_old" && (
-          <DayPicker days={data.days} day={day} onDay={plan.setDay} />
+          <DayPicker days={data.days} day={day} onDay={choose} />
         )}
       </div>
-      <main className="relative z-10 -mt-6 grid content-start gap-5 rounded-t-[1.75rem] bg-background px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] lg:mt-0 lg:h-dvh lg:overflow-y-auto lg:rounded-none lg:border-l lg:px-7 lg:pt-7">
+      <main
+        ref={column}
+        data-column
+        className="relative z-10 -mt-6 grid content-start gap-5 rounded-t-[1.75rem] bg-background px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] lg:mt-0 lg:h-dvh lg:overflow-y-auto lg:rounded-none lg:border-l lg:px-7 lg:pt-7"
+      >
+        <Warnings
+          days={rated}
+          names={spots}
+          now={now}
+          missing={ratingsMissing(data, rated.map((d) => d.date))}
+          links={links}
+          data={data}
+        />
+        {plan.since && <Unread since={plan.since} />}
         {data && age === "old" && (
           <Alert className="border-amber-600/30 bg-amber-50 text-amber-950">
             <Clock />
@@ -123,12 +179,25 @@ export function App() {
         ) : !data || !day ? (
           <Loading />
         ) : age === "too_old" ? (
-          <Message
-            icon={<Clock />}
-            head={NO_PICK.forecasts_too_old[0]}
-            text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
-            onRetry={plan.retry}
-          />
+          <>
+            <Message
+              icon={<Clock />}
+              head={NO_PICK.forecasts_too_old[0]}
+              text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
+              onRetry={plan.retry}
+            />
+            {/* The avalanche ratings have their own times, so old weather does not hide them. */}
+            {data.days.map((d) => (
+              <DaySummary
+                key={d.date}
+                date={d.date}
+                summary={d.summary}
+                names={spots}
+                now={now}
+                day={longDay(d.date)}
+              />
+            ))}
+          </>
         ) : (
           <>
             {opened && resort && row && (!plan.starts.length || plan.noAnswer) ? (
@@ -178,14 +247,14 @@ export function App() {
             ) : (
               <Loading />
             )}
-            {!opened && (
-              <DaySummary
-                key={day}
-                summary={data.days.find((d) => d.date === day)?.summary}
-                names={names}
-                now={now}
-              />
-            )}
+            <DaySummary
+              key={day}
+              date={day}
+              summary={data.days.find((d) => d.date === day)?.summary}
+              names={spots}
+              now={now}
+              opened={opened !== null}
+            />
             <section aria-label="Your drive" className={plan.starts.length ? "border-t pt-4" : ""}>
               <Starts starts={plan.starts} onStarts={plan.setStarts} />
             </section>

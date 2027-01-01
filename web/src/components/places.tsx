@@ -1,10 +1,12 @@
 import { ArrowLeft, Clock, CloudOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { DaySummary } from "@/components/day-summary";
 import { Lines, Out, Reason, Soft } from "@/components/detail";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { CENTERS, type Start } from "@/lib/api";
+import { Unread, Warnings } from "@/components/warnings";
+import { CENTERS, type Results, type Start } from "@/lib/api";
 import {
   askPlaceDrives,
   bandText,
@@ -20,7 +22,7 @@ import {
   weatherRows,
   yearlyText,
 } from "@/lib/places";
-import { ago, CENTER_NAMES, clock, dayNumber, feet, inches, longDay, weekday } from "@/lib/words";
+import { ago, CENTER_NAMES, clock, dayNumber, feet, hasTop, inches, longDay, ratingsMissing, weekday } from "@/lib/words";
 
 /** The drives of this day. Null while they are on their way, and when there are none. */
 function useDrives(run: string, day: string | null, starts: Start[]) {
@@ -227,7 +229,20 @@ function PlaceCard(props: {
 }
 
 /** Weather for the backcountry places, in the order of the list. It picks nothing. */
-export function Places(props: { data: PlacesData; starts: Start[]; now: number; onBack(): void }) {
+export function Places(props: {
+  data: PlacesData;
+  starts: Start[];
+  now: number;
+  /** The results that the page has, for the avalanche warnings. */
+  results: Results | null;
+  /** They could not be loaded, or they are from this time and no new ones came. */
+  failed: boolean;
+  since: number | null;
+  onRetry(): void;
+  links: { name: string; url: string }[];
+  names: Record<string, string>;
+  onBack(): void;
+}) {
   const { data, starts, now } = props;
   const days = data.places[0]?.days.map((d) => d.date) ?? [];
   const [asked, setDay] = useState<string | null>(null);
@@ -235,6 +250,14 @@ export function Places(props: { data: PlacesData; starts: Start[]; now: number; 
   const hours = (now - Date.parse(data.run_at)) / 3600000;
   const tooOld = !(hours <= data.too_old_after_hours);
   const { drives, failed } = useDrives(data.run_at, tooOld ? null : day, starts);
+  const ratings = props.results?.days ?? [];
+  const choose = (next: string) => {
+    // The warning comes in above the days, so the top has to be in sight.
+    if (hasTop(ratings.find((d) => d.date === next)?.summary)) scrollTo(0, 0);
+    setDay(next);
+  };
+  // With no day to choose, each day has its ratings.
+  const rated = ratings.filter((d) => tooOld || !day || d.date === day);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     scrollTo(0, 0);
@@ -268,6 +291,20 @@ export function Places(props: { data: PlacesData; starts: Start[]; now: number; 
             Test version
           </Badge>
         </div>
+        <Warnings
+          className="mt-4"
+          days={rated}
+          names={props.names}
+          now={now}
+          missing={ratingsMissing(props.results, tooOld || !day ? [] : [day])}
+          links={props.links}
+          data={props.results}
+        />
+        {(props.failed || props.since) && (
+          <div className="mt-4">
+            <Unread since={props.since} onRetry={props.failed ? props.onRetry : undefined} />
+          </div>
+        )}
         <p className="mt-3 text-base font-bold">{data.call}</p>
         <ul className="mt-2 grid list-disc gap-1 pl-5 text-sm leading-snug text-muted-foreground">
           {data.notice.map((t) => (
@@ -288,7 +325,7 @@ export function Places(props: { data: PlacesData; starts: Start[]; now: number; 
         <ToggleGroup
           type="single"
           value={day}
-          onValueChange={(v) => v && setDay(v)}
+          onValueChange={(v) => v && choose(v)}
           aria-label="Day"
           className="w-full rounded-[1.25rem] bg-muted p-1"
         >
@@ -305,6 +342,19 @@ export function Places(props: { data: PlacesData; starts: Start[]; now: number; 
           ))}
         </ToggleGroup>
       )}
+      {/* All that is not a warning: the other ratings, and which places have none, and why. */}
+      {rated.map((d) => (
+        <DaySummary
+          key={d.date}
+          title="Avalanche ratings"
+          date={d.date}
+          day={longDay(d.date)}
+          summary={d.summary}
+          names={props.names}
+          now={now}
+          opened
+        />
+      ))}
       {day &&
         data.places.map((place) => (
           <PlaceCard

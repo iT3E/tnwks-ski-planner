@@ -11,12 +11,23 @@ Pure functions: no network, no clock, no database.
 import hashlib
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from . import facts, rules, skiday, units
+from ski_planner.backcountry.view import (
+    NOT_READ,
+    Judged,
+    Level,
+    Result,
+    Settings,
+    judge,
+    number_of,
+    result_of,
+)
+
+from . import facts, places, rules, units
 
 VOTE = "vote"  # one center, one place
 FORECAST = "forecast"  # the middle of the votes, with the lowest and the highest
@@ -41,9 +52,12 @@ FORECAST_PAGE = "https://open-meteo.com/en/docs"
 
 # A source of avalanche data by its name, or by the host of its link.
 AVALANCHE = "avalanche:"
-AVALANCHE_HOSTS = ("nwac.us", "avalanche.org")
-# Design, 4.1.3, rule 7: a level counts only when it covers this part of the day.
-DAY_ON_SNOW = (time(7, 0), time(17, 0))
+# Two sites publish for many centers, and are no center of a place in our list.
+SHARED_HOSTS = ("avalanche.org", "avalanche.ca")
+AVALANCHE_HOSTS = SHARED_HOSTS + tuple(
+    urlsplit(c.url).hostname.removeprefix("www.") for c in places.AVALANCHE_CENTERS.values()
+)
+OFF = Settings()
 
 
 @dataclass(frozen=True)
@@ -56,6 +70,7 @@ class Credit:
     valid_from: datetime
     valid_to: datetime
     link: str
+    read_at: datetime | None = None  # the last good read. Without it, it does not count
 
 
 @dataclass(frozen=True)
@@ -93,7 +108,7 @@ class Fact:
 
 def is_avalanche(fact: Fact) -> bool:
     """Any sign is enough. A fact that hides its origin must not lose its credit."""
-    host = urlsplit(fact.link).hostname or ""
+    host = (urlsplit(fact.link).hostname or "").rstrip(".")
     return (
         fact.kind == DANGER
         or fact.credit is not None
@@ -102,31 +117,128 @@ def is_avalanche(fact: Fact) -> bool:
     )
 
 
-def credit_problem(fact: Fact) -> str | None:
-    """Why the fact may not be shown, or None."""
+def level(fact: Fact) -> Level:
+    """The rating of the fact, as the rules of the backcountry places read it."""
     c = fact.credit
-    if c is None:
-        return "no_credit"
-    if not (c.center.strip() and c.rating.strip() and c.link.startswith("https://")):
-        return "credit_not_complete"
-    times = (c.issued, c.valid_from, c.valid_to)
-    if any(t is None or t.tzinfo is None for t in times):
-        return "credit_not_complete"
-    if not c.valid_from < c.valid_to or c.issued >= c.valid_to:
-        return "wrong_times"
-    if fact.kind == DANGER and fact.value != c.rating:
-        return "rating_changed"
-    return None
+    number = c and number_of(c.rating)
+    if fact.kind == DANGER and (number is None or fact.of or fact.value != c.rating):
+        # Not a word that a center published. As a text it never counts, but a
+        # "High" or a 4 in it still says that the rating may be high.
+        number = str(fact.value)
+    return Level(
+        center=fact.source.removeprefix(AVALANCHE),
+        zone=str(fact.detail.get("zone") or ""),
+        band=str(fact.detail.get("band") or ""),
+        danger=number,
+        issued=c and c.issued,
+        valid_from=c and c.valid_from,
+        valid_to=c and c.valid_to,
+        read_at=c and c.read_at,
+        center_name=c.center if c else "",
+        rating=c.rating if c else "",
+        link=c.link if c else "",
+    )
 
 
-def covers(credit: Credit, day: date) -> bool:
-    start, end = (datetime.combine(day, t, skiday.MOUNTAIN_TIME) for t in DAY_ON_SNOW)
-    return credit.valid_from <= start and end <= credit.valid_to
+def judged(fact: Fact, day: date, now: datetime, setting: Settings) -> Judged | None:
+    """What the backcountry rules say about it, or None while they are off."""
+    return judge(setting, level(fact), day, now)
 
 
-def usable(found: Iterable[Fact], day: date, avalanche: bool = False) -> list[Fact]:
-    """The facts that a summary may use. Avalanche data needs the setting, a full
-    credit and a valid time that covers the day. A fact that is computed from it
+def center_of(fact: Fact, centers: Mapping[str, places.Center]) -> places.Center | None:
+    """The center in the fixed list, by the source of the fact."""
+    if not fact.source.startswith(AVALANCHE):
+        return None
+    return centers.get(fact.source.removeprefix(AVALANCHE))
+
+
+def with_the_name_of_the_center(fact: Fact, centers: Mapping[str, places.Center]) -> Fact:
+    """The name comes from the fixed list only. With no name there, the credit is not
+    complete, so the rating does not count."""
+    if fact.credit is None:
+        return fact
+    center = center_of(fact, centers)
+    return replace(fact, credit=replace(fact.credit, center=center.name if center else ""))
+
+
+def with_the_rules(
+    found: Iterable[Fact],
+    results: Mapping[str, Result],
+    day: date,
+    now: datetime,
+    setting: Settings,
+    centers: Mapping[str, places.Center],
+) -> list[Fact]:
+    """The facts, with the ratings of a place that has a line taken from that line. So
+    the summary and the rules speak about the same readings. Another rating of the place
+    that counts stays only when it is higher than the line."""
+    ids = {center.name: center_id for center_id, center in centers.items()}
+    lines = {i: r for i, r in results.items() if r.until and r.danger is not None}
+
+    def stays(f: Fact) -> bool:
+        if f.kind != DANGER or f.place_id not in lines:
+            return True
+        said = judged(f, day, now, setting)
+        if said is None or said.reason:
+            return True  # it does not count, and left_out() names it
+        return level(f).danger > lines[f.place_id].danger
+
+    return [f for f in found if stays(f)] + [
+        _of_line(place_id, credit, ids)
+        for place_id, result in lines.items()
+        for credit in result.credits
+    ]
+
+
+def _of_line(place_id: str, c: Mapping, ids: Mapping[str, str]) -> Fact:
+    """One reading behind a line. A center that is not in the fixed list has no ID here,
+    so its credit is not complete and the rating does not count."""
+    issued, start, end, read_at = (
+        datetime.fromisoformat(c[k]) for k in ("issued", "valid_from", "valid_to", "read_at")
+    )
+    return Fact(
+        kind=DANGER,
+        place_id=place_id,
+        value=c["rating"],
+        unit="",
+        source=AVALANCHE + ids.get(c["center"], ""),
+        link=c["link"],
+        time=issued,
+        place_kind=BACKCOUNTRY,
+        detail={"zone": c["zone"], "band": c["band"]},
+        credit=Credit(c["center"], c["rating"], issued, start, end, c["link"], read_at),
+    )
+
+
+def less_than_the_line(good: Iterable[Fact], results: Mapping[str, Result]) -> set[str]:
+    """The places whose line has a higher danger than each rating that may show."""
+    most: dict[str | None, int] = {}
+    for f in good:
+        if f.kind == DANGER:
+            most[f.place_id] = max(most.get(f.place_id, 0), level(f).danger)
+    return {i for i, r in results.items() if r.until and r.danger and most.get(i, 0) < r.danger}
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """A rating that no sentence may show. The rating is not in the text of the object."""
+
+    fact: Fact = field(repr=False)
+    judged: Judged
+    result: Result
+    reasons: tuple[dict, ...]
+
+
+def usable(
+    found: Iterable[Fact],
+    day: date,
+    now: datetime,
+    setting: Settings = OFF,
+    answer: Mapping | None = None,
+) -> list[Fact]:
+    """The facts that a summary may use. Avalanche data needs both settings of
+    the backcountry rules, a rating that counts there, and a place that has a line in
+    the finished answer of the backcountry view. A fact that is computed from it
     goes away, over any number of steps. So does a fact that names an origin that
     is not in the list: nobody can tell where it comes from."""
     found = list(found)
@@ -137,9 +249,42 @@ def usable(found: Iterable[Fact], day: date, avalanche: bool = False) -> list[Fa
             return False
         if not is_avalanche(f):
             return True
-        return avalanche and not credit_problem(f) and covers(f.credit, day)
+        said = judged(f, day, now, setting)
+        if said is None or said.reason:
+            return False
+        return result_of(answer, f.place_id, day, now).until is not None
 
     return [f for f in found if shown(f)]
+
+
+def spot(fact: Fact) -> tuple:
+    return fact.place_id, fact.detail.get("zone"), fact.detail.get("band")
+
+
+def left_out(
+    found: Iterable[Fact],
+    day: date,
+    now: datetime,
+    setting: Settings = OFF,
+    answer: Mapping | None = None,
+) -> list[LeftOut]:
+    """Each rating that usable() leaves out, and why. One of another day is here only
+    when its place, zone and band has no reading for this day. So it does not end
+    without a word."""
+    pairs = [(f, judged(f, day, now, setting)) for f in found if f.kind == DANGER]
+    pairs = [(f, said) for f, said in pairs if said is not None]
+    read = {spot(f) for f, said in pairs if not said.apart}
+    out = []
+    for f, said in pairs:
+        result = result_of(answer, f.place_id, day, now)
+        if (said.apart and spot(f) in read) or (said.reason is None and result.until):
+            continue
+        # Its own reason first, then the others of the place. "No data" is not one of
+        # them: there is a reading.
+        own = ({"code": said.reason, "text": said.text},) if said.reason else ()
+        rest = [r for r in result.reasons if r["code"] not in (said.reason, NOT_READ)]
+        out.append(LeftOut(f, said, result, (*own, *rest) if own else result.reasons))
+    return out
 
 
 def _clear_origins(found: Iterable[Fact]) -> set[str]:

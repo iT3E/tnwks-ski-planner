@@ -18,10 +18,29 @@ if (ROOT / "ski_planner").is_dir():
 
 from ski_planner import summary
 from ski_planner import summary_facts as sf
+from ski_planner.backcountry.view import Settings
+from ski_planner.places import Center
 
 DAY = date(2027, 1, 14)
 RUN_AT = datetime(2027, 1, 14, 2, 0, tzinfo=UTC)
 PAGE = "https://example.org/forecast"
+ON = Settings(avalanche_data=True, terrain_class=True)
+CENTERS = {"example": Center("example", "Example Avalanche Center", PAGE)}
+
+
+def answer(day: date, until: datetime, *places: str) -> dict:
+    """The parts of an answer of backcountry.view that the summary reads, with a line
+    for each of these places."""
+    rows = [
+        {
+            "id": place,
+            "official_forecast": PAGE,
+            "line": {"remove_after": until.isoformat()},
+            "reasons": [],
+        }
+        for place in places
+    ]
+    return {"state": "on", "ski_day": day.isoformat(), "places": rows}
 
 
 def danger(place: str) -> sf.Fact:
@@ -32,6 +51,7 @@ def danger(place: str) -> sf.Fact:
         valid_from=datetime(2027, 1, 14, 2, 0, tzinfo=UTC),
         valid_to=datetime(2027, 1, 15, 2, 0, tzinfo=UTC),
         link=PAGE,
+        read_at=RUN_AT,
     )
     return sf.Fact(
         kind=sf.DANGER,
@@ -79,6 +99,8 @@ def weather(place: str) -> list[sf.Fact]:
 def make(results: dict) -> dict[str, dict]:
     names = {"p-1": "Example Place"}
     found = [danger("p-1"), *weather("p-1")]
+    lines = answer(DAY, datetime(2027, 1, 14, 8, 0, tzinfo=UTC), "p-1")
+    made = summary.build(found, names, DAY, RUN_AT, RUN_AT, ON, answer=lines, centers=CENTERS)
     return {
         "summary.json": {
             "sample": True,
@@ -89,9 +111,7 @@ def make(results: dict) -> dict[str, dict]:
             "sample": True,
             "note": "Sample data, made up. The center, the place, the rating and the numbers "
             "do not exist.",
-            "days": {
-                DAY.isoformat(): summary.build(found, names, DAY, RUN_AT, RUN_AT, avalanche=True)
-            },
+            "days": {DAY.isoformat(): made},
         },
     }
 

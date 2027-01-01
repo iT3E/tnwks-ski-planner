@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from .. import skiday
+from .. import skiday, summary
 from ..register import ResortEntry
 from ..router import RouterError
 from . import api
@@ -36,8 +36,13 @@ class SampleResults(api.Results):
     """The sample file, with its days moved so that the first one is the next
     ski day. Else the page would call it too old after a day."""
 
-    def __init__(self, folder: Path, now=lambda: datetime.now(UTC)):
-        super().__init__(folder)
+    def __init__(
+        self,
+        folder: Path,
+        now=lambda: datetime.now(UTC),
+        ratings: summary.Ratings = summary.NO_RATINGS,
+    ):
+        super().__init__(folder, ratings)
         self._now = now
         self._moved_at: datetime | None = None
 
@@ -47,7 +52,7 @@ class SampleResults(api.Results):
             if self._moved_at is None or now - self._moved_at >= KEEP:
                 try:
                     data = moved(self.path.read_text(encoding="utf-8"), now)
-                    self._data = api.Answer(data)
+                    self._data = api.Answer(data, self.ratings)
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     raise api.NoResults("no_results") from None
                 self._moved_at = now

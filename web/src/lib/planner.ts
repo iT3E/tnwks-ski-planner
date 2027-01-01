@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cameOver, due, GIVE_UP_MS, type Tries } from "./again.ts";
 import { askCall, type Call, readResults, type Results, type Start } from "./api.ts";
 import { readStarts, writeStarts } from "./starts.ts";
-
-const READ_AGAIN_MS = 10 * 60 * 1000;
+import { summaryEnds } from "./words.ts";
 
 export interface Planner {
   data: Results | null;
   /** The first read failed, and there is nothing to show. */
   failed: boolean;
+  /** The last read failed, and the results on the page are from this time. */
+  since: number | null;
   day: string | null;
   setDay(day: string): void;
   starts: Start[];
@@ -29,12 +31,21 @@ export function usePlanner(): Planner {
   const [now, setNow] = useState(Date.now);
   const [turn, setTurn] = useState(0);
   const answers = useRef(new Map<string, Call>());
-  const lastRead = useRef(0);
+  const tries = useRef<Tries>({ read: 0, tried: 0, fails: 0, overs: 0, busy: false });
+  const ends = useRef<number[]>([]);
 
   const read = useCallback(async (signal?: AbortSignal) => {
+    const stop = new AbortController();
+    const end = () => stop.abort();
+    signal?.addEventListener("abort", end);
+    const late = setTimeout(end, GIVE_UP_MS);
+    tries.current = { ...tries.current, tried: Date.now(), busy: true };
     try {
-      const next = await readResults(signal);
-      lastRead.current = Date.now();
+      const next = await readResults(stop.signal);
+      const at = Date.now();
+      ends.current = summaryEnds(next);
+      const overs = cameOver(ends.current, at) ? tries.current.overs + 1 : 0;
+      tries.current = { ...tries.current, read: at, fails: 0, overs };
       setData(next);
       setFailed(false);
       setDay((old) =>
@@ -42,7 +53,14 @@ export function usePlanner(): Planner {
       );
     } catch {
       // The numbers of before stay, and their age is on the page.
-      if (!signal?.aborted) setFailed(true);
+      if (!signal?.aborted) {
+        tries.current = { ...tries.current, fails: tries.current.fails + 1 };
+        setFailed(true);
+      }
+    } finally {
+      clearTimeout(late);
+      signal?.removeEventListener("abort", end);
+      tries.current = { ...tries.current, busy: false };
     }
     setNow(Date.now());
   }, []);
@@ -53,16 +71,23 @@ export function usePlanner(): Planner {
     return () => stop.abort();
   }, [read, turn]);
 
-  // A phone can keep the page open for days, so it reads again when it wakes.
+  // The page can stay open for days, in sight or on a phone that sleeps. So it looks each
+  // second, and when it wakes, if it is time to read again. A timer to the end of a rating
+  // would stop while the device sleeps.
   useEffect(() => {
+    const look = () => {
+      if (!document.hidden && due(tries.current, Date.now(), ends.current)) void read();
+    };
     const wake = () => {
       setNow(Date.now());
-      if (!document.hidden && Date.now() - lastRead.current > READ_AGAIN_MS) void read();
+      look();
     };
     const clock = setInterval(() => setNow(Date.now()), 60_000);
+    const reads = setInterval(look, 1000);
     document.addEventListener("visibilitychange", wake);
     return () => {
       clearInterval(clock);
+      clearInterval(reads);
       document.removeEventListener("visibilitychange", wake);
     };
   }, [read]);
@@ -98,6 +123,7 @@ export function usePlanner(): Planner {
   return {
     data,
     failed: failed && !data,
+    since: failed && data ? tries.current.read : null,
     day,
     setDay,
     starts,

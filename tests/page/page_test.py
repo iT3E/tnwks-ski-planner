@@ -96,7 +96,15 @@ class Pages(unittest.TestCase):
             page.screenshot(path=SHOTS / f"sheet-{name}.jpg", type="jpeg", quality=80)
 
     def open(
-        self, where="", size=PHONE, dark=False, starts=STARTS, day=SNOWY, browser=None, wait=".days"
+        self,
+        where="",
+        size=PHONE,
+        dark=False,
+        starts=STARTS,
+        day=SNOWY,
+        browser=None,
+        wait=".days",
+        before=None,
     ):
         context = (browser or self.browser).new_context(
             **size, color_scheme="dark" if dark else "light", reduced_motion="reduce"
@@ -117,6 +125,8 @@ class Pages(unittest.TestCase):
                 self.outside.append(request.url)
 
         page.on("request", seen)
+        if before:
+            before(page)
         page.goto(self.at + "/")
         page.wait_for_selector(wait)
         if day:
@@ -431,6 +441,32 @@ class Pages(unittest.TestCase):
         page = self.open("#/backcountry")
         expect(page.locator("h1")).to_have_text("Backcountry comes later")
         self.check(page)
+
+    def test_the_warnings_are_only_on_the_new_page(self):
+        """Nothing of it while the avalanche part is off or the server does not know it."""
+
+        def answer(state):
+            def results(route):
+                data = route.fetch().json()
+                data["avalanche_state"] = state
+                if state == "absent":
+                    del data["avalanche_state"]
+                route.fulfill(json=data)
+
+            return lambda page: page.route("**/api/results", results)
+
+        for state, count in (("absent", 0), ("off", 0), ("ok", 1), ("missing", 1), ("new", 1)):
+            with self.subTest(state):
+                page = self.open(before=answer(state))
+                line = page.get_by_text("Avalanche warnings are only on the new page.")
+                for where in ("#/", "#/backcountry"):
+                    page.evaluate("w => { location.hash = w }", where)
+                    expect(line).to_have_count(count)
+                if count:
+                    link = line.get_by_role("link")
+                    expect(link).to_have_attribute("href", "/next/")
+                    self.assertGreaterEqual(link.bounding_box()["height"], 44)
+                self.check(page)
 
 
 if __name__ == "__main__":

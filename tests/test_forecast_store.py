@@ -198,7 +198,7 @@ class Contract:
                 turn(After(self.rows, name, other), Fake(*low), self.LATER)
             found = look.page(page(self.rows, self.LATER), self.LATER)
             for item in found["places"]:
-                is_stopped = found["call"]["text"] == "No call today"
+                is_stopped = found["call"]["text"] == "No call for this day"
                 line = item["line"] and item["line"]["published"]["word"]
                 self.assertTrue(is_stopped or item["id"] == "q" or line == "High", name)
             self.LATER += 3 * HOUR
@@ -431,7 +431,7 @@ class Ends(unittest.TestCase):
             copy = base.update(Fake(layer(p=level, q=1), TIMEOUT, LOW_Q), None, PQ)
             without, found = (look.page(x, NOW) for x in (copy, {**copy, "ended": marks}))
             self.assertEqual(found["call"], without["call"])
-            self.assertEqual(found["call"]["text"] == "No call today", is_stopped)
+            self.assertEqual(found["call"]["text"] == "No call for this day", is_stopped)
             pairs = zip(found["places"], without["places"], strict=True)
             for item, old in pairs:
                 self.assertEqual({**item, "reasons": 0}, {**old, "reasons": 0})
