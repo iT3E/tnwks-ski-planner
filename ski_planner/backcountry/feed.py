@@ -13,7 +13,6 @@ An answer that nobody can read gives no level. When it may hold a High, that
 High is kept: see possible_high in center_feed.py.
 """
 
-import html
 import re
 import unicodedata
 from collections.abc import Iterator, Mapping
@@ -201,9 +200,16 @@ def _names_a_level(key: object) -> bool:
     return any(part in name for part in LEVEL_NAMES)
 
 
+def _sign(code: re.Match) -> str:
+    number = int(code[1]) if code[1] else int(code[2], 16)
+    return chr(number) if number < 0x110000 else " "
+
+
 def _plain(text: str) -> str:
-    """Small letters, with no accents, marks, tags or signs that nobody can see."""
-    text = re.sub("<[^>]*>", " ", html.unescape(text))
+    """Small letters, with no accents, marks, tags or signs that nobody can see. A
+    sign of HTML by its number is that sign, and one by its name is a space."""
+    text = re.sub("&#(?:([0-9]{1,7})|[xX]([0-9a-fA-F]{1,6}));", _sign, text)
+    text = re.sub("<[^>]*>|&[a-zA-Z]{1,31};", " ", text)
     signs = unicodedata.normalize("NFKD", text)
     text = "".join(x for x in signs if unicodedata.category(x) not in ("Mn", "Cf"))
     return re.sub(r"[\s:*_\"'()\-\u2013\u2014\u2019]+", " ", text.lower()).strip()
