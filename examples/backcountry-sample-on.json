@@ -271,8 +271,8 @@
           "value": 8.7,
           "limit": 3.9,
           "unit": "in",
-          "source": "SLF avalanche leaflet, 2022 (WEB-030)",
-          "sureness": "low: from a search extract, the original is not read",
+          "source": "Swiss avalanche leaflet, 2005 and 2026",
+          "sureness": "medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades",
           "votes": 5,
           "ours": "Our own caution"
         },
@@ -283,8 +283,8 @@
           "value": 28.0,
           "limit": 24.8,
           "unit": "mph",
-          "source": "SLF avalanche leaflet, 2022 (WEB-030)",
-          "sureness": "low: from a search extract, the original is not read",
+          "source": "Swiss avalanche leaflet, 2012",
+          "sureness": "medium: read in the original, a rule of thumb",
           "votes": 5,
           "ours": "Our own caution"
         },

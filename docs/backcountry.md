@@ -148,10 +148,10 @@ limit always gives the caution, and a value just below it can give it too.
 
 | Code | Design | Limit in the code | Source | How sure |
 | --- | --- | --- | --- | --- |
-| `new_snow` | 10 cm in three days | 3.9 in | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
-| `much_new_snow` | 30 cm in three days | 11.8 in | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
-| `cold` | colder than -5 C | 23.0 F | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
-| `strong_wind` | 40 km/h or more | 24.8 mph | SLF avalanche leaflet, 2022 (WEB-030) | low: from a search extract, the original is not read |
+| `new_snow` | 10 cm in three days | 3.9 in | Swiss avalanche leaflet, 2005 and 2026 | medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades |
+| `much_new_snow` | 30 cm in three days | 11.8 in | Swiss avalanche leaflet, 2005 and 2026 | medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades |
+| `cold` | colder than -5 C | 23.0 F | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
+| `strong_wind` | 40 km/h or more | 24.8 mph | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
 | `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 (WEB-031) | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
 | `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements | medium: the abstract is read. 205 slab avalanches |
 | `slope_from_18` | not in the design | 18.0 degrees | Our own rule | none: our own choice |
@@ -160,16 +160,20 @@ limit always gives the caution, and a value just below it can give it too.
 | `rain_on_snow` | any rain | 0.0 in | SLF avalanche leaflet, 2022 (WEB-030) | none: our own choice |
 | `weather_not_known` | older than 12 hours | 12 hours | Our own rule | none: our own choice |
 
-"Low" means that the number comes from a search extract, and nobody on this
-project read the original. These numbers need a read of the original before the
-view goes on.
+"Medium" means that somebody read the passage, or the abstract, and not that the number is
+proven for the Cascades:
 
-Two limits are more careful than Appendix B of the design:
-
-- **New snow** always uses 10 cm. The design has 20 cm when the wind is weak and
-  it is warm, but the app cannot see the old snow surface.
-- **Wind moves snow** starts at 4 m/s, where the paper saw dry snow start to
-  move. The 7.7 m/s of the design is the average.
+- **Snow.** The leaflet calls 10 to 20 cm in 1 to 3 days critical in unfavorable conditions, 20 to
+  30 cm in medium ones and 30 to 50 cm in favorable ones. We use 10 cm in all conditions, because
+  the app cannot see the old snow surface, and 30 cm for the second caution.
+- **Strong wind.** The edition of 2012 has "over 40 km/h", as one of the unfavorable conditions for
+  new snow. The edition of 2005 has over 50 km/h, and the parts of 2026 that were read have no
+  number. It gives no height and no averaging time.
+- **Cold.** The editions of 2005 and 2012 have -5 to -10 °C. We use the warm end.
+- **Wind moves snow.** 4 m/s is the low end of most cases, not the lowest one. It was measured in
+  the Canadian prairies, not in mountains. Nothing in it is about falling snow.
+- **Steep ground.** Of Perla 1977 only the abstract was read.
+- **Rain.** "Any rain" is our own choice. The edition of 2022 that it names was not read.
 
 These numbers are our own, and need a check with real data before the view goes
 on: a level is valid for 72 hours at most, its issue time is 72 hours old at

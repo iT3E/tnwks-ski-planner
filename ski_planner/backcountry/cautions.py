@@ -33,12 +33,18 @@ SLACK_MM = 1.0
 LEAST_CM_PER_MM = 0.2
 MOST_CM_PER_MM = 5.0
 
+# The editions that were read. The one of 2022 (WEB-030) was not, and only rain names it.
+LEAFLET_SNOW = "Swiss avalanche leaflet, 2005 and 2026"
+LEAFLET_WIND = "Swiss avalanche leaflet, 2012"
 SLF = "SLF avalanche leaflet, 2022 (WEB-030)"
 LI_POMEROY = "Li and Pomeroy 1997 (WEB-031)"
 PERLA = "Perla 1977, Slab avalanche measurements"
 SHAPE = "Our own rule from the shape of the ground, or a runout of the terrain model"
 OURS = "Our own rule"
-EXTRACT = "low: from a search extract, the original is not read"
+READ_SNOW = (
+    "medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades"
+)
+READ_WIND = "medium: read in the original, a rule of thumb"
 READ = "medium: the passage in the original is read. The start of the range, the average is 7.7 m/s"
 ABSTRACT = "medium: the abstract is read. 205 slab avalanches"
 OWN = "none: our own choice"
@@ -60,10 +66,12 @@ class Number:
 NUMBERS = {
     n.code: n
     for n in (
-        Number("new_snow", "10 cm in three days", Decimal("3.9"), "in", SLF, EXTRACT),
-        Number("much_new_snow", "30 cm in three days", Decimal("11.8"), "in", SLF, EXTRACT),
-        Number("cold", "colder than -5 C", Decimal("23.0"), "F", SLF, EXTRACT),
-        Number("strong_wind", "40 km/h or more", Decimal("24.8"), "mph", SLF, EXTRACT),
+        Number("new_snow", "10 cm in three days", Decimal("3.9"), "in", LEAFLET_SNOW, READ_SNOW),
+        Number(
+            "much_new_snow", "30 cm in three days", Decimal("11.8"), "in", LEAFLET_SNOW, READ_SNOW
+        ),
+        Number("cold", "colder than -5 C", Decimal("23.0"), "F", LEAFLET_WIND, READ_WIND),
+        Number("strong_wind", "40 km/h or more", Decimal("24.8"), "mph", LEAFLET_WIND, READ_WIND),
         Number("wind_moves_snow", "4 m/s or more", Decimal("8.9"), "mph", LI_POMEROY, READ),
         Number("steep_ground", "25 degrees or more", Decimal("25.0"), "degrees", PERLA, ABSTRACT),
         Number("slope_from_18", "not in the design", Decimal("18.0"), "degrees", OURS, OWN),

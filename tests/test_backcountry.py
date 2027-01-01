@@ -498,7 +498,43 @@ class MoreCarefulValueCounts(unittest.TestCase):
         text = (ROOT / "docs" / "backcountry.md").read_text()
         for number in cautions.NUMBERS.values():
             limit = "" if number.limit is None else f"{number.limit} {number.unit}"
-            self.assertIn(f"| `{number.code}` | {number.design} | {limit} |", text)
+            self.assertIn(
+                f"| `{number.code}` | {number.design} | {limit} | {number.source} "
+                f"| {number.sureness} |",
+                text,
+            )
+
+    def test_what_each_source_says(self):
+        """Only a number whose passage somebody read says so, and it names that edition."""
+        swiss = "Swiss avalanche leaflet, "
+        snow = (
+            swiss + "2005 and 2026",
+            (
+                "medium: read in the original. A rule of thumb from Switzerland, not tested in "
+                "the Cascades"
+            ),
+        )
+        wind = (swiss + "2012", "medium: read in the original, a rule of thumb")
+        said = {code: (n.source, n.sureness) for code, n in cautions.NUMBERS.items()}
+        for code, expected in (
+            ("new_snow", snow),
+            ("much_new_snow", snow),
+            ("strong_wind", wind),
+            ("cold", wind),
+        ):
+            self.assertEqual(said[code], expected, code)
+        read = {code for code, (_, sureness) in said.items() if "original is read" in sureness}
+        self.assertEqual(read, {"wind_moves_snow"})
+        self.assertIn("the abstract is read", said["steep_ground"][1])
+        for code in set(said) - {
+            "new_snow",
+            "much_new_snow",
+            "strong_wind",
+            "cold",
+            "wind_moves_snow",
+            "steep_ground",
+        }:
+            self.assertEqual(said[code][1], "none: our own choice", code)
 
     def test_the_three_days(self):
         start, end = cautions.window(date(2027, 3, 14))  # the clock changes
