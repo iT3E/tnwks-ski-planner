@@ -4,6 +4,8 @@ import ast
 import math
 import random
 import unittest
+from array import array
+from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
@@ -67,12 +69,19 @@ def ground(height=1000.0, size=SIZE, cell=CELL):
     return Ground(UTM, WEST, NORTH, cell, [[make(r, c) for c in range(size)] for r in range(size)])
 
 
+def ring_of(area):
+    """The ring of its slope with no last point."""
+    return area.slopes[0][:-1]
+
+
 def leg(*points, side=15.0):
     return Area([Leg([at(*p) for p in points], side)])
 
 
 def slope(*points):
-    return Area([], [ring(*points)])
+    """A slope, and a thin leg in it from the first corner to the middle: an area has a leg."""
+    middle = [sum(p[i] for p in points) / len(points) for i in (0, 1)]
+    return Area([Leg([at(*points[0]), at(*middle)], 0.001)], [ring(*points)])
 
 
 # Two zones with one border at 500 m.
@@ -176,13 +185,91 @@ class TheZones(Case):
             line = [[-121.7015, border + up], [-121.6985, border + up]]
             self.assertEqual(self.zones(Area([Leg(line, 10.0)]), zones, on), "n", up)
 
+    def far(self, lon, lat, border, side=3.0):
+        """The zone of a small place at lon and lat: "l" is on the left side of the border, as
+        seen from its first point, and "r" on the right side."""
+        (x0, y0), (x1, y1) = border
+        size = math.hypot(x1 - x0, y1 - y0)
+        zones = []
+        for name, way in (("l", side / size), ("r", -side / size)):
+            dx, dy = -(y1 - y0) * way, (x1 - x0) * way
+            corners = [[x0, y0], [x1, y1], [x1 + dx, y1 + dy], [x0 + dx, y0 + dy], [x0, y0]]
+            zones.append(zone(name, corners))
+        east, north = to_grid(lon, lat)
+        on = replace(ground(), west_m=east - 500, north_m=north + 500)
+        line = [[lon - 0.0001, lat], [lon + 0.0001, lat]]
+        return self.zones(Area([Leg(line, 5.0)]), zones, on)
+
+    def test_a_border_from_south_to_north(self):
+        """It is 4 degrees long. On the grid it is bent away from the middle of the grid."""
+        for lon in (-125.5, -120.5):
+            border = ([lon, 44.9], [lon, 48.9])
+            for off in (0.0015, 0.01):
+                self.assertEqual(self.far(lon - off, 46.9, border), "l", (lon, off))
+                self.assertEqual(self.far(lon + off, 46.9, border), "r", (lon, off))
+
+    def test_long_borders_in_one_piece(self):
+        for length in (7.2, 9, 11, 13):
+            border = ([-122 - length / 2, 45.0], [-122 + length / 2, 45.0])
+            for off in (0.0015, 0.08, 0.102, 0.11, 0.14, 0.2):
+                self.assertEqual(self.far(-122, 45 + off, border), "l", (length, off))
+                self.assertEqual(self.far(-122, 45 - off, border), "r", (length, off))
+
+    def test_long_borders_with_a_slant(self):
+        rand = random.Random(11)
+        for turn in range(160):
+            lon, lat = rand.uniform(-125, -118), rand.uniform(42, 49)
+            length, part = rand.uniform(7, 13), rand.uniform(0.05, 0.95)
+            angle = math.radians(rand.uniform(-4, 4) if turn % 2 else rand.uniform(-90, 90))
+            way = math.cos(angle), math.sin(angle)
+            off = rand.choice((-1, 1)) * rand.choice((rand.uniform(0.002, 0.1), 0.11, 0.15))
+            x, y = lon + off * way[1], lat - off * way[0]  # the closest point of the border
+            ends = [[x + way[0] * length * t, y + way[1] * length * t] for t in (-part, 1 - part)]
+            self.assertEqual(self.far(lon, lat, ends), "l" if off > 0 else "r", (turn, ends))
+
+    def test_the_box_has_a_margin_on_each_side(self):
+        """A border 0.05 degrees from the place is cut into small pieces."""
+        grid, shapes = zone_join._Grid(ground()), zone_join._shapes(leg((490, 500), (510, 500)))
+        x, y = at(500, 500)
+        for side, (west, south, east, north) in {
+            "west": (x - 0.5, y - 0.3, x - 0.05, y + 0.3),
+            "east": (x + 0.05, y - 0.3, x + 0.5, y + 0.3),
+            "south": (x - 0.3, y - 0.5, x + 0.3, y - 0.05),
+            "north": (x - 0.3, y + 0.05, x + 0.3, y + 0.5),
+        }.items():
+            corners = [[west, south], [east, south], [east, north], [west, north], [west, south]]
+            parts = grid.parts(ZoneMap([zone("z", corners)]), shapes, TINY)
+            self.assertEqual(len(parts), 1, side)
+            self.assertGreater(len(parts[0].lines), 100, side)
+
+    def test_the_cells_near_the_area(self):
+        """The same as with a look at each cell, on random areas."""
+        rand = random.Random(3)
+        for reach in (1e-7, 0.5, 1.0, 1.1, 2.0, 2.5, math.sqrt(2) + 1, 4.3):
+            for _ in range(12):
+                cells = {}
+                for _ in range(rand.randint(4, 30)):
+                    cells.setdefault(rand.randint(0, 6), set()).add(rand.randint(0, 9))
+                all_ = [(r, c) for r, row in cells.items() for c in row]
+                want = {
+                    (y, x)
+                    for y in range(-7, 15)
+                    for x in range(-7, 18)
+                    if any(
+                        math.hypot(max(abs(y - r) - 1, 0), max(abs(x - c) - 1, 0)) < reach
+                        for r, c in all_
+                    )
+                }
+                found = zone_join._grown(cells, reach)
+                self.assertEqual({(r, c) for r, row in found.items() for c in row}, want)
+
     def test_a_metre_of_ground_far_from_the_middle_of_the_grid(self):
         for east, least in ((500000, 1000), (900000, 1001.5)):
             grid = zone_join._Grid(replace(ground(), west_m=east))
             self.assertGreaterEqual(grid.reach(1000) * CELL, least)
         # A grid of 400 km, and only its east side is far from the middle.
-        wide = zone_join._Grid(replace(ground(cell=4000.0), west_m=500000))
-        self.assertGreaterEqual(wide.reach(1000) * 4000, 1001.5)
+        wide = zone_join._Grid(Ground(UTM, 500000, NORTH, 100.0, [[1000.0] * 4000]))
+        self.assertGreaterEqual(wide.reach(1000) * 100, 1001.5)
 
     def test_two_parts(self):
         parts = zone("p", box(-900, -900, 300, 1900), box(600, -900, 1900, 1900))
@@ -423,6 +510,65 @@ class TheElevation(Case):
         ):
             self.assertEqual(self.ask(area), self.MISSING)
 
+    def test_an_area_far_past_the_grid(self):
+        """A wrong digit is enough. It ends before the first cell, as the cells have no end."""
+        near_by = leg((200, 205), (400, 205))
+        lon, lat = at(300, 300)
+        areas = [leg((200, 205), (400, 205), side=side) for side in (2000, 1e7, 1e300, 1e308)]
+        for east, north in ((5, 0), (-5, 0), (0, 5), (0, -5)):
+            far = [lon + east, lat + north]
+            areas.append(replace(near_by, slopes=[[at(200, 200), at(400, 210), far]]))
+            areas.append(Area([*near_by.legs, Leg([at(200, 200), far], 10.0)]))
+        # Past one side only, and by 600 m.
+        areas += [leg((900, 500), (1600, 500)), leg((100, 500), (-600, 500))]
+        areas += [leg((500, 900), (500, 1600)), leg((500, 100), (500, -600))]
+        for area in areas:
+            no_cells = mock.patch.object(zone_join, "_around", side_effect=AssertionError)
+            with self.subTest(area=area), no_cells:
+                self.assertEqual(self.ask(area), self.MISSING)
+
+    def test_numbers_that_no_utm_grid_has(self):
+        here, good = leg((200, 205), (400, 205)), ground()
+        for name, values in (
+            ("west_m", (-1e300, -1e12, -300000, 1300000, 1e12, 1e300)),
+            ("north_m", (-1e300, -1, 0, 9400000, 1e300)),
+            ("cell_m", (-10, 0, 1e-320, 1e-5, 0.9, 101, 1e12, 1e300)),
+        ):
+            for value in values:
+                no_cells = mock.patch.object(zone_join, "_around", side_effect=AssertionError)
+                with self.subTest(name=name, value=value), no_cells:
+                    on = replace(good, **{name: value})
+                    self.assertEqual(self.ask(here, on=on), "ground_broken")
+        for change in (
+            *({"west_m": x} for x in (-280000, 0, 500000, 1280000)),
+            *({"north_m": x} for x in (1000, 4600000, 9300000)),
+            *({"cell_m": x} for x in (1, 1.0, 10, 30.0, 90, 100)),
+        ):
+            zone_join._Grid(replace(good, **change))
+
+    def test_near_that_is_wider_than_the_grid(self):
+        area = leg((200, 205), (400, 205))
+        self.assertEqual(self.zones(area, near=Near(990, TINY)), "ab")
+        for distance in (1001, 1e5, 1e300, 1.7e308):
+            no_cells = mock.patch.object(zone_join, "_grown", side_effect=AssertionError)
+            with self.subTest(distance=distance), no_cells:
+                found = self.ask(area, near=Near(distance, TINY))
+                self.assertEqual(found, "near_not_decided")
+
+    def test_other_kinds_of_lists(self):
+        here, good = leg((450, 300), (550, 300)), ground()
+        for kind in (tuple, deque, lambda row: array("d", row)):
+            on = replace(good, heights=[kind(row) for row in good.heights])
+            self.assertEqual(self.zones(here, on=on), "ab")
+        for kind in (tuple, deque):
+            on = replace(good, heights=kind(good.heights))
+            line = kind([kind(p) for p in here.legs[0].line])
+            zones = [
+                replace(z, parts=kind([kind([kind(r) for r in p]) for p in z.parts]))
+                for z in (A, B)
+            ]
+            self.assertEqual(self.zones(Area(kind([Leg(line, 15.0)]), kind([])), zones, on), "ab")
+
     def test_a_grid_that_is_none(self):
         good, here = ground(), leg((200, 205), (400, 205))
         for change in (
@@ -563,7 +709,28 @@ class TheArea(Case):
 
     def test_a_slope_with_no_last_point(self):
         closed = slope((450, 300), (550, 300), (500, 600))
-        self.assertEqual(self.ask(closed), self.ask(Area([], [closed.slopes[0][:-1]])))
+        self.assertEqual(self.ask(closed), self.ask(replace(closed, slopes=[ring_of(closed)])))
+
+    def test_a_slope_with_no_leg(self):
+        """Somebody lost the legs, and the answer for the slope would look complete."""
+        good = slope((450, 300), (550, 300), (500, 600))
+        self.assertEqual(self.zones(good), "ab")
+        for none in ([], (), deque()):
+            self.assertEqual(self.ask(replace(good, legs=none)), "area_broken")
+
+    def test_a_bad_leg_beside_a_good_one(self):
+        (good,) = leg((100, 200), (300, 300)).legs
+        self.assertEqual(self.zones(Area([good, good])), "a")
+        for bad in (
+            None,
+            replace(good, line=[]),
+            replace(good, line=good.line[:1]),
+            replace(good, line=[good.line[0], None]),
+            replace(good, each_side_m=0),
+            replace(good, each_side_m=None),
+        ):
+            for legs in ([good, bad], [bad, good], [good, bad, good]):
+                self.assertEqual(self.ask(Area(legs)), "area_broken")
 
     def test_all_legs_and_slopes_count(self):
         both = Area(
@@ -572,7 +739,7 @@ class TheArea(Case):
         )
         self.assertEqual(self.zones(both), "ab")
         self.assertEqual(self.zones(replace(both, slopes=())), "a")
-        self.assertEqual(self.zones(replace(both, legs=())), "b")
+        self.assertEqual(self.zones(replace(both, legs=both.legs[:1])), "ab")
 
     def test_no_place_in_the_text_of_an_object(self):
         made = [leg((100, 200), (200, 200)), slope((1, 2), (30, 40), (9, 90)), A, ground()]

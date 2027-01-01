@@ -39,6 +39,18 @@ _PIECE_M = 250.0
 _PRECISION_M = 0.01
 # So far from the middle of its zone a UTM grid is still good.
 _MOST_DEGREES = 7.0
+# What the corner of a UTM grid can be. To the sides: as far as _MOST_DEGREES goes at the
+# equator, where a degree is widest. To the north: from the equator to 84 degrees, where UTM
+# ends. Other numbers are no place on this grid.
+_MOST_EAST_M = utm.to_grid(1)(utm.middle(1) + _MOST_DEGREES, 0.0)[0] - utm.EAST_M
+_MOST_NORTH_M = utm.to_grid(1)(utm.middle(1), 84.0)[1]
+# The cells that we can use. The finest elevation that is public for whole states has 1 m.
+# The common coarse ones have 30 and about 90 m, and a larger cell hides a ridge or a gully.
+_LEAST_CELL_M, _MOST_CELL_M = 1.0, 100.0
+# A line far from the place is cut too, in pieces of this length at most. In one piece, a
+# line of more than 9 degrees is bent so much that it can come to the wrong side of the
+# place. The bend goes down with the square of the length.
+_LONG_DEGREES = 1.0
 
 Ring = Sequence[Sequence[float]]  # [longitude, latitude], as in GeoJSON
 Line = tuple[float, float, float, float]  # in cells: column and row, two times
@@ -68,7 +80,8 @@ class Leg:
 
 @dataclass(frozen=True)
 class Area:
-    """The area of a place. A slope is one ring, and its last point can be left out."""
+    """The area of a place. A slope is one ring, and its last point can be left out. There is
+    always a leg: with the legs lost, the answer for a slope alone would look complete."""
 
     legs: Sequence[Leg] = field(repr=False)
     slopes: Sequence[Ring] = field(default=(), repr=False)
@@ -163,6 +176,8 @@ def _join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None) -> tupl
     shapes = _shapes(area)
     cells = grid.cells(shapes)
     heights = {(r, c): grid.heights(r, c) for r, row in cells.items() for c in row}
+    if grid.reach(near.distance_m) > max(grid.rows, grid.columns):
+        raise _NotKnown(NEAR_NOT_DECIDED)  # wider than all of the grid
     parts = grid.parts(zones, shapes, near.distance_m)
     # Ground outside each outline counts from the same distance as a zone does.
     _check_cover(grid, parts, _grown(cells, grid.reach(near.distance_m)))
@@ -317,6 +332,8 @@ Shape = tuple[list[tuple[float, float]], float, bool]  # points, metres on each 
 def _shapes(area: Area) -> list[Shape]:
     if not isinstance(area, Area) or not (_is_list(area.legs) and _is_list(area.slopes)):
         raise _NotKnown(AREA_BROKEN)
+    if not area.legs:
+        raise _NotKnown(AREA_BROKEN)
     found: list[Shape] = []
     for leg in area.legs:
         if not isinstance(leg, Leg) or not (_is_number(leg.each_side_m) and leg.each_side_m > 0):
@@ -332,8 +349,6 @@ def _shapes(area: Area) -> list[Shape]:
         if len(ring) < 4 or _has_contact([ring]):
             raise _NotKnown(AREA_BROKEN)
         found.append((ring, 0.0, True))
-    if not found:
-        raise _NotKnown(AREA_BROKEN)
     return found
 
 
@@ -378,7 +393,10 @@ class _Grid:
         self.rows, self.columns = len(ground.heights), len(ground.heights[0])
         is_even = all(len(row) == self.columns for row in ground.heights)
         if (
-            not (is_even and self.columns and all(map(_is_number, numbers)) and ground.cell_m > 0)
+            not (is_even and self.columns and all(map(_is_number, numbers)))
+            or not _LEAST_CELL_M <= ground.cell_m <= _MOST_CELL_M
+            or abs(ground.west_m - utm.EAST_M) > _MOST_EAST_M
+            or not 0 < ground.north_m <= _MOST_NORTH_M
             or type(ground.utm_zone) is not int
             or not 1 <= ground.utm_zone <= 60
         ):
@@ -394,7 +412,7 @@ class _Grid:
         return metres * self._stretch / self._ground.cell_m
 
     def _lines(self, points: list[tuple[float, float]], box: tuple | None = None) -> list[Line]:
-        """The line on the grid. Outside the box it can be in long pieces."""
+        """The line on the grid. Outside the box it is in long pieces."""
         found = []
         middle = utm.middle(self._ground.utm_zone)
         ground, old = self._ground, None
@@ -402,6 +420,7 @@ class _Grid:
             steps = 1
             if i:
                 lon0, lat0 = points[i - 1]
+                steps = math.ceil(max(abs(lon - lon0), abs(lat - lat0)) / _LONG_DEGREES)
                 if box is None or _meet(_box([(lon0, lat0), (lon, lat)]), box):
                     wide = (lon - lon0) * math.cos(math.radians(min(lat, lat0)))
                     steps = math.ceil(math.hypot(wide, lat - lat0) * 111700 / _PIECE_M) or 1
@@ -423,9 +442,15 @@ class _Grid:
     def cells(self, shapes: list[Shape]) -> Cells:
         """Each cell that the area touches."""
         found: Cells = {}
-        for points, side_m, is_ring in shapes:
-            lines = self._lines(points)
-            reach = self.reach(side_m)
+        made = [(self._lines(points), self.reach(side), ring) for points, side, ring in shapes]
+        # Before the first cell: an area that goes far past the grid has no end of cells.
+        for lines, reach, _ in made:
+            west, north, east, south = _box([p for line in lines for p in (line[:2], line[2:])])
+            if min(west, north) - reach < 0:
+                raise _NotKnown(ELEVATION_MISSING)
+            if east + reach > self.columns or south + reach > self.rows:
+                raise _NotKnown(ELEVATION_MISSING)
+        for lines, reach, is_ring in made:
             for line in lines:
                 for r, c in _around(line, reach):
                     row = found.setdefault(r, set())
@@ -459,7 +484,8 @@ class _Grid:
         the ground is a smooth surface, so the cells around count too."""
         if not (0 < r < self.rows - 1 and 0 < c < self.columns - 1):
             raise _NotKnown(ELEVATION_MISSING)
-        around = [row[c - 1 : c + 2] for row in self._ground.heights[r - 1 : r + 2]]
+        rows = self._ground.heights
+        around = [(row[c - 1], row[c], row[c + 1]) for row in (rows[r - 1], rows[r], rows[r + 1])]
         for row in around:
             for height in row:
                 if not (_is_number(height) and LOWEST_M <= height <= HIGHEST_M):
@@ -475,24 +501,41 @@ class _Grid:
 
 def _grown(cells: Cells, reach: float) -> Cells:
     """These cells, and each cell with ground that is closer to one of them than the reach."""
-    most = math.ceil(reach)
-    offsets = [
-        (r, c)
-        for r in range(-most, most + 1)
-        for c in range(-most, most + 1)
-        if math.hypot(max(abs(r) - 1, 0), max(abs(c) - 1, 0)) < reach
-    ]
-    found = {r: set(row) for r, row in cells.items()}
-    none: set[int] = set()
+    # How far the reach goes to each side, in the same row and in each row up and down.
+    sides, side = [], math.ceil(reach)
+    for down in range(side + 1):
+        while side >= 0 and not math.hypot(max(down - 1, 0), max(side - 1, 0)) < reach:
+            side -= 1
+        if side < 0:
+            break
+        sides.append(side)
+    spans: dict[int, list[tuple[int, int]]] = {}
     for r, row in cells.items():
-        above, below = cells.get(r - 1, none), cells.get(r + 1, none)
-        for c in row:
-            # A cell in the middle of others adds nothing that they do not add.
-            if c - 1 in row and c + 1 in row and c in above and c in below:
-                continue
-            for down, right in offsets:
-                found.setdefault(r + down, set()).add(c + right)
+        for low, high in _runs(row):
+            for down, side in enumerate(sides):
+                for at in {r - down, r + down}:
+                    spans.setdefault(at, []).append((low - side, high + side))
+    found = {r: set(row) for r, row in cells.items()}
+    for r, listed in spans.items():
+        row, at = found.setdefault(r, set()), None
+        for low, high in sorted(listed):
+            row.update(range(low if at is None else max(low, at), high + 1))
+            at = high + 1 if at is None else max(at, high + 1)
     return found
+
+
+def _runs(row: set[int]) -> Iterator[tuple[int, int]]:
+    """The columns of a row as runs with no gap: the first and the last column of each."""
+    first = last = None
+    for c in sorted(row):
+        if first is None:
+            first = c
+        elif c != last + 1:
+            yield first, last
+            first = c
+        last = c
+    if first is not None:
+        yield first, last
 
 
 def _box(points: list[tuple[float, float]]) -> tuple[float, float, float, float]:
@@ -558,15 +601,21 @@ def _touches(
 ) -> Iterator[tuple[int, int, int]]:
     """Each zone with each cell of the area that it holds, touches or comes near to."""
     reach = grid.reach(near_m)
+    # The cells that a zone does not have yet. One time is enough, and with a large near
+    # most lines are close to the same cells.
+    zone, left = None, {}
     for part in parts:
-        for r, row in cells.items():
-            for c in row:
-                if part.has_middle(r, c):
-                    yield part.zone, r, c
+        if part.zone != zone:
+            zone, left = part.zone, {r: set(row) for r, row in cells.items()}
+        for r, row in left.items():
+            for c in [c for c in row if part.has_middle(r, c)]:
+                row.remove(c)
+                yield zone, r, c
         for line in part.lines:
-            for r, c in _around_in(line, reach, cells):
+            for r, c in list(_around_in(line, reach, left)):
                 if _is_near(line, r, c, reach):
-                    yield part.zone, r, c
+                    left[r].remove(c)
+                    yield zone, r, c
 
 
 def _around_in(line: Line, reach: float, cells: Mapping[int, set[int]]):

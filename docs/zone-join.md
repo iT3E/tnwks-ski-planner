@@ -20,7 +20,7 @@ found.fault    # None, or why it is not known
 | Input | Form |
 | --- | --- |
 | `Leg` | A line of `[longitude, latitude]`, and the width in metres on **each** side of it |
-| Slopes | One ring each. The last point can be left out |
+| Slopes | One ring each. The last point can be left out. An area with a slope also needs a leg |
 | `Zone` | The center, the name, and the parts as in a GeoJSON MultiPolygon: the outer ring, and then the holes. The last point of a ring is its first one |
 | `Limits` | For one zone: below `low` is below treeline, over `high` is above treeline, and between them is near treeline. The unit is required, `FEET` or `METRES`, as the source states it. The module changes it to metres, in one place |
 | `Ground` | Heights in metres on a UTM grid (WGS 84), rows from north to south. The terrain tool uses the same kind of grid. It must reach one cell past the area |
@@ -45,16 +45,18 @@ gives "not known", with the fault of that input.
 - All of the area must be in the outlines, and so must the ground that is near it. One piece
   outside, a hole or a gap between two outlines makes the place "not known". It never says "no
   zone", and it never takes the nearest zone.
+- An outline can have long lines. One that is far from the place is cut into pieces of 1 degree, so
+  that its bend on the grid does not bring it to the wrong side of the place.
 - One fault gives no zone at all, so that nobody takes half a list for the whole one.
 
 | Fault | When |
 | --- | --- |
-| `near_not_decided` | There is no `Near`, or one of its two values is not a number over 0 |
+| `near_not_decided` | There is no `Near`, one of its two values is not a number over 0, or its distance is wider than the whole grid |
 | `outline_broken` | Lines of one part cross or touch, a ring is open, a hole is outside its ring or in another hole, a value is no longitude or latitude, a name is missing, or a zone is of a wrong kind. **One broken outline makes the map not known for each place**, because nobody can say where that zone is |
-| `area_broken` | A line or a slope of the area has no good form, or there is no leg and no slope |
-| `ground_broken` | The grid has no form that can be read, or it is more than 7 degrees from the middle of its UTM zone |
+| `area_broken` | A line or a slope of the area has no good form, or there is no leg. With the legs lost, an answer for a slope alone would look complete |
+| `ground_broken` | The grid has no form that can be read, it is more than 7 degrees from the middle of its UTM zone, its corner is no place on a UTM grid, or its cells are under 1 m or over 100 m |
 | `outside_the_outlines` | A piece of the area, or ground near it, is in no outline |
-| `elevation_missing` | A cell of the area or one beside it has no height, or a height under -100 m or over 4,400 m |
+| `elevation_missing` | The area goes past the grid, a cell of the area or one beside it has no height, or a height under -100 m or over 4,400 m |
 | `band_limits_missing` | A zone that the area touches has no limits, limits with no unit or an unknown one, or wrong ones |
 
 The calculation has a precision of 1 cm. A gap between two outlines that is wider than about 2 cm
@@ -63,13 +65,18 @@ is no limit for "near".
 
 ## What it costs
 
-Measured in the sandbox for one made-up place of 20 square km (8 square miles), with two zones of
-5,000 points each. It is needed one time for each place and map, and never for a page.
+Measured in the sandbox for one made-up place of 25 square km (10 square miles), with two zones of
+4,800 points each. It is needed one time for each place and map, and never for a page. The
+distances are there to show the cost only. None of them is a proposal for "near".
 
-| Grid, 24 x 24 km | Cells of the area | Time | Memory without the grid |
-| --- | --- | --- | --- |
-| 10 m | 207,000 | 2 to 4 seconds | 83 MB |
-| 30 m | 23,600 | 0.3 seconds | 11 MB |
+| Grid, 24 x 24 km | Cells of the area | Distance of `Near` | Time | Memory without the grid |
+| --- | --- | --- | --- | --- |
+| 10 m | 254,000 | almost 0 | 2.4 seconds | 103 MB |
+| 10 m | 254,000 | 3 km | 8 seconds | 335 MB |
+| 30 m | 28,800 | almost 0 | 0.3 seconds | 12 MB |
+| 30 m | 28,800 | 3 km | 0.9 seconds | 32 MB |
+
+An area that goes past the grid ends at once, before the first cell.
 
 The check of the outlines takes 0.1 seconds, one time for all places. With 20,000 points for each
 zone it takes 0.2 seconds. It needs the standard library only, and no new package.

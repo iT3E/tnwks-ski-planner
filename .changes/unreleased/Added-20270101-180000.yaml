@@ -1,0 +1,3 @@
+kind: Added
+body: 'The calculation of the avalanche zones and elevation bands of a place ends at once for an area past the elevation grid, refuses numbers that no grid has and an area with no way in, and is faster. Nothing uses it yet: it is off.'
+time: 2027-01-01T18:00:00.000000000Z
