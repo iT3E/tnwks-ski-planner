@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.28.0 - 2027-01-01
+
+### Added
+
+* Backcountry places: the five votes of the weather centers for the cautions, from the hours that are read already. Off by default, and nothing uses them yet
+
 ## v0.27.0 - 2027-01-01
 
 ### Added
