@@ -95,6 +95,23 @@ class TheShapeOfTheGround(unittest.TestCase):
                 bank[r][c] = BASE - 90  # the place is at the top
         self.assertEqual(self.ask(bank), NO)
 
+    def test_a_single_high_cell_is_steep(self):
+        # The plane through the 8 cells around it is flat. Only the line to a cell beside it is steep.
+        grid = flat()
+        grid[MIDDLE][MIDDLE + 10] = BASE + 40
+        self.assertEqual(self.ask(grid), YES)
+        grid[MIDDLE][MIDDLE + 10] = BASE + 25  # no line down has more than 15.6 degrees
+        self.assertEqual(self.ask(grid), NO)
+
+    def test_a_cell_beside_a_missing_one_can_be_steep(self):
+        grid = flat()
+        grid[MIDDLE][MIDDLE + 1] = None
+        ground = Ground(grid, CELL)
+        self.assertIsNone(ground._is_steep(MIDDLE, MIDDLE, BASE))
+        self.assertIs(ground._is_steep(MIDDLE, MIDDLE + 5, BASE), False)
+        grid[MIDDLE][MIDDLE - 1] = BASE + 10  # one line is steep, whatever the missing cell is
+        self.assertIs(Ground(grid, CELL)._is_steep(MIDDLE, MIDDLE, BASE), True)
+
     def test_a_slope_inside_the_place_counts(self):
         grid = tower(40, steps=3)
         cells = ((MIDDLE, MIDDLE + k) for k in range(6))
