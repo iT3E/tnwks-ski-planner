@@ -50,6 +50,7 @@ token. The limit of 8 GiB for a pass stays, so a run can finish and still fail.
 | 2 | First the quick check (below). Then it runs both versions on the full square with few start cells, with no comparison, and works out what the full square needs. At the end it tries the speed check | When one of them fails, or the full square needs more than 5 hours, or 8 GiB of memory |
 | 3 | First the speed check. Then the check on the full square | When its machine is too slow, or after 315 minutes |
 | 4 | Version 3.0 against itself, with other inputs ([its own part](#stage-4-version-30-against-itself)). It does not read the public map | By itself before 300 minutes, and at 8 GiB of memory |
+| 5 | Not built yet: the rule for "Slope above" against our own runs ([its own part](#stage-5-the-rule-for-slope-above)) | At once, with "not on main yet" |
 
 Stage 3 needs `stage_2_run`: the long number at the end of the run's address, of a
 stage 2 that a person has read. The short number after the # and the whole address are
@@ -402,6 +403,23 @@ the open source that we use has version 3.2.
 
 The merge of stage 4 changed files in `tools/terrain_model`, so a stage 2 from before it
 does not open stage 3 any more.
+
+## Stage 5: the rule for "Slope above"
+
+Only the form of the workflow has this stage so far. It stops at once and is not green,
+until the rule and its count are on `main`.
+
+The rule will warn for a place when ground of 18 degrees or steeper stands above one of its
+cells, and the straight line from there down to the cell is 18 degrees or steeper. Before
+the rule is used, its warnings are compared with the cells that our own runs of both
+versions reach. The public map is not used. One missed cell keeps the rule off. Missing
+elevation is never "no slope above": it is not known.
+
+**Start cells need their own count.** In both versions a start cell is the first cell of its
+own path, so it is in the rasters of the counts and of the flow. Its travel angle stays 0,
+unless the path of another start cell comes down to it. A start cell at the top of a slope
+can have no ground above it, so the rule can not warn there. The result will show start
+cells and all other reached cells apart. Which of them decides a pass is not chosen yet.
 
 ## Before a use without the public map
 

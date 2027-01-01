@@ -1704,9 +1704,24 @@ class Gate(unittest.TestCase):
             (self.MAIN, "2", "12345678901"),
             (self.MAIN, "4", "12345678901"),
             (self.MAIN, "5", ""),
+            (self.MAIN, "6", ""),
         ):
             with self.subTest(ref=ref, stage=stage, number=number):
                 self.assertTrue(gate.refusal(ref, stage, number))
+
+    def test_stage_5_waits_for_its_rule(self):
+        self.assertIn("is not on main yet", gate.refusal(self.MAIN, "5", ""))
+        environment = {"GITHUB_REF": self.MAIN, "STAGE": "5", "STAGE_2_RUN": ""}
+        environment |= {"GITHUB_API_URL": "http://127.0.0.1:9", "GITHUB_REPOSITORY": "a/b"}
+        done = subprocess.run(
+            [sys.executable, str(TOOL / "gate.py")],
+            env={**os.environ, **environment},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("is not on main yet", done.stdout + done.stderr)
 
     def test_a_wrong_number_is_told_which_one_is_right(self):
         address = "https://github.com/a/b/actions/runs/12345678901"
