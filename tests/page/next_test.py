@@ -46,6 +46,9 @@ TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio
     return [e.getAttribute('aria-label') ?? e.textContent, box.width, box.height];
   })
   .filter(([, w, h]) => w < 43.5 || h < 43.5)"""
+# The browser begins again at the top of a picture that is higher than this.
+SHEET_LIMIT = 8192
+SHEET_WIDTH = 2790  # seven pictures of a phone in a row, or four of a desk
 SHEETS = {
     "next-states": [
         "next-one-box",
@@ -75,25 +78,6 @@ SHEETS = {
         "desk-places-published",
         "desk-places-missing",
         "desk-news",
-        "next-ratings",
-        "next-both",
-        "next-held",
-        "next-after",
-        "next-too-old",
-        "next-places-high",
-        "next-places-after",
-        "desk-places-high",
-        "next-high-opened",
-        "desk-high-opened",
-        "next-high-source",
-        "next-no-class",
-        "desk-no-class",
-        "next-wrong-clock",
-        "next-places-wrong-clock",
-        "next-hidden-high",
-        "desk-wrong-clock",
-        "desk-places-wrong-clock",
-        "desk-hidden-high",
     ],
     "next-faults": [
         "next-no-pick",
@@ -121,7 +105,33 @@ SHEETS = {
         "next-compare",
         "next-chosen",
     ],
-    "next-full": ["next-below", "next-resorts", "next-opened", "next-list", "next-end"],
+    # And the second half of the states: the avalanche ratings. The workflow keeps this name.
+    "next-full": [
+        "next-below",
+        "next-resorts",
+        "next-opened",
+        "next-list",
+        "next-end",
+        "next-ratings",
+        "next-both",
+        "next-held",
+        "next-after",
+        "next-too-old",
+        "next-places-high",
+        "next-places-after",
+        "desk-places-high",
+        "next-high-opened",
+        "desk-high-opened",
+        "next-high-source",
+        "next-no-class",
+        "desk-no-class",
+        "next-wrong-clock",
+        "next-places-wrong-clock",
+        "next-hidden-high",
+        "desk-wrong-clock",
+        "desk-places-wrong-clock",
+        "desk-hidden-high",
+    ],
 }
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
 SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
@@ -241,7 +251,7 @@ class NextPage(unittest.TestCase):
     def sheets(cls):
         """Pictures side by side in rows, to look at them faster."""
         page = cls.browser.new_page(
-            viewport={"width": 1990, "height": 844}, device_scale_factor=1.5
+            viewport={"width": SHEET_WIDTH, "height": 844}, device_scale_factor=1.5
         )
         for name, parts in SHEETS.items():
             files = [f for part in parts if (f := SHOTS / f"{part}.jpg").is_file()]
@@ -259,6 +269,8 @@ class NextPage(unittest.TestCase):
         )
         height = page.evaluate("document.documentElement.scrollHeight * devicePixelRatio")
         print(f"sheet {name}: {len(files)} pictures, {height} pixels high", flush=True)
+        if height > SHEET_LIMIT:
+            raise AssertionError(f"sheet {name} is too high: {height} pixels")
         return page.screenshot(type="jpeg", quality=84, full_page=True)
 
     def open(self, size=PHONE, starts=STARTS[:1], query="?detail=medium", before=None, still=True):
