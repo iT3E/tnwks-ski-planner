@@ -104,12 +104,13 @@ Only that area is broken. The others stay good. An entry of `no_corridor` gives 
 with an other `schema`, without one of its lists, or with an area that has no ID or the ID of an other
 one gives no area at all.
 
-Each record of an area also needs these two:
+Each record of an area also needs the first two of these, and can have the third:
 
 ```json
 {
   "drawn_for": "the fingerprint of the route, 64 hex digits",
-  "not_covered": [{"text": "What the area does not cover.", "way_missing": false}]
+  "not_covered": [{"text": "What the area does not cover.", "way_missing": false}],
+  "text_was_cut": false
 }
 ```
 
@@ -119,13 +120,26 @@ Each record of an area also needs these two:
   code guesses it from the text. A text with no mark, or with an other value, name or field beside
   it, counts as a missing way. So does a record with no list, or with an entry that has no text. An
   empty list says that nothing is missing.
-- **`drawn_for`** is the fingerprint of the route that the area was drawn for. `area_file.fingerprint`
-  makes it from a `Route` of the list: the ID, the name, `trailhead`, `distance`, `gain`,
-  `high_point`, `turn_around`, and `text` and `parking` of the winter access. A change of one of them
-  means that somebody must look at the area again. The season, the hazards, the aspects, the heights
-  of the bands and the sources do not say where the way goes, so they do not count. Each route has
-  its own, so a change of one route touches no other area. The list has no line of a route, so code
-  can not compare the two shapes.
+- **`drawn_for`** is the fingerprint of the route that the area was drawn for, letter by letter.
+  `area_file.fingerprint(place, route)` makes it from what the list says on the way, its goal and the
+  ground on it or beside it:
+  - of the place: the name, the point and the height
+  - of the route: the ID, the name, `trailhead`, `distance`, `gain`, `high_point`, `turn_around`,
+    `steepest`, `aspects`, `elevation_bands`, `hazards` and `sources_disagree`
+  - of the winter access: `plowed`, `text` and `parking`
+
+  A change of one of them means that somebody must look at the area again. Each route has its own, so
+  a change of one route touches no other area. A change of the place touches the areas of all its
+  routes. The list has no line of a route, so code can not compare the two shapes.
+- These fields do not count: the ID of the place, which the join compares by itself, the center, if
+  there is a forecast, the snow station, the sources and how good they are, the season, and the time
+  when a road is closed. A test fails for a new field of the list until somebody has decided on it.
+- **Make the fingerprints from the list as it was when the area was drawn.** One from the list of
+  today also says "drawn for this form" where the route changed after the drawing. If the old list
+  is not there, a person must look at each route.
+- **`text_was_cut`** says that the text that the area was drawn from was cut. It changes no answer. The
+  person who sets the marks should know it, because a way can be missing for that reason. With no
+  such field, or an other value than `true` or `false`, it is `None`.
 
 The reader carries the texts as they are, also beside a broken area.
 
@@ -137,7 +151,7 @@ The reader carries the texts as they are, also beside a broken area.
 found = join_places(Inputs(places, ..., areas, ..., zones, ..., elevation))
 found[0].touches   # Touch(zone, band, centers), or nothing when the place is not known
 found[0].faults    # the faults of the place as a whole
-found[0].routes    # for each route its fault or None, and its texts with their marks
+found[0].routes    # for each route its fault or None, and its texts with their marks, and text_was_cut
 found[0].areas_of_nobody  # how many areas the list can not place
 found[0].versions  # what the answer rests on
 ```
@@ -164,22 +178,26 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | `place_without_a_route` | There is no area to ask for |
 | `area_not_in_the_list` | The file has a route of this place that the list does not know |
 | `area_of_nobody` | The file has an area, and the list knows neither its place nor its route. Nobody can say where it belongs, so each place has this fault. `areas_of_nobody` is their number |
-| `center_with_no_outline` | A center that the caller states in `centers` has no zone in the outlines, or the caller states none. Each place has this fault |
-| `center_of_the_list_not_touched` | All routes are known, and their areas do not touch the center that the list names. With `none` or `not_known` in the list there is nothing to compare |
+| `center_with_no_outline` | One of the centers of `places.AVALANCHE_CENTERS` has no zone in the outlines. Each place has this fault |
+| `center_of_the_list_not_touched` | The areas do not touch the center that the list names |
+| `center_touched_and_the_list_says_none` | The list says `none`, and the areas touch a zone. The list is wrong |
+| `center_touched_and_the_list_says_not_known` | The list says `not_known`, and the areas touch a zone. A person must put the center into the list |
 | `two_utm_zones` | The elevation of its routes is in two UTM zones |
 | `two_elevation_versions` | The elevation of its routes has two versions. Two parts of one file are good |
 | `version_missing` | An input has no version, or one that is no SHA-256 |
 | `limits_version_does_not_fit` | It says `no_limits` and a zone has heights of the bands, or it is a SHA-256 and no zone has any |
 
-**The centers.** `centers` has the ID of each center that must have an outline, as in the list of
-places, and the outlines must use the same IDs. Where the zones of two centers lie over each other,
-the ground is covered also when one of them is missing, and only `centers` shows it.
+**The centers.** The outlines must have a zone of each center in `places.AVALANCHE_CENTERS`, with the
+same IDs. The caller can not ask for fewer. Where the zones of two centers lie over each other, the
+ground is covered also when one of them is missing, and nothing else shows it. The center that the
+list has for a place is compared only when all its routes are known, because before that nobody can
+say which centers it touches.
 
 Two centers are no fault. All zones of both count. When they have a zone with the same name, it is
 one `Touch` with both centers in the bands that both have there, so that both must have a level.
 
 **The versions.** Each answer has the version of the list, the areas, the outlines, the heights of the
-bands and the elevation, the stated centers,
+bands and the elevation, the centers that must have an outline,
 the value of `NEAR`, and `RULE`, the version of the rule in the code. It also has the three numbers
 of the check with known points: `LIMIT_M`, `SHIFT_CELLS` and `LEAST_POINTS`. When that check gets
 stricter, an answer from a file that it would now refuse is old. An answer with other versions
@@ -256,7 +274,10 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
    the places are written by hand, and such a list is never proven. The reader of the heights takes
    the unit from the source. `Limits` has two numbers, so it can not hold a gap or an overlap
    between the published ranges. What to do with such ranges is open.
-3. **Real outlines.** Nothing reads them yet. Neighbours whose common border does not fit, also
+3. **Real outlines.** Nothing reads them yet. **Before the hook, their reader must refuse a layer with
+   zones missing.** The join sees only that a center has no zone at all. When one zone of a center is
+   missing and a zone of an other center lies over the same ground, the join can not see it, and the
+   answer looks complete. Neighbours whose common border does not fit, also
    by 1 or 2 cm, or a ring that touches itself, would make places "not known". Only the first real
    outlines can show if that happens.
 4. **The elevation** of each place. The reader was never tried on a real file.
@@ -274,6 +295,7 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
    of the elevation, an ID that is there two times, and a place with no route. Each is "not known"
    here. One grid for all routes of a place closes the first two.
 7. **The marks and the fingerprints.** A person must set each mark, and the final file needs the
-   fingerprints. Before that, no place is known. No page shows the texts.
+   fingerprints. Before that, no place is known. After it, each change of the fields in the fingerprint
+   costs this work again. No page shows the texts.
 8. **A proof that no center publishes a forecast.** The hook may use one only for a place whose only
    faults are `outside_the_outlines`. `partly_outside_the_outlines` is no such place.

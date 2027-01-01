@@ -6,12 +6,22 @@ import json
 import math
 import tempfile
 import unittest
-from dataclasses import replace
+from dataclasses import fields, replace
+from datetime import date
 from pathlib import Path
 
 from ski_planner import area_file, zone_join
 from ski_planner.area_file import NotCovered, fingerprint
-from ski_planner.places import Route, Stop, WinterAccess
+from ski_planner.places import (
+    Band,
+    Center,
+    Place,
+    Route,
+    Source,
+    Station,
+    Stop,
+    WinterAccess,
+)
 
 LINE = [[-121.7, 46.9], [-121.69, 46.91]]
 RING = [[-121.7, 46.9], [-121.69, 46.9], [-121.69, 46.91]]
@@ -164,11 +174,22 @@ class Areas(Case):
         self.assertFalse(self.ask(twice.encode()).drawn["w1"].has_all_ways)
 
     def test_the_route_that_it_was_drawn_for(self):
+        """Letter by letter as it is there, so that an other one never fits."""
         for more in ({}, {"legs": []}):
-            found = self.ask(file(record(drawn_for="a text", **more))).drawn["w1"]
-            self.assertEqual(found.drawn_for, "a text")
+            found = self.ask(file(record(drawn_for=" A text ", **more))).drawn["w1"]
+            self.assertEqual(found.drawn_for, " A text ")
         for bad in (None, 7, ["a text"], True):
             self.assertIsNone(self.ask(file(record(drawn_for=bad))).drawn["w1"].drawn_for)
+
+    def test_a_text_that_was_cut(self):
+        """It is data beside the area, and it changes nothing else."""
+        plain = self.ask(file(record())).drawn["w1"]
+        for value, want in ((True, True), (False, False), (1, None), ("true", None), (None, None)):
+            found = self.ask(file(record(text_was_cut=value))).drawn["w1"]
+            self.assertIs(found.text_was_cut, want)
+            self.assertEqual(replace(found, text_was_cut=None), plain)
+        none = [{"route_id": "w2", "place_id": "p1", "text_was_cut": True}]
+        self.assertIs(self.ask(file(none=none)).drawn["w2"].text_was_cut, True)
 
     def test_a_way_with_no_area_is_named(self):
         found = self.ask(file(record(), none=[{"route_id": "w2", "place_id": "p1", "why": "x"}]))
@@ -203,46 +224,94 @@ class Areas(Case):
             self.assertNotIn("-7", text)
 
 
+# Where the way goes, and the ground on it or beside it.
+IN = {
+    Place: {"name": "Other", "lat": 46.91, "lon": -121.71, "height_ft": 5001},
+    Route: {
+        "id": "w2",
+        "name": "Other",
+        "trailhead": None,
+        "distance": "Other",
+        "gain": "Other",
+        "high_point": "Other",
+        "turn_around": "Other",
+        "steepest": "Other",
+        "aspects": ("N",),
+        "elevation_bands": (Band("below_treeline"),),
+        "hazards": ("Other",),
+        "sources_disagree": ("Other",),
+    },
+    WinterAccess: {"plowed": False, "text": "Other", "parking": None},
+}
+# Names and numbers of other things: who says it, when, and which forecast or station.
+OUT = {
+    Place: {
+        "id": "p2",
+        "center": Center("x", "x", "x"),
+        "routes": (Route("w2", "Other", None, "low", ()),),
+        "station": Station("x", "x"),
+        "forecast": "none",
+    },
+    Route: {
+        "source_confidence": "high",
+        "season": "Other",
+        "sources": (Source("x", "x", date(2027, 1, 1)),),
+    },
+    WinterAccess: {"closures": ("x",)},
+}
+
+
 class TheFingerprint(unittest.TestCase):
+    place = Place("p1", "Made up", 46.9, -121.7, 5000, None, ())
     route = Route(
         *("w1", "Made up", Stop("Start", 46.9, -121.7), "low", ()),
         winter_access=WinterAccess(text="Made up", parking=Stop("Winter", 46.8, -121.7)),
-        **dict.fromkeys(("distance", "gain", "high_point", "turn_around"), "Made up"),
     )
 
+    def other(self, kind, change):
+        place, route = self.place, self.route
+        if kind is Place:
+            return fingerprint(replace(place, **change), route)
+        if kind is WinterAccess:
+            change = {"winter_access": replace(route.winter_access, **change)}
+        return fingerprint(place, replace(route, **change))
+
+    def test_somebody_has_decided_on_each_field_of_the_list(self):
+        for kind in (Place, Route, WinterAccess):
+            names = [*IN[kind], *OUT[kind]] + ["winter_access"] * (kind is Route)
+            self.assertEqual(sorted(names), sorted(f.name for f in fields(kind)))
+
     def test_each_part_of_the_way_changes_it(self):
-        start, winter = self.route.trailhead, self.route.winter_access
-        others = [
-            replace(self.route, trailhead=None),
-            replace(self.route, winter_access=WinterAccess()),
-        ]
-        for name in ("id", "name", "distance", "gain", "high_point", "turn_around"):
-            others.append(replace(self.route, **{name: "Other"}))
-        for change in ({"name": "Other"}, {"lat": 46.9001}, {"lon": -121.7001}, {"stand_in": "x"}):
-            others.append(replace(self.route, trailhead=replace(start, **change)))
-            parking = replace(winter.parking, **change)
-            others.append(replace(self.route, winter_access=replace(winter, parking=parking)))
-        others.append(replace(self.route, winter_access=replace(winter, text="Other")))
-        found = {fingerprint(x) for x in (self.route, *others)}
-        self.assertEqual(len(found), len(others) + 1)
+        found = {fingerprint(self.place, self.route)}
+        count = 1
+        for kind, changes in IN.items():
+            for name, value in changes.items():
+                found.add(self.other(kind, {name: value}))
+                count += 1
+                self.assertEqual(len(found), count, name)
+        for change in ({"name": "Other"}, {"lat": 46.91}, {"lon": -121.71}, {"stand_in": "x"}):
+            found.add(self.other(Route, {"trailhead": replace(self.route.trailhead, **change)}))
+            parking = replace(self.route.winter_access.parking, **change)
+            found.add(self.other(WinterAccess, {"parking": parking}))
+            count += 2
+            self.assertEqual(len(found), count, change)
+        for band in (Band("below_treeline", low_ft=1), Band("below_treeline", high_ft=1)):
+            found.add(self.other(Route, {"elevation_bands": (band,)}))
+            count += 1
+            self.assertEqual(len(found), count, band)
         for one in found:
             self.assertRegex(one, "^[0-9a-f]{64}$")
 
     def test_nothing_else_changes_it(self):
-        winter = replace(self.route.winter_access, plowed=True)
-        other = replace(
-            self.route,
-            source_confidence="high",
-            season="Other",
-            hazards=("x",),
-            winter_access=winter,
-        )
-        self.assertEqual(fingerprint(other), fingerprint(self.route))
+        for kind, changes in OUT.items():
+            for name, value in changes.items():
+                found = self.other(kind, {name: value})
+                self.assertEqual(found, fingerprint(self.place, self.route), name)
 
     def test_it_stays_the_same_in_an_other_release(self):
         """With an other value each area that was drawn is refused. That must be a decision."""
-        want = "faae43748bb702457f334fef191a0a01a4bc735fc95cd31a6f265ca9394c14c2"
-        self.assertEqual(fingerprint(self.route), want)
+        want = "06cdb4fd2632ec99251ea4d87490b815571ce11fbddee6074ca92d5fb0ccf531"
+        self.assertEqual(fingerprint(self.place, self.route), want)
 
 
 class ItIsOff(unittest.TestCase):

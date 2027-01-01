@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ski_planner import units, zone_join
-from ski_planner.places import Route
+from ski_planner.places import Place, Route
 
 BROKEN = zone_join.AREA_BROKEN
 MISSING = "area_missing"  # the file says that this way has no area
@@ -45,6 +45,9 @@ class Drawn:
     not_covered: tuple[NotCovered, ...] | None = field(default=None, repr=False)
     # The fingerprint of the route that the area was drawn for, as the file states it.
     drawn_for: str | None = None
+    # The text that it was drawn from was cut. It changes no answer, and the person who sets the
+    # marks should know it. None: the file does not say it.
+    text_was_cut: bool | None = None
 
     @property
     def has_all_ways(self) -> bool:
@@ -64,20 +67,24 @@ class _Broken(Exception):
     pass
 
 
-def fingerprint(route: Route) -> str:
-    """What says where the way of a route goes, as one SHA-256: its ID and name, the start and
-    the start in winter, and the texts on the way. With a change of one of them an area must be
-    looked at again. The sources, the season and the hazards are no part of it."""
-    winter = route.winter_access
+# The fields of the list that say where the way goes, or which ground is on it or beside it. A
+# test asks for a decision on each new field of the list.
+_OF_PLACE = ("name", "lat", "lon", "height_ft")  # the goal
+_OF_ROUTE = ("id", "name", "trailhead", "distance", "gain", "high_point", "turn_around")
+_OF_ROUTE += ("steepest", "aspects", "elevation_bands", "hazards", "sources_disagree")
+_OF_WINTER = ("plowed", "text", "parking")  # where the way starts then
+
+
+def fingerprint(place: Place, route: Route) -> str:
+    """The way of a route as the list describes it, as one SHA-256. With a change of one of these
+    fields somebody must look at the area again."""
     way = {
         "form": 1,  # an other choice of fields is an other form
-        "winter_start": asdict(winter.parking) if winter.parking else None,
-        "winter_text": winter.text,
-        "trailhead": asdict(route.trailhead) if route.trailhead else None,
+        "place": {name: getattr(place, name) for name in _OF_PLACE},
+        "route": {name: getattr(route, name) for name in _OF_ROUTE},
+        "winter": {name: getattr(route.winter_access, name) for name in _OF_WINTER},
     }
-    for name in ("id", "name", "distance", "gain", "high_point", "turn_around"):
-        way[name] = getattr(route, name)
-    return hashlib.sha256(json.dumps(way, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(way, sort_keys=True, default=asdict).encode()).hexdigest()
 
 
 def load(path: Path) -> Areas:
@@ -113,7 +120,8 @@ def _drawn(file: object) -> dict[str, Drawn]:
                 raise _Broken
             more = {
                 "not_covered": _not_covered(record.get("not_covered")),
-                "drawn_for": _text(record.get("drawn_for")),
+                "drawn_for": _only(str, record.get("drawn_for")),
+                "text_was_cut": _only(bool, record.get("text_was_cut")),
             }
             try:
                 area = _area(record) if name == "corridors" else None
@@ -140,8 +148,8 @@ def _marked(value: object) -> NotCovered | None:
     return NotCovered(text, value[_MARK]) if is_good else NotCovered(text)
 
 
-def _text(value: object) -> str | None:
-    return value if isinstance(value, str) else None
+def _only[T](kind: type[T], value: object) -> T | None:
+    return value if isinstance(value, kind) else None
 
 
 def _is(value: object, number: int) -> bool:

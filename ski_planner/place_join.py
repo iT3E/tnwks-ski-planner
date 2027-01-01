@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from ski_planner import elevation_file, zone_join
 from ski_planner.area_file import BROKEN, MISSING, Areas, Drawn, NotCovered, fingerprint
 from ski_planner.elevation_file import Loaded
-from ski_planner.places import BANDS, Place, PlaceError, Route
+from ski_planner.places import AVALANCHE_CENTERS, BANDS, NONE, Place, PlaceError, Route
 from ski_planner.zone_join import Ground, Near, Zone, ZoneMap
 
 # The version of the rule: of this module, zone_join.py, area_file.py, elevation_file.py, utm.py,
@@ -35,6 +35,8 @@ NOT_LISTED = "area_not_in_the_list"
 OF_NOBODY = "area_of_nobody"  # the list has neither its place nor its route
 NO_OUTLINE = "center_with_no_outline"
 OTHER_CENTER = "center_of_the_list_not_touched"
+LIST_SAYS_NONE = "center_touched_and_the_list_says_none"
+LIST_SAYS_NOT_KNOWN = "center_touched_and_the_list_says_not_known"
 TWO_UTM_ZONES = "two_utm_zones"
 TWO_ELEVATIONS = "two_elevation_versions"
 VERSION_MISSING = "version_missing"
@@ -66,9 +68,6 @@ class Inputs:
     outlines: ZoneMap = field(repr=False)
     outlines_version: str
     limits_version: str  # of the heights of the bands, or NO_LIMITS
-    # Each center that must have an outline, by the ID that the list of places uses. Where the
-    # zones of two centers lie over each other, nothing else shows that one of them is missing.
-    centers: Sequence[str]
     elevation: Mapping[str, Elevation] = field(repr=False)  # by the ID of the route
 
 
@@ -81,7 +80,7 @@ class Versions:
     areas: str
     outlines: str
     limits: str
-    centers: tuple[str, ...]
+    centers: tuple[str, ...]  # that must have an outline
     elevation: tuple[str, ...]  # of the routes of this place: one when the place is known
     near: Near | None
     # The check of an elevation file with known points. When it gets stricter, an answer from a
@@ -110,6 +109,7 @@ class RouteJoined:
     route_id: str = field(repr=False)
     fault: str | None
     not_covered: tuple[NotCovered, ...] | None = field(default=None, repr=False)
+    text_was_cut: bool | None = None  # only to read, as in Drawn
 
 
 @dataclass(frozen=True)
@@ -142,8 +142,10 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
     # If the list has neither the place nor the route, it can be of each place.
     of_nobody = sum(p not in place_ids and way not in route_ids for p, way in strays)
     zones = _zones(inputs.outlines)
-    centers = _centers(inputs.centers)
-    has_all_centers = bool(centers) and set(centers) <= {z.center for z in zones}
+    # All that we know, and no choice of the caller. Where the zones of two centers lie over each
+    # other, nothing else shows that one of them is missing.
+    centers = tuple(sorted(AVALANCHE_CENTERS))
+    has_all_centers = set(centers) <= {z.center for z in zones}
     has_limits = any(z.limits is not None for z in zones)
 
     def route(place: Place, listed: Route) -> tuple[str | None, tuple[zone_join.Touched, ...]]:
@@ -156,7 +158,7 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
             return OTHER_PLACE, ()
         if drawn[way].fault:
             return drawn[way].fault, ()
-        if drawn[way].drawn_for != fingerprint(listed):
+        if drawn[way].drawn_for != fingerprint(place, listed):
             return CHANGED, ()
         if not drawn[way].has_all_ways:
             return WAY_MISSING, ()
@@ -197,25 +199,32 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
         }
         found = [(r.id, *route(place, r)) for r in place.routes]
         is_good = not any(faults.values()) and not any(fault for _, fault, _ in found)
-        if is_good and place.center:
-            # The page links to this center. Before all routes are known nobody can say it.
-            touched = {t.center for *_, touches in found for t in touches}
-            is_good = place.center.id in touched
-            faults[OTHER_CENTER] = not is_good
+        if is_good and (wrong := _wrong_center(place, [t for *_, ts in found for t in ts])):
+            # Before all routes are known nobody can say it.
+            is_good, faults[wrong] = False, True
         return PlaceJoined(
             place.id,
             _together([t for *_, touched in found for t in touched]) if is_good else (),
             tuple(name for name, is_there in faults.items() if is_there),
             tuple(
-                RouteJoined(way, fault, drawn[way].not_covered if (place.id, way) in own else None)
+                RouteJoined(way, fault, of_way.not_covered, of_way.text_was_cut)
                 for way, fault, _ in found
+                for of_way in [own.get((place.id, way), Drawn(place.id))]
             ),
             of_nobody,
             versions,
         )
 
-    own = {(d.place_id, way) for way, d in drawn.items()}
+    own = {(d.place_id, way): d for way, d in drawn.items()}
     return tuple(one(place) for place in places)
+
+
+def _wrong_center(place: Place, touched: Sequence[zone_join.Touched]) -> str | None:
+    """The page links to the center of the list, so it must be one that the place touches. With
+    no center there, the list is wrong: a person must put it in."""
+    if place.center:
+        return None if place.center.id in {t.center for t in touched} else OTHER_CENTER
+    return LIST_SAYS_NONE if place.forecast == NONE else LIST_SAYS_NOT_KNOWN
 
 
 def _together(touched: Sequence[zone_join.Touched]) -> tuple[Touch, ...]:
@@ -250,12 +259,6 @@ def _drawn(areas: object) -> tuple[Mapping[str, Drawn], str | None]:
 def _zones(outlines: object) -> list[Zone]:
     zones = outlines.zones if isinstance(outlines, ZoneMap) else ()
     return [z for z in zones if isinstance(z, Zone) and isinstance(z.center, str)]
-
-
-def _centers(centers: object) -> tuple[str, ...]:
-    """Without repeats, or none at all: then nobody has said which ones there must be."""
-    is_good = isinstance(centers, list | tuple) and all(isinstance(c, str) for c in centers)
-    return tuple(sorted(set(centers))) if is_good else ()
 
 
 def _elevation(inputs: Inputs, way: str) -> Elevation | None:
