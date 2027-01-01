@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 from unittest import mock
@@ -255,27 +255,73 @@ class FromTheRowToThePage(Case):
         self.assertIn("server_time", answer(ratings_of(broken)))  # also when it says "missing"
         self.assertNotIn("server_time", answer(summary.NO_RATINGS))
 
-    def test_a_page_whose_clock_is_late(self):
-        """The collector is right, its center is silent, and only the page is late. The check
-        in the row is new each hour, and for a late page it is still to come."""
-        hour = timedelta(hours=1)
-        oldest = {}
-        for late in (10, 30, 45, 62, 120, 300):
-            self.rows = MemoryRows()
-            self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
-            silent = {"p": 1, "q": 1}, SourceError("x"), SourceError("x")
-            ages = []
-            for minute in range(0, 10 * 60, 5):
-                now = NOW + timedelta(minutes=minute)
-                if minute and minute % 60 == 0:
-                    self.store(*silent, now=now)
-                found = self.rules(now - timedelta(minutes=late))
-                if any(p["rank"] for p in found["places"]):
-                    ages.append((now - NOW) / hour)
-            oldest[late] = max(ages, default=None)
-        self.assertEqual([oldest[x] for x in (62, 120, 300)], [None] * 3, oldest)
-        self.assertLess(max(oldest[x] for x in (10, 30, 45)), 7, oldest)
-        self.assertGreater(oldest[10], 6)  # the test sees a rank at all
+    def ages(self, late, reads=(0,), takes=0, hours=8):
+        """The true age in hours of the read behind each level that a late page shows, by the
+        minute. The collector is right. It checks the clock each hour, its center answers at
+        the hours of reads, and its turn takes some minutes before the row is there."""
+        self.rows = MemoryRows()
+        low = {"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q
+        silent = {"p": 1, "q": 1}, SourceError("x"), SourceError("x")
+        found = {}
+        for minute in range(0, hours * 60, 5):
+            now = NOW + timedelta(minutes=minute)
+            hour, rest = divmod(minute - takes, 60)
+            if hour >= 0 and rest == 0:
+                self.store(*(low if hour in reads else silent), now=NOW + hour * HOUR)
+            for item in self.rules(now - timedelta(minutes=late))["places"]:
+                for x in item["line"]["published"]["credits"] if item["line"] else ():
+                    age = now - datetime.fromisoformat(x["read_at"])
+                    found[minute] = max(found.get(minute, 0), age / HOUR)
+        return found
+
+    def test_no_level_is_older_than_six_hours_when_the_page_is_late(self):
+        """Rule 7. The check in the row shows that a page is late when it is still to come, so
+        the next check is the limit."""
+        for takes in (0, 5):
+            for late in (0, 30, 61, 62, 120, 300):
+                found = self.ages(late, takes=takes)
+                with self.subTest(late=late, takes=takes):
+                    self.assertLessEqual(max(found.values(), default=0), 6)
+                    if late in (0, 30):
+                        self.assertGreater(max(found.values()), 4.5)  # it shows a level at all
+                    if late > 61 + takes:
+                        self.assertEqual(found, {})
+
+    def test_each_level_and_each_zone_of_the_map_has_the_latest_time(self):
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        made = forecast_page.parts(self.read(NOW), DAY)
+        latest = datetime.fromisoformat(right(NOW)["at"]) + timedelta(minutes=65)
+        for name in ("levels", "zones_on_map"):
+            self.assertEqual({x.latest_now for x in made[name]}, {latest}, name)
+
+    def test_the_summary_shows_no_read_that_is_too_old_for_the_page(self):
+        """The read is 5 hours and 10 minutes old by the clock of the page. But the next check
+        can be 6 hours and 5 minutes after it. The summary has no latest time of its own."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        for hour in (3, 4, 5):
+            at = NOW + hour * HOUR
+            self.store({"p": 1, "q": 1}, SourceError("x"), SourceError("x"), now=at)
+            page = self.page(at + timedelta(minutes=10))
+            names = shown(of_day(page))
+            self.assertEqual(names, [("p", "Low"), ("q", "Low")] if hour < 5 else [], hour)
+
+    def test_what_a_missed_read_costs(self):
+        """A right page. Each read there: a level at all times. One missed: none in the hour
+        before the next read, because nobody can tell there that the page is not late."""
+        every = set(range(0, 8 * 60, 5))
+        self.assertEqual(set(self.ages(0, reads=(0, 3, 6))), every)
+        gap = every - set(self.ages(0, reads=(0, 6)))
+        self.assertEqual((min(gap), max(gap)), (5 * 60, 6 * 60 - 5))
+
+    def test_an_old_high_still_stops_the_call(self):
+        """In that hour too."""
+        self.store({"p": 4, "q": 1}, product(1, 4, 4, 4), LOW_Q)
+        for hour in range(1, 6):
+            fault = SourceError("x")
+            self.store({"p": 4, "q": 1}, fault, fault, now=NOW + hour * HOUR)
+        found = self.rules(NOW + 5.5 * HOUR)
+        self.assertEqual({p["line"] for p in found["places"]}, {None})
+        self.assertEqual(found["call"]["text"], "No call for this day")
 
     def test_a_new_high_is_there_after_a_minute(self):
         self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
@@ -285,6 +331,66 @@ class FromTheRowToThePage(Case):
         high = product(1, 4, 4, 4, published_time=(later - HOUR).isoformat())
         self.store({"p": 4, "q": 1}, high, LOW_Q, now=later)
         self.assertIn(("p", "High"), shown(of_day(made.get(later + timedelta(minutes=1)))))
+
+
+class NoTerrainClass(Case):
+    """The zones of the places are proven, and the terrain tool has given nothing yet. The
+    published danger shows alone, with the words beside it (the exception to rule 1)."""
+
+    WORDS = "Terrain class not known"
+
+    def page(self, now=NOW, read=None):
+        def no_terrain(day, at):
+            return {**ground(day, at), "terrain": {}}
+
+        made = ratings_page.RatingsPage(ON, lambda: LISTED, read or self.read, proven, no_terrain)
+        self.found = made.answer(DAY, now)
+        names = ratings_page.Names(lambda: LISTED)
+        return answer(summary.Ratings(ON, made.answer, names, centers=CENTERS), now)
+
+    def beside(self, page):
+        rows = [
+            r for d in page["days"] for k in ("items", "ratings_not_shown") for r in d["summary"][k]
+        ]
+        return {(r["credit"]["rating"], r["credit"].get("terrain")) for r in rows if r["credit"]}
+
+    def test_a_low_level_and_a_moderate_one(self):
+        self.store({"p": 2, "q": 1}, product(1, 2, 2, 2), LOW_Q)
+        page = self.page()
+        self.assertEqual(page["avalanche_state"], "ok")
+        self.assertEqual(shown(of_day(page)), [("p", "Moderate"), ("q", "Low")])
+        self.assertEqual({words for _, words in self.beside(page)}, {self.WORDS})
+        self.assertEqual({p["rank"] for p in self.found["places"]}, {None})
+        for made in credits(of_day(page)):
+            self.assertIn(SAMPLE.name, made[1]["line"])
+
+    def test_a_high_stops_the_call(self):
+        self.store({"p": 4, "q": 1}, product(1, 4, 4, 4), LOW_Q)
+        page = self.page()
+        self.assertIn(("p", "High"), shown(of_day(page)))
+        self.assertIn(("High", self.WORDS + ". No call for this day"), self.beside(page))
+        self.assertEqual(self.found["call"]["text"], "No call for this day")
+
+    def test_a_possible_high_an_expired_one_a_wrong_clock_and_no_database(self):
+        self.store({"p": 4, "q": 1}, {}, LOW_Q)
+        made = of_day(self.page())
+        self.assertNotIn("p", {p for p, _ in shown(made)})
+        self.assertTrue(held(made)["p"][0])
+        self.assertEqual(self.found["call"]["text"], "No call for this day")
+
+        self.rows = MemoryRows()
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        later = NOW + 23 * HOUR  # both end 22 hours after NOW
+        self.store({}, now=later)
+        self.assertEqual(self.beside(self.page(later)), set())
+
+        for check in (None, {**right(NOW), "seconds_off": 900}, right(NOW - 8 * HOUR)):
+            self.rows = MemoryRows()
+            self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q, check=check)
+            self.assertEqual(self.beside(self.page()), set(), check)
+        page = self.page(read=mock.Mock(side_effect=OSError))
+        self.assertEqual((page["avalanche_state"], self.beside(page)), ("missing", set()))
+        self.assertEqual({p["line"] for p in self.found["places"]}, {None})
 
 
 class RealPlacesAreNotProven(Case):
@@ -330,7 +436,12 @@ class AFaultOfTheDatabase(Case):
             self.assertEqual(set(held(day["summary"])), {"p", "q"})
             # The weather is as with the part off.
             self.assertEqual(day["summary"]["items"], other["summary"]["items"])
-            self.assertEqual({**day, "summary": 0}, {**other, "summary": 0})
+            listed = day["backcountry"]
+            self.assertEqual({x["place"] for x in listed["not_ranked"]}, {"p", "q"})
+            self.assertFalse(listed["ranked"] or listed["high_or_extreme"])
+            self.assertFalse([x for x in listed["not_ranked"] if x["published"] or x["terrain"]])
+            weather = {k: v for k, v in day.items() if k != "backcountry"}
+            self.assertEqual({**weather, "summary": 0}, {**other, "summary": 0})
 
     def test_it_fails(self):
         for fault in (OSError("SECRET"), LookupError("SECRET"), TypeError("SECRET")):
@@ -361,6 +472,39 @@ class AFaultOfTheDatabase(Case):
                 failed = found.answer(DAY, now)["failed_checks"]
                 self.assertEqual(failed, ["inputs_not_loaded"])
         self.assertEqual(read.call_count, 3)  # one for each reader
+
+    def test_it_is_a_possible_high(self):
+        """An error, no row, and a row whose data is all over: nobody can say what the center
+        has published, so there is no call, and the reason stays."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        long_ago = partial(self.read, NOW + timedelta(days=9))
+        for read in (mock.Mock(side_effect=OSError), lambda now: None, lambda now: long_ago()):
+            found = ratings_of(read).answer(DAY, NOW)
+            self.assertEqual(found["failed_checks"], ["inputs_not_loaded"])
+            self.assertEqual(found["call"]["text"], "No call for this day")
+            for item in found["places"]:
+                self.assertEqual((item["line"], item["rank"]), (None, None))
+                self.assertIn("newest forecast could not be read", item["not_placed"]["text"])
+                self.assertEqual(item["not_placed"]["sources"], [])
+            page = answer(ratings_of(read))
+            self.assert_missing(page)
+            for day in page["days"]:
+                for row in day["summary"]["ratings_not_usable"]:
+                    self.assertEqual(
+                        (row["may_be_high"], row["call"]), (True, "No call for this day")
+                    )
+
+    def test_an_answer_waits_two_seconds_and_no_longer(self):
+        """With the limit as the server has it."""
+        go = threading.Event()
+        self.addCleanup(go.set)
+        made = ratings_page.RatingsPage(ON, lambda: LISTED, lambda now: go.wait(20) and None)
+        began = time.monotonic()
+        found = made.answer(DAY, NOW)
+        took = time.monotonic() - began
+        self.assertEqual(found["failed_checks"], ["inputs_not_loaded"])
+        self.assertGreater(took, 1.9)
+        self.assertLess(took, 3)
 
     def test_it_comes_back(self):
         self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
@@ -543,11 +687,13 @@ class InPostgres(Case):
         page = self.page()
         self.assertEqual(page["avalanche_state"], "missing")
         self.assertEqual(set(held(of_day(page))), {"p", "q"})
+        self.assertTrue(all(high for high, _ in held(of_day(page)).values()))
         self.fill()
         self.assertEqual(self.page()["avalanche_state"], "ok")
         self.db.execute("DELETE FROM forecast_copy")
         page = self.page()
         self.assertEqual(page["avalanche_state"], "missing")
+        self.assertTrue(all(high for high, _ in held(of_day(page)).values()))
         self.assert_no_level(page)
 
     def test_a_high_and_its_cost(self):

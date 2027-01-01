@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from .. import reports, rules, snow, summary, units
+from .. import backcountry_page, reports, rules, snow, summary, units
 from ..poc import AMOUNTS, COUNTS, FILE, SCHEMA
 from ..register import LINK_ONLY, READ, Closure
 from ..router import Router, RouterError
@@ -82,6 +82,10 @@ class Results:
         self._seen: tuple | None = None
         self._data: Answer | None = None
 
+    @property
+    def backcountry_on(self) -> bool:
+        return self.ratings.setting.on
+
     def get(self) -> dict:
         with self._lock:
             try:
@@ -114,11 +118,19 @@ class Answer:
         with self._lock:
             if self._is_old(now):
                 texts = [day["date"] for day in self._page["days"]]
-                made, state = summary.for_page(self._data, texts, now, self._ratings)
+                ratings = summary.asked_once(self._ratings)
+                made, state = summary.for_page(self._data, texts, now, ratings)
+                lists = backcountry_page.for_page(texts, now, ratings)
                 days = [{**day, "summary": made[day["date"]]} for day in self._page["days"]]
+                if lists:  # with the part off there is no key
+                    days = [{**day, "backcountry": lists[day["date"]]} for day in days]
                 self._full = {**self._page, "days": days, "avalanche_state": state}
                 self._made = now
-                self._until = None if state == summary.OFF else _next_end(made.values(), now)
+                self._until = (
+                    None
+                    if state == summary.OFF
+                    else _next_end([*made.values(), *lists.values()], now)
+                )
             if self._full["avalanche_state"] == summary.OFF:
                 return self._full
             # The time of now, and not the one when this was made: the screen compares it

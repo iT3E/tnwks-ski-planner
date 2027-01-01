@@ -75,6 +75,10 @@ class Level:
     # True when nobody could read a High, and an unreadable answer may hold one.
     # Only the text on the page depends on it.
     is_guess: bool = False
+    # The latest time that it can be now, when the clock of the page is late. The age of the
+    # read counts up to it, so that a level never counts more than 6 hours after its read.
+    # Without it nobody can tell how old the read is, and the level does not count.
+    latest_now: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +101,7 @@ class MapZone:
     zone: str
     danger: int = field(repr=False)
     read_at: datetime
+    latest_now: datetime | None = None  # as in Level
 
 
 @dataclass(frozen=True)
@@ -219,13 +224,27 @@ def may_be_high(level: Level, ski_day: date, now: datetime) -> bool:
     return (by_number or by_word) and not is_apart(level, ski_day, now)
 
 
+def read_age(item: Level | MapZone, now: datetime) -> timedelta | None:
+    """How old the read can be: to the time of now, or to the latest time that it can be.
+    None when that one is missing. The clock of the page never stands in for it."""
+    if not _is_time(item.latest_now):
+        return None
+    return max(age(item.read_at, now), age(item.read_at, item.latest_now))
+
+
 def fault(level: Level, ski_day: date, now: datetime) -> str | None:
     """Why this level does not count for a line and a rank, or None."""
     if level.newest_not_read is not False:
         return NEWEST_NOT_READ
     if code := _broken(level, now):
         return code
-    if age(level.read_at, now) > LEVEL_MAX_AGE:
+    # A touch with an empty name needs a reading with that name, so it gives no line either.
+    if not (_name(level.center) and _name(level.zone)):
+        return UNREADABLE
+    how_old = read_age(level, now)
+    if how_old is None:
+        return UNREADABLE
+    if how_old > LEVEL_MAX_AGE:
         return OLD_READ
     valid_from, valid_to = utc(level.valid_from), utc(level.valid_to)
     if valid_to <= utc(now):
@@ -274,17 +293,21 @@ def _centers(touches: Sequence[Touch]) -> set[str]:
 def zones_are_read(
     touches: Sequence[Touch], levels: Iterable[Level], ski_day: date, now: datetime
 ) -> bool:
-    """Each touched zone has a reading that is not apart from the ski day. If
-    not, the zone can have a new name, and its High stands under that name."""
+    """Each touched zone has a reading of each of its centers that is not apart from the ski
+    day. If not, the zone can have a new name, and its High stands under that name. Two centers
+    can have a zone of the same name, so the reading of one says nothing about the other."""
     live = set()
     for level in levels:
         try:
             # An old one that stayed does not show that the zone was read.
             if level.newest_not_read is False and not is_apart(level, ski_day, now):
-                live.add(level.zone)
+                live.add((level.center, level.zone))
         except Exception:  # noqa: BLE001, S112  the text of the error can hold a value
             continue
-    return all(touch.zone in live for touch in touches)
+    return all(
+        bool(touch.centers) and all((center, touch.zone) in live for center in touch.centers)
+        for touch in touches
+    )
 
 
 def zones_are_on_map(touches: Sequence[Touch], on_map: Iterable[MapZone], now: datetime) -> bool:
@@ -296,7 +319,9 @@ def zones_are_on_map(touches: Sequence[Touch], on_map: Iterable[MapZone], now: d
         if type(x.danger) is int
         and NO_RATING < x.danger < HIGH
         and _is_time(x.read_at)
-        and timedelta(0) <= age(x.read_at, now) <= LEVEL_MAX_AGE
+        and age(x.read_at, now) >= timedelta(0)
+        and (how_old := read_age(x, now)) is not None
+        and how_old <= LEVEL_MAX_AGE
     }
     return all((center, touch.zone) in found for touch in touches for center in touch.centers)
 
@@ -305,14 +330,16 @@ def concerns(touches: Sequence[Touch], level: Level, *, proven: bool) -> bool:
     """Can this reading be about the place?
 
     No center is known: each reading. A list that is not proven: each reading of
-    the centers of the place. A proven list: its zones and bands, and the
-    readings of its zones that nobody can say where they belong.
+    the centers of the place. Each list, also a proven one: its zones and bands, and the
+    readings of its zones that nobody can say where they belong. Here the name of a zone
+    counts at each center, so that less proof never leaves out a reading.
     """
     centers = _centers(touches)
     if not centers:
         return True
-    if proven is not True or not all(_name(t.zone) and t.band in BANDS for t in touches):
-        return _name(level.center) in {"", *centers}
+    is_proven = proven is True and all(_name(t.zone) and t.band in BANDS for t in touches)
+    if not is_proven and _name(level.center) in {"", *centers}:
+        return True
     if _is_unclear(level, [touch.zone for touch in touches]):
         return True
     return any((level.zone, level.band) == (t.zone, t.band) for t in touches)

@@ -188,6 +188,28 @@ export function whole(credit: Partial<Credit> | null | undefined): credit is Cre
   const { center, rating, issued_at, valid_from, valid_to, line } = credit;
   return [center, rating, issued_at, valid_from, valid_to, line].every(Boolean);
 }
+const SLOPE_NOT_KNOWN = "Slope above not known";
+/**
+ * The classes beside a rating. The server says if the slope above is known. Without a clear
+ * "known" the notice stands beside the class, and the place has no rank. A "known" beside a
+ * reason about the slope is not clear. "No rank" stands before each reason. A class without its
+ * notes, or without the words that it is ours, does not show.
+ */
+export function terrainClasses(credit: Partial<Credit>) {
+  return (credit.classes ?? [])
+    .filter((c) => c.text && c.ours && c.notes?.length)
+    .map((c) => {
+      const reasons = c.no_rank ?? [];
+      const isKnown =
+        c.slope_above?.state === "known" && !reasons.some((r) => /slope above/i.test(r));
+      const isSaid = reasons.some((r) => r.startsWith("No rank"));
+      return {
+        ...c,
+        notice: c.slope_above?.notice || (isKnown ? null : SLOPE_NOT_KNOWN),
+        no_rank: isSaid || (isKnown && !reasons.length) ? reasons : ["No rank", ...reasons],
+      };
+    });
+}
 type Item = Summary["items"][number];
 export const danger = (item: Item) => item.credit !== null || item.kind === "published_danger";
 // Our own sentence about a rating also has to say that it is ours.

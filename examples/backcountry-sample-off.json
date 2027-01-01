@@ -54,6 +54,14 @@
         "This app cannot see a hidden weak layer in the snow.",
         "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
       ]
+    },
+    {
+      "id": "sample-g",
+      "official_forecast": "https://example.org/sample-forecast",
+      "notes": [
+        "This app cannot see a hidden weak layer in the snow.",
+        "This app looks at avalanche terrain only. It does not look at cornices, tree wells, creeks, cold or daylight."
+      ]
     }
   ]
 }

@@ -85,9 +85,11 @@ class OnlyWithALine(unittest.TestCase):
                 page, made = both([make.level("zone-p", number)], ground=False)
                 codes = [r["code"] for r in page["places"][0]["reasons"]]
                 self.assertIn("terrain_no_data", codes)
-                row = self.held_back(page, made, codes, high)
-                self.assertEqual(row["text"], view.HIGH_NOT_PLACED if high else None)
-                self.assertEqual(row["source"] is not None, high)
+                # The exception of rule 1: the rating, and the words beside it.
+                (item,) = made["items"]
+                self.assertEqual(made["ratings_not_usable"], [])
+                text = "Terrain class not known" + (". No call for this day" if high else "")
+                self.assertEqual(item["credit"]["terrain"], text)
 
     def test_with_one_of_two_bands_read(self):
         page, made = both([make.level("zone-p", 1)], bands=BANDS[:2])
@@ -140,7 +142,8 @@ class OnlyWithALine(unittest.TestCase):
 
     def test_the_place_beside_it_keeps_its_rating(self):
         levels = [make.level("zone-p", 1), make.level("zone-q", 1)]
-        land = {"p": make.ground()}  # none for q
+        levels[1] = replace(levels[1], read_at=NOW - 7 * HOUR, issued=NOW - 8 * HOUR)
+        land = {n: make.ground() for n in "pq"}
         inputs = Inputs(levels, land, {n: make.votes(read_at=NOW - HOUR) for n in "pq"})
         page = view.view(ON, [make.place(n) for n in "pq"], lambda: inputs, DAY, NOW)
         facts = [fact(levels[0]), fact(levels[1], "q")]
@@ -211,7 +214,8 @@ class NamedWithNoFact(unittest.TestCase):
         """And it comes first, and the summary ends with it."""
         end = NOW + 2 * HOUR
         old = make.level("zone-q", 4, read_at=NOW - 7 * HOUR, issued=NOW - 8 * HOUR, valid_to=end)
-        page, made = self.two([make.level("zone-p", 1), old], [], ground="q")
+        low = make.level("zone-p", 1, read_at=NOW - 7 * HOUR, issued=NOW - 8 * HOUR)
+        page, made = self.two([low, old], [], ground="q")
         there = self.row_of(page, "q")["not_placed"]
         first, second = made["ratings_not_usable"]
         self.assertEqual((first["places"], first["may_be_high"]), (["q"], True))

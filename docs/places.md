@@ -92,6 +92,54 @@ the database too ([stored-results.md](stored-results.md)).
   centers it is from.
 - **No forecast at all** leaves the old file, and its `run_at` tells the age.
 
+## The votes for the cautions
+
+The rules of the avalanche part need five votes for each place: the snow, the
+water, the rain, the strongest wind and the coldest hour of each center, over the
+hours of Appendix B of the design. `ski_planner/place_votes.py` makes them. It is
+off until `PLACE_VOTES` has the exact word `on`.
+
+- **No more calls.** The votes come from the hours that the collector has read for
+  the weather of the places. For 60 places, the most that the list can hold, a read
+  is 450 calls and 7 small files with the time of a run, with the votes and without
+  them. The resorts need up to 170 more, in an earlier minute. With a read each 6
+  hours, both are about 2,500 calls a day, of 10,000.
+- **The resorts come first.** Their read ends before the places wait their 61
+  seconds. A fault in one place costs only the votes of that place, and any other
+  fault only the votes. The log has the number of places and the kind of the fault.
+- **One model for one vote.** As for a resort, it is the first model of a center
+  that has the whole window. When no model has it, the parts of the first one stay,
+  and the missing parts are `null`. The rules do not count such a vote. A value in it
+  that has all of its hours can still give a caution.
+- **Snow with a gap.** One missing hour of water or temperature makes `snow_cm`
+  `null`, because a sum with a gap looks like less snow. The snow of the known hours
+  is then in `at_least`, with `missing_hours`. It is from the model of the center with
+  the most of it. It can only add a caution for snow. It is never a vote, lowers
+  nothing and gives no rank: "Weather not known" stays. A run that ends before the
+  window does counts with its hours in reach, and the hours after its end are missing. A
+  run that is too old gives nothing.
+- **Never fewer than five without a word.** Each center has a key, and `null`
+  says that it gave nothing. Then the rules say "Weather not known". A day past
+  the end of a run is such a case. The log has the number of places with all five
+  votes for each day, and no name.
+- **Rain** is the water that the rule of the resorts does not count as snow. So a
+  little of it starts above 0 °C.
+- **The wind** is that of a model at 10 m. A ridge can have more.
+
+They are in `places.json` under `caution_votes`: `read_at`, and for each day
+`from`, `to` and the `places` by ID. A vote has `model`, `run`, `run_basis`,
+`snow_cm`, `water_mm`, `rain_mm`, `wind_kmh` and `coldest_c`. With no `snow_cm` it can
+have `at_least`, with `model`, `run`, `run_basis`, `snow_cm` and `missing_hours`.
+`place_votes.read` gives the votes back with the names of the fields in the rules, and
+`place_votes.read_at_least` the snow of the known hours. The rules
+of the avalanche part read both for each answer ([backcountry.md](backcountry.md)), and nothing else
+does.
+
+**Before the switch-on:** the collector and the web service both need a version that
+knows `caution_votes`. The web service takes this part out of its answer, and an older
+one would give it to the page. So update both first, and set `PLACE_VOTES` after that. Both
+need the setting: the collector makes the votes, and the web service gives them to the rules.
+
 ## places.json
 
 The command `poc` writes it beside `results.json`, in US units.
@@ -159,6 +207,8 @@ A window has `from`, `to` and these spreads:
   The first start is the person who asks. Only that one gets `minutes`. A
   `state` is `in_the_limit`, `close_to_the_limit`, `over_the_limit`,
   `no_route`, `road_closed` or `not_known`. `pass_status` is `not_known` until a source gives it.
+  With the avalanche part on there is also `ties`: see "The order inside one rank number" in
+  [backcountry-page.md](backcountry-page.md).
 
 Rules for the page:
 

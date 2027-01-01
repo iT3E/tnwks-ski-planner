@@ -23,8 +23,11 @@ PRODUCT = "tnwks-ski-planner"
 TIMEOUT_S = 30
 TRIES = 3
 WAIT_S = (2, 10)  # before the second and the third try
-# What a cache says when the answer is its own: "HIT", "Sample; hit", or the number of hits.
-CACHE_GAVE = re.compile(r"\b(?:hit|stale|updating)\b|^\s*[1-9]\d*\s*$", re.IGNORECASE)
+# What a cache says when the answer is its own: "HIT", "TCP_MEM_HIT", "Sample; hit", or the
+# number of hits, one for each cache on the way: "0, 2".
+CACHE_GAVE = re.compile(
+    r"(?<![a-z])(?:hit|stale|updating)(?![a-z])|^[\s\d,]*[1-9][\s\d,]*$", re.IGNORECASE
+)
 MAX_WAIT_S = 60  # a longer Retry-After or Crawl-delay ends the read
 MIN_INTERVAL_S = 1.0  # between two requests to one host
 MAX_BYTES = 10_000_000

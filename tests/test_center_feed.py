@@ -84,6 +84,11 @@ def update(fake, copy=None, wanted=("zone-p",), now=NOW, setting=ON, **more):
     return center_feed.update(setting, fake, copy, wanted, now, center=SAMPLE, **more)
 
 
+def at_page(copy, now):
+    """The copy as forecast_store.for_page gives it: with the latest time that it can be."""
+    return copy and {**copy, "latest_now": now.isoformat()}
+
+
 def zone(highest=3):
     return feed.Zone(1, "zone-p", highest)
 
@@ -258,7 +263,7 @@ class Update(unittest.TestCase):
         ):
             copy = json.loads(json.dumps(update(fake, old, now=later)))
             self.assertEqual([x["ratings"]["upper"]["danger"] for x in copy["held"]], [4])
-            levels = feed.levels(copy, DAY)
+            levels = feed.levels(at_page(copy, later), DAY)
             self.assertIn("newest_forecast_not_read", {danger.fault(x, DAY, later) for x in levels})
             self.assertTrue(any(danger.may_be_high(x, DAY, later) for x in levels))
             # It stays through the next failures, and also when it is not yet time.
@@ -288,7 +293,7 @@ class Update(unittest.TestCase):
         last = issued + 72 * HOUR
         for now, counts in ((last, True), (last + second, False)):
             day = now.astimezone(MOUNTAIN_TIME).date()
-            levels = feed.levels(held, day)
+            levels = feed.levels(at_page(held, now), day)
             self.assertEqual(any(danger.may_be_high(x, day, now) for x in levels), counts)
             self.assertEqual(len(update(broken, held, now=now)["held"]), int(counts))
             # Its place has no level in both cases: it never becomes better.
@@ -349,7 +354,9 @@ class ToThePage(unittest.TestCase):
         touches = tuple(Touch("zone-p", band, (SAMPLE.id,)) for band in shared.BANDS)
         place = Place("p", touches, "https://example.org/sample", bands_proven=True)
         inputs = Inputs(
-            feed.levels(copy, DAY), {"p": make.ground()}, {"p": make.votes(read_at=now)}
+            feed.levels(at_page(copy, now), DAY),
+            {"p": make.ground()},
+            {"p": make.votes(read_at=now)},
         )
         return view.view(ON, [place], lambda: inputs, DAY, now)["places"][0]
 
@@ -379,7 +386,7 @@ class ToThePage(unittest.TestCase):
             for n in "pq"
         ]
         inputs = Inputs(
-            feed.levels(copy, DAY),
+            feed.levels(at_page(copy, NOW), DAY),
             {n: make.ground() for n in "pq"},
             {n: make.votes() for n in "pq"},
         )
@@ -399,7 +406,7 @@ class ToThePage(unittest.TestCase):
             bands_proven=True,
         )
         ground, votes = {"p": make.ground()}, {"p": make.votes(read_at=later)}
-        inputs = Inputs(feed.levels(copy, DAY), ground, votes)
+        inputs = Inputs(feed.levels(at_page(copy, later), DAY), ground, votes)
         found = view.view(ON, [place], lambda: inputs, DAY, later)
         self.assertEqual(found["call"]["text"], "No call for this day")
         item = found["places"][0]
@@ -438,6 +445,53 @@ def no_products_key(**bands) -> dict:
     return {**found, "levels": [{"valid_day": "current", **bands}]}
 
 
+# A warning is over only when this is the whole text. Each of these says more.
+NOT_OVER = (
+    "The avalanche warning has expired and a new one is in effect.",
+    "Avalanche warning expired. A new warning has been issued for today.",
+    "The avalanche warning has expired for the coast. It is in effect for this zone.",
+    "Avalanche warning ended up being extended through Sunday.",
+    "Avalanche warning has expired? No, it is in force.",
+    "Do not think the avalanche warning has ended.",
+    "Avalanche warning expired; the special bulletin is in force, stay off all slopes.",
+    # One word more, one sentence more, or another sign.
+    "Avalanche warning has expired?",
+    "Avalanche warning has expired&quest;",
+    "Avalanche warning has expired&#63;",
+    "Avalanche warning has expired...",
+    "Avalanche warning has expired today",
+    "Avalanche warning has not expired",
+    "Has the avalanche warning expired",
+    "The avalanche warning has expired. It is back.",
+    "The avalanche warning has expired. The avalanche warning has expired.",
+    "Avalanche warning expired 4",
+    # Words in < and >, as a tag or to be read, and signs that are not of our letters.
+    "The avalanche warning has expired <a new one is in effect>",
+    "The avalanche warning <for the coast only> has expired",
+    "The avalanche warning has expired &#60;a new one is in effect&#62;",
+    "The avalanche warning has expired &#x3c;a new one is in effect&#x3e;",
+    "The avalanche warning has expired &lt;a new one is in effect&gt;",
+    '<img src="a.png" alt="A new one is in effect">The avalanche warning has expired',
+    '<a href="/a" title="A new one is in effect">The avalanche warning has expired</a>',
+    '<p title="A new one is in effect">The avalanche warning has expired</p>',
+    "<b a new one is in effect>The avalanche warning has expired</b>",
+    "The avalanche warning has expired <!-- a new one is in effect -->",
+    "The avalanche warning has expired <",
+    "The avalanche warning has expired >",
+    "The avalanche warning has expired &amp;",
+    "The avalanche warning has expired \u2260",
+    "The avalanche warning has expired \u2014",
+    "The avalanche warning has e\u0301xpired",
+    "The avalanche warning has expired\u200b",
+    # Calm for a reader. They stop the call too, and that is accepted.
+    "The avalanche warning has expired&nbsp;",
+    "The avalanche warning has expired\xa0",
+    "No, the avalanche warning has expired.",
+    "The avalanche warning is over, and the danger is moderate.",
+    "The avalanche watch ended and the danger is low.",
+)
+
+
 class NoAnswerLosesAHigh(unittest.TestCase):
     """No failed, old, odd or renamed answer loses or lowers a High without a
     word. Place q is Low, with all of its data."""
@@ -457,6 +511,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             )
             for n in "pq"
         ]
+        copy = at_page(copy, now)
         inputs = Inputs(
             feed.levels(json.loads(json.dumps(copy)), DAY),
             {n: make.ground() for n in "pq"},
@@ -1066,6 +1121,18 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "There is a high degree of uncertainty in the danger of today.",
         "High temps and high precipitation make the snow heavy, the danger is moderate.",
         "There is no avalanche warning today, and the danger is low.",
+        # Of the third review.
+        "Travel in avalanche terrain is not recommended",
+        "Avalanche warning has expired",
+        "The avalanche watch has ended.",
+        "<b>Avalanche warning</b>: expired",
+        "<div><p>The <STRONG>avalanche</STRONG> warning<br/> has expired.</p></div>",
+        "<h3>Avalanche watch ended</h3>",
+        "There is no avalanche watch today, and the danger is low.",
+        "Yesterday the danger was high. Today the danger is down to moderate.",
+        "Yesterday the avalanche danger was extreme, now it has dropped to considerable.",
+        "Confidence in the forecast remains high today",
+        "The danger is moderate today. Note: high winds on the slopes.",
     )
     SAYS_HIGH = (
         "high",
@@ -1133,6 +1200,28 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "The danger is not high, however the wind builds new slabs all day.",
         "The danger was not high at dawn, and it has gone up since.",
         "High consequences and a high avalanche danger on all steep slopes.",
+        # Of the third review. "Yesterday" needs the level of today beside it.
+        "Yesterday the danger was high and it has not come down to moderate.",
+        "Yesterday the danger was high. Nobody thinks that it is moderate.",
+        "Yesterday the danger was high. Today it is not moderate yet.",
+        "Yesterday the danger was high. Today it is moderate to high.",
+        "Danger fell from High to Considerable in the valley. Ridges are unchanged.",
+        "Danger fell from High to Moderate, and it is unchanged on sunny slopes.",
+        "The danger is not high in the valley, the ridge is another thing.",
+        "Avalanche danger: high temps and heavy rain make every slope unstable.",
+        "<b>Hazard:</b> <i>extreme</i> cold and new slabs on all of the slopes.",
+        "Danger above the trees today: high winds and heavy snow on all slopes.",
+        "The danger today is just as high as it was on the day of the storm.",
+        "Confidence in the danger rating is high",
+        "Our confidence is low and slopes are high on the list today.",
+        "Our confidence in the danger today is high",
+        "Danger goes up as high winds move the snow to the slopes.",
+        "Avalanche Watch is in effect",
+        "An Avalanche Watch is in effect for the whole zone today.",
+        "The avalanche warning has expired in the valley and continues on the ridges.",
+        "The first avalanche warning has expired. An avalanche warning is in effect.",
+        "The avalanche warning is over 12 hours old and it stands.",
+        *NOT_OVER,
     )
     ODD = (
         "four",
@@ -1158,8 +1247,17 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             ("Very dangerous avalanche conditions on all of the slopes today.", True),
             ("Stay high on the ridge and look at each slope below you.", False),
             ("There is no avalanche warning for this zone on this day.", False),
+            ("Avalanche Watch is in effect for the zone on this day.", True),
+            ("Travel in avalanche terrain is not recommended on this day.", False),
         ):
             self.assertEqual(feed._text_says_high(text, is_on_danger=False), is_high, text)
+
+    def test_the_closed_list_of_a_warning_that_is_over(self):
+        """Exactly these, and nobody adds one without this test."""
+        ends = ("expired", "has expired", "ended", "has ended")
+        named = [f"avalanche {name} {end}" for name in ("warning", "watch") for end in ends]
+        self.assertEqual(feed.WARNING_OVER, {*named, *("the " + x for x in named)})
+        self.assertEqual(len(feed.WARNING_OVER), 16)
 
     def test_the_danger_text_beside_low_levels(self):
         def after(text, **levels):
@@ -1613,7 +1711,7 @@ class RandomAnswers(unittest.TestCase):
         return "until" not in x or x["until"] < danger.ski_hours(ski_day)[1]
 
     def look(self, places, touched, copy, now, ski_day, good, seen, on_map, msg):
-        copy = json.loads(json.dumps(copy))
+        copy = at_page(json.loads(json.dumps(copy)), now)
         votes = make.votes(read_at=now, ski_day=ski_day, window=cautions.window(ski_day))
         inputs = Inputs(
             feed.levels(copy, ski_day),

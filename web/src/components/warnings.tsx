@@ -6,6 +6,7 @@ import { Hold } from "@/components/hold";
 import { Button } from "@/components/ui/button";
 import { useClock } from "@/components/use-clock";
 import type { Results } from "@/lib/api";
+import { HIGH_HIDDEN } from "@/lib/device-clock";
 import { clock, longDay, type Published, summaryTop, type Top } from "@/lib/words";
 import { cn } from "@/lib/utils";
 
@@ -46,14 +47,15 @@ function Part({ head, children }: { head: string; children: ReactNode }) {
     </div>
   );
 }
-function DayWarnings({ date, parts }: { date: string; parts: Top }) {
+/** With hidden, the day also had a High that the page can not show with a wrong clock. */
+function DayWarnings({ date, parts, hidden }: { date: string; parts: Top; hidden: boolean }) {
   const { published, possible, terms, after } = parts;
   const head = useId();
   return (
     <section aria-labelledby={head + " " + head + "day"} className="grid gap-2">
       <div>
         <h2 id={head} tabIndex={-1} className={HEAD}>
-          {published.length || possible.length
+          {hidden || published.length || possible.length
             ? "Avalanche danger: read this first"
             : "Avalanche danger"}
         </h2>
@@ -61,6 +63,7 @@ function DayWarnings({ date, parts }: { date: string; parts: Top }) {
           {longDay(date)}
         </p>
       </div>
+      {hidden && <p className="text-[15px] leading-snug">{HIGH_HIDDEN}</p>}
       {published.length > 0 && (
         <Part head="Published by the avalanche center">
           {published.map((p) => (
@@ -83,6 +86,29 @@ function DayWarnings({ date, parts }: { date: string; parts: Top }) {
   );
 }
 
+/**
+ * In place of a High that the page can not show with a wrong clock. It says no level. It is
+ * for a day with no other warning, so that no day has two boxes with the same name.
+ */
+function HiddenHigh({ date }: { date: string }) {
+  const head = useId();
+  return (
+    <section
+      aria-labelledby={head + " " + head + "day"}
+      className="rounded-xl border-2 border-foreground px-3.5 py-3"
+    >
+      <h2 id={head} tabIndex={-1} className={HEAD + " flex gap-2"}>
+        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
+        Avalanche danger: read this first
+      </h2>
+      <p id={head + "day"} className="text-[13px] text-muted-foreground">
+        {longDay(date)}
+      </p>
+      <p className="mt-1 text-[15px] leading-snug">{HIGH_HIDDEN}</p>
+    </section>
+  );
+}
+
 const NOT_LOADED = "The avalanche information could not be loaded";
 const WRONG_CLOCK = "No avalanche ratings: check the clock of this device";
 
@@ -92,7 +118,7 @@ function Missing(props: { head: string; text?: string; links: { name: string; ur
   return (
     <section
       aria-labelledby={head}
-      className={cn("rounded-xl border-2 border-foreground px-3.5 pt-3", !links.length && "pb-3")}
+      className={cn("rounded-xl border-2 border-foreground px-3.5 pt-3", links.length ? "pb-2" : "pb-3")}
     >
       <h2 id={head} tabIndex={-1} className={HEAD + " flex gap-2"}>
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
@@ -122,6 +148,8 @@ export function Warnings(props: {
   now: number;
   missing: boolean;
   wrongClock: boolean;
+  /** With a wrong clock: the days whose answer had a rating that is or may be High. */
+  hiddenHigh: string[];
   links: { name: string; url: string }[];
   /** The results that this is from. With none yet, all that comes in is new. */
   data: Results | null;
@@ -136,6 +164,7 @@ export function Warnings(props: {
     return parts ? [{ date, parts }] : [];
   });
   const box = useRef<HTMLDivElement>(null);
+  const hidden = props.days.map((d) => d.date).filter((d) => props.hiddenHigh.includes(d));
   const any = rows.length > 0 || props.missing || props.wrongClock;
 
   // Without the times of the reads, or each read would make an old warning new.
@@ -147,6 +176,7 @@ export function Warnings(props: {
   ]);
   if (props.missing) ids.push("missing");
   if (props.wrongClock) ids.push("clock");
+  ids.push(...hidden.map((date) => date + "|hidden"));
   const list = JSON.stringify(ids);
   const loaded = props.data !== null;
   const seen = useRef<string[]>(props.data ? ids : []);
@@ -218,11 +248,16 @@ export function Warnings(props: {
             links={props.links}
           />
         )}
+        {hidden
+          .filter((date) => !rows.some((row) => row.date === date))
+          .map((date) => (
+            <HiddenHigh key={date} date={date} />
+          ))}
         {props.missing && (
           <Missing head={NOT_LOADED} links={props.wrongClock ? [] : props.links} />
         )}
         {rows.map(({ date, parts }) => (
-          <DayWarnings key={date} date={date} parts={parts} />
+          <DayWarnings key={date} date={date} parts={parts} hidden={hidden.includes(date)} />
         ))}
       </div>
     </>

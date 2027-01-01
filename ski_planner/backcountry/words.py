@@ -34,6 +34,10 @@ NO_CENTER = (
     "No level and no rank: no center publishes a forecast for this place. "
     "This does not mean that the danger is less"
 )
+TERRAIN_NOT_KNOWN = "Terrain class not known"
+SLOPE_NOT_KNOWN = "Slope above not known"
+CLASS = "Terrain class"
+NO_RANK_WORD = "No rank"  # for a place whose notice says already what is missing
 LATE = "A center can change a level during the day. This page can be up to 3 hours late"
 
 REASONS = {
@@ -63,11 +67,37 @@ REASONS = {
         "The official danger level is missing: the name of a zone or elevation band is not known"
     ),
     "level_without_credit": "The official danger level is missing: the credit of the center is missing",
-    "terrain_no_data": "No data for the terrain of this place",
+    "terrain_no_data": TERRAIN_NOT_KNOWN,
+    "slope_above_not_known": SLOPE_NOT_KNOWN,
+    "slope_above_not_checked": (
+        "No rank: the rule for the slope above a place has not passed its check yet"
+    ),
     "weather_not_known": "Weather not known",
     "day_is_over": "No rank: this ski day is over",
     "rank_held_back": "No rank: this app can not place the rating of another place",
     "rank_check_failed": "No rank: a check of the result of another place failed",
     "place_unreadable": "No data: the values of this place could not be read",
     "check_failed": "No data: a check of the result failed",
+}
+
+# New snow on the line of a place. It is information, and no part of the order.
+# It is made for a caution, so it is high on purpose, and the words must say so.
+NEW_SNOW = (
+    "New snow in three days, from 7 AM three days before to 5 PM on the ski day. This is an "
+    "upper number for caution, and no promise of good snow. More new snow can also mean more "
+    "danger"
+)
+NEW_SNOW_COUNTS = {
+    "cold_water": (
+        "Water in the forecasts is counted as snow here, because it may be cold. So the number "
+        "can be higher than each forecast"
+    ),
+    "known_hours": "The snow in the known hours of one forecast is counted here",
+}
+NEW_SNOW_NOT_KNOWN = {
+    "value": None,
+    "unit": "in",
+    "text": "New snow in three days: not known",
+    "counted": None,
+    "remove_after": None,
 }

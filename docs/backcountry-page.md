@@ -23,6 +23,97 @@ model gets a part of it.
 So a new High is on the page at most one minute after the collector has stored it. The
 collector asks the center each 3 hours.
 
+## The list of a ski day
+
+With the part on, each day of /api/results has a `backcountry` field. `backcountry_page.py` makes
+it from the same finished answer of the rules as the summary, so the two cannot differ: the rules
+are asked one time for each day of an answer. With the part off there is no such field. No screen
+shows it yet. `examples/backcountry-sample-page.json` is a sample with invented values.
+
+| Field | Meaning |
+| --- | --- |
+| `call` | `text`: the sentence above the lists. `credits` and `ours` stand beside it |
+| `ranked` | The places with a rank, in order. Two places can share a number: 1, 1, 3 |
+| `high_or_extreme` | Places with a published High or Extreme and a class. They come after the ranked ones and have no number |
+| `not_ranked` | All other places. **This list has no order.** It goes by the name, and each place has its `reasons` |
+| `list_missing` | Null, or the text that the list of places could not be read. Then the three lists are empty |
+| `late` | The text on the age of a level. It stands beside the link to the official forecast |
+| `failed_checks` | The names of failed checks, and never a value |
+| `good_until` | The first end of a rating, a rank, a `new_snow` or the source of a High in the lists. Null: nothing in them ends |
+
+Each place is in exactly one list. It has:
+
+| Field | Meaning |
+| --- | --- |
+| `place`, `name` | The ID and the name. A place with no name shows its ID |
+| `rank` | The number, or null |
+| `published` | The published danger with its word, its valid time and each `credits` entry, or null. The credit stands beside it |
+| `terrain` | Null with no danger. Else our class with `ours`, `notes` and `slope_above`, or `not_known` when the class is missing |
+| `cautions` | Each with `name`, `reason`, `value`, `unit`, `limit`, `source`, the number of `votes` and `ours`. Units are in, mph and degrees |
+| `no_caution` | The text for a place where our rules found none, or null |
+| `new_snow` | The new snow on the line: `value` in inches or null, `unit`, `text`, `counted` and `remove_after`. See "New snow on the line" |
+| `reasons` | Why there is no rank, each with `code` and `text`. A place with a High can have none |
+| `high` | The warning of a High that the app cannot place, with where it stands, or null |
+| `conflicts`, `ours`, `notes`, `official_forecast` | As in [backcountry.md](backcountry.md) |
+| `remove_after`, `remove_rank_after` | The end of the rating, and the end of the rank |
+
+This module can take a rank or a rating away, and never add one:
+
+- A rating without its whole credit, or from a center that is not in the fixed list, does not show.
+  Its class goes too. A High keeps its warning and stops the call.
+- When one place loses its rank here, no place keeps one.
+- A place of the list that the rules did not look at is in `not_ranked`, with a reason. It can have a
+  High, so there is no rank and no call.
+- `backcountry_check.py` reads the finished lists by its own way. It compares each value, end,
+  link, conflict, credit and warning with the answer of the rules. After one fault, each place of
+  the day is in `not_ranked` with no value, and a High still stops the call.
+
+### New snow on the line
+
+`new_snow` is an **upper number** for the same three days as the caution for snow: from 7 AM three
+days before to 5 PM on the ski day. It is made in the same way as the number of the caution, so
+when a caution for snow stands beside it, the number is the same one. It is high on purpose, and no
+promise of snow. `text` says so.
+
+`counted` is null when the number is the highest snow of the five forecasts. Else it has a `code`
+and a `text`, and the page shows the text beside the number:
+
+| `code` | What is counted |
+| --- | --- |
+| `cold_water` | One forecast has an hour that is cold, so all water of all five counts as snow, also the rain. The number can be higher than each forecast |
+| `known_hours` | The snow in the known hours of one forecast. It is higher than all the rest |
+
+- It needs all five forecasts. With one missing, too old or not usable, `value` is null and the
+  text says "not known". It is never 0 for that reason.
+- A caution for snow can then still be there, from the forecasts and hours that are known. Its
+  reason says so, or "Weather not known" stands beside it. Show both, and take no number from the
+  caution for the line.
+- After `remove_after` the number is old: show "not known".
+- It is **never part of the order**. More new snow can also mean more danger, so the page never
+  shows it as a plus.
+
+### The order inside one rank number
+
+`POST /api/place-drives` has a field `ties` when the part is on and the results are there. It has
+one entry for each rank number that two or more places share on that day:
+
+| Field | Meaning |
+| --- | --- |
+| `places` | The IDs in the order of the longest drive, the shortest first |
+| `not_known` | The places of the same number with no known longest drive. They have no position |
+
+- The longest drive is the longest of all starts and of **all routes** of the place. One route or
+  one start with no known drive, and the place is in `not_known`.
+- It has no minutes, and `minutes` stays null for each start but the first.
+- `null` means that no order passed its check. With no field or null, keep the order of `ranked`.
+- The order never goes from one rank number to another. The page uses an entry only when its
+  places are just the ones that share a number in the lists that it shows. Else it keeps the order
+  of `ranked`.
+- Equal drives keep the order of `ranked`.
+
+Each route of a place has its own drive on the page. The order goes by the longest one, so the
+drive of one route alone does not explain it.
+
 ## When a clock is wrong
 
 A rating is over by the clock. So three clocks count:
@@ -30,8 +121,21 @@ A rating is over by the clock. So three clocks count:
 | Clock | Who looks | What happens |
 | --- | --- | --- |
 | The one of the collector | The collector, each hour, against the weather service ([backcountry-copy.md](backcountry-copy.md)) | No level, no rank and no call. At most one hour after the machine wakes, and the page reads again after at most 11 minutes more |
-| The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. From 62 minutes late on there is never a level. When it is less late, it can show a level whose read is up to 7 hours old, and not 6 |
-| The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay |
+| The one of the page on the server | The page, against the check in the row, which is new each hour | The check is still to come for a late page. A page that is late by more than the time to the next check never shows a level: that is 62 minutes, and some more when a turn of the collector takes long. When it is less late, see below |
+| The one of the device | The screen, against `server_time` of each answer | More than 5 minutes apart, or no time that it can read: no rating, no class and no rank, and a box that says why. The warnings that name no rating and the weather stay. A day with a rating that is or may be High keeps a caution with no level, and "No call for this day" |
+
+**While the collector runs, no level counts more than 6 hours after its read, also on a late
+page.** When it stands still, see "What is left". The page can not know
+how late it is. But the next check is in the row at most 65 minutes after the last one: an
+hour, and 5 minutes for the turn. So the age of a read counts to that time, or to the clock of
+the page when that is later. Measured with a center that goes silent: the oldest read behind a
+level was 5 hours and 4 minutes old, for each lateness. Before this rule it was 7 hours and 4
+minutes. A level or a zone of the map without that latest time does not count: the clock of the
+page never stands in for it, and a High still stops the call.
+
+What it costs: with each read there, nothing. The collector asks a center each 3 hours. When one
+read is missed, a place has no level from 5 hours after the last good read until the next read at
+6 hours. Before this rule that gap was a minute. A High still stops the call in that hour.
 
 The screen also covers a page on the server that is only a bit late: the device of a visitor is
 right, so the two do not fit, and no rating shows.
@@ -40,13 +144,18 @@ right, so the two do not fit, and no rating shows.
 with the avalanche part on.
 
 A page that stays open hides each rating at its own end, also with no network. When the clock
-of the device goes back more than 5 minutes behind the time of the last answer, the ratings go too.
+of the device goes back by more than 5 minutes, the ratings go too, until the next answer. The
+page looks each second and keeps the latest time it has seen since the last answer, so a rating
+that is over does not come back.
 
 **What is left.**
 
 - A server and a device that are wrong by the same time. Nobody sees that.
 - When the requests for the time fail, the check in the row gets old, up to 7 hours. In that
-  time it does not show that the page on the server is late. The screen still does.
+  time it does not show that the page on the server is late, and it is the same when the
+  collector stands still. A late page can then show a read that is over 6 hours old: by as much
+  as the page is late. At 30 minutes late that is 6.5 hours. The screen still sees it from 5
+  minutes on, when the device is right.
 - The old page shows no ratings, so it has no such check.
 
 ## What the read costs
@@ -66,7 +175,9 @@ that time wait too. While a read hangs, no other one starts. The next answer, a 
 tries again. The log has one line when it begins and one when it ends, with no level, no place
 and no address.
 
-A known High is not on the page in that time. So the page has no call then, and no rank.
+A known High is not on the page in that time. So the page says "No call for this day" and
+that the forecast may hold a High, for each place, and there is no rank. `failed_checks` of the
+rules has `inputs_not_loaded`. It is the same when there is no row, or all of it is over.
 
 ## The switch-on
 
@@ -81,6 +192,7 @@ All of it is needed. Nothing here is set today.
 | `AVALANCHE_ZONES` | Collector | The published names of the zones to read, with `;` between them, exactly as on the map of the center. Empty: nothing is read. One wrong name can stop each call for up to 72 hours |
 | `AVALANCHE_KEEP_HOURS` | Collector and page, the same | 6 to 168. Empty is 48 |
 | `DATABASE_URI` | Collector and page | The same database. The user of the page needs to read `forecast_copy`, and no more |
+| `PLACE_VOTES` | Collector and page | `on`, this exact word. The collector makes the five votes of the weather, and the page gives them to the rules. Without it each place has "Weather not known" and no rank |
 | `PLACES_FILE` | Collector | The list of places. With no list there is no place to rate |
 | `INTERVAL_MINUTES` | Collector | 360 or less. With more there are hours with no level, because the check of the clock is too old |
 
@@ -93,10 +205,14 @@ All of it is needed. Nothing here is set today.
 **Not built yet.** Without these, "on" shows no rating, no class and no rank for a real place.
 `avalanche_state` stays `missing`, and each High of the center stops the call for all places.
 
-- The zones and bands of each place, from its area and the published zone map.
-- The terrain of each place, from the terrain tool.
-- The five votes of the weather of each place, in the form of the rules.
-- The longest drive, which only sorts places that share a rank.
+- The zones and bands of each place, from its area and the published zone map. Nothing shows
+  without them.
+- The terrain of each place, from the terrain tool. With the zones and without the terrain, a
+  place shows its published rating alone, with "Terrain class not known". It has no rank, and
+  a High there stops the call for all places.
+- The check of the rule for the slope above a place ([backcountry.md](backcountry.md)), and the
+  elevation around each place for it. Until it has passed, no place has a rank.
+- On the page: `new_snow` and the order of `ties`. The server has both.
 - The proof for a place where no center publishes a forecast.
 
 `rule_places` and `no_ground` in `ratings_page.py` are the two functions that they replace.
@@ -104,7 +220,8 @@ All of it is needed. Nothing here is set today.
 **To check with the first real answer of the center**
 
 - The name and the empty form of the warning field. If it is always filled, each call stops.
-- What the danger text looks like, and if a normal one passes.
+- What the danger text looks like, and if a normal one passes. Then close or accept the known
+  gaps in [backcountry-feed.md](backcountry-feed.md#known-gaps-in-the-word-lists).
 - That each name in `AVALANCHE_ZONES` is on the map.
 
 **To do before.** The review of the rules, the check of the terrain, and the days of trial

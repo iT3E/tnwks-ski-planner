@@ -10,12 +10,13 @@ decimal, rounded DOWN, and a value is rounded to one decimal with a half going
 up. So each value at or above the metric limit meets the limit here.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from ski_planner.backcountry import shared
+from ski_planner.backcountry import slope_above as slopes
 from ski_planner.backcountry.shared import age, steepness, utc
 from ski_planner.backcountry.terrain import CHALLENGING, SIMPLE, is_number
 from ski_planner.skiday import MOUNTAIN_TIME
@@ -32,12 +33,21 @@ SLACK_MM = 1.0
 LEAST_CM_PER_MM = 0.2
 MOST_CM_PER_MM = 5.0
 
-SLF = "SLF avalanche leaflet, 2022 (WEB-030)"
-LI_POMEROY = "Li and Pomeroy 1997 (WEB-031)"
-PERLA = "Perla 1977, Slab avalanche measurements"
-MODEL = "Terrain model, long runout"
+# The page shows these texts, so each one names only what was read, and has no number of our own
+# notes. Those numbers are here: the leaflet is WEB-030, and that edition, of 2022, was not read.
+# The edition of 2012 names rain as a sign and has no amount. Li and Pomeroy is WEB-031. Of Perla
+# only the abstract was read.
+LEAFLET_SNOW = "Swiss avalanche leaflet, 2005 and 2026"
+LEAFLET_WIND = "Swiss avalanche leaflet, 2012"
+RAIN = "Our own rule. The sign is in the Swiss avalanche leaflet, 2012"
+LI_POMEROY = "Li and Pomeroy 1997"
+PERLA = "Perla 1977, Slab avalanche measurements, abstract"
+SHAPE = "Our own rule from the shape of the ground, or a runout of the terrain model"
 OURS = "Our own rule"
-EXTRACT = "low: from a search extract, the original is not read"
+READ_SNOW = (
+    "medium: read in the original. A rule of thumb from Switzerland, not tested in the Cascades"
+)
+READ_WIND = "medium: read in the original, a rule of thumb"
 READ = "medium: the passage in the original is read. The start of the range, the average is 7.7 m/s"
 ABSTRACT = "medium: the abstract is read. 205 slab avalanches"
 OWN = "none: our own choice"
@@ -59,16 +69,20 @@ class Number:
 NUMBERS = {
     n.code: n
     for n in (
-        Number("new_snow", "10 cm in three days", Decimal("3.9"), "in", SLF, EXTRACT),
-        Number("much_new_snow", "30 cm in three days", Decimal("11.8"), "in", SLF, EXTRACT),
-        Number("cold", "colder than -5 C", Decimal("23.0"), "F", SLF, EXTRACT),
-        Number("strong_wind", "40 km/h or more", Decimal("24.8"), "mph", SLF, EXTRACT),
+        Number("new_snow", "10 cm in three days", Decimal("3.9"), "in", LEAFLET_SNOW, READ_SNOW),
+        Number(
+            "much_new_snow", "30 cm in three days", Decimal("11.8"), "in", LEAFLET_SNOW, READ_SNOW
+        ),
+        Number("cold", "colder than -5 C", Decimal("23.0"), "F", LEAFLET_WIND, READ_WIND),
+        Number("strong_wind", "40 km/h or more", Decimal("24.8"), "mph", LEAFLET_WIND, READ_WIND),
         Number("wind_moves_snow", "4 m/s or more", Decimal("8.9"), "mph", LI_POMEROY, READ),
         Number("steep_ground", "25 degrees or more", Decimal("25.0"), "degrees", PERLA, ABSTRACT),
         Number("slope_from_18", "not in the design", Decimal("18.0"), "degrees", OURS, OWN),
-        Number("slope_above", "a cell in the long runout", None, "", MODEL, OWN),
+        Number(
+            "slope_above", "18 degrees, the ground above and the line down", None, "", SHAPE, OWN
+        ),
         Number("harder_terrain_near", "less than 120 m away", None, "", OURS, OWN),
-        Number("rain_on_snow", "any rain", Decimal("0.0"), "in", SLF, OWN),
+        Number("rain_on_snow", "any rain", Decimal("0.0"), "in", RAIN, OWN),
         Number("weather_not_known", "older than 12 hours", Decimal(12), "hours", OURS, OWN),
     )
 }
@@ -93,6 +107,20 @@ class Vote:
     rain_mm: float | None = field(repr=False)
     wind_kmh: float | None = field(repr=False)  # highest hourly average at 10 m
     coldest_c: float | None = field(repr=False)
+
+
+@dataclass(frozen=True)
+class KnownSnow:
+    """The snow of the known hours of one center, when its vote has a gap. The whole window
+    has at least this much. It is no vote: it can only add a caution for snow."""
+
+    center: str
+    ski_day: date | None
+    window: tuple[datetime, datetime] | None
+    run: datetime | None
+    read_at: datetime | None
+    snow_cm: float | None = field(repr=False)
+    missing_hours: int | None
 
 
 @dataclass(frozen=True)
@@ -197,38 +225,80 @@ def _make(code: str, name: str, reason: str, value=None, votes=None) -> Caution:
     return Caution(code, name, reason, value, n.limit, n.unit, n.source, n.sureness, votes)
 
 
-def of_weather(votes: Sequence[Vote], ski_day: date, now: datetime) -> list[Caution]:
-    known = weather_known(votes, ski_day, now)
-    values = [_values(vote) for vote in votes]
-    winds = [_mph(v[4]) for v in values if v[4] is not None]
-    colds = [_fahrenheit(v[5]) for v in values if v[5] is not None]
-    rains = [v[3] for v in values if v[3]]
-    # "Colder than" is "at or colder than" here, and a missing value is cold.
-    cold = not known or any(at <= NUMBERS["cold"].limit for at in colds)
-
-    snows_cm = []
+def _snows_cm(values: Iterable[Sequence[float | None]], cold: bool) -> list[float]:
+    """The snow of each vote that has one: the higher of its two numbers. When it is cold,
+    its water counts as snow too."""
+    found = []
     for snow, corrected, water, *_ in values:
         parts = [part for part in (snow, corrected) if part is not None]
         if cold and water is not None:
             parts.append(water * COLD_SNOW_CM_PER_MM)
         if parts:
-            snows_cm.append(max(parts))
+            found.append(max(parts))
+    return found
+
+
+def _is_cold(values: Iterable[Sequence[float | None]]) -> bool:
+    """ "Colder than" is "at or colder than" here."""
+    return any(_fahrenheit(v[5]) <= NUMBERS["cold"].limit for v in values if v[5] is not None)
+
+
+# What the number on the line has in it besides the snow of the five forecasts.
+COLD_WATER = "cold_water"
+KNOWN_HOURS = "known_hours"
+
+
+def new_snow(
+    votes: Sequence[Vote], ski_day: date, now: datetime, at_least: Sequence[KnownSnow] = ()
+) -> tuple[Decimal | None, str | None]:
+    """The number for the line of a place, and what makes it higher than the snow of each
+    forecast, or None. It is made for the same hours and in the same way as for the cautions
+    for snow, so it is an upper number. Not known when a vote is missing or does not count. It
+    is never part of the order."""
+    if not weather_known(votes, ski_day, now):
+        return None, None
+    values = [_values(vote) for vote in votes]
+    of_snow = max(snow_in(cm) for cm in _snows_cm(values, False))
+    number = max(snow_in(cm) for cm in _snows_cm(values, _is_cold(values)))
+    parts = [snow_in(cm) for x in at_least if (cm := _amount(x.snow_cm)) is not None]
+    if (part := max(parts, default=number)) > number:
+        return part, KNOWN_HOURS
+    return number, COLD_WATER if number > of_snow else None
+
+
+def of_weather(
+    votes: Sequence[Vote], ski_day: date, now: datetime, at_least: Sequence[KnownSnow] = ()
+) -> list[Caution]:
+    """at_least goes into the two cautions for snow and into nothing else. So "Weather not
+    known" comes from the votes alone."""
+    known = weather_known(votes, ski_day, now)
+    values = [_values(vote) for vote in votes]
+    winds = [_mph(v[4]) for v in values if v[4] is not None]
+    rains = [v[3] for v in values if v[3]]
+    # A missing value is cold.
+    snows_cm = _snows_cm(values, not known or _is_cold(values))
     snows = [snow_in(cm) for cm in snows_cm]
     some_snow = not known or any(cm > 0 for cm in snows_cm)
+    parts_in = [snow_in(cm) for x in at_least if (cm := _amount(x.snow_cm)) is not None]
 
     def meet(numbers: list[Decimal], code: str) -> int:
         return sum(1 for number in numbers if number >= NUMBERS[code].limit)
+
+    def add_snow(code: str, name: str, reason: str) -> None:
+        """The highest number counts. Only a vote is counted as a vote."""
+        if not meet(snows + parts_in, code):
+            return
+        most = max(snows + parts_in)
+        if most > max(snows, default=Decimal(-1)):
+            reason += ". It is at least this much: some hours of this forecast are missing"
+        found.append(_make(code, name, reason, most, meet(snows, code)))
 
     found: list[Caution] = []
     strong = meet(winds, "strong_wind")
     # The design has 20 cm when the wind is weak and it is warm. The app cannot
     # see the old snow surface, so the more careful 10 cm always counts.
-    if count := meet(snows, "new_snow"):
-        reason = "New snow in three days"
-        found.append(_make("new_snow", "New snow", reason, max(snows), count))
-    if count := meet(snows, "much_new_snow"):
-        reason = "A large amount of new snow in three days"
-        found.append(_make("much_new_snow", "Much new snow", reason, max(snows), count))
+    add_snow("new_snow", "New snow", "New snow in three days")
+    add_snow("much_new_snow", "Much new snow", "A large amount of new snow in three days")
     if strong:
         reason = "The highest wind of the votes"
         found.append(_make("strong_wind", "Strong wind", reason, max(winds), strong))
@@ -249,8 +319,8 @@ def of_weather(votes: Sequence[Vote], ski_day: date, now: datetime) -> list[Caut
     return found
 
 
-def of_terrain(max_slope_deg: float, runout: bool, harder_near: bool) -> list[Caution]:
-    """Only for a place that has a line. Without one, nothing of ours on the
+def of_terrain(max_slope_deg: float, has_slope_above: bool, harder_near: bool) -> list[Caution]:
+    """Only for a place whose line has our class. Without it, nothing of ours on the
     terrain shows."""
     found = []
     steepest = steepness(max_slope_deg)
@@ -260,12 +330,12 @@ def of_terrain(max_slope_deg: float, runout: bool, harder_near: bool) -> list[Ca
     elif steepest >= NUMBERS["slope_from_18"].limit:
         reason = "The terrain data can miss a short part that is steeper"
         found.append(_make("slope_from_18", "Slope of 18 degrees or more", reason, steepest))
-    if runout:
+    if has_slope_above:
         reason = "An avalanche from a slope above can reach this place"
         found.append(_make("slope_above", "Slope above", reason))
     if harder_near and shared.HARDER_NEAR_ADDS_A_CAUTION:
-        name = "Challenging or complex terrain within 120 m"
-        reason = "It is in this place or less than 120 m away, or the ground there has no data"
+        name = "Challenging or complex terrain within 390 ft"
+        reason = "It is in this place or less than 390 ft away, or the ground there has no data"
         found.append(_make("harder_terrain_near", name, reason))
     return found
 
@@ -274,21 +344,23 @@ def slope_is_known(value: object) -> bool:
     return is_number(value) and 0 <= value <= 90
 
 
-def terrain_fits(model: int | None, max_slope_deg: float | None, runout: bool | None) -> bool:
-    """Can the class, the slope and the runout be true together? If not, the
+def terrain_fits(model: int | None, max_slope_deg: float | None, above: str) -> bool:
+    """Can the class, the slope and the slope above be true together? If not, the
     terrain of the place is "No data". The first match counts.
 
     `model` is the hardest class before the margin. Each harder class that passes
-    has a caution that says why: a slope above, steep ground, or 18 degrees.
+    has a caution that says why: a slope above, steep ground, or 18 degrees. Or the slope
+    above is not known: then the class shows, because it is the harder one, with no rank.
     """
-    if model is None or not slope_is_known(max_slope_deg) or type(runout) is not bool:
+    if model is None or not slope_is_known(max_slope_deg):
         return False  # 1. an input is missing
     slope = steepness(max_slope_deg)
     if model == SIMPLE:
         return True  # 2.
-    if runout:
-        return True  # 3. it has "Slope above"
+    if above == slopes.YES:
+        return True  # 3.
     if slope >= NUMBERS["steep_ground"].limit:
-        return True  # 4. it has "Steep ground"
-    # 5. it has "Slope of 18 degrees or more", and 6. all other cases
-    return model == CHALLENGING and slope >= NUMBERS["slope_from_18"].limit
+        return True  # 4.
+    if model == CHALLENGING and slope >= NUMBERS["slope_from_18"].limit:
+        return True  # 5.
+    return above == slopes.NOT_KNOWN  # 6. and 7.

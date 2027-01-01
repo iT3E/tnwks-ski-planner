@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import rules
+from . import backcountry_ties, place_votes, rules
 from .place_weather import FILE, SCHEMA
 from .register import Closure
 from .router import Router
@@ -53,7 +53,7 @@ def with_age(data: Mapping, now: datetime) -> dict:
     except (ValueError, KeyError, TypeError):
         raise api.NoResults("no_places") from None
     return {
-        **data,
+        **{k: v for k, v in data.items() if k != place_votes.KEY},  # for the rules only
         "old_after_hours": api.OLD_AFTER / timedelta(hours=1),
         "too_old_after_hours": api.TOO_OLD_AFTER / timedelta(hours=1),
         "too_old": old > api.TOO_OLD_AFTER,
@@ -82,9 +82,11 @@ def drives(
     starts: Sequence[api.Start],
     router: Router,
     closures: Sequence[Closure],
+    part: Mapping | None = None,
 ) -> dict:
     """The drive from each start for each route. The first start is the person
-    who asks: only that one gets minutes, as for the resorts."""
+    who asks: only that one gets minutes, as for the resorts. "part" is the backcountry
+    part of this day. It is None while that is off, and then the answer has no "ties"."""
     listed = data["places"]
     if not any(d["date"] == day.isoformat() for p in listed for d in p["days"]):
         raise api.BadRequest("no_such_day")
@@ -121,6 +123,15 @@ def drives(
 
         return of
 
+    def longest(place_id: str) -> int | None:
+        """Of all starts and all routes. One drive that nobody knows, and it is not known."""
+        stops = [stop for (place, _), (stop, _) in ends.items() if place == place_id]
+        found = [shown(row)(stop, None) for row in minutes for stop in stops]
+        return max(found) if found and None not in found else None
+
+    ties = {}
+    if part is not None:
+        ties["ties"] = backcountry_ties.for_page(part, {p["id"]: longest(p["id"]) for p in listed})
     return {
         "date": day.isoformat(),
         "depart_at": router.depart.strftime("%H:%M"),
@@ -141,4 +152,5 @@ def drives(
         "closed_passes": [{"name": c.name, "url": c.source} for c in closures if c.closed_on(day)],
         "pass_status": rules.NOT_KNOWN,
         "notice": list(DRIVE_NOTICE),
+        **ties,
     }

@@ -25,6 +25,7 @@ from . import (
     config,
     forecast_loop,
     place_page,
+    place_votes,
     place_weather,
     poc,
     ratings_page,
@@ -228,7 +229,10 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
     )
     # Off by default.
     ratings = ratings_page.ratings(
-        settings.avalanche, settings.database_uri, lambda: listed_places(listed)
+        settings.avalanche,
+        settings.database_uri,
+        lambda: listed_places(listed),
+        has_votes=settings.place_votes,
     )
     return server.Server(
         address,
@@ -256,7 +260,8 @@ def run_poc(settings: config.Config) -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     places, newest = register.load(), reports.Newest()
-    backcountry = place_weather.Newest(stop.wait)
+    more = place_votes.collected if settings.place_votes else None  # off by default
+    backcountry = place_weather.Newest(stop.wait, more)
     forecast = forecast_loop.Loop(settings, stop, log_stop).start()  # off by default
     while True:
         started = datetime.now(UTC)
