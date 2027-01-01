@@ -295,8 +295,9 @@ class AGap(Case):
         self.assertLessEqual(SNOW, found["p"][1])
         for code in SNOW:
             row = self.caution(code)
-            self.assertEqual((row["value"], row["votes"]), (31.9, 0))  # 81 cm in 81 hours
+            self.assertEqual((row["value"], row["votes"]), (47.8, 0))  # 81 mm, each 1.5 cm
             self.assertIn("at least this much", row["reason"])
+            self.assertIn("Its water is counted as snow", row["reason"])
         # It adds the two cautions for snow, and all else is the same.
         before = self.without()
         self.assertEqual(found["p"][1] - before["p"][1], SNOW)
@@ -328,7 +329,7 @@ class AGap(Case):
             self.assertNotIn("at least", row["reason"])
 
     def test_little_known_snow_gives_no_caution(self):
-        self.row("dwd")["at_least"]["snow_cm"] = 9.7  # 3.8 in
+        self.row("dwd")["at_least"].update(snow_cm=9.7, water_mm=0)  # 3.8 in
         found = self.look()
         self.assertFalse(SNOW & found["p"][1])
         self.row("dwd")["at_least"]["snow_cm"] = 10.0
@@ -357,10 +358,18 @@ class AGap(Case):
         self.assert_only_p_is_not_known(found)
         self.assertEqual(SNOW & found["p"][1], SNOW)
         row = self.caution("new_snow")
-        self.assertEqual((row["value"], row["votes"]), (28.3, 0))  # 72 cm
+        self.assertEqual((row["value"], row["votes"]), (42.5, 0))  # 72 mm, each 1.5 cm
 
     def test_known_snow_that_nobody_can_read(self):
-        for change in ({"snow_cm": "81"}, {"snow_cm": -1}, {"snow_cm": None}, {"run": "x"}):
+        for change in (
+            {"snow_cm": "81"},
+            {"snow_cm": -1},
+            {"water_mm": "81"},
+            {"water_mm": -1},
+            {"water_mm": float("nan")},
+            {"snow_cm": None, "water_mm": None},
+            {"run": "x"},
+        ):
             self.votes = collected(gap(**WET), "icon_global")
             self.row("dwd")["at_least"].update(change)
             found = self.look()
@@ -370,7 +379,7 @@ class AGap(Case):
     def test_no_known_snow_is_never_no_snow(self):
         """Zero in the known hours says nothing about the others. So the wind may move snow."""
         self.votes = collected(gap(**{**WET, "wind_speed_10m": 20}), "icon_global")
-        self.row("dwd")["at_least"].update(snow_cm=0, missing_hours=40)
+        self.row("dwd")["at_least"].update(snow_cm=0, water_mm=0, missing_hours=40)
         with_zero = self.look()
         self.assertIn("wind_moves_snow", with_zero["p"][1])
         self.assertEqual(with_zero, self.without())
@@ -381,6 +390,48 @@ class AGap(Case):
         found = self.look()
         self.assert_only_p_is_not_known(found)
         self.assertEqual(SNOW & found["p"][1], SNOW)
+
+    def test_water_alone_can_reach_the_limit(self):
+        for water, codes in ((6.5, set()), (6.7, {"new_snow"}), (19.5, {"new_snow"}), (20.1, SNOW)):
+            for snow in (0, None):
+                self.row("dwd")["at_least"].update(snow_cm=snow, water_mm=water)
+                found = self.look()
+                self.assertEqual(SNOW & found["p"][1], codes, (water, snow))
+                self.assert_only_p_is_not_known(found)
+
+    def test_plain_snow_that_is_more_than_the_water_gives(self):
+        self.row("dwd")["at_least"].update(snow_cm=50.0, water_mm=30.0)
+        self.look()
+        row = self.caution("new_snow")
+        self.assertEqual(row["value"], 19.7)
+        self.assertIn("at least this much", row["reason"])
+        self.assertNotIn("water", row["reason"])
+
+    def test_a_window_without_any_temperature(self):
+        begin, end = place_votes.window(DAY - SHIFT)
+        wet = only_p(**WET)
+
+        def no_degrees(index, hour, row):
+            row = wet(index, hour, row)
+            is_gap = index == 0 and begin < hours.FIRST + hour * HOUR <= end
+            return {**row, "temperature_2m": None} if is_gap else row
+
+        self.votes = collected(no_degrees, "icon_global")
+        stored_row = self.row("dwd")["at_least"]
+        self.assertEqual((stored_row["snow_cm"], stored_row["water_mm"]), (None, 82))
+        found = self.look()
+        self.assert_only_p_is_not_known(found)
+        self.assertLessEqual(SNOW, found["p"][1])
+        self.assertEqual(self.caution("much_new_snow")["value"], 48.4)
+
+    def test_a_file_of_the_version_before(self):
+        """It has no water. Its snow counts as it did then."""
+        del self.row("dwd")["at_least"]["water_mm"]
+        found = self.look()
+        self.assert_only_p_is_not_known(found)
+        row = self.caution("new_snow")
+        self.assertEqual(row["value"], 31.9)
+        self.assertNotIn("water", row["reason"])
 
 
 class TheRuleAlone(unittest.TestCase):
@@ -405,6 +456,13 @@ class TheRuleAlone(unittest.TestCase):
             )
             row = place.look_at(make.place("p"), inputs, DAY, NOW)
             self.assertEqual(check._missing_cautions(row, inputs, DAY, NOW), set(), cm)
+            # The same amount as water.
+            wet = replace(least, snow_cm=None, water_mm=cm)
+            found = cautions.of_weather(votes[1:], DAY, NOW, [wet])
+            self.assertEqual(SNOW & {c.code for c in found}, codes, cm)
+            inputs = replace(inputs, at_least={"p": [wet]})
+            row = place.look_at(make.place("p"), inputs, DAY, NOW)
+            self.assertEqual(check.faults([row], inputs, DAY, NOW).names(), [], cm)
 
 
 class TheSecondCheck(Case):
@@ -416,6 +474,17 @@ class TheSecondCheck(Case):
 
     def failed(self):
         return self.made()["failed_checks"]
+
+    def test_a_rule_that_takes_only_the_plain_snow(self):
+        right = cautions.of_weather
+
+        def waterless(votes, day, now, least=()):
+            return right(votes, day, now, [replace(x, water_mm=None) for x in least])
+
+        with mock.patch.object(cautions, "of_weather", waterless):
+            self.assertEqual(self.failed(), ["snow_is_too_low"])
+            self.row("dwd")["at_least"]["snow_cm"] = 0
+            self.assertEqual(self.failed(), ["caution_is_missing"])
 
     def test_a_rule_that_forgets_the_known_snow(self):
         right = cautions.of_weather
@@ -435,12 +504,12 @@ class TheSecondCheck(Case):
             self.assertEqual(self.failed(), ["snow_is_too_low"])
 
     def test_a_rule_that_shows_a_little_too_little_snow(self):
-        """81 cm is 31.89 in. Only the rounding to one decimal may be missing."""
+        """81 mm of cold water is 121.5 cm, or 47.83 in. Only the rounding may be missing."""
         right = cautions.of_weather
         for text, fault in (
-            ("31.9", []),
-            ("31.8", ["snow_is_too_low"]),
-            ("31.0", ["snow_is_too_low"]),
+            ("47.8", []),
+            ("47.7", ["snow_is_too_low"]),
+            ("31.9", ["snow_is_too_low"]),
         ):
 
             def low(votes, day, now, least=(), text=text):
@@ -534,7 +603,7 @@ class ThePage(Case):
         made = weather_of({}, place_votes.read_at_least({place_votes.KEY: self.votes}, DAY))
         self.assertEqual(made["votes"], {})
         hidden = {x.name for x in fields(cautions.KnownSnow) if not x.repr}
-        self.assertEqual(hidden, {"snow_cm"})
+        self.assertEqual(hidden, {"snow_cm", "water_mm"})
 
 
 if __name__ == "__main__":

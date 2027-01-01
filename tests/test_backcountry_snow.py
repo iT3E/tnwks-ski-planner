@@ -6,13 +6,14 @@ import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from unittest import mock
 
 import backcountry_sample as make
 from backcountry_sample import CENTERS, DAY, NOW
 from test_backcountry_page import Asked, Quiet, items, page_of, part_of
 
 from ski_planner import backcountry_check, backcountry_page
-from ski_planner.backcountry import check
+from ski_planner.backcountry import cautions, check
 from ski_planner.backcountry import place as rules
 from ski_planner.backcountry.cautions import KnownSnow, window
 from ski_planner.backcountry.place import Inputs
@@ -57,9 +58,9 @@ def caution_values(item):
     return [c["value"] for c in item["cautions"] if c["code"] in SNOW]
 
 
-def part_snow(cm, hours=5):
+def part_snow(cm, hours=5, water=None):
     vote = make.votes()[0]
-    return KnownSnow(vote.center, DAY, window(DAY), vote.run, vote.read_at, cm, hours)
+    return KnownSnow(vote.center, DAY, window(DAY), vote.run, vote.read_at, cm, hours, water)
 
 
 class TheNumber(Quiet):
@@ -134,6 +135,14 @@ class WhatIsCountedInIt(Quiet):
         cold = snow_of(1, 3, 8, 2, 0, coldest_c=-12.0)
         self.assertEqual(self.counted(cold, [part_snow(5.0)]), (4.7, "cold_water"))
         self.assertEqual(self.counted(cold, [part_snow(22.0)]), (8.7, "known_hours"))
+
+    def test_water_of_the_known_hours_is_the_same_on_the_line_and_in_the_caution(self):
+        mild = snow_of(1, 3, 8, 2, 0)
+        cold = snow_of(1, 3, 8, 2, 0, coldest_c=-12.0)
+        part = [part_snow(5.0, water=20.0)]
+        self.assertEqual(self.counted(mild, part), (3.1, None))
+        self.assertEqual(self.counted(cold, part), (11.8, "known_hours"))
+        self.assertEqual(caution_values(item_of(cold, part)), [11.8, 11.8])
 
     def test_not_known_has_nothing_counted(self):
         for votes in (self.rain(-5.0)[:4], ()):
@@ -227,6 +236,21 @@ class CheckOfTheRules(Quiet):
         ):
             self.assertEqual(self.found(votes), [])
         self.assertEqual(self.found(make.votes()[1:], [part_snow(30.0)]), [])
+        for cm in (0.0, 5.0, None):
+            part = [part_snow(cm, water=20.0)]
+            for votes in (make.votes(), make.votes()[1:], make.votes(coldest_c=-12.0), ()):
+                self.assertEqual(self.found(votes, part), [], cm)
+
+    def test_a_caution_that_leaves_out_cold_water(self):
+        """The check brings its own 1.5 to whole votes and to those with a gap."""
+        votes = snow_of(1, 3, 28, 2, 0, coldest_c=-12.0)
+        for five, part in (
+            (votes, ()),
+            (votes[:4], ()),
+            (make.votes()[1:], [part_snow(12.0, water=40.0)]),
+        ):
+            with mock.patch.object(cautions, "COLD_SNOW_CM_PER_MM", 1.3):
+                self.assertIn("snow_is_too_low", self.found(five, part))
 
     def test_a_wrong_number(self):
         low = snow_of(1, 3, 8, 2, 0)

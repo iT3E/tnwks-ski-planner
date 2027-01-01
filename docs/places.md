@@ -113,8 +113,9 @@ off until `PLACE_VOTES` has the exact word `on`.
   that has all of its hours can still give a caution.
 - **Snow with a gap.** One missing hour of water or temperature makes `snow_cm`
   `null`, because a sum with a gap looks like less snow. The snow of the known hours
-  is then in `at_least`, with `missing_hours`. It is from the model of the center with
-  the most of it. It can only add a caution for snow. It is never a vote, lowers
+  is then in `at_least`, with `missing_hours` and the water of the known hours. Water needs
+  no temperature, so it can have more hours than the snow. Both are from the wettest
+  model of the center. They can only add a caution for snow. This is never a vote, lowers
   nothing and gives no rank: "Weather not known" stays. A run that ends before the
   window does counts with its hours in reach, and the hours after its end are missing. A
   run that is too old gives nothing.
@@ -129,7 +130,9 @@ off until `PLACE_VOTES` has the exact word `on`.
 They are in `places.json` under `caution_votes`: `read_at`, and for each day
 `from`, `to` and the `places` by ID. A vote has `model`, `run`, `run_basis`,
 `snow_cm`, `water_mm`, `rain_mm`, `wind_kmh` and `coldest_c`. With no `snow_cm` it can
-have `at_least`, with `model`, `run`, `run_basis`, `snow_cm` and `missing_hours`.
+have `at_least`, with `model`, `run`, `run_basis`, `snow_cm`,
+`water_mm` and `missing_hours`. This `snow_cm` is `null` when no known hour has a temperature.
+A file of an older version has no `water_mm` there, and its snow still counts.
 `place_votes.read` gives the votes back with the names of the fields in the rules, and
 `place_votes.read_at_least` the snow of the known hours. The rules
 of the avalanche part read both for each answer ([backcountry.md](backcountry.md)), and nothing else
