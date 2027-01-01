@@ -198,7 +198,7 @@ Off when `SUMMARY_MODEL` is empty. To take the model away, remove that setting.
 | Setting | Meaning |
 | --- | --- |
 | `SUMMARY_MODEL` | A name from `LOCAL_MODELS` or `HOSTED_MODELS` in the code. Any other name stops with an error before a request |
-| `SUMMARY_MODEL_URL` | The address of the model gateway, without `/v1` |
+| `SUMMARY_MODEL_URL` | The address of the model gateway, without `/v1`. Only the one address in `GATEWAY` in the code is taken: the same scheme, host and port, and nothing behind it. Any other address stops with an error before a request, and the error does not print it. A new address needs a change of the code |
 | `SUMMARY_MODEL_KEY` | The key of this app for the gateway |
 | `SUMMARY_MODEL_SECONDS` | The time limit of the whole call, 30 by default |
 
