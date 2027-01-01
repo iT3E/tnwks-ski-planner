@@ -58,8 +58,17 @@ def example(hours: float = 1) -> str:
 
 
 def close(context):
-    """Each test closes its pages with this."""
-    context.close()
+    """Each test closes its pages with this. First it takes the routes off and lets the
+    handlers that run come to their end: a context that closes ends the requests of a
+    handler, which then fails with "Response has been disposed".
+
+    It hides nothing, so a fault of a handler still fails the test. A route that never
+    gets an answer must come off before, with page.unroute, or this waits forever."""
+    try:
+        for page in context.pages:
+            page.unroute_all(behavior="wait")
+    finally:
+        context.close()
 
 
 class Pages(unittest.TestCase):
