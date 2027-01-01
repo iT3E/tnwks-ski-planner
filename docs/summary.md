@@ -266,7 +266,7 @@ second try after 30 seconds. Any other error of the warm-up is a clear no and ha
 `readings.md` then has both summaries of each case with no label, for three readers, and
 `key.json` says which is which. The order is new in each run. When both have the same text,
 it is there once. A case that is not in `key.json` has no accepted answer. A model goes on
-when two of the three prefer it, counted as below.
+only when it has passed and two of the three prefer it, counted as below.
 
 | `result` | Exit code | Meaning |
 | --- | --- | --- |
@@ -327,21 +327,38 @@ a text of that run was read.
 1. Each reader ranks the letters of each case before the key is opened. Two letters can have
    the same rank.
 2. Then the key is opened, and each model is compared only with the fixed rules, case by case:
-   ranked above them, below them, or a tie.
+   ranked above them, below them, or at the same rank.
 3. Equal texts, one letter for the model and the rules, are a tie. A tie counts for nobody. The
    report gives their number apart.
 4. A case where the model has no accepted answer is a tie too, because the page then shows the
    text of the rules. The report gives their number apart from the equal texts.
 5. A reader prefers a model when it ranks above the rules in more cases than below. At least 5
    cases must have a text of the model that differs from the one of the rules. With fewer,
-   this reader has no preference and the rules stay. Cases of points 3 and 4 are not among the
-   5. The number 5 is our own choice, and it has no source.
-6. A model goes on when two of the three readers prefer it. What counts as a pass of the test
-   above is a different question, and this does not change it.
+   this reader has no preference and the rules stay. Cases of points 3, 4 and 7 are not among
+   the 5. A case with different texts and the same rank is **even**. That is not a tie of point
+   3 or 4: an even case is one of the 5, and it is no win and no loss. The report gives the
+   number of even cases apart. The number 5 is our own choice, and it has no source.
+6. A model goes on only when it has passed the test above **and** two of the three readers
+   prefer it. The Design Doc asks for both (section 9, phase 7). A model that has not passed can
+   have texts in the reading, and it does not go on, whatever the readers prefer. What counts
+   as a pass does not change.
 7. A case whose texts could not be made is left out for every model. It is no win, no loss, no
    tie and not one of the 5. The report gives the number of such cases apart. Before any model
    goes on, somebody must find the cause of each such failure. If the answer of one model
    caused it, that is a fault to fix first, because leaving the case out would hide it.
+8. Only a full reading counts. A reading is not full when it is not finished, when a letter has
+   no rank, or when the reader saw a name or the key before all cases were ranked. Then
+   another reader takes the place. Without three full readings no model goes on. Two of two is
+   not enough.
+9. Who read texts of an earlier run can not be a reader. Who knows the texts of the fixed rules
+   from work on this code or from its review can not be one either, because that reading is not
+   blind.
+10. After a fault of point 7 is fixed, each model that `failed-by=` names needs a new run with
+    new readers. When it names `rules` or `unknown`, all models need one. The report names the
+    earlier run and its result too, so that no run disappears.
+11. When more than one model can go on, the count does not choose between them. The Design Doc
+    says who gives the go (section 9, phase 7). The ranks that the readers gave two models
+    against each other are not used for it.
 
 The `key` lines have all that the count needs. A model that is in no `key` line has no part in
 the reading, and its line `model=` has the result.
