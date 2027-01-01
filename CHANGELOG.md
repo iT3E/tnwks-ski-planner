@@ -3,6 +3,16 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.27.0 - 2027-01-01
+
+### Added
+
+* When our terrain class is missing, a backcountry place can show the published avalanche danger alone, with its credit and the words "Terrain class not known". It has no rank, and a High still stops the call. It is off.
+
+### Fixed
+
+* The avalanche part, still off: a wrong device clock keeps a caution for a High, a rating that is over does not come back, more danger texts count as a possible High, more cached time answers are refused, a copy that can not be read means no call for the day, and no level counts more than 6 hours after its read on a page whose clock is late.
+
 ## v0.26.1 - 2027-01-01
 
 ### Security
