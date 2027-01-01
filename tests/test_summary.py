@@ -819,11 +819,11 @@ class ModelStep(unittest.TestCase):
         )
         good = {
             "SUMMARY_MODEL": "gemma3:12b",
-            "SUMMARY_MODEL_URL": "http://gateway:4000/",
+            "SUMMARY_MODEL_URL": "http://10.10.91.142:4000/",
             "SUMMARY_MODEL_KEY": "hidden-value",
         }
         found = model.settings(good)
-        self.assertEqual((found.url, found.seconds), ("http://gateway:4000", 30))
+        self.assertEqual((found.url, found.seconds), ("http://10.10.91.142:4000", 30))
         self.assertNotIn("hidden-value", repr(found))
         self.assertEqual(model.HOSTED_MODELS, (HOSTED.model,))
         self.assertFalse(set(model.HOSTED_MODELS) & set(model.LOCAL_MODELS))
@@ -838,8 +838,6 @@ class ModelStep(unittest.TestCase):
             {"SUMMARY_MODEL": "agents-infra-sonnet-bedrock"},
             {"SUMMARY_MODEL": "claude-sonnet"},
             {"SUMMARY_MODEL": "gpt-4o"},
-            {"SUMMARY_MODEL_URL": "gateway"},
-            {"SUMMARY_MODEL_URL": "http://a:b@gateway"},
             {"SUMMARY_MODEL_KEY": ""},
             {"SUMMARY_MODEL_KEY": "a\nb"},
             {"SUMMARY_MODEL_SECONDS": "nan"},
@@ -847,6 +845,113 @@ class ModelStep(unittest.TestCase):
         ):
             with self.subTest(wrong), self.assertRaises(ConfigError):
                 model.settings(good | wrong)
+
+    def test_the_key_goes_to_the_gateway_only(self):
+        env = {"SUMMARY_MODEL": "gemma3:12b", "SUMMARY_MODEL_KEY": "hidden-value"}
+        self.assertEqual(model.GATEWAY, ("http", "10.10.91.142", 4000))
+        for same in (
+            "http://10.10.91.142:4000",
+            "http://10.10.91.142:4000/",
+            " http://10.10.91.142:4000 ",
+            "HTTP://10.10.91.142:4000",
+        ):
+            with self.subTest(same):
+                found = model.settings(env | {"SUMMARY_MODEL_URL": same})
+                self.assertEqual(found.url, "http://10.10.91.142:4000")
+        for wrong in (
+            "",
+            "10.10.91.142:4000",
+            "//10.10.91.142:4000",
+            "https://10.10.91.142:4000",
+            "ftp://10.10.91.142:4000",
+            "http://gateway.example.org:4000",
+            "http://GATEWAY.EXAMPLE.ORG:4000",
+            "http://10.10.91.142.example.org:4000",
+            "http://example.org.10.10.91.142:4000",
+            "http://110.10.91.142:4000",
+            "http://10.10.91.14:4000",
+            "http://10.10.91.143:4000",
+            "http://127.0.0.1:4000",
+            "http://[::ffff:10.10.91.142]:4000",
+            "http://10.10.91.142.:4000",
+            "http://10.10.91.142@example.org:4000",
+            "http://10.10.91.142:4000@example.org",
+            "http://10.10.91.142:4000@example.org:4000",
+            "http://example.org@10.10.91.142:4000",
+            "http://a:b@10.10.91.142:4000",
+            "http://:b@10.10.91.142:4000",
+            "http://@10.10.91.142:4000",
+            "http://10.10.91.142",
+            "http://10.10.91.142:",
+            "http://10.10.91.142:80",
+            "http://10.10.91.142:40000",
+            "http://10.10.91.142:port",
+            "http://10.10.91.142:99999",
+            "http://[10.10.91.142:4000",
+            "http://10.10.91.142:4000/v1",
+            "http://10.10.91.142:4000//example.org",
+            "http://10.10.91.142:4000/?to=example.org",
+            "http://10.10.91.142:4000?to=example.org",
+            "http://10.10.91.142:4000#example.org",
+            "http://example.org:4000/http://10.10.91.142:4000",
+            "http://example.org:4000?http://10.10.91.142:4000",
+            "http://example.org:4000#@10.10.91.142:4000",
+        ):
+            with self.subTest(wrong):
+                with self.assertRaises(ConfigError) as caught:
+                    model.settings(env | {"SUMMARY_MODEL_URL": wrong})
+                # The whole text, so no part of the address can be in it.
+                text = "SUMMARY_MODEL_URL is not the address of the gateway"
+                self.assertEqual(str(caught.exception), text)
+                self.assertIsNone(caught.exception.__cause__)
+                self.assertTrue(
+                    caught.exception.__context__ is None or caught.exception.__suppress_context__
+                )
+
+    def test_a_host_with_a_name_is_compared_as_a_whole_too(self):
+        env = {"SUMMARY_MODEL": "gemma3:12b", "SUMMARY_MODEL_KEY": "k"}
+        with mock.patch.object(model, "GATEWAY", ("http", "gateway", 4000)):
+            for same in ("http://gateway:4000", "http://GateWay:4000/"):
+                with self.subTest(same):
+                    found = model.settings(env | {"SUMMARY_MODEL_URL": same})
+                    self.assertEqual(found.url, "http://gateway:4000")
+            for wrong in (
+                "http://gateway.:4000",
+                "http://gateway.example.org:4000",
+                "http://my-gateway:4000",
+                "http://gateway@example.org:4000",
+                "http://10.10.91.142:4000",
+            ):
+                with self.subTest(wrong), self.assertRaises(ConfigError):
+                    model.settings(env | {"SUMMARY_MODEL_URL": wrong})
+
+    def test_no_other_setting_widens_the_address(self):
+        env = {
+            "SUMMARY_MODEL": "gemma3:12b",
+            "SUMMARY_MODEL_KEY": "k",
+            "SUMMARY_MODEL_URL": "http://example.org:4000",
+            "GATEWAY": "http://example.org:4000",
+            "SUMMARY_MODEL_GATEWAY": "http://example.org:4000",
+            "LITELLM_URL": "http://example.org:4000",
+        }
+        with mock.patch.dict("os.environ", env), self.assertRaises(ConfigError):
+            model.settings()
+
+    def test_the_test_command_asks_no_other_host(self):
+        env = {
+            "SUMMARY_MODEL": "gemma3:12b",
+            "SUMMARY_MODEL_KEY": "hidden-value",
+            "SUMMARY_MODEL_URL": "http://gateway.example.org:4000",
+        }
+        with (
+            mock.patch.dict("os.environ", env),
+            mock.patch.object(model, "ask", side_effect=model.Refused("no")) as ask,
+            mock.patch("builtins.print") as out,
+        ):
+            self.assertEqual(summary_eval.main([]), 2)
+        ask.assert_not_called()
+        self.assertNotIn("example.org", str(out.call_args_list))
+        self.assertNotIn("hidden-value", str(out.call_args_list))
 
     def test_each_frozen_answer(self):
         seen = set()
@@ -1413,6 +1518,7 @@ class ExitCheck(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as name,
             mock.patch.dict("os.environ", env),
+            mock.patch.object(model, "GATEWAY", ("http", "127.0.0.1", 1)),
             mock.patch.object(model, "ask", ask),
             mock.patch("builtins.print") as out,
         ):
