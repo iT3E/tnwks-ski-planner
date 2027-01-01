@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.23.1 - 2027-01-01
+
+### Fixed
+
+* The daily score judges only a call that the page still showed and whose run stored its calls, and takes no older pick for a day with no forecast; a failed migration no longer stops the page results, and the summary counts each day
+
 ## v0.23.0 - 2026-12-31
 
 ### Added
