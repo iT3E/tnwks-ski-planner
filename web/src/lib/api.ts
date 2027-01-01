@@ -66,6 +66,19 @@ export interface Credit {
   ours?: string;
   /** Our terrain class is missing: the words that must stand beside the rating. */
   terrain?: string;
+  /** Our own class of each place that has one. It is never without its notes. */
+  classes?: TerrainClass[];
+}
+export interface TerrainClass {
+  place: string;
+  name: string;
+  text: string;
+  /** not_checked, not_known or known. Each other value counts as not_checked. */
+  slope_above?: { state?: string | null; notice?: string | null } | null;
+  /** Why the place has no rank. */
+  no_rank?: string[] | null;
+  ours: string;
+  notes: string[];
 }
 /** Sentences of the server, from docs/summary.md. The page never writes one. */
 export interface Summary {
