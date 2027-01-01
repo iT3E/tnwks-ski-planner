@@ -294,6 +294,17 @@ class FromTheRowToThePage(Case):
         for name in ("levels", "zones_on_map"):
             self.assertEqual({x.latest_now for x in made[name]}, {latest}, name)
 
+    def test_the_summary_shows_no_read_that_is_too_old_for_the_page(self):
+        """The read is 5 hours and 10 minutes old by the clock of the page. But the next check
+        can be 6 hours and 5 minutes after it. The summary has no latest time of its own."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        for hour in (3, 4, 5):
+            at = NOW + hour * HOUR
+            self.store({"p": 1, "q": 1}, SourceError("x"), SourceError("x"), now=at)
+            page = self.page(at + timedelta(minutes=10))
+            names = shown(of_day(page))
+            self.assertEqual(names, [("p", "Low"), ("q", "Low")] if hour < 5 else [], hour)
+
     def test_what_a_missed_read_costs(self):
         """A right page. Each read there: a level at all times. One missed: none in the hour
         before the next read, because nobody can tell there that the page is not late."""

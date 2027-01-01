@@ -46,6 +46,7 @@ def level(zone: str, danger: int = 2, band: str = BANDS[0], **changes) -> Level:
         center_name="Sample Avalanche Center",
         rating=WORDS.get(danger, "No rating") if type(danger) is int else "No rating",
         link=LINK,
+        latest_now=NOW,
     )
     return replace(base, **changes)
 

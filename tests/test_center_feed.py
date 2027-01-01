@@ -84,6 +84,11 @@ def update(fake, copy=None, wanted=("zone-p",), now=NOW, setting=ON, **more):
     return center_feed.update(setting, fake, copy, wanted, now, center=SAMPLE, **more)
 
 
+def at_page(copy, now):
+    """The copy as forecast_store.for_page gives it: with the latest time that it can be."""
+    return copy and {**copy, "latest_now": now.isoformat()}
+
+
 def zone(highest=3):
     return feed.Zone(1, "zone-p", highest)
 
@@ -258,7 +263,7 @@ class Update(unittest.TestCase):
         ):
             copy = json.loads(json.dumps(update(fake, old, now=later)))
             self.assertEqual([x["ratings"]["upper"]["danger"] for x in copy["held"]], [4])
-            levels = feed.levels(copy, DAY)
+            levels = feed.levels(at_page(copy, later), DAY)
             self.assertIn("newest_forecast_not_read", {danger.fault(x, DAY, later) for x in levels})
             self.assertTrue(any(danger.may_be_high(x, DAY, later) for x in levels))
             # It stays through the next failures, and also when it is not yet time.
@@ -288,7 +293,7 @@ class Update(unittest.TestCase):
         last = issued + 72 * HOUR
         for now, counts in ((last, True), (last + second, False)):
             day = now.astimezone(MOUNTAIN_TIME).date()
-            levels = feed.levels(held, day)
+            levels = feed.levels(at_page(held, now), day)
             self.assertEqual(any(danger.may_be_high(x, day, now) for x in levels), counts)
             self.assertEqual(len(update(broken, held, now=now)["held"]), int(counts))
             # Its place has no level in both cases: it never becomes better.
@@ -349,7 +354,9 @@ class ToThePage(unittest.TestCase):
         touches = tuple(Touch("zone-p", band, (SAMPLE.id,)) for band in shared.BANDS)
         place = Place("p", touches, "https://example.org/sample", bands_proven=True)
         inputs = Inputs(
-            feed.levels(copy, DAY), {"p": make.ground()}, {"p": make.votes(read_at=now)}
+            feed.levels(at_page(copy, now), DAY),
+            {"p": make.ground()},
+            {"p": make.votes(read_at=now)},
         )
         return view.view(ON, [place], lambda: inputs, DAY, now)["places"][0]
 
@@ -379,7 +386,7 @@ class ToThePage(unittest.TestCase):
             for n in "pq"
         ]
         inputs = Inputs(
-            feed.levels(copy, DAY),
+            feed.levels(at_page(copy, NOW), DAY),
             {n: make.ground() for n in "pq"},
             {n: make.votes() for n in "pq"},
         )
@@ -399,7 +406,7 @@ class ToThePage(unittest.TestCase):
             bands_proven=True,
         )
         ground, votes = {"p": make.ground()}, {"p": make.votes(read_at=later)}
-        inputs = Inputs(feed.levels(copy, DAY), ground, votes)
+        inputs = Inputs(feed.levels(at_page(copy, later), DAY), ground, votes)
         found = view.view(ON, [place], lambda: inputs, DAY, later)
         self.assertEqual(found["call"]["text"], "No call for this day")
         item = found["places"][0]
@@ -484,6 +491,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             )
             for n in "pq"
         ]
+        copy = at_page(copy, now)
         inputs = Inputs(
             feed.levels(json.loads(json.dumps(copy)), DAY),
             {n: make.ground() for n in "pq"},
@@ -1674,7 +1682,7 @@ class RandomAnswers(unittest.TestCase):
         return "until" not in x or x["until"] < danger.ski_hours(ski_day)[1]
 
     def look(self, places, touched, copy, now, ski_day, good, seen, on_map, msg):
-        copy = json.loads(json.dumps(copy))
+        copy = at_page(json.loads(json.dumps(copy)), now)
         votes = make.votes(read_at=now, ski_day=ski_day, window=cautions.window(ski_day))
         inputs = Inputs(
             feed.levels(copy, ski_day),

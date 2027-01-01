@@ -38,7 +38,8 @@ how late it is. But the next check is in the row at most 65 minutes after the la
 hour, and 5 minutes for the turn. So the age of a read counts to that time, or to the clock of
 the page when that is later. Measured with a center that goes silent: the oldest read behind a
 level was 5 hours and 4 minutes old, for each lateness. Before this rule it was 7 hours and 4
-minutes.
+minutes. A level or a zone of the map without that latest time does not count: the clock of the
+page never stands in for it, and a High still stops the call.
 
 What it costs: with each read there, nothing. The collector asks a center each 3 hours. When one
 read is missed, a place has no level from 5 hours after the last good read until the next read at
