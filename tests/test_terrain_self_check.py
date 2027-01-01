@@ -480,6 +480,9 @@ class CanopyFile(unittest.TestCase):
         self.log = []
         self.enterContext(mock.patch.object(run, "say", self.log.append))
         self.enterContext(mock.patch.dict(sys.modules, numpy=mock.Mock(where=where)))
+        # The container of bin/image-test has nearly no room.
+        room = mock.Mock(free=2**40)
+        self.enterContext(mock.patch.object(self_check.shutil, "disk_usage", return_value=room))
 
     def packed(self, name="nlcd_tcc_conus_wgs84_v2025-6_20210101_20211231.tif"):
         body = io.BytesIO()
