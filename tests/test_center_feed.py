@@ -1066,6 +1066,16 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "There is a high degree of uncertainty in the danger of today.",
         "High temps and high precipitation make the snow heavy, the danger is moderate.",
         "There is no avalanche warning today, and the danger is low.",
+        # Of the third review.
+        "Travel in avalanche terrain is not recommended",
+        "Avalanche warning has expired",
+        "The avalanche warning is over, and the danger is moderate.",
+        "The avalanche watch ended and the danger is low.",
+        "There is no avalanche watch today, and the danger is low.",
+        "Yesterday the danger was high. Today the danger is down to moderate.",
+        "Yesterday the avalanche danger was extreme, now it has dropped to considerable.",
+        "Confidence in the forecast remains high today",
+        "The danger is moderate today. Note: high winds on the slopes.",
     )
     SAYS_HIGH = (
         "high",
@@ -1133,6 +1143,25 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "The danger is not high, however the wind builds new slabs all day.",
         "The danger was not high at dawn, and it has gone up since.",
         "High consequences and a high avalanche danger on all steep slopes.",
+        # Of the third review. "Yesterday" needs the level of today beside it.
+        "Yesterday the danger was high and it has not come down to moderate.",
+        "Yesterday the danger was high. Nobody thinks that it is moderate.",
+        "Yesterday the danger was high. Today it is not moderate yet.",
+        "Yesterday the danger was high. Today it is moderate to high.",
+        "Danger fell from High to Considerable in the valley. Ridges are unchanged.",
+        "Danger fell from High to Moderate, and it is unchanged on sunny slopes.",
+        "The danger is not high in the valley, the ridge is another thing.",
+        "Avalanche danger: high temps and heavy rain make every slope unstable.",
+        "<b>Hazard:</b> <i>extreme</i> cold and new slabs on all of the slopes.",
+        "Danger above the trees today: high winds and heavy snow on all slopes.",
+        "The danger today is just as high as it was on the day of the storm.",
+        "Confidence in the danger rating is high",
+        "Our confidence is low and slopes with new slabs are high on the list.",
+        "Avalanche Watch is in effect",
+        "An Avalanche Watch is in effect for the whole zone today.",
+        "The avalanche warning has expired in the valley and continues on the ridges.",
+        "The first avalanche warning has expired. An avalanche warning is in effect.",
+        "The avalanche warning is over 12 hours old and it stands.",
     )
     ODD = (
         "four",
@@ -1158,6 +1187,8 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             ("Very dangerous avalanche conditions on all of the slopes today.", True),
             ("Stay high on the ridge and look at each slope below you.", False),
             ("There is no avalanche warning for this zone on this day.", False),
+            ("Avalanche Watch is in effect for the zone on this day.", True),
+            ("Travel in avalanche terrain is not recommended on this day.", False),
         ):
             self.assertEqual(feed._text_says_high(text, is_on_danger=False), is_high, text)
 
