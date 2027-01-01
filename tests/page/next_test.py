@@ -1570,9 +1570,14 @@ class NextPage(unittest.TestCase):
                 self.no_class(page)
 
     def test_3x6_the_class_goes_when_the_clock_is_wrong(self):
+        """The server keeps its own time, so the answer that the page reads again does not fit."""
+
+        def own_time(data):
+            data["server_time"] = zulu(make.NOW)
+
         for size in (PHONE, DESK):
             with self.subTest(size=size["viewport"]):
-                page, _, _ = self.with_slope(slope_above.PASSED, size)
+                page, _, _ = self.with_slope(slope_above.PASSED, size, own_time)
                 page.clock.set_system_time(make.NOW - 3 * HOUR)
                 page.clock.run_for(3000)
                 expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_be_visible()
@@ -2408,4 +2413,4 @@ class NextPage(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2, defaultTest=["NextPage.test_3x5_the_class_goes_when_its_rating_ends", "NextPage.test_3x6_the_class_goes_when_the_clock_is_wrong"])
+    unittest.main(verbosity=2, defaultTest=["NextPage.test_3x6_the_class_goes_when_the_clock_is_wrong"])

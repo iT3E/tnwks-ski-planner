@@ -171,7 +171,7 @@ function over(summary: Summary, now: number): boolean {
   return (summary.items ?? []).length + (summary.ratings_not_shown ?? []).length > 0;
 }
 const fresh = (summary: Summary | null | undefined, now: number): summary is Summary =>
-  !!summary && (now > 0 || !over(summary, now));
+  !!summary && !over(summary, now);
 /** A bit longer than a read of the results can take. */
 export const HOLD_MS = 25_000;
 /**
