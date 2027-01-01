@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Results } from "./api.ts";
-import { CLOCK_OFF_MS, clockFits, HIGH_HIDDEN, highDays, withoutRatings } from "./device-clock.ts";
+import { CLOCK_OFF_MS, clockFits, HIGH_HIDDEN, highDays, wentBack, withoutRatings } from "./device-clock.ts";
 
 const NOW = Date.parse("2027-01-05T15:00:00Z");
 const MINUTE = 60_000;
@@ -96,4 +96,19 @@ test("with a wrong clock a High keeps a caution with no level, for its days", ()
     HIGH_HIDDEN,
     "The last answer of our server had a rating that is or may be High. No call for this day.",
   );
+});
+
+test("a rating that is over does not come back when the clock goes back", () => {
+  // The answer came at NOW, a Low ended 6 hours later, and then the clock went back 5 hours.
+  const ended = NOW + 6 * 60 * MINUTE;
+  const now = ended - 5 * 60 * MINUTE;
+  assert.equal(clockFits(made({}), NOW, now), true); // still after the answer, so it looks good
+  assert.equal(wentBack(ended, now), true);
+  assert.equal(clockFits(made({}), NOW, now, wentBack(ended, now)), false);
+  // A small step back is a normal correction of the clock.
+  assert.equal(wentBack(ended, ended - 5 * MINUTE), false);
+  assert.equal(wentBack(ended, ended - 5 * MINUTE - 1000), true);
+  assert.equal(wentBack(0, NOW), false); // with no answer yet
+  // With the part off there is no rating, so the clock does not matter.
+  assert.equal(clockFits(made({ avalanche_state: "off" }), NOW, now, true), true);
 });

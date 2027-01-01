@@ -40,7 +40,9 @@ right, so the two do not fit, and no rating shows.
 with the avalanche part on.
 
 A page that stays open hides each rating at its own end, also with no network. When the clock
-of the device goes back more than 5 minutes behind the time of the last answer, the ratings go too.
+of the device goes back by more than 5 minutes, the ratings go too, until the next answer. The
+page looks each second and keeps the latest time it has seen since the last answer, so a rating
+that is over does not come back.
 
 **What is left.**
 

@@ -7,12 +7,21 @@ export const CLOCK_OFF_MS = 5 * 60_000;
 /**
  * Does the clock of this device fit to the one of the server? With a wrong one, a rating
  * that is over can look good. An answer with no time that we can read proves nothing, so
- * it does not fit. A clock that went back behind the time of the answer does not fit too.
+ * it does not fit. A clock that went back does not fit too: behind the time of the answer, or
+ * behind a later time that the page has seen (back, from wentBack).
  */
-export function clockFits(data: Results, cameAt: number, now: number): boolean {
+export function clockFits(data: Results, cameAt: number, now: number, back = false): boolean {
   if (avalancheState(data) === "off") return true;
   const off = Math.abs(cameAt - Date.parse(data.server_time ?? ""));
-  return off <= CLOCK_OFF_MS && now >= cameAt - CLOCK_OFF_MS;
+  return !back && off <= CLOCK_OFF_MS && now >= cameAt - CLOCK_OFF_MS;
+}
+
+/**
+ * Did the clock go back since the page last looked? latest is the latest time that it has
+ * seen since the last answer. Without this, a rating that is over would come back.
+ */
+export function wentBack(latest: number, now: number): boolean {
+  return now < latest - CLOCK_OFF_MS;
 }
 
 /**
