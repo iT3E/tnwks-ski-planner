@@ -1,0 +1,3 @@
+kind: Added
+body: 'The model step of the summary can ask one hosted model while the app has one user. It is still off. The test of a model stops at once when a usage limit is reached'
+time: 2026-12-31T19:30:00.000000000Z
