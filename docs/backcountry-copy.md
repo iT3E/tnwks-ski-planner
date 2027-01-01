@@ -58,6 +58,7 @@ after its read. **So these times are our proposal:**
 | A High with no reading (`possible_high`) | With an answer that clears it, or after 72 hours |
 | The levels of the map below High, the time of the last request, the fault codes | After 6 hours |
 | The mark of a reading that ended (`ended[]`) | With the next reading of its zone, or 72 hours after that end. It has the center, the zone, the band and the end time, and no rating. It only gives the reason "past its end time" in place of "no data" |
+| The last check of the clock (`clock`) | With the next check. It has no word of a center, and is no reason to keep the row |
 | The row | With its last part. `delete_after` has this time |
 
 - The old parts go **before** the request. So they also go after a restart, when the
@@ -93,12 +94,45 @@ after its read. **So these times are our proposal:**
   hours (our own number), the clock of before was the wrong one: the turn goes on with the
   time of now, and the row counts as one that may hold a High. So a wrong clock can hold up
   the store for 3 hours, and not for good. In these hours a part that is over can stay in the
-  row, but the page leaves it out. Two things are not covered: a clock that is late for
-  more than 3 hours, and one that is late by less than the time since the last request.
+  row, but the page leaves it out. After that, no read of the row counts as later than
+  `ahead_since`, because each one was before it. So a clock that was early for a turn
+  makes an old rating at most one hour younger, the time between two turns.
 - **The time of a turn** is the one after it has the lock. A turn that waits for the lock
   would else see what the other one has just stored as a thing to come.
 - **A High that ends by its age**, with no new answer, gives one warning in the log with
   the number of entries. It names no level and no zone. At that time no level is left either, so there is no rank.
+
+## When the clock is wrong
+
+The collector and the page can run on one machine. When that machine sleeps, both clocks
+stand still, and the row alone can not tell. So the collector compares its clock with the
+`Date` header of the weather answers, which it gets anyway. There is no extra request, and
+no answer of a center is used. With the avalanche part off nothing is compared.
+
+- After each read of the resort weather, the newest header of all answers counts: a cache can
+  give an old answer with its old time. The result goes into the row (`clock`: when, and
+  how many seconds off), within about a minute, or after the forecast turn that runs.
+- **More than 5 minutes off** (our own number): no level, no rank, and no call. A
+  header has whole seconds and an answer can take half a minute, so less would give false
+  stops. Against the 6 hours that a read counts, 5 minutes are little.
+- **No check is no proof.** The page also gives no level when the row has no check, one that it
+  can not read, or one that is older than 7 hours (the 6 hours between two reads of the
+  weather, and one more). When no weather answer has a time, the log says so and the old check
+  gets old. With `INTERVAL_MINUTES` over 360, there are hours with no level.
+- A High that the copy knows stays in it.
+- After the clock is right again, the stop stays until the next read of the weather.
+
+**How long an old rating can still be shown.** The check only comes with the weather. When a
+machine wakes up with a clock that stood still, the page shows the old rating until the
+first of these:
+
+1. The center gives a new answer: 3 hours at most.
+2. The next read of the weather, and a few minutes: 6 hours at most.
+3. The read is 6 hours old by our own clock: 6 hours at most.
+
+So it is **about 3 hours when the center answers, and about 6 hours when it does not**.
+After that it does not come back while the clock is wrong. Only a check more often than the
+weather would make this shorter, and that needs a request of its own.
 
 ## What the database needs
 
