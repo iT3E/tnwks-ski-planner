@@ -3,6 +3,17 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.29.0 - 2027-01-01
+
+### Added
+
+* One command runs the test of the summary models for all models, prints its result in short lines and stays up for 30 minutes, so that the result can be read. A model that is not there is now "did not run", and one that gives no answer in two tries is "could not answer", and neither is "limit reached". The texts for the blind reading come in a new order in each run, with no name of a model. What counts as a pass is the same
+* The model step of the summary takes only the one address of the model gateway that is fixed in the code. Any other address stops with an error before a request. The step stays off.
+
+### Fixed
+
+* The test of the summary models no longer says "not passed" for a model that never answered, and an empty answer no longer hides a limit. What counts as a pass is the same. The model step compares the address right before each request, and sends nothing when it is not the gateway. The key of the blind reading names each model with no accepted answer, and the docs say how the readings count. When a text for the blind reading can not be made, the other cases are still written
+
 ## v0.28.0 - 2027-01-01
 
 ### Added

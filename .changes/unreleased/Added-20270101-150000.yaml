@@ -1,3 +1,0 @@
-kind: Added
-body: 'One command runs the test of the summary models for all models, prints its result in short lines and stays up for 30 minutes, so that the result can be read. A model that is not there is now "did not run", and one that gives no answer in two tries is "could not answer", and neither is "limit reached". The texts for the blind reading come in a new order in each run, with no name of a model. What counts as a pass is the same'
-time: 2027-01-01T15:00:00.000000000Z
