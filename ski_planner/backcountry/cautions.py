@@ -99,6 +99,20 @@ class Vote:
 
 
 @dataclass(frozen=True)
+class KnownSnow:
+    """The snow of the known hours of one center, when its vote has a gap. The whole window
+    has at least this much. It is no vote: it can only add a caution for snow."""
+
+    center: str
+    ski_day: date | None
+    window: tuple[datetime, datetime] | None
+    run: datetime | None
+    read_at: datetime | None
+    snow_cm: float | None = field(repr=False)
+    missing_hours: int | None
+
+
+@dataclass(frozen=True)
 class Caution:
     code: str
     name: str
@@ -200,7 +214,11 @@ def _make(code: str, name: str, reason: str, value=None, votes=None) -> Caution:
     return Caution(code, name, reason, value, n.limit, n.unit, n.source, n.sureness, votes)
 
 
-def of_weather(votes: Sequence[Vote], ski_day: date, now: datetime) -> list[Caution]:
+def of_weather(
+    votes: Sequence[Vote], ski_day: date, now: datetime, at_least: Sequence[KnownSnow] = ()
+) -> list[Caution]:
+    """at_least goes into the two cautions for snow and into nothing else. So "Weather not
+    known" comes from the votes alone."""
     known = weather_known(votes, ski_day, now)
     values = [_values(vote) for vote in votes]
     winds = [_mph(v[4]) for v in values if v[4] is not None]
@@ -218,20 +236,26 @@ def of_weather(votes: Sequence[Vote], ski_day: date, now: datetime) -> list[Caut
             snows_cm.append(max(parts))
     snows = [snow_in(cm) for cm in snows_cm]
     some_snow = not known or any(cm > 0 for cm in snows_cm)
+    parts_in = [snow_in(cm) for x in at_least if (cm := _amount(x.snow_cm)) is not None]
 
     def meet(numbers: list[Decimal], code: str) -> int:
         return sum(1 for number in numbers if number >= NUMBERS[code].limit)
+
+    def add_snow(code: str, name: str, reason: str) -> None:
+        """The highest number counts. Only a vote is counted as a vote."""
+        if not meet(snows + parts_in, code):
+            return
+        most = max(snows + parts_in)
+        if most > max(snows, default=Decimal(-1)):
+            reason += ". It is at least this much: some hours of this forecast are missing"
+        found.append(_make(code, name, reason, most, meet(snows, code)))
 
     found: list[Caution] = []
     strong = meet(winds, "strong_wind")
     # The design has 20 cm when the wind is weak and it is warm. The app cannot
     # see the old snow surface, so the more careful 10 cm always counts.
-    if count := meet(snows, "new_snow"):
-        reason = "New snow in three days"
-        found.append(_make("new_snow", "New snow", reason, max(snows), count))
-    if count := meet(snows, "much_new_snow"):
-        reason = "A large amount of new snow in three days"
-        found.append(_make("much_new_snow", "Much new snow", reason, max(snows), count))
+    add_snow("new_snow", "New snow", "New snow in three days")
+    add_snow("much_new_snow", "Much new snow", "A large amount of new snow in three days")
     if strong:
         reason = "The highest wind of the votes"
         found.append(_make("strong_wind", "Strong wind", reason, max(winds), strong))

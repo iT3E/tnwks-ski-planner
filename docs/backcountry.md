@@ -202,7 +202,7 @@ them again, and a test compares them with the code.
 | `places[].line.conflicts` | Two sources that differ. The more careful one counts |
 | `places[].line.remove_after` | At this time, an open page removes the line, the class and the rank |
 | `places[].line.remove_rank_after` | At this time, an open page removes the rank |
-| `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit |
+| `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit. That is 0 when only the known hours of a vote with a gap meet it |
 | `places[].no_caution` | The text for a place with a class and no caution. Null: do not write that there is none |
 | `places[].notes` | Two fixed texts for each place, on each screen |
 
@@ -233,6 +233,15 @@ Each one takes the careful side.
 - Names of zones and centers that differ only in spaces or capitals are not the
   same name, and not another place. They count as not known.
 - All five votes must be there with each value. Else the weather is not known.
+- **Snow with a gap.** When hours are missing in a vote, the page still knows the snow of the other
+  hours (`at_least` in [places.md](places.md)). It counts for "New snow" and "Much new snow" when it
+  meets their limit, and the highest number shows. It is no vote, so "Weather not known" and no rank
+  stay, and no other caution looks at it. The design does not name this case. It is the snow as the
+  model of the resorts gives it, without the 1.5 cm for each mm of cold water.
+- A vote that is missing, too old or broken costs its own place the rank, and no other place.
+- The second check (`check.py`) reads the same numbers by itself: a missing caution for known snow,
+  a caution with less snow than a vote or the known hours have, and a rank without five whole votes
+  are faults.
 - "Three days" runs from 07:00 three days before the ski day to 17:00 on it.
 - "Colder than -5 C" includes -5 C.
 - A shared rank number counts its places: 1, 1, 3.

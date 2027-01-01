@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from ski_planner.backcountry import cautions, danger, slope_above, terrain, words
-from ski_planner.backcountry.cautions import Caution, Vote
+from ski_planner.backcountry.cautions import Caution, KnownSnow, Vote
 from ski_planner.backcountry.danger import Level, MapZone, Published, Touch
 from ski_planner.backcountry.shared import age, utc
 from ski_planner.backcountry.terrain import Found, Terrain
@@ -86,6 +86,8 @@ class Inputs:
     ended: Sequence[Ended] = ()  # readings that the storage has deleted at their end
     # The zones that our places touch. view.py fills it in from the places.
     known_zones: frozenset[str] = frozenset()
+    # The snow of the known hours, for a vote with a gap. Never a vote.
+    at_least: Mapping[str, Sequence[KnownSnow]] = field(default_factory=dict)
 
 
 def levels_of(inputs: Inputs) -> tuple[Level, ...]:
@@ -210,7 +212,8 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     if not ground or not cautions.terrain_fits(found.model, ground.max_slope_deg, above):
         found = terrain.NOTHING
     votes = tuple(inputs.votes.get(place.id, ()))
-    listed = cautions.of_weather(votes, ski_day, now)
+    at_least = tuple(inputs.at_least.get(place.id, ()))
+    listed = cautions.of_weather(votes, ski_day, now, at_least)
     line = line_of(published, found)
     has_class = line is not None and line.terrain_class is not None
     # Each High that has no place in the order, as if the place had no line.

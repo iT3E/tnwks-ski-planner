@@ -150,6 +150,19 @@ def _weather_is_complete(votes: Sequence, ski_day: date, now: datetime) -> bool:
     return shared.all_centers_voted(votes)
 
 
+def _known_snow(row: Row, inputs: Inputs) -> list[float]:
+    return _numbers(inputs.at_least.get(row.place.id, ()), "snow_cm")
+
+
+def _snow_is_too_low(row: Row, inputs: Inputs) -> bool:
+    """A caution for snow with a lower number than a vote or the known hours have. Half of
+    the last decimal is the rounding."""
+    votes = inputs.votes.get(row.place.id, ())
+    most = max([*_numbers(votes, "snow_cm"), *_known_snow(row, inputs)], default=0)
+    shown = [c.value for c in row.cautions if c.code in ("new_snow", "much_new_snow")]
+    return any(x is None or float(x) < most / 2.54 - 0.051 for x in shown)
+
+
 def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> set[str]:
     """The cautions that the metric limits of the document ask for."""
     votes = inputs.votes.get(row.place.id, ())
@@ -158,10 +171,12 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
     if not complete or min(_numbers(votes, "coldest_c")) < -5:
         snow += [1.5 * x for x in _numbers(votes, "water_mm")]
     most_snow = max(snow, default=0)
+    # The snow of the known hours is no vote, so it is not in "complete" or in the wind.
+    with_parts = max(most_snow, *_known_snow(row, inputs), 0)
     most_wind = max(_numbers(votes, "wind_kmh"), default=0)
     needed = {
-        "new_snow": most_snow >= 10,
-        "much_new_snow": most_snow >= 30,
+        "new_snow": with_parts >= 10,
+        "much_new_snow": with_parts >= 30,
         "strong_wind": most_wind >= 40,
         "wind_moves_snow": most_wind >= 4 * 3.6 and (most_snow > 0 or not complete),
         "rain_on_snow": max(_numbers(votes, "rain_mm"), default=0) > 0,
@@ -188,6 +203,8 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
     found = []
     if _missing_cautions(row, inputs, ski_day, now):
         found.append("caution_is_missing")
+    if _snow_is_too_low(row, inputs):
+        found.append("snow_is_too_low")
     if row.line is not None:
         if not _danger_is_the_published_one(row, inputs, ski_day, now):
             found.append("danger_is_not_the_published_one")

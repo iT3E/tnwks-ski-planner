@@ -129,11 +129,14 @@ They are in `places.json` under `caution_votes`: `read_at`, and for each day
 `snow_cm`, `water_mm`, `rain_mm`, `wind_kmh` and `coldest_c`. With no `snow_cm` it can
 have `at_least`, with `model`, `run`, `run_basis`, `snow_cm` and `missing_hours`.
 `place_votes.read` gives the votes back with the names of the fields in the rules, and
-`place_votes.read_at_least` the snow of the known hours. Nothing calls them yet.
+`place_votes.read_at_least` the snow of the known hours. The rules
+of the avalanche part read both for each answer ([backcountry.md](backcountry.md)), and nothing else
+does.
 
 **Before the switch-on:** the collector and the web service both need a version that
 knows `caution_votes`. The web service takes this part out of its answer, and an older
-one would give it to the page. So update both first, and set `PLACE_VOTES` after that.
+one would give it to the page. So update both first, and set `PLACE_VOTES` after that. Both
+need the setting: the collector makes the votes, and the web service gives them to the rules.
 
 ## places.json
 

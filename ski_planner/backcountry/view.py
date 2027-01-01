@@ -12,7 +12,7 @@ from datetime import date, datetime
 from ski_planner import forbidden_words
 from ski_planner.backcountry import check, danger, terrain, words
 from ski_planner.backcountry import place as places_
-from ski_planner.backcountry.cautions import Caution
+from ski_planner.backcountry.cautions import Caution, KnownSnow, Vote
 from ski_planner.backcountry.danger import Level
 from ski_planner.backcountry.place import Inputs, Line, Place, Row
 from ski_planner.backcountry.shared import utc
@@ -285,6 +285,24 @@ def _terrain(line: Line) -> dict:
 def _ours_terrain(levels: Sequence[Level]) -> str:
     names = ", ".join(sorted({x.center_name for x in levels}))
     return f"Our own class from a terrain model. It is not a statement of {names}"
+
+
+def weather_of(
+    votes: Mapping[str, Iterable[Mapping]], at_least: Mapping[str, Iterable[Mapping]]
+) -> dict[str, dict]:
+    """The weather for Inputs, from the rows of place_votes.read and read_at_least. A place
+    whose rows do not fit has no votes, and so its weather is not known."""
+
+    def each(rows_of: Mapping[str, Iterable[Mapping]], make: Callable) -> dict[str, tuple]:
+        found = {}
+        for place, rows in rows_of.items():
+            try:
+                found[place] = tuple(make(**row) for row in rows)
+            except TypeError:
+                continue
+        return found
+
+    return {"votes": each(votes, Vote), "at_least": each(at_least, KnownSnow)}
 
 
 def _caution(caution: Caution) -> dict:

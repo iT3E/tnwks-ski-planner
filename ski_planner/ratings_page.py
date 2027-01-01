@@ -9,8 +9,8 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import date, datetime
 
-from ski_planner import forecast_page, summary
-from ski_planner.backcountry.view import Inputs, Place, Settings, view
+from ski_planner import forecast_page, place_votes, summary
+from ski_planner.backcountry.view import Inputs, Place, Settings, view, weather_of
 
 log = logging.getLogger(__name__)
 
@@ -36,9 +36,16 @@ def rule_places(data: Mapping) -> list[Place]:
 
 
 def no_ground(ski_day: date, now: datetime) -> dict:
-    """The parts of Inputs that are not of a center: terrain, votes and longest_drive_min.
+    """The parts of Inputs that are not of a center and not of the votes: terrain and
+    longest_drive_min.
     Nothing makes them yet, and a place without them is "No data"."""
     return {}
+
+
+def weather(data: Mapping, ski_day: date) -> dict:
+    """The five votes of each place, and the snow of the known hours of a vote with a gap.
+    They are in the same file as the list of the places (place_votes.py)."""
+    return weather_of(place_votes.read(data, ski_day), place_votes.read_at_least(data, ski_day))
 
 
 class OneRead:
@@ -128,26 +135,33 @@ class RatingsPage:
         places: Callable[[Mapping], Sequence[Place]] = rule_places,
         ground: Callable[[date, datetime], Mapping] = no_ground,
         wait_s: float = WAIT_S,
+        has_votes: bool = False,
     ):
         """listed gives the places of the collector, and read the copy. places and ground
-        are for what is not built yet: the zones of a place, its terrain and its votes."""
+        are for what is not built yet: the zones of a place and its terrain. Without
+        has_votes nobody looks at the votes in the list, and the weather is not known."""
         self._setting, self._listed = setting, listed
         self._copy = OneRead(read, wait_s)
         self._places, self._ground = places, ground
+        self._has_votes = has_votes
 
-    def _inputs(self, ski_day: date, now: datetime) -> Inputs:
+    def _inputs(self, data: Mapping, ski_day: date, now: datetime) -> Inputs:
         copy = self._copy.at(now)
         if copy is None:  # no row, or all of it is over: as if the read had failed
             raise LookupError("there is no copy")
         parts = forecast_page.parts(copy, ski_day)
-        return Inputs(**parts, **self._ground(ski_day, now))
+        votes = weather(data, ski_day) if self._has_votes else {}
+        return Inputs(**parts, **{**self._ground(ski_day, now), **votes})
 
     def answer(self, ski_day: date, now: datetime) -> dict:
-        places = self._places(self._listed())
-        return view(self._setting, places, lambda: self._inputs(ski_day, now), ski_day, now)
+        data = self._listed()
+        places = self._places(data)
+        return view(self._setting, places, lambda: self._inputs(data, ski_day, now), ski_day, now)
 
 
-def ratings(setting: Settings, uri: str, listed: Callable[[], Mapping]) -> summary.Ratings:
+def ratings(
+    setting: Settings, uri: str, listed: Callable[[], Mapping], has_votes: bool = False
+) -> summary.Ratings:
     """What the summary needs. With the part off, or with no database and so no copy,
     nothing is made that could open a connection."""
     if not (setting.on and uri):
@@ -156,4 +170,5 @@ def ratings(setting: Settings, uri: str, listed: Callable[[], Mapping]) -> summa
     def read(now: datetime) -> Mapping | None:
         return forecast_page.read(setting, uri, now)
 
-    return summary.Ratings(setting, RatingsPage(setting, listed, read).answer, Names(listed))
+    made = RatingsPage(setting, listed, read, has_votes=has_votes)
+    return summary.Ratings(setting, made.answer, Names(listed))
