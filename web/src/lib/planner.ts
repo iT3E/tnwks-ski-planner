@@ -108,7 +108,7 @@ export function usePlanner(): Planner {
 
   const wrongClock = came !== null && !clockFits(came.results, came.at, now, back);
   const data = useMemo(
-    () => came && (wrongClock ? withoutRatings(came.results) : came.results),
+    () => came && (wrongClock && came.at < 0 ? withoutRatings(came.results) : came.results),
     [came, wrongClock],
   );
   const hiddenHigh = useMemo(
