@@ -118,7 +118,7 @@ function Missing(props: { head: string; text?: string; links: { name: string; ur
   return (
     <section
       aria-labelledby={head}
-      className={cn("rounded-xl border-2 border-foreground px-3.5 pt-3", !links.length && "pb-3")}
+      className={cn("rounded-xl border-2 border-foreground px-3.5 pt-3", links.length ? "pb-2" : "pb-3")}
     >
       <h2 id={head} tabIndex={-1} className={HEAD + " flex gap-2"}>
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
