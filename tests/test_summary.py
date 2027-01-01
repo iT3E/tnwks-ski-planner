@@ -9,7 +9,9 @@ import time
 import unittest
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from itertools import combinations
 from pathlib import Path
 from unittest import mock
 
@@ -1129,6 +1131,159 @@ class ModelStep(unittest.TestCase):
             )
         self.assertEqual(made["made_by"], "rules")
         self.assertNotIn("Safe", str(made["items"]))
+
+
+class SameRequest(unittest.TestCase):
+    """The model can not learn that there are avalanche ratings. All of them are made up."""
+
+    WORDS = ("High", "Low", "Considerable", "Moderate", "Extreme")
+
+    def ratings(self, words, day, now):
+        """One rating for each word, each at a place of its own."""
+        start, found = now - timedelta(hours=1), []
+        end = datetime.combine(day, datetime.min.time(), UTC) + timedelta(hours=30)
+        since = max(start, end - timedelta(hours=48))  # a longer time does not count
+        for n, word in enumerate(words, 1):
+            one = samples.danger(f"b-{n}")
+            times = {"issued": start, "valid_from": since, "valid_to": end, "read_at": now}
+            credit = replace(one.credit, rating=word, **times)
+            found.append(replace(one, value=word, time=start, credit=credit))
+        return found
+
+    def built(self, weather, words, day, now, answer="{}"):
+        """The way of the app, from the facts to the summary, and what goes to the model."""
+        bodies, ratings = [], self.ratings(words, day, now)
+
+        def post(_, body):
+            bodies.append(body)
+            return envelope(answer, HOSTED.model)
+
+        places_of = [f.place_id for f in ratings]
+        made = summary.build(
+            [*ratings[::2], *weather, *ratings[1::2]],
+            {i: i for i in [*places_of, *(f.place_id for f in weather if f.place_id)]},
+            day,
+            now,
+            now,
+            samples.ON,
+            samples.answer(day, now + timedelta(days=9), *places_of),
+            CENTERS,
+            lambda world: model.choose(world, HOSTED, post),
+        )
+        shown = [i["credit"]["rating"] for i in made["items"] if i["credit"]]
+        self.assertEqual(sorted(shown), sorted(words))
+        return made, bodies
+
+    def weather(self):
+        for text in (d["date"] for d in EXAMPLE["days"]):
+            day = date.fromisoformat(text)
+            yield text, sf.from_results(EXAMPLE, day, RUN_AT), day, RUN_AT
+        for case in CASES.values():
+            found = sf.from_results(summary_eval.results(case), summary_eval.DAY, summary_eval.NOW)
+            yield case["id"], found, summary_eval.DAY, summary_eval.NOW
+
+    @mock.patch.object(summary, "log")  # each empty answer here is refused
+    def test_the_whole_request_is_the_same_with_and_without_ratings(self, _):
+        asked = 0
+        for name, found, day, now in self.weather():
+            _, plain = self.built(found, (), day, now)
+            asked += len(plain)
+            for words in (w for n in range(1, 5) for w in combinations(self.WORDS, n)):
+                with self.subTest(name, words=words):
+                    self.assertEqual(self.built(found, words, day, now)[1], plain)
+            if plain:
+                body = json.loads(plain[0])
+                items = body["response_format"]["json_schema"]["schema"]["properties"]["items"]
+                self.assertEqual(items["maxItems"], 5)
+                self.assertEqual(json.loads(body["messages"][1]["content"])["max_items"], 5)
+        self.assertGreater(asked, 10)
+
+    def test_a_fact_from_avalanche_data_changes_nothing_either(self):
+        """It looks like the largest forecast, and only its credit tells where it is from."""
+        for case in CASES.values():
+            plain = summary_eval.world(case)
+            fact = replace(
+                samples.danger("b-1"),
+                kind=sf.FORECAST,
+                value=Decimal(99),
+                unit="in",
+                place_kind=sf.RESORT,
+                detail={"low": Decimal(9), "high": Decimal(99), "centers": 3},
+            )
+            world = sr.World([fact, *plain.facts], plain.day)
+            self.assertEqual(world.top[0], "b-1")
+            with self.subTest(case["id"]):
+                want = model.request_body("m", model.question(plain))
+                self.assertEqual(model.request_body("m", model.question(world)), want)
+
+    def test_with_five_ratings_nobody_asks(self):
+        _, found, day, now = next(self.weather())
+        with self.assertLogs(summary.log, "WARNING") as logs:
+            made, bodies = self.built(found, self.WORDS, day, now)
+        self.assertEqual((bodies, made["made_by"], len(made["items"])), ([], "rules", 5))
+        self.assertIn("nothing_to_select", str(logs.output))
+
+    def test_code_cuts_the_answer_to_the_free_places(self):
+        case = CASES["two-conflicts-1"]
+        world = summary_eval.world(case)
+        must = sr.required(world)
+        offer = sr.offers(world)
+        rest = [offer[k][0] for k in ("most_snow", "missing", "centers_agree") if offer[k]]
+        self.assertEqual((len(must), len(rest) > 1), (2, True))
+        ids = {long: short for short, long in model.question(world).ids.items()}
+        # The model gives the conflicts last, and the smaller one before the larger one.
+        given = [*rest, must[1], must[0]]
+        items = [{"kind": i.kind, "ids": [ids[x] for x in i.ids]} for i in given]
+        text = json.dumps({"items": items})
+        facts = sf.from_results(summary_eval.results(case), summary_eval.DAY, summary_eval.NOW)
+        want = {
+            0: given,
+            1: [*rest[:2], must[1], must[0]],
+            2: [rest[0], must[1], must[0]],
+            3: [must[1], must[0]],
+            4: [must[0]],
+        }
+        for n, left in want.items():
+            with self.subTest(ratings=n):
+                made, _ = self.built(
+                    facts, self.WORDS[:n], summary_eval.DAY, summary_eval.NOW, text
+                )
+                self.assertEqual(made["made_by"], "model")
+                got = [i for i in made["items"] if not i["credit"]]
+                self.assertEqual([i["fact_ids"] for i in got], [list(i.ids) for i in left])
+                self.assertEqual(made["items"][n:], got)  # the ratings are first
+                self.assertLessEqual(len(made["items"]), 5)
+
+    def test_another_conflict_stays_before_the_rest(self):
+        world = mock.Mock()
+        one, two = (sr.Item("centers_conflict", (x,)) for x in "ab")
+        snow = sr.Item("most_snow", ("c",))
+        with mock.patch.object(model, "required", return_value=[one]):
+            self.assertEqual(model.cut([snow, two, one], world, 2), [two, one])
+            self.assertEqual(model.cut([snow, two, one], world, 1), [one])
+            self.assertEqual(model.cut([snow, two, one], world, 5), [snow, two, one])
+
+    def test_the_check_does_not_depend_on_the_ratings(self):
+        """What is too few or too many comes from the weather alone."""
+        for name, found, day, now in self.weather():
+            usable = sf.usable(found, day, now)
+            plain = sr.World(usable, day)
+            offer = [i for items in sr.offers(plain).values() for i in items[:1]]
+            full = [*sr.required(plain), *offer]
+            q = model.question(plain)
+            ids = {long: short for short, long in q.ids.items()}
+            for n in range(len(full) + 1):
+                rows = [{"kind": i.kind, "ids": [ids[x] for x in i.ids]} for i in full[:n]]
+                said = []
+                for words in ((), self.WORDS[:2], self.WORDS[:4]):
+                    world = sr.World([*self.ratings(words, day, now), *usable], day)
+                    self.assertEqual(len(sr.danger(world)), len(words))
+                    try:
+                        said.append(model.check(json.dumps({"items": rows}), q, world))
+                    except model.Refused as e:
+                        said.append(str(e))
+                with self.subTest(name, items=n):
+                    self.assertEqual(said, said[:1] * 3)
 
 
 class Gateway(unittest.TestCase):

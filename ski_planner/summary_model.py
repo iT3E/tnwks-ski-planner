@@ -6,7 +6,8 @@ all of it. The fixed rules then stand. Design Doc, sections 4.1.6 and 5.4.
 
 What the model gets: numbers of forecasts, stations and reports. What it never
 gets: a name or the ID of a place, a link, a day, a person, an area, a drive, and
-anything from an avalanche center.
+anything from an avalanche center. The request is the same with and without ratings, so
+it does not tell that there are any.
 """
 
 import http.client
@@ -23,7 +24,18 @@ from urllib.parse import urlsplit
 
 from .config import ConfigError
 from .summary_facts import MISSING, VOTE, Fact, is_avalanche
-from .summary_rules import KINDS, MAX_ITEMS, Item, World, conflicts, fits, offers, required, select
+from .summary_rules import (
+    KINDS,
+    MAX_ITEMS,
+    Item,
+    World,
+    conflicts,
+    danger,
+    fits,
+    offers,
+    required,
+    select,
+)
 
 # The names of the gateway. A name that is in neither list is refused at the start,
 # before any request. The local ones run on our own machine.
@@ -86,26 +98,30 @@ def settings(env: Mapping[str, str] = os.environ) -> Settings | None:
 class Question:
     body: dict  # what the model reads
     ids: Mapping[str, str]  # short ID to the ID of the fact
-    room: int
+
+
+def _without_ratings(world: World) -> World:
+    """What the question and the check see, so that neither can depend on a rating."""
+    return World([f for f in world.facts if not is_avalanche(f)], world.day)
 
 
 def _shown(world: World) -> list[tuple[Fact, set[str]]]:
-    """The facts that fit at least one kind, with these kinds. Conflicts first."""
+    """The facts that fit at least one kind, with these kinds. Conflicts first. The
+    world has no avalanche fact here, and an ID that it does not know is left out."""
     kinds: dict[str, set[str]] = {}
     items = [*conflicts(world)[:MAX_ITEMS], *required(world)]
     items += [item for found in offers(world).values() for item in found[:MAX_ITEMS]]
     for item in items:
         for i in item.ids:
             kinds.setdefault(i, set()).add(item.kind)
-    found = [(world.by_id[i], k) for i, k in kinds.items()]
-    return [(f, k) for f, k in found if not is_avalanche(f) and f.kind != VOTE][:MAX_FACTS]
+    found = [(world.by_id[i], k) for i, k in kinds.items() if i in world.by_id]
+    return [(f, k) for f, k in found if f.kind != VOTE][:MAX_FACTS]
 
 
 def question(world: World) -> Question:
     """Only fields that this function names go to the model."""
-    pinned = sum(i.kind == "published_danger" for i in select(world))
-    room = MAX_ITEMS - pinned
-    must = {i for item in required(world, room) for i in item.ids}
+    world = _without_ratings(world)
+    must = {i for item in required(world) for i in item.ids}
     ids, places, out = {}, {}, []
     for n, (f, kinds) in enumerate(_shown(world), 1):
         ids[f"f{n}"] = f.id
@@ -125,7 +141,7 @@ def question(world: World) -> Question:
             row["must"] = True
         out.append(row)
     about = {k: KINDS[k].about for k in MODEL_KINDS if any(k in row["kinds"] for row in out)}
-    return Question({"max_items": room, "kinds": about, "facts": out}, ids, room)
+    return Question({"max_items": MAX_ITEMS, "kinds": about, "facts": out}, ids)
 
 
 SYSTEM = """You select facts for a short summary. A group of skiers uses it to decide where to ski.
@@ -156,7 +172,7 @@ def schema(q: Question) -> dict:
     }
     return {
         "type": "object",
-        "properties": {"items": {"type": "array", "items": item, "maxItems": q.room}},
+        "properties": {"items": {"type": "array", "items": item, "maxItems": MAX_ITEMS}},
         "required": ["items"],
         "additionalProperties": False,
     }
@@ -182,6 +198,7 @@ def check(text: str, q: Question, world: World) -> list[Item]:
     """The items of the answer, or Refused. Nothing is repaired."""
     if not isinstance(text, str) or len(text) > MAX_TEXT:
         raise Refused("too_long")
+    world = _without_ratings(world)
     if fenced := FENCE.fullmatch(text):
         text = fenced[1]
     try:
@@ -209,13 +226,27 @@ def check(text: str, q: Question, world: World) -> list[Item]:
         if not fits(item, world):
             raise Refused("does_not_fit")
         out.append(item)
-    if len(out) > q.room:
+    if len(out) > MAX_ITEMS:
         raise Refused("too_many")
-    if any(must not in out for must in required(world, q.room)):
+    if any(must not in out for must in required(world)):
         raise Refused("missed_conflict")
-    if len(out) < min(LEAST_ITEMS, len(select(world)), q.room):
+    if len(out) < min(LEAST_ITEMS, len(select(world))):
         raise Refused("too_few")
     return out
+
+
+def cut(items: Sequence[Item], world: World, room: int) -> list[Item]:
+    """The items for the places that the ratings leave free: the conflicts that must be
+    there, the largest first, then other conflicts, then the rest in the order of the
+    model. What stays keeps the order of the model."""
+    must = required(world)
+
+    def order(item: Item) -> tuple[int, bool]:
+        at = must.index(item) if item in must else len(must)
+        return at, not KINDS[item.kind].conflict
+
+    stay = sorted(items, key=order)[:room]
+    return [item for item in items if item in stay]
 
 
 # --- the call ---------------------------------------------------------------------
@@ -316,9 +347,11 @@ def choose(
     start = monotonic()
     try:
         q = question(world)
-        if q.room < 1 or not q.ids:
+        # The model is not told how many places are free. With none, nobody asks it.
+        room = MAX_ITEMS - len(danger(world)[:MAX_ITEMS])
+        if room < 1 or not q.ids:
             raise Refused("nothing_to_select")
-        items = check(ask(s, q, post), q, world)
+        items = cut(check(ask(s, q, post), q, world), world, room)
         return Outcome(items, None, monotonic() - start)
     except Refused as e:
         return Outcome(None, str(e), monotonic() - start)
