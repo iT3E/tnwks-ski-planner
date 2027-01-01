@@ -47,6 +47,8 @@ KEEP = timedelta(hours=center_feed.KEEP_HOURS)
 # collector stopped in it, and nobody knows what the center said.
 OPEN_MAX = timedelta(minutes=15)
 CLOCKS = timedelta(minutes=1)  # our own number: how far two clocks may differ
+# Our own number: how long a turn waits for a clock that does not fit to the row.
+WAIT_MAX = timedelta(hours=3)
 RATINGS = {NO_RATING: NO_RATING_WORD, **WORDS}
 
 
@@ -377,6 +379,27 @@ def _of_row(
     return replace(only, too_old=kept.too_old)
 
 
+def _waiting(row: Row, now: datetime) -> Row | None:
+    """The row with the time since when it waits, or None when the turn can go on.
+
+    The last request of the row is still to come. So this clock is late, or the one
+    of that turn was early, and the row does not say which. With a late clock, each
+    time that this turn stores would be too old as soon as the clock is right, and a
+    High would end with it. So the turn leaves all as it is. When that does not end,
+    the early clock was the one before, and the store goes on with the time of now."""
+    data = row.data if isinstance(row.data, Mapping) else {}
+    is_open_ahead = row.open_since is not None and row.open_since > now + CLOCKS
+    if not is_open_ahead and not _is_ahead(data.get("tried_at"), now):
+        return None
+    try:
+        since = min(time_of(data["ahead_since"]), now)
+    except BAD_ITEM:
+        since = now
+    if now - since >= WAIT_MAX:
+        return None
+    return replace(row, data={**data, "ahead_since": since.isoformat()})
+
+
 class _OpensFirst:
     """Marks the row before the first request. When that fails, there is no
     request: an answer that nobody can store is no use."""
@@ -427,6 +450,11 @@ def _turn(
     center: Center,
 ) -> dict | None:
     row = rows.read()
+    if row is not None and (waiting := _waiting(row, now)):
+        log.warning("forecast: the stored time is ahead of the clock, this turn waits")
+        if waiting.data != row.data:
+            rows.put(row, waiting)
+        return _of_row(waiting, now, keep, center, OPEN_MAX, wanted).copy
     # Only one collector runs at a time, so an open update is one that broke off.
     kept = _of_row(row, now, keep, center, None, wanted)
     if row is None and wanted:

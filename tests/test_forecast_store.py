@@ -740,6 +740,80 @@ class NoCopyTakesAHigh(unittest.TestCase):
         turn(self.rows, Fake(None), NOW + HOUR)
         self.assertLessEqual(self.rows.row[1], NOW + 73 * HOUR)
 
+    # N4
+    def test_one_turn_with_a_late_clock_changes_nothing(self):
+        silent = Fake(layer(p=1, q=1), TIMEOUT, LOW_Q)
+        seen = NOW + 3 * HOUR
+        for hours in (-120, -24 * 400, -1):
+            self.rows = MemoryRows()
+            self.low(NOW)
+            # A High that only the map shows: it has no issue time, only the one of
+            # the read.
+            turn(self.rows, Fake(layer(p=4, q=1), TIMEOUT, LOW_Q), seen)
+            before = self.rows.row
+            # With no fetcher, a request would be an error.
+            turn(self.rows, None, seen + hours * HOUR)
+            data = json.loads(self.rows.row[0])
+            data.pop("ahead_since")
+            self.assertEqual((data, *self.rows.row[1:]), (json.loads(before[0]), *before[1:]))
+            self.assert_stops(seen, hours)
+            # The clock is right again. The map is lower now, but the zone is silent.
+            now = seen + 3 * HOUR
+            turn(self.rows, silent, now)
+            self.assertNotIn("ahead_since", self.rows.row[0])
+            self.assert_stops(now, hours)
+
+    def test_a_late_clock_and_an_update_that_broke_off(self):
+        self.low(NOW)
+        self.rows.breaks = {"store"}
+        with self.assertRaises(Broken):
+            turn(self.rows, Fake(layer(p=4, q=1), TIMEOUT, LOW_Q), NOW + 3 * HOUR)
+        self.rows.breaks = set()
+        since = self.rows.row[2]
+        self.assertEqual(since, NOW + 3 * HOUR)
+        data = json.loads(self.rows.row[0])
+        for tried_at in (data["tried_at"], None):
+            self.rows.row = (json.dumps({**data, "tried_at": tried_at}), *self.rows.row[1:])
+            turn(self.rows, None, NOW - 120 * HOUR)
+            self.assertEqual(self.rows.row[2], since)
+            self.assert_stops(NOW + 4 * HOUR)
+
+    def test_one_turn_with_an_early_clock_does_not_stop_the_store_for_good(self):
+        for hours in (120, 24 * 400):
+            self.rows = MemoryRows()
+            self.low()
+            turn(self.rows, Fake(TIMEOUT), NOW + hours * HOUR)
+            # The clock is right again. Each turn waits, and the page has no rank.
+            for later in (1, 2, 3.9):
+                turn(self.rows, None, NOW + later * HOUR)
+                self.assert_stops(NOW + later * HOUR, (hours, later))
+            # After 3 hours it reads again, and one whole answer ends the stop.
+            self.low(NOW + 4 * HOUR)
+            self.assertNotIn("ahead_since", self.rows.row[0])
+            found = self.look.page(page(self.rows, NOW + 4 * HOUR), NOW + 4 * HOUR)
+            self.assertIn(1, {x["rank"] for x in found["places"]}, hours)
+
+    def test_the_wait_ends_with_each_wrong_time_in_the_row(self):
+        for since in (None, 5, "x", "9999-12-31T23:59:59+00:00"):
+            self.rows = MemoryRows()
+            turn(self.rows, Fake(TIMEOUT), NOW + 120 * HOUR)
+            data = {**json.loads(self.rows.row[0]), "ahead_since": since}
+            self.rows.row = (json.dumps(data), *self.rows.row[1:])
+            turn(self.rows, None, NOW)
+            turn(self.rows, None, NOW + 2 * HOUR)
+            self.low(NOW + 3 * HOUR)
+            tried = json.loads(self.rows.row[0])["tried_at"]
+            self.assertEqual(tried, (NOW + 3 * HOUR).isoformat(), since)
+
+    def test_the_line_of_a_wait_says_no_level_and_no_place(self):
+        turn(self.rows, Fake(layer(p=4, q=1), TIMEOUT, LOW_Q))
+        self.logs.output.clear()
+        turn(self.rows, None, NOW - 120 * HOUR)
+        (line,) = self.logs.output
+        self.assertIn("this turn waits", line)
+        for word in ("High", "zone-p", "zone-q", SAMPLE.name):
+            self.assertNotIn(word, line)
+
     # K4
     def test_a_row_that_is_gone_can_have_held_a_high(self):
         now = NOW + 3 * HOUR
@@ -762,10 +836,15 @@ class NoCopyTakesAHigh(unittest.TestCase):
             turn(self.rows, Fake(layer(p=4, q=1), product(1, 1, 1, 4), LOW_Q))
             goes()
             silent.asked.clear()
-            turn(self.rows, silent, now)
+            at = now
+            if goes in (clock_jumps, clock_jumps_with_no_answer):  # N4: it waits first
+                turn(self.rows, None, now)
+                self.assert_stops(now, goes.__name__)
+                at = now + 3 * HOUR
+            turn(self.rows, silent, at)
             self.assertTrue(silent.asked, goes.__name__)
-            self.assert_stops(now, goes.__name__)
-            self.low(now + 3 * HOUR)
+            self.assert_stops(at, goes.__name__)
+            self.low(at + 3 * HOUR)
 
     def test_the_first_start_waits_for_each_zone(self):
         turn(self.rows, Fake(layer(p=1, q=1), TIMEOUT, LOW_Q))
