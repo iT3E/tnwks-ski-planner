@@ -113,6 +113,9 @@ it: `Ground(elevation, cell_m).above(row, column)`.
   it can be steep.
 - **It warns too often**, and that is accepted: it sees no ridge between and no forest. It does not
   see an avalanche that runs out flatter than 18 degrees.
+- **Open: a cell at the top of a slope** has no steep ground above it, so the rule says "no". Before
+  the check is built, read whether the terrain model counts such a start cell as runout. If it
+  does, what counts as a miss is a new decision of the design, not of the code.
 - **A smooth elevation grid hides a short steep part.** With cells of 30 m more of it is hidden than
   with 10 m. The check has to use the grid that the app will use.
 
