@@ -7,6 +7,7 @@ of the unit tests. The starts are Olympia and Yakima, and the router is the
 stub of tests/test_web.py.
 """
 
+import asyncio
 import base64
 import json
 import os
@@ -58,17 +59,36 @@ def example(hours: float = 1) -> str:
     return json.dumps(file).replace(file["run_at"], read.strftime(stamp))
 
 
+# A handler asks the server of the test on this machine, so it needs far less.
+MOST_S = 60
+
+
+async def handlers_end(page, most_s):
+    """page.unroute_all(behavior="wait") with a limit, which Playwright does not have. False
+    when a handler still runs then. A fault of a handler comes out of it as before."""
+    wait = asyncio.ensure_future(page._impl_obj.unroute_all(behavior="wait"))
+    done, _ = await asyncio.wait({wait}, timeout=most_s)
+    for one in done:
+        one.result()
+    return bool(done)
+
+
 class PageTest(unittest.TestCase):
-    def close(self, context, most_s=None):
+    def setUp(self):
+        # A job that is cut shows no list of faults. So the last name tells where it was.
+        print(f"starts: {self.id()}", flush=True)
+
+    def close(self, context, most_s=MOST_S):
         """Each test closes its pages with this. First it takes the routes off and lets the
         handlers that run come to their end: a context that closes ends the requests of a
         handler, which then fails with "Response has been disposed".
 
-        It hides nothing, so a fault of a handler still fails the test. A route that never
-        gets an answer must come off before, with page.unroute, or this waits forever."""
+        It hides nothing, so a fault of a handler still fails the test. So does a route that
+        never gets an answer: where a test wants that, page.unroute takes it off before."""
         try:
             for page in context.pages:
-                page.unroute_all(behavior="wait")
+                if not page._sync(handlers_end(page, most_s)):
+                    self.fail(f"{self.id()}: a route has no answer after {most_s} seconds")
         finally:
             context.close()
 
