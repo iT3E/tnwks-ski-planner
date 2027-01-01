@@ -37,6 +37,7 @@ from ski_planner.backcountry import shared, view
 from ski_planner.backcountry.danger import Touch
 from ski_planner.backcountry.place import Inputs, Place
 from ski_planner.backcountry.view import Settings
+from ski_planner.backcountry.words import NO_CALL_TODAY
 from ski_planner.fetch import SourceError
 
 URL = os.environ.get("TEST_POSTGRES_URL", "")
@@ -44,7 +45,7 @@ TIMEOUT = SourceError("timeout")
 REAL_ROWS, REAL_STORE = forecast_loop.open_rows, main.open_store
 # Words that only the avalanche part can bring into a stored result.
 OURS = ("zone-p", "zone-q", SAMPLE.name, "https://example.org/sample", "possible_high")
-OURS += ("map_danger", "zones_on_map", "avalanche", "treeline", "No call today", "backcountry")
+OURS += ("map_danger", "zones_on_map", "avalanche", "treeline", NO_CALL_TODAY, "backcountry")
 
 
 def high() -> Fake:
@@ -504,7 +505,7 @@ class ForThePage(unittest.TestCase):
         low = self.stored(Fake(layer(p=1, q=1), product(1, 1, 1, 1), LOW_Q))
         self.assertEqual(the_page(self.read(low))["places"][0]["rank"], 1)
         stopped = self.stored(Fake(layer(p=4, q=1), TIMEOUT, LOW_Q))
-        self.assertEqual(the_page(self.read(stopped))["call"]["text"], "No call today")
+        self.assertEqual(the_page(self.read(stopped))["call"]["text"], NO_CALL_TODAY)
         later = NOW + 23 * HOUR
         ended = the_page(self.read(low, later), later)["places"][0]
         self.assertIn("level_expired", [x["code"] for x in ended["reasons"]])
