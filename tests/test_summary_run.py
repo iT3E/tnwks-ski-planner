@@ -112,6 +112,10 @@ class Measured(unittest.TestCase):
             (["other_model"] * 10, "did_not_run", "other_model"),
             ([("late", 120.0), LIMIT], "could_not_answer", "late"),
             (["no_answer", "no_answer", LIMIT], "could_not_answer", "no_answer"),
+            # These never reached the model that we asked for.
+            (["other_address"] * 10, "did_not_run", "other_address"),
+            (["fault"] * 10, "did_not_run", "fault"),
+            (["nothing_to_select"] * 10, "did_not_run", "nothing_to_select"),
             # The model can be the reason of one of them, so it is never "missing".
             (["late", *["http_500"] * 9], "could_not_answer", "late"),
         ):
@@ -120,6 +124,13 @@ class Measured(unittest.TestCase):
                 self.is_(found, result, fault)
                 self.assertEqual((found["accepted"], found["passed"]), (0, False))
                 self.assertEqual(found["no_answer"], len([c for c in codes if c != LIMIT]))
+
+    def test_an_error_after_the_last_case_is_no_pass(self):
+        rows = [summary_eval.Row(f"c{n}", None, 1.0) for n in range(10)]
+        self.assertIs(summary_eval.verdict(rows)["passed"], True)
+        found = summary_eval.verdict(rows, fault="error-KeyError")
+        self.is_(found, "did_not_run", "error-KeyError")
+        self.assertIs(found["passed"], False)
 
     def test_an_empty_answer_does_not_hide_the_limit(self):
         for codes in (
@@ -494,6 +505,19 @@ class Blind(unittest.TestCase):
         for word in (*summary_run.MODELS, nobody, "accepted"):
             self.assertNotIn(word, texts)
 
+    def test_the_key_has_the_cases_that_a_limit_left_out(self):
+        one, two, three, *never = CASES
+        for case, code in ((one, "not_json"), (two, "not_json"), (three, LIMIT)):
+            self.made[case, GEMMA] = model.Outcome(None, code, 1.0)
+        said = self.log()
+        line = next(s for s in said if s.startswith(f"model={GEMMA} "))
+        self.assertIn(" not-passed cases=3 ", line)
+        self.assertTrue(line.endswith(" stopped-by=limit"), line)
+        keys = {s.split()[1][5:]: s.split()[2:] for s in said if s.startswith("key ")}
+        self.assertEqual(len(never), 7)
+        for case in CASES:  # asked or not, it has no accepted answer there
+            self.assertIn(f"no-accepted-answer={GEMMA}", keys[case], case)
+
     def test_a_model_whose_answers_are_lost_is_not_in_the_key(self):
         one, two, three, *_ = CASES
         self.made[one, LLAMA] = self.made[two, LLAMA] = model.Outcome(None, "not_json", 1.0)
@@ -659,6 +683,21 @@ class Ends(unittest.TestCase):
         self.all_models(*["not_json"] * 11)
         self.assertIn(" no-answer=0 ", self.said[-2])
         self.assertTrue(self.said[-2].endswith(" warm-up-tries=1"), self.said[-2])
+
+    def test_an_error_of_our_own_is_in_the_line_of_the_model(self):
+        for codes, word in (
+            (["http_500", "http_500"], "did-not-run reason=http_500"),
+            (["not_json", "missed_conflict"], "not-passed"),
+            ([], "did-not-run reason=error-RuntimeError"),
+        ):
+            with self.subTest(codes):
+                self.all_models("not_json", *codes, RuntimeError(KEY))
+                for line in self.said[-5:-1]:
+                    self.assertIn(f" {word} cases={len(codes)} ", line)
+                    self.assertTrue(line.endswith(" program-error=RuntimeError"), line)
+        self.all_models(*["not_json"] * 11)
+        self.assertNotIn("program-error", self.said[-2])
+        self.assertNotIn(KEY, "\n".join(self.said))
 
     def test_the_list_of_names_goes_to_no_other_address(self):
         other = model.Settings(GEMMA, "http://127.0.0.1:2", KEY)

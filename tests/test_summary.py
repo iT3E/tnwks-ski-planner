@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import unittest
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -1607,6 +1608,38 @@ class ExitCheck(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder:
                 summary_eval.blind(cases, outcomes, Path(folder))
                 return (Path(folder) / "key.json").read_text(encoding="utf-8")
+
+        # A text that can not be made leaves out its case, and the others are there. The error
+        # has a text of its own, which must be in no file and in no output.
+        one, two, *rest = CASES
+        real, secret = summary.for_day, "a private text"
+
+        def for_day(data, *args, **kwargs):
+            if data == summary_eval.results(CASES[two]) and not kwargs.get("choose"):
+                raise ValueError(secret)
+            return real(data, *args, **kwargs)
+
+        broken = {**outcomes, one: model.Outcome([object()], None, 1.0)}
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(summary, "for_day", for_day),
+        ):
+            summary_eval.blind(cases, broken, Path(folder))
+            text = (Path(folder) / "readings.md").read_text(encoding="utf-8")
+            key = json.loads((Path(folder) / "key.json").read_text(encoding="utf-8"))
+            with self.assertRaises(summary_eval.NotWritten) as caught:
+                summary_eval.texts(CASES[two], {"model": outcomes}, random.Random(1))
+        self.assertEqual(key[one], {"failed-by": {"model": "AttributeError"}})
+        self.assertEqual(key[two], {"failed-by": {"rules": "ValueError"}})
+        self.assertEqual(list(key), list(CASES))
+        for case in rest:
+            self.assertEqual(sorted("+".join(key[case].values()).split("+")), ["model", "rules"])
+        for case in (one, two):
+            self.assertIn(f"## {case}\n\nNo text of this case could be made.\n", text)
+        self.assertNotRegex(text.lower(), r"model|automatic")
+        trace = "".join(traceback.format_exception(caught.exception))
+        for said in (text, json.dumps(key), trace):
+            self.assertNotIn(secret, said)
 
         # Two runs can have the same order by chance. Twelve can not.
         self.assertGreater(len({key_of_a_run() for _ in range(12)}), 1)

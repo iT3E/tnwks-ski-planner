@@ -265,7 +265,8 @@ A warm-up that is late, has no answer in it, or ends with `http_408` or `http_5.
 second try after 30 seconds. Any other error of the warm-up is a clear no and has none.
 `readings.md` then has both summaries of each case with no label, for three readers, and
 `key.json` says which is which. The order is new in each run. When both have the same text,
-it is there once. A case that is not in `key.json` has no accepted answer. A model goes on
+it is there once. A case that is not in `key.json` has no accepted answer. A case with
+`failed-by` there has no texts, because one could not be made: see point 7 below. A model goes on
 only when it has passed and two of the three prefer it, counted as below.
 
 | `result` | Exit code | Meaning |
@@ -288,8 +289,10 @@ it, else `did_not_run`. It is no pass either. `no_answer` in the result counts t
 
 After a call that was late or ended with an error the gateway rests for some seconds and
 answers 429. So a 429 right after such a call of the test has the word and the code of that
-call, and not `limit_reached`. After an answer with nothing in it the gateway does not rest, so
-a 429 there is the limit. `stopped_by_limit` says if a limit ended the test, also when a pass
+call, and not `limit_reached`. After an answer with nothing in it we take it that the gateway
+does not rest, so a 429 there is the limit. Nobody measured that. If it is wrong, a model that
+gives empty answers looks like one with a limit. It can not pass by that, and the log shows
+`no_answer` right before the 429. `stopped_by_limit` says if a limit ended the test, also when a pass
 was ruled out before. The test can not see a failed call of another app: a rest after one
 still looks like a limit.
 
@@ -309,7 +312,7 @@ optional). Each line of its log is short and starts with `summary-test` and one 
 | `case` | One case of one model: accepted, or the reason. It comes at once |
 | `text` | One sentence of the blind reading, with a letter and no name of a model |
 | `key` | One line for each case: who made each letter, and after `no-accepted-answer=` each model that has none in that case. When the texts of a case could not be made, `failed-by=` has whose text it was and the kind of the error. Read it after the blind reading |
-| `model=` | The result of one model, with the reason when it did not run. `no-answer` counts the cases with no answer, `first-warm-up` is the fault before the second try, and `stopped-by=limit` says that a limit ended it |
+| `model=` | The result of one model, with the reason when it did not run. `no-answer` counts the cases with no answer, `first-warm-up` is the fault before the second try, `stopped-by=limit` says that a limit ended it, and `program-error=` has the kind of an error of our own program that ended it |
 | `result=` | The last line: one word for each model, or `failed` with the reason |
 
 **The blind reading.** For each case the log has the text of the fixed rules once, and the

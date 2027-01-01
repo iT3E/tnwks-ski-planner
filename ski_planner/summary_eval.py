@@ -251,6 +251,11 @@ class NotWritten(Exception):
         self.faults = dict(faults)
 
 
+def whose(e: Exception) -> dict[str, str]:
+    """Who failed, and the kind of the error. An error outside of one text has no name."""
+    return e.faults if isinstance(e, NotWritten) else {"unknown": type(e).__name__}
+
+
 def texts(
     case: Mapping,
     by: Mapping[str, Mapping[str, model.Outcome]],
@@ -269,15 +274,14 @@ def texts(
     if len(write) == 1:
         return []
     makers: dict[tuple[str, ...], list[str]] = {}
-    faults: dict[str, Exception] = {}
+    faults: dict[str, str] = {}
     for who, one in write.items():
         try:
             makers.setdefault(tuple(i["text"] for i in one()["items"]), []).append(who)
         except Exception as e:
-            faults[who] = e
+            faults[who] = type(e).__name__
     if faults:
-        kinds = {who: type(e).__name__ for who, e in faults.items()}
-        raise NotWritten(kinds) from next(iter(faults.values()))
+        raise NotWritten(faults)  # with no "from": a trace would print the text of the error
     found = list(makers.items())
     order.shuffle(found)
     return [(a, who, list(said)) for a, (said, who) in zip(ascii_uppercase, found, strict=False)]
@@ -289,11 +293,18 @@ def blind(
     folder: Path,
     order: random.Random | None = None,
 ) -> None:
-    """The summaries of each accepted case, in an order that is new in each run."""
+    """The summaries of each accepted case, in an order that is new in each run. A case whose
+    texts can not be made has none, and the key says who failed."""
     order = order or random.SystemRandom()
     text, key = ["# Which summary helps more to decide where to ski?", ""], {}
     for case in cases:
-        for letter, who, sentences in texts(case, {"model": outcomes}, order):
+        try:
+            made = texts(case, {"model": outcomes}, order)
+        except Exception as e:
+            key[case["id"]] = {"failed-by": whose(e)}
+            text += [f"## {case['id']}", "", "No text of this case could be made.", ""]
+            continue
+        for letter, who, sentences in made:
             if case["id"] not in key:
                 text += [f"## {case['id']}", ""]
             key.setdefault(case["id"], {})[letter] = "+".join(who)

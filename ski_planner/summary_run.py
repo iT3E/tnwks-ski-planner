@@ -105,6 +105,7 @@ def one(s: model.Settings) -> tuple[dict, dict]:
     except Exception as e:
         # A fault in one model must not take the result of the others with it.
         found = summary_eval.verdict(rows, fault=f"error-{type(e).__name__}")
+        found["program_error"] = type(e).__name__  # the word can be about the cases before it
         warm = {"warm_up_seconds": 0.0, "warm_up_tries": 0, "warm_up_first_fault": None}
         return {"model": s.model, **warm, **found}, {}
 
@@ -121,8 +122,7 @@ def readings(done: list[tuple[dict, dict]]) -> list[str]:
             made = summary_eval.texts(case, by, order)
         except Exception as e:
             # The name of a model is for the key only.
-            known = isinstance(e, summary_eval.NotWritten)
-            faults = e.faults if known else {"unknown": type(e).__name__}
+            faults = summary_eval.whose(e)
             say(f"text case={name} failed={next(iter(faults.values()))}")
             by_whom = "+".join(f"{who}({kind})" for who, kind in faults.items())
             key.append(f"case={name} failed-by={by_whom}")
@@ -168,6 +168,8 @@ def run() -> int:
             end += f" first-warm-up={reason(found['warm_up_first_fault'])}"
         if found["stopped_by_limit"]:
             end += " stopped-by=limit"
+        if "program_error" in found:
+            end += f" program-error={found['program_error']}"
         say(
             f"model={found['model']} {words[found['model']]}{why} cases={found['cases']}"
             f" accepted={found['accepted']} missed-conflicts={found['missed_conflicts']}"
