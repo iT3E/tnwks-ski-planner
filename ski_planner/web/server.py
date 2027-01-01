@@ -222,7 +222,18 @@ class Handler(BaseHTTPRequestHandler):
         data = self._places()
         if data["too_old"]:
             raise api.NoResults("forecasts_too_old")
-        return place_page.drives(data, day, starts, self.server.router, self.server.closures)
+        part = self._backcountry(day)
+        return place_page.drives(data, day, starts, self.server.router, self.server.closures, part)
+
+    def _backcountry(self, day: date) -> dict | None:
+        """The lists of this day. Nobody asks for them while the part is off."""
+        if not self.server.results.backcountry_on:
+            return None
+        try:
+            days = self.server.results.get()["days"]
+        except api.NoResults:
+            return None
+        return next((d.get("backcountry") for d in days if d["date"] == day.isoformat()), None)
 
     def _post(self, path: str) -> str:
         if path not in QUESTIONS:

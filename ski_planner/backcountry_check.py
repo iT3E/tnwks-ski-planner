@@ -220,3 +220,28 @@ def faults(
     if ends and not (part["good_until"] and _at(part["good_until"]) <= min(map(_at, ends))):
         found.add("end_is_too_late")
     return sorted(found)
+
+
+def tie_faults(
+    ties: Iterable[Mapping], part: Mapping, longest: Mapping[str, int | None]
+) -> list[str]:
+    """The same for the order inside one rank number (backcountry_ties.py)."""
+    ties = list(ties)
+    numbers = {x["place"]: x["rank"] for x in part["ranked"]}
+    of_all = list(numbers.values())
+    there = [p for tie in ties for p in (*tie["places"], *tie["not_known"])]
+    found = set()
+    if sorted(there) != sorted(p for p, n in numbers.items() if of_all.count(n) > 1):
+        found.add("tie_is_not_whole")
+    of_ties = [{numbers.get(p) for p in (*t["places"], *t["not_known"])} for t in ties]
+    if any(len(n) != 1 for n in of_ties) or len(set().union(*of_ties)) != len(ties):
+        found.add("order_crosses_a_rank")
+    for tie in ties:
+        minutes = [longest.get(p) for p in tie["places"]]
+        if None in minutes:
+            found.add("drive_is_guessed")
+        elif minutes != sorted(minutes):
+            found.add("not_by_the_longest_drive")
+        if any(longest.get(p) is not None for p in tie["not_known"]):
+            found.add("known_drive_is_left_out")
+    return sorted(found)
