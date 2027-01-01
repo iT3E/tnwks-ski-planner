@@ -518,6 +518,15 @@ class Ends(unittest.TestCase):
             self.assertNotIn("ended", self.stored())
             self.assertEqual(self.codes(later), {"level_not_read"})
 
+    def test_a_reading_that_the_map_contradicts_leaves_no_mark(self):
+        """It never gave a level, so its end is not the reason that there is none."""
+        turn(self.rows, Fake(layer(p=3, q=1), product(1, 1, 1, 1), LOW_Q))
+        kept = {x["zone"]: x["map_danger"] for x in self.stored()["readings"]}
+        self.assertEqual(kept, {"zone-p": 3, "zone-q": None})
+        turn(self.rows, Fake(TIMEOUT), NOW + 23 * HOUR)
+        self.assertEqual({x["zone"] for x in self.stored()["ended"]}, {"zone-q"})
+        self.assertEqual(self.codes(NOW + 23 * HOUR), {"level_not_read"})
+
     def test_a_mark_changes_nothing_but_the_reason(self):
         look = base.NoAnswerLosesAHigh()
         mark = {"center": SAMPLE.id, "zone": "zone-p", "ended": (NOW - HOUR).isoformat()}

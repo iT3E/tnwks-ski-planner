@@ -82,16 +82,29 @@ after its read. **So these times are our proposal:**
 - **A row or a part that nobody can read** counts as one that may hold a High.
 - **A row that is gone** counts the same: somebody emptied the table, or the setting was
   off and on again. So the first start gives no rank until the map can be read and each
-  zone that we want has answered. A row from a time that is more than a minute ahead
-  counts the same too, because a clock was wrong when it was written. Up to a minute
-  (our own number) counts as now: two clocks are never quite the same.
+  zone that we want has answered. For the page, a row from a time that is more than a
+  minute ahead counts the same too, because a clock was wrong when it was written. Up to
+  a minute (our own number) counts as now: two clocks are never quite the same.
+- **A turn that finds a time ahead of its own clock** waits. The row does not say which
+  clock was wrong. If it is the one of this turn, each time that it stores would be too old
+  as soon as the clock is right, and a High would end with it. So it makes no request,
+  deletes nothing, and only writes down since when it waits (`ahead_since`). With the right
+  clock the next turn goes on, and all is still there. If the time is still ahead after 3
+  hours (our own number), the clock of before was the wrong one: the turn goes on with the
+  time of now, and the row counts as one that may hold a High. So a wrong clock can hold up
+  the store for 3 hours, and not for good. In these hours a part that is over can stay in the
+  row, but the page leaves it out. Two things are not covered: a clock that is late for
+  more than 3 hours, and one that is late by less than the time since the last request.
+- **The time of a turn** is the one after it has the lock. A turn that waits for the lock
+  would else see what the other one has just stored as a thing to come.
 - **A High that ends by its age**, with no new answer, gives one warning in the log with
   the number of entries. It names no level and no zone. At that time no level is left either, so there is no rank.
 
 ## What the database needs
 
 The table is `forecast_copy`, from the migration `0005_forecast_copy.sql`. It is a new
-table only: no older table changes, so the page of the version before keeps working. A
+table only: no older table changes, so the page of the version before keeps working. It can
+run after `0006`, which a database can have already: each number runs that is not there. A
 page that is new, on a database that does not have the table yet, gets an error of the
 storage, and then no place has a level.
 
@@ -111,4 +124,5 @@ storage, and then no place has a level.
 - **The results of the page.** `page_results` keeps each result, and no row is deleted.
   So **a rating of a center, and anything that comes from one, never goes into a stored
   result**: no level, no "No call today" and no avalanche rank. The page adds this part
-  at view time, with `for_page`. The test for this comes with the wiring.
+  at view time, with `forecast_page.inputs`. A test runs the collector with a High in the
+  copy, and looks for each word of it in the stored results.
