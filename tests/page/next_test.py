@@ -736,7 +736,7 @@ class NextPage(unittest.TestCase):
             "Example Place 1, Example Zone 1, below treeline",
             "Example Place 1, Example Zone 1, near treeline",
             "Place not known, Example Zone 2, below treeline",
-            "No data for the terrain of this place",
+            "Terrain class not known",
         ):
             expect(part.get_by_text(text, exact=True)).to_be_visible()
         expect(part.get_by_text("No call for this day", exact=True)).to_have_count(2)
@@ -1848,6 +1848,7 @@ class NextPage(unittest.TestCase):
                     self.clean()
 
     WRONG_CLOCK = "No avalanche ratings: check the clock of this device"
+    HIDDEN = "The last answer of our server had a rating that is or may be High."
 
     def no_rating(self, page):
         """The box says why, and no published rating is on the page."""
@@ -1869,6 +1870,10 @@ class NextPage(unittest.TestCase):
                 published("Moderate", "Example Zone 6"),
             ]
 
+        def alone(made):
+            ratings(made)
+            made["ratings_not_usable"] = []
+
         def server(minutes):
             return (
                 f"window.serverTime = () => new Date(Date.now() + {minutes} * 60000).toISOString()"
@@ -1886,8 +1891,11 @@ class NextPage(unittest.TestCase):
                     box = self.no_rating(page)
                     pick = page.get_by_role("heading", level=1)
                     self.assertLess(box.bounding_box()["y"], pick.bounding_box()["y"])
-                    # A warning that names no rating stays, and so does the weather.
+                    # A warning that names no rating stays, and so does the weather. The High
+                    # that is gone leaves a caution in the same box: one box for one day.
+                    expect(self.high(page)).to_have_count(1)
                     expect(self.high(page)).to_contain_text("could not use")
+                    expect(self.high(page)).to_contain_text(self.HIDDEN)
                     expect(part.get_by_text(self.sentence, exact=True)).to_be_visible()
                     self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
                     if name == "behind":
@@ -1897,9 +1905,20 @@ class NextPage(unittest.TestCase):
                     if name == "behind":
                         self.shot(page, f"{kind}-places-wrong-clock")
                     self.clean()
+        for size, kind in ((PHONE, "next"), (DESK, "desk")):
+            with self.subTest(kind=kind, name="no other warning"):
+                page, _ = self.with_ratings(alone, size=size, script=server(6))
+                self.no_rating(page)
+                expect(self.high(page)).to_have_count(1)
+                expect(self.high(page)).to_contain_text("read this first")
+                expect(self.high(page)).to_contain_text(self.HIDDEN)
+                expect(page.get_by_text("could not use")).to_have_count(0)
+                self.shot(page, f"{kind}-hidden-high")
+                self.clean()
         for minutes in (4, -4):
             with self.subTest(minutes=minutes):
                 page, _ = self.with_ratings(ratings, script=server(minutes))
+                expect(page.get_by_text(self.HIDDEN)).to_have_count(0)
                 expect(page.get_by_text("Published rating: High", exact=True)).to_have_count(1)
                 expect(page.get_by_role("region", name=self.WRONG_CLOCK)).to_have_count(0)
                 self.clean()
