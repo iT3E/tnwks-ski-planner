@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.35.1 - 2027-01-01
+
+### Fixed
+
+* A High that the line of a place showed stays as a warning when a later check fails for that place, and the call is then "No call for this day". The part is off.
+
 ## v0.35.0 - 2027-01-01
 
 ### Added
