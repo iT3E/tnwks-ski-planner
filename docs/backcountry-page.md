@@ -64,7 +64,8 @@ This module can take a rank or a rating away, and never add one:
 - When one place loses its rank here, no place keeps one.
 - A place of the list that the rules did not look at is in `not_ranked`, with a reason. It can have a
   High, so there is no rank and no call.
-- `backcountry_check.py` reads the finished lists by its own way. After one fault, each place of
+- `backcountry_check.py` reads the finished lists by its own way. It compares each value, end,
+  link, conflict, credit and warning with the answer of the rules. After one fault, each place of
   the day is in `not_ranked` with no value, and a High still stops the call.
 
 ### New snow on the line

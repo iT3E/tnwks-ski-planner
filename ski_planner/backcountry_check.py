@@ -7,6 +7,7 @@ made it. Each fault has a name. One fault, and no place of the day has a value o
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 
+from ski_planner.backcountry.view import HIGH_NOT_PLACED, HIGH_POSSIBLE
 from ski_planner.places import Center
 
 WORDS = {1: "Low", 2: "Moderate", 3: "Considerable", 4: "High", 5: "Extreme"}
@@ -29,6 +30,10 @@ OF_A_CREDIT = (
 )
 
 
+# The names of the rules that the page has under another name.
+RENAMED = {"issued": "issued_at", "link": "url"}
+
+
 def _at(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
@@ -48,6 +53,52 @@ def _of_credit(published: Mapping, now: datetime, centers: Mapping[str, Center])
         yield "credit_has_a_gap"
     elif max(c["danger"] for c in credits) != published["danger"]:
         yield "danger_is_not_the_published_one"
+
+
+def _as_shown(source: Mapping) -> dict:
+    return {RENAMED.get(key, key): value for key, value in source.items()}
+
+
+def _of_ends(item: Mapping, row: Mapping | None) -> Iterable[str]:
+    """Each time, link, conflict and credit is the one of the rules. The page takes a rating
+    away by these times. A place with no rating or no rank has no end of one."""
+    row = row or {}
+    published = item["published"]
+    line = (published and row.get("line")) or {}
+    if item["remove_after"] != line.get("remove_after"):
+        yield "end_is_not_of_the_rules"
+    if item["remove_rank_after"] != (line.get("remove_rank_after") if item["rank"] else None):
+        yield "end_is_not_of_the_rules"
+    if item["conflicts"] != line.get("conflicts", []):
+        yield "conflict_is_not_of_the_rules"
+    if item["official_forecast"] != row.get("official_forecast"):
+        yield "link_is_not_of_the_rules"
+    if published:
+        of_rules = line.get("published") or {"credits": []}
+        if any(published[key] != of_rules.get(key) for key in ("valid_from", "valid_to")):
+            yield "end_is_not_of_the_rules"
+        if published["credits"] != [_as_shown(c) for c in of_rules["credits"]]:
+            yield "credit_is_not_of_the_rules"
+
+
+def _of_high(item: Mapping, row: Mapping | None, centers: Mapping[str, Center]) -> Iterable[str]:
+    """The warning of a High: the one of the rules, or the one for a place that they did not
+    look at, or for a High whose rating can not show. "high_is_missing" is its own fault."""
+    high = item["high"]
+    if not high:
+        return
+    text, link, sources = None, None, []
+    if row is None:
+        text = HIGH_POSSIBLE
+    elif row["not_placed"]:
+        was = row["not_placed"]
+        text, link = was["text"], was["official_forecast"]
+        fixed = [c.name for c in centers.values()]
+        sources = [_as_shown(s) for s in was["sources"] if s["center"] in fixed]
+    elif row["line"] and row["line"]["published"]["danger"] >= 4 and not item["published"]:
+        text = HIGH_NOT_PLACED
+    if high != {"text": text, "official_forecast": link, "sources": sources}:
+        yield "high_is_not_of_the_rules"
 
 
 def _of_cautions(item: Mapping, row: Mapping) -> Iterable[str]:
@@ -151,6 +202,7 @@ def _of_item(item: Mapping, where: str, row: Mapping | None, now: datetime, cent
             found.append("rank_outside_the_list")
         if where == "not_ranked" and not any(r["text"] for r in item["reasons"]):
             found.append("no_reason")
+    found += [*_of_ends(item, row), *_of_high(item, row, centers)]
     if row is None:
         shown = item["published"] or item["terrain"] or item["cautions"]
         if shown or item["new_snow"]["value"] is not None or not item["high"]:
@@ -229,6 +281,7 @@ def faults(
     ends = [x[k] for x in items for k in ("remove_after", "remove_rank_after") if x[k]]
     ends += [c["valid_to"] for x in items if x["published"] for c in x["published"]["credits"]]
     ends += [x["new_snow"]["remove_after"] for x in items if x["new_snow"]["remove_after"]]
+    ends += [s["valid_to"] for x in items if x["high"] for s in x["high"]["sources"]]
     if ends and not (part["good_until"] and _at(part["good_until"]) <= min(map(_at, ends))):
         found.add("end_is_too_late")
     return sorted(found)
