@@ -49,9 +49,8 @@ class Terrain:
     runout_v3: bool | None = field(repr=False)
     # The answer of slope_above.slope_above for the cells of the place.
     slope_above: str = field(default=slope.NOT_KNOWN, repr=False)
-    # Has that rule passed its check against our own run? No code may write this: it comes
-    # from the one line in slope_above.py.
-    slope_check: str = slope.CHECK
+    # If that rule has passed its check is not in here: slope_above.CHECK alone says it. So a
+    # stored record can not turn the rule on, and one that brings such a field is refused.
 
 
 @dataclass(frozen=True)
@@ -129,7 +128,7 @@ def slope_above(terrain: Terrain) -> str:
     runouts = (terrain.runout_v2, terrain.runout_v3)
     if any(x is True for x in runouts):
         return slope.YES
-    if terrain.slope_check != slope.PASSED:
+    if slope.CHECK != slope.PASSED:
         return slope.NOT_KNOWN
     if any(x is not None and x is not False for x in runouts):
         return slope.NOT_KNOWN

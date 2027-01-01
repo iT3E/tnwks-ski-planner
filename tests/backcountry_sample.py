@@ -25,6 +25,10 @@ from ski_planner.rules import CENTERS
 
 DAY = date(2027, 1, 16)
 NOW = datetime(2027, 1, 16, 4, 0, tzinfo=UTC)  # 20:00 on the evening before
+# The tests and the sample need the rule for the slope above a place as it is after its check.
+# The app never loads this file. Its own state is in test_slope_above.ItIsOff.
+slope_above.CHECK = slope_above.PASSED
+
 ON = Settings(avalanche_data=True, terrain_class=True)
 SIZE = 11  # cells of 30 m: the place is in the middle, with the margin around it
 LINK = "https://example.org/sample-forecast"
@@ -69,7 +73,6 @@ def ground(v2: int = 1, v3: int = 1, slope: float = 10.0, runout: bool = False) 
         runout_v3=runout,
         # As if the rule had passed its check. It has not (slope_above.CHECK).
         slope_above=slope_above.NO,
-        slope_check=slope_above.PASSED,
     )
 
 

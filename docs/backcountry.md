@@ -93,6 +93,10 @@ The first line that applies counts (`terrain.slope_above`):
 "Slope above not known" shows the class, and the place is on the list with no order. A missing
 runout is no fault any more.
 
+If the check has passed stands in one line only, `CHECK` in `slope_above.py`. It is not part of
+the terrain of a place. So a stored record can not turn the rule on: one that brings such a field
+is refused.
+
 `slope_above(elevation, inside, cell_m)` in `ski_planner/backcountry/slope_above.py` is the whole
 rule. It gets the heights in metres in rows, the cells of the place in the same shape, and the
 size of a cell in metres. It gives `yes`, `no` or `not known`. It needs the standard library only,

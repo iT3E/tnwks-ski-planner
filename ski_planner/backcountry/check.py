@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from ski_planner.backcountry import shared
+from ski_planner.backcountry import shared, slope_above
 from ski_planner.backcountry.place import Inputs, Row
 from ski_planner.backcountry.shared import age, steepness, utc
 from ski_planner.backcountry.terrain import Terrain
@@ -103,7 +103,7 @@ def _slope_above(ground: Terrain) -> str:
     runouts = {ground.runout_v2, ground.runout_v3}
     if True in runouts:
         return "yes"
-    is_used = ground.slope_check == "passed" and runouts <= {None, False}
+    is_used = slope_above.CHECK == "passed" and runouts <= {None, False}
     return ground.slope_above if is_used and ground.slope_above in ("yes", "no") else "not known"
 
 
@@ -206,7 +206,7 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
         found.append("rank_without_a_class")
     else:
         ground = inputs.terrain[row.place.id]
-        if ground.slope_check != "passed" or _slope_above(ground) == "not known":
+        if slope_above.CHECK != "passed" or _slope_above(ground) == "not known":
             found.append("rank_with_slope_above_not_known")
     votes = inputs.votes.get(row.place.id, ())
     if row.reasons or not _weather_is_complete(votes, ski_day, now):

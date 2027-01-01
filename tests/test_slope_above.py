@@ -3,10 +3,14 @@ ground here is made up."""
 
 import ast
 import math
+import os
 import random
+import subprocess
+import sys
 import unittest
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, fields, replace
 from pathlib import Path
+from unittest import mock
 
 import backcountry_sample as make
 from backcountry_sample import DAY, NOW, ON
@@ -314,8 +318,8 @@ class TheTable(unittest.TestCase):
             (None, False, done, NO, False, []),
             (False, False, done, NO, False, []),
         ):
-            case = {"runout_v2": v2, "runout_v3": v3, "slope_check": state, "slope_above": answer}
-            with self.subTest(**case):
+            case = {"runout_v2": v2, "runout_v3": v3, "slope_above": answer}
+            with self.subTest(state, **case), mock.patch.object(rule, "CHECK", state):
                 item, found, got = self.look(**case)
                 self.assertEqual((got, found), (has_it, reasons))
                 self.assertEqual(item["rank"], None if reasons else 1)
@@ -359,7 +363,11 @@ class TheTable(unittest.TestCase):
         self.assertEqual(names(), [])
         fault = ["rank_with_slope_above_not_known"]
         self.assertEqual(names(slope_above=NOT_KNOWN), fault)
-        self.assertEqual(names(slope_check=rule.NOT_CHECKED), fault)
+        for state in (rule.NOT_CHECKED, "", None, True):
+            with mock.patch.object(rule, "CHECK", state):
+                self.assertEqual(names(), fault, state)
+                # A runout is a yes already. Without the check there is still no rank.
+                self.assertIn(*fault, names(runout_v2=True), state)
         self.assertEqual(names(slope_above=YES), ["caution_is_missing"])
         self.assertEqual(names(runout_v2=True), ["caution_is_missing"])
 
@@ -368,18 +376,68 @@ class ItIsOff(unittest.TestCase):
     """Until the check against our own run has passed."""
 
     def test_the_state_is_not_checked_yet(self):
-        self.assertEqual((rule.CHECK, rule.NOT_CHECKED), ("not checked yet", "not checked yet"))
-        fields = terrain.Terrain.__dataclass_fields__
-        self.assertEqual(fields["slope_check"].default, rule.NOT_CHECKED)
-        self.assertEqual(fields["slope_above"].default, NOT_KNOWN)
+        """In a process of its own, because the sample of the tests sets it to "passed"."""
+        code = "from ski_planner.backcountry import slope_above, view; print(slope_above.CHECK)"
+        done = subprocess.run(
+            [sys.executable, "-c", code],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(done.stdout.strip(), rule.NOT_CHECKED)
+        self.assertEqual(terrain.Terrain.__dataclass_fields__["slope_above"].default, NOT_KNOWN)
+
+    def test_no_record_turns_it_on(self):
+        """A stored record, or a call with one value more, that says "passed"."""
+        good = make.ground()
+        stored = {x.name: getattr(good, x.name) for x in fields(good)}
+        for name in ("slope_check", "CHECK"):
+            with self.assertRaises(TypeError):
+                terrain.Terrain(**stored, **{name: rule.PASSED})
+            with self.assertRaises(TypeError):
+                replace(good, **{name: rule.PASSED})
+            with self.assertRaises(FrozenInstanceError):
+                setattr(good, name, rule.PASSED)
+        with self.assertRaises(TypeError):
+            terrain.Terrain(*stored.values(), rule.PASSED)
+        # Written by force, or in the place of the answer: nobody reads it.
+        forced = make.ground()
+        for name in ("slope_check", "CHECK"):
+            object.__setattr__(forced, name, rule.PASSED)
+        with mock.patch.object(rule, "CHECK", rule.NOT_CHECKED):
+            for ground in (forced, replace(good, slope_above=rule.PASSED), good):
+                self.assertEqual(terrain.slope_above(ground), NOT_KNOWN)
+                inputs = Inputs([make.level("zone-p", 1)], {"p": ground}, {"p": make.votes()})
+                row = place.look_at(make.place("p"), inputs, DAY, NOW)
+                self.assertEqual((row.rank, row.where), (None, place.NOT_RANKED))
+                self.assertIn("slope_above_not_known", row.reasons)
+        self.assertEqual(terrain.slope_above(replace(good, slope_above=rule.PASSED)), NOT_KNOWN)
 
     def test_no_code_writes_the_state(self):
-        for path in Path(rule.__file__).resolve().parent.parent.rglob("*.py"):
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.keyword):
-                    self.assertNotEqual(node.arg, "slope_check", path.name)
-                if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
-                    self.assertNotIn(node.attr, ("slope_check", "CHECK"), path.name)
+        """Only the one line in slope_above.py, and with no way round it: no name of it in a
+        text, for setattr or a dict, and no "passed" but to compare."""
+        lines, places = [], []
+        for folder in (Path(rule.__file__).parents[1], make.ROOT / "tools"):
+            for path in sorted(folder.rglob("*.py")):
+                tree = ast.parse(path.read_text())
+                compared = {
+                    id(x) for n in ast.walk(tree) if isinstance(n, ast.Compare) for x in ast.walk(n)
+                }
+                for node in ast.walk(tree):
+                    is_name = isinstance(node, ast.Name) and node.id == "CHECK"
+                    if is_name and isinstance(node.ctx, ast.Store):
+                        lines.append(path.name)
+                    if isinstance(node, ast.Attribute) and node.attr == "CHECK":
+                        self.assertIsInstance(node.ctx, ast.Load, path.name)
+                    if isinstance(node, ast.Constant) and node.value == "CHECK":
+                        places.append((path.name, node.lineno))
+                    is_passed = isinstance(node, ast.Attribute) and node.attr == "PASSED"
+                    if path.parent.name == "backcountry" and path.name != "slope_above.py":
+                        is_passed |= isinstance(node, ast.Constant) and node.value == "passed"
+                    if is_passed and id(node) not in compared:
+                        places.append((path.name, node.lineno))
+        self.assertEqual((lines, places), (["slope_above.py"], []))
 
     def test_a_tool_can_use_it_alone(self):
         """The standard library only, and nothing that reads or writes a file."""

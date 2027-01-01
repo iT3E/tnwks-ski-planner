@@ -228,7 +228,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     # The class shows with it, and the place has no rank.
     if has_class and above == slope_above.NOT_KNOWN:
         reasons.append(SLOPE_NOT_KNOWN)
-    elif has_class and ground.slope_check != slope_above.PASSED:
+    elif has_class and slope_above.CHECK != slope_above.PASSED:
         reasons.append(SLOPE_NOT_CHECKED)
     known = cautions.weather_known(votes, ski_day, now)
     if not known:
