@@ -1657,6 +1657,10 @@ class MadeUpHill(unittest.TestCase):
             words = [sys.executable, str(TOOL / "report.py"), str(result), str(counts)]
             said = subprocess.run(words, capture_output=True, text=True, check=True).stdout
             self.assertIn("in the quick check", said)
+            result.write_text(json.dumps({**json.loads(result.read_text()), "stage": 4}))
+            said = subprocess.run(words, capture_output=True, text=True, check=True).stdout
+            self.assertIn("on the made-up hill, before the square", said)
+            self.assertNotIn("sample", said)
 
 
 class Report(unittest.TestCase):

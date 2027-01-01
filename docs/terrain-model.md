@@ -366,7 +366,16 @@ another input, and is compared with the first one. The inputs and their sources 
 
 The result has counts only: cells, equal, easier and harder, seen from `input_0`. The cells
 are always those of the frozen square. For a moved grid, the class is that of the cell
-which holds the center of the frozen cell.
+which holds the center of the frozen cell. For `input_2` and `input_3` that center is the
+corner of four cells, and the one to the south-east is read. That is the largest distance
+that two grids can have, not a usual one.
+
+Nobody had seen the form of the canopy file when this was written. So the log first says
+what it is: its entries, the size of the cells, the projection and the size of the raster.
+When it is not the file that we expect, `input_4` fails with that form in the log, and the
+other inputs still run. `canopy_without_value` counts the cells for which the file has no
+value, with the edge around the square. They count as no trees, so a high number means that
+`input_4` says little.
 
 **What it can say**
 

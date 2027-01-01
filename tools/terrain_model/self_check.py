@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import json
 import math
+import re
 import shutil
 import sys
 import threading
@@ -38,7 +39,9 @@ READERS = ("public", "tile_of_map", "check", "counts_of_hill", "sources", "full_
 READERS += ("both", "made_up_hill", "quick_check")
 # All that the result says of an input.
 KEPT = ("finished", "minutes", "peak_memory_mib", "more_than_minutes")
-KEPT += ("cells", "equal", "easier", "harder")
+KEPT += ("cells", "equal", "easier", "harder", "canopy_without_value")
+# So many entries of the canopy file get a line in the log.
+MOST_NAMED = 5
 # An input starts only when the longest one so far, and a quarter more, still fits.
 ROOM = 1.25
 
@@ -129,7 +132,7 @@ def counts(first: list, other: list) -> dict:
 
 
 def onto(source: Path, target: Path, kind: str, way: str) -> object:
-    """A raster on the grid of now: its values. Each cell must get one."""
+    """A raster on the grid of now: its values, NO_VALUE where it has none."""
     import numpy as np
     import rasterio
     from rasterio.transform import from_origin
@@ -176,7 +179,9 @@ def download(address: str, path: Path, most_bytes: int, most_minutes: float) -> 
     """In parts, onto the disk. Its sum goes into the log: nobody had it before."""
     end, done, total = time.monotonic() + 60 * most_minutes, hashlib.sha256(), 0
     with run.opened(address) as answer, path.open("wb") as file:
-        while part := answer.read(2**20):
+        # read1 gives what is there. read would wait for the full part, on a slow server
+        # far longer than the limit.
+        while part := answer.read1(2**20):
             total += len(part)
             if total > most_bytes or time.monotonic() > end:
                 raise SystemExit("the file of the tree canopy is too large, or too slow")
@@ -185,15 +190,48 @@ def download(address: str, path: Path, most_bytes: int, most_minutes: float) -> 
     run.say(f"canopy file: {total} bytes, its sum is {done.hexdigest()}")
 
 
-def canopy_file(folder: Path):
-    """The tree canopy of the frozen grid, from the file of the Forest Service."""
+def clean(text: object, most: int = 120) -> str:
+    """A text of a file of others, for one line of the public log."""
+    return re.sub(r"[^A-Za-z0-9 _.,:+=()\[\]-]", "?", str(text))[:most]
+
+
+def tell_form(packed: Path, entries: list) -> None:
+    """What the canopy file is, before anything is asked of it. Nobody had seen it when
+    this was written, so a file of another form must tell in one run what it is."""
+    import rasterio
+
+    found = [x for x in entries if x.filename.endswith(".tif")]
+    run.say(f"canopy file: {len(entries)} entries, {len(found)} of them .tif")
+    for one in (found or entries)[:MOST_NAMED]:
+        line = f"canopy file: {clean(one.filename)}, {one.file_size} bytes"
+        try:
+            with rasterio.open(f"/vsizip/{packed}/{one.filename}") as file:
+                cells = f"{abs(file.transform.a):.6g} x {abs(file.transform.e):.6g}"
+                line += f", cells of {cells}, {file.width} x {file.height} cells"
+                line += f", projection {clean(file.crs, 400)}"
+        except Exception as error:  # noqa: BLE001  the check after this decides
+            line += f", no raster that can be read ({clean(type(error).__name__)})"
+        run.say(line)
+
+
+def canopy_file(folder: Path) -> tuple:
+    """The tree canopy of the frozen grid, from the file of the Forest Service, and the
+    number of cells for which it has no value. Nothing of it stays on the disk."""
+    folder.mkdir(parents=True)
+    try:
+        return canopy_in(folder)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def canopy_in(folder: Path) -> tuple:
     import numpy as np
 
     data = SETUP["canopy_file"]
-    folder.mkdir(parents=True)
     packed, source = folder / "canopy.zip", folder / "canopy-source.tif"
     download(data["address"], packed, data["most_bytes"], data["most_minutes"])
     with zipfile.ZipFile(packed) as file:
+        tell_form(packed, file.infolist())
         names = [x for x in file.infolist() if x.filename.endswith(".tif")]
         # Edition and year are in the name, which the image service writes with "_".
         layer = run.FROZEN["data"]["canopy"]["layer"]
@@ -204,10 +242,14 @@ def canopy_file(folder: Path):
         with file.open(names[0]) as part, source.open("wb") as whole:
             shutil.copyfileobj(part, whole, 2**20)  # a wrong sum in the archive is a fault
     values = onto(source, folder / "canopy.tif", "int16", "nearest")
-    shutil.rmtree(folder)
     if not ((values > 0) & (values <= 100)).any():
         raise SystemExit("canopy: the file has no tree")
-    return np.where((values < 0) | (values > 100), 0, values).astype("int16")
+    # They count as no trees, as with the image service. Many of them mean that the file
+    # covers only a part, or was read at a wrong place.
+    without = (values < 0) | (values > 100)
+    missing = int(without.sum())
+    run.say(f"canopy file: {missing} cells without a value, with the edge around the square")
+    return np.where(without, 0, values).astype("int16"), missing
 
 
 def hill_on(square: dict) -> dict:
@@ -399,9 +441,9 @@ def real_square(code: Path, work: Path, result: Path | None, limits: Limits) -> 
     run.keep(result, not_finished({name: {"finished": False} for name in SETUP["inputs"]}))
     try:
         run.step("the file of the tree canopy")
-        canopy, fault = canopy_file(work / "canopy"), ""
+        (canopy, missing), fault = canopy_file(work / "canopy"), ""
     except (Exception, SystemExit) as error:  # noqa: BLE001  the other inputs still run
-        canopy, fault = None, run.words_of(error)
+        canopy, missing, fault = None, 0, run.words_of(error)
         run.say(f"BROKE. {fault}")
 
     def from_file():
@@ -410,6 +452,9 @@ def real_square(code: Path, work: Path, result: Path | None, limits: Limits) -> 
         return canopy
 
     found = all_inputs(code, work, result, limits, from_file)
+    for name, asked in SETUP["inputs"].items():
+        if asked["canopy"] == "file" and not fault:
+            found[name]["canopy_without_value"] = missing
     finished = all(x["finished"] for x in found.values())
     last = {**not_finished(found), "finished": finished}
     run.keep(result, last)

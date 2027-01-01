@@ -4,6 +4,7 @@ itself. No package, no network. Stand-ins take the place of the programs of othe
 import ast
 import contextlib
 import copy
+import http.server
 import io
 import json
 import math
@@ -61,6 +62,9 @@ class Values:
 
     def any(self):
         return any(map(any, self.rows))
+
+    def sum(self):
+        return sum(map(sum, self.rows))
 
     def astype(self, _):
         return self
@@ -174,7 +178,7 @@ class Stage(unittest.TestCase):
         """The stage of the real square, on a small square: the stand-in is slow."""
         small = made_up.square(run.FROZEN["square"])
         version = {**run.FROZEN["v3"], "buffer_m": made_up.BUFFER_M}
-        canopy = canopy or (lambda _: self.canopy(*self.size()))
+        canopy = canopy or (lambda _: (self.canopy(*self.size()), 7))
         with (
             self_check.no_public_map(),
             self_check.frozen_as(square=small, v3=version),
@@ -231,16 +235,15 @@ class FromStartToEnd(Stage):
 
     def test_a_program_that_does_not_repeat_itself(self):
         def another():
-            raised = made_up.heights
-            self.enterContext(
-                mock.patch.object(
-                    made_up, "heights", lambda *a: [[2 * x for x in r] for r in raised(*a)]
-                )
-            )
+            """hill() itself puts the function of the module back."""
+            before = made_up.heights
+            made_up.heights = lambda *a: [[2 * x for x in row] for row in before(*a)]
 
+        kept = made_up.heights
         self.breaks["input_4"] = another
         self.assertFalse(self.hill())
         self.assertIn("The same input gave other classes.", self.log)
+        self.assertIs(made_up.heights, kept)
 
     def test_the_square(self):
         self.assertTrue(self.real(), self.log)
@@ -249,6 +252,9 @@ class FromStartToEnd(Stage):
         self.assertIs(found["finished"], True)
         self.assertNotIn("made_up_hill", found)
         self.assertEqual(found["frozen_version"], "1")
+        asked = [n for n, x in found["inputs"].items() if "canopy_without_value" in x]
+        self.assertEqual(asked, ["input_4"])
+        self.assertEqual(found["inputs"]["input_4"]["canopy_without_value"], 7)
         self.assertFalse({"pass", "share_equal", "versions"} & set(json.dumps(found).split('"')))
 
     def test_the_log_has_counts_only(self):
@@ -479,7 +485,12 @@ class CanopyFile(unittest.TestCase):
         self.folder = Path(folder.name) / "canopy"
         self.log = []
         self.enterContext(mock.patch.object(run, "say", self.log.append))
-        self.enterContext(mock.patch.dict(sys.modules, numpy=mock.Mock(where=where)))
+        self.rasterio = mock.MagicMock()
+        self.raster = self.rasterio.open.return_value.__enter__.return_value
+        self.raster.transform = mock.Mock(a=30.0, e=-30.0)
+        self.raster.width, self.raster.height, self.raster.crs = 900, 800, "EPSG:5070"
+        modules = {"numpy": mock.Mock(where=where), "rasterio": self.rasterio}
+        self.enterContext(mock.patch.dict(sys.modules, modules))
         # The container of bin/image-test has nearly no room.
         room = mock.Mock(free=2**40)
         self.enterContext(mock.patch.object(self_check.shutil, "disk_usage", return_value=room))
@@ -492,8 +503,9 @@ class CanopyFile(unittest.TestCase):
         return body.getvalue()
 
     def read(self, body, values=((0, 40), (255, run.NO_VALUE))):
-        def onto(source, *_):
+        def onto(source, _target, _kind, way):
             self.assertEqual(source.read_bytes(), b"the cells")
+            self.assertEqual(way, "nearest")
             return Values(values)
 
         with (
@@ -503,7 +515,9 @@ class CanopyFile(unittest.TestCase):
             return self_check.canopy_file(self.folder)
 
     def test_it_is_read_and_goes_away(self):
-        self.assertEqual(self.read(self.packed()).rows, [[0, 40], [0, 0]])
+        values, missing = self.read(self.packed())
+        self.assertEqual((values.rows, missing), ([[0, 40], [0, 0]], 2))
+        self.assertIn("2 cells without a value", self.log[-1])
         self.assertFalse(self.folder.exists())
         self.assertRegex(self.log[0], r"canopy file: \d+ bytes, its sum is [0-9a-f]{64}$")
 
@@ -519,9 +533,65 @@ class CanopyFile(unittest.TestCase):
         ):
             with self.subTest(said), self.assertRaisesRegex(SystemExit, said):
                 self.read(body, **more)
-            self.folder = self.folder.with_name(said)
+            self.assertFalse(self.folder.exists(), "the file stays on the disk")
         with self.assertRaises(zipfile.BadZipFile):
             self.read(good.replace(b"the cells", b"The cells"))
+        self.assertFalse(self.folder.exists(), "the file stays on the disk")
+
+    def test_the_form_is_told_before_the_check(self):
+        """Also of a file that is not the expected one, and that fails."""
+        name = "another/Canopy 2021\n::error::<b>" + "x" * 300 + ".tif"
+        self.raster.transform = mock.Mock(a=0.00027, e=-0.00027)
+        self.raster.crs = 'GEOGCS["a\nb"]' + "y" * 900
+        with self.assertRaisesRegex(SystemExit, "another edition or year"):
+            self.read(self.packed(name))
+        text = "\n".join(self.log)
+        self.assertIn("2 entries, 1 of them .tif", text)
+        self.assertIn("another?Canopy 2021?::error::?b?xxx", text)
+        self.assertIn("9 bytes, cells of 0.00027 x 0.00027, 900 x 800 cells", text)
+        self.assertIn("projection GEOGCS[?a?b?]yyy", text)
+        for line in self.log:
+            self.assertTrue(line.startswith("canopy file: "))
+            self.assertNotIn("\n", line)
+            self.assertLess(len(line), 700)
+            self.assertNotRegex(line, "x{121}|y{401}")
+
+    def test_a_form_that_nobody_can_read_is_told_too(self):
+        """No .tif at all, and an entry that is no raster. The good file still goes on."""
+        self.rasterio.open.side_effect = OSError("its own words")
+        with self.assertRaisesRegex(SystemExit, "another edition or year"):
+            self.read(self.packed("canopy.img"))
+        text = "\n".join(self.log)
+        self.assertIn("2 entries, 0 of them .tif", text)
+        self.assertIn("canopy.img, 9 bytes, no raster that can be read (OSError)", text)
+        self.assertNotIn("its own words", text)
+        self.assertEqual(self.read(self.packed())[1], 2)
+
+    def test_a_slow_server_does_not_pass_the_limit(self):
+        """It sends byte by byte, so a full part would take far longer than the limit."""
+        sent, over = [], threading.Event()
+
+        class Slow(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                with contextlib.suppress(OSError):
+                    while len(sent) < 100 and not over.wait(0.03):
+                        self.wfile.write(b"x")
+                        sent.append(1)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(over.set)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address = f"http://127.0.0.1:{server.server_address[1]}/"
+        with self.assertRaisesRegex(SystemExit, "too large, or too slow"):
+            self_check.download(address, self.folder.parent / "a", 1000, 0.2 / 60)
+        self.assertLess(len(sent), 100, "it waited for the end of the server")
 
     def test_too_large_too_slow_or_no_room(self):
         where_to = self.folder.parent / "a"

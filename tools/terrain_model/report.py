@@ -27,6 +27,7 @@ NAMES = {
     *("unseen_mib", "settings", "most_chunks", "return_from_bytes"),
     "classes_minutes",
     *("inputs", "input_0", "input_1", "input_2", "input_3", "input_4", "easier", "harder"),
+    "canopy_without_value",
 }
 # The only texts, and what each may have.
 TEXTS = {
@@ -64,7 +65,9 @@ def main() -> int:
     if not result.get("finished"):
         print("**The run did not finish.** This is no pass and no fail.\n")
         if result.get("made_up_hill"):
-            print("It ended in the quick check, before the sample.\n")
+            where = "on the made-up hill, before the square"
+            where = where if result.get("stage") == 4 else "in the quick check, before the sample"
+            print(f"It ended {where}.\n")
         if result.get("speed", {}).get("pass") is False:
             print("The speed check stopped it: this machine is too slow. No map was made.\n")
         for version, one in result.get("versions", {}).items():
