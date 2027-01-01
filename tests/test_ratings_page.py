@@ -422,6 +422,18 @@ class AFaultOfTheDatabase(Case):
                 self.assertEqual(failed, ["inputs_not_loaded"])
         self.assertEqual(read.call_count, 3)  # one for each reader
 
+    def test_an_answer_waits_two_seconds_and_no_longer(self):
+        """With the limit as the server has it."""
+        go = threading.Event()
+        self.addCleanup(go.set)
+        made = ratings_page.RatingsPage(ON, lambda: LISTED, lambda now: go.wait(20) and None)
+        began = time.monotonic()
+        found = made.answer(DAY, NOW)
+        took = time.monotonic() - began
+        self.assertEqual(found["failed_checks"], ["inputs_not_loaded"])
+        self.assertGreater(took, 1.9)
+        self.assertLess(took, 3)
+
     def test_it_comes_back(self):
         self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
         states = iter((OSError("x"), None))
