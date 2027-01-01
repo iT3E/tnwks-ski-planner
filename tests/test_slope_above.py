@@ -112,6 +112,28 @@ class TheShapeOfTheGround(unittest.TestCase):
         grid[MIDDLE][MIDDLE - 1] = BASE + 10  # one line is steep, whatever the missing cell is
         self.assertIs(Ground(grid, CELL)._is_steep(MIDDLE, MIDDLE, BASE), True)
 
+    def test_a_slope_to_a_diagonal_cell_only(self):
+        """One cell of the place, one higher cell at its corner, and all else half way up. No
+        other step and no plane is steep."""
+        for degrees, answer in ((18.5, YES), (17.9, NO)):
+            rise = math.tan(math.radians(degrees)) * CELL * math.sqrt(2)
+            for y, x in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+                grid = flat(height=BASE + rise / 2)
+                grid[MIDDLE][MIDDLE], grid[MIDDLE + y][MIDDLE + x] = BASE, BASE + rise
+                found = self.ask(grid, at((MIDDLE, MIDDLE)))
+                self.assertEqual(found, answer, (degrees, y, x))
+
+    def test_the_cell_beside_a_missing_one_is_marked_too(self):
+        """It is asked of the marks, and not of the answer: on the way from such a cell to the
+        place there is a steep step or a missing cell that says enough already."""
+        grid = flat()
+        grid[5][5] = None
+        _, unclear = Ground(grid, CELL)._ground()
+        self.assertEqual(unclear[5][5], rule.HIGHEST_M)
+        for r, c in ((4, 4), (4, 5), (5, 6), (6, 4)):
+            self.assertEqual(unclear[r][c], BASE, (r, c))
+        self.assertLess(unclear[5][8], 0)
+
     def test_a_slope_inside_the_place_counts(self):
         grid = tower(40, steps=3)
         cells = ((MIDDLE, MIDDLE + k) for k in range(6))
