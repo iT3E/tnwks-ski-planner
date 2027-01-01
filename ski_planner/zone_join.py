@@ -14,10 +14,11 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from numbers import Real
 
-from ski_planner import utm
+from ski_planner import units, utm
 from ski_planner.places import BANDS
 
 BELOW, NEAR_TREELINE, ABOVE = BANDS
+FEET, METRES = "ft", "m"  # the units of the limits
 
 NEAR_NOT_DECIDED = "near_not_decided"
 AREA_BROKEN = "area_broken"
@@ -34,7 +35,7 @@ LOWEST_M, HIGHEST_M = -100.0, 4400.0
 # this length it is off by less than 2 mm.
 _PIECE_M = 250.0
 # The precision of the calculation, and no limit for "near": a gap between two outlines
-# that is wider than about two times this is ground outside.
+# that is wider than about two times this is always ground outside. A narrower one can be.
 _PRECISION_M = 0.01
 # So far from the middle of its zone a UTM grid is still good.
 _MOST_DEGREES = 7.0
@@ -46,13 +47,14 @@ Cells = dict[int, set[int]]  # the columns of each row
 
 @dataclass(frozen=True)
 class Near:
-    """So close to an edge counts as both sides of it."""
+    """So close to an edge counts as both sides of it. Both numbers are over 0."""
 
     distance_m: float
     height_m: float
 
 
-# The Design Doc has no number for it. Until it has one, nothing is known.
+# The Design Doc has no number for it. Until it has one, nothing is known. Only this value
+# is for use, and never one that is stored with a place or a map.
 NEAR: Near | None = None
 
 
@@ -74,11 +76,13 @@ class Area:
 
 @dataclass(frozen=True)
 class Limits:
-    """Below low_m is below treeline, from low_m to high_m is near treeline, and over
-    high_m is above treeline."""
+    """Below low is below treeline, from low to high is near treeline, and over high is
+    above treeline. The unit is the one that the source states, FEET or METRES. With no
+    unit or an other one, the limits are not known."""
 
-    low_m: float
-    high_m: float
+    low: float
+    high: float
+    unit: str
 
 
 @dataclass(frozen=True)
@@ -129,17 +133,19 @@ class ZoneMap:
     not known, because nobody can say where that zone is."""
 
     def __init__(self, zones: Iterable[Zone]):
-        self.zones = tuple(zones)
+        self.is_broken = not isinstance(zones, Iterable)
+        self.zones = () if self.is_broken else tuple(zones)
         self.parts: list[tuple[int, list[list[tuple[float, float]]]]] = []
-        self.is_broken = False
         try:
             for i, zone in enumerate(self.zones):
                 self.parts += [(i, rings) for rings in _parts(zone)]
-        except (_NotKnown, TypeError, ValueError, LookupError):
+        except _NotKnown:
             self.is_broken = True
 
 
 def join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None = NEAR) -> Joined:
+    """Each input is checked before its use, and one of a wrong kind is a fault of the
+    answer. So an error that comes out of here is a fault of this code."""
     try:
         return Joined(_join(area, zones, ground, near))
     except _NotKnown as fault:
@@ -147,9 +153,11 @@ def join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None = NEAR) -
 
 
 def _join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None) -> tuple[Touched, ...]:
-    if near is None or not all(_is_number(x) and x >= 0 for x in (near.distance_m, near.height_m)):
+    if not isinstance(near, Near) or not all(
+        _is_number(x) and x > 0 for x in (near.distance_m, near.height_m)
+    ):
         raise _NotKnown(NEAR_NOT_DECIDED)
-    if zones.is_broken:
+    if not isinstance(zones, ZoneMap) or zones.is_broken:
         raise _NotKnown(OUTLINE_BROKEN)
     grid = _Grid(ground)
     shapes = _shapes(area)
@@ -168,57 +176,87 @@ def _join(area: Area, zones: ZoneMap, ground: Ground, near: Near | None) -> tupl
 
 
 def _bands(zone: Zone, low: float, high: float, near_m: float) -> Iterator[str]:
-    """The bands of the ground from low to high. On a limit, or near it, both count."""
-    limits = zone.limits
+    """The bands of the ground from low to high. On a limit, or near it, both count. Ground
+    below all heights that the center publishes is below treeline, and ground above all of
+    them is above treeline."""
+    lower, upper = _limits_m(zone.limits)
+    if low <= lower + near_m:
+        yield BELOW
+    if high >= lower - near_m and low <= upper + near_m:
+        yield NEAR_TREELINE
+    if high >= upper - near_m:
+        yield ABOVE
+
+
+_PER_METRE = {FEET: units.FEET_PER_METER, METRES: 1.0}
+
+
+def _limits_m(limits: Limits | None) -> tuple[float, float]:
+    """The limits in metres. No other place changes their unit."""
     if (
-        limits is None
-        or not (_is_number(limits.low_m) and _is_number(limits.high_m))
-        or not LOWEST_M <= limits.low_m <= limits.high_m <= HIGHEST_M
+        not isinstance(limits, Limits)
+        or not (_is_number(limits.low) and _is_number(limits.high))
+        or not isinstance(limits.unit, str)
+        or limits.unit not in _PER_METRE
     ):
         raise _NotKnown(LIMITS_MISSING)
-    if low <= limits.low_m + near_m:
-        yield BELOW
-    if high >= limits.low_m - near_m and low <= limits.high_m + near_m:
-        yield NEAR_TREELINE
-    if high >= limits.high_m - near_m:
-        yield ABOVE
+    low, high = (x / _PER_METRE[limits.unit] for x in (limits.low, limits.high))
+    if not LOWEST_M <= low <= high <= HIGHEST_M:
+        raise _NotKnown(LIMITS_MISSING)
+    return low, high
 
 
 # The form of the outlines and of the area.
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, Real) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # a whole number that is too large for a float
+        return False
 
 
-def _points(line: Ring) -> list[tuple[float, float]]:
+def _is_list(value: object) -> bool:
+    return isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray)
+
+
+def _points(line: Ring, fault: str) -> list[tuple[float, float]]:
     """The points, with no point two times in a row."""
+    if not _is_list(line):
+        raise _NotKnown(fault)
     found: list[tuple[float, float]] = []
-    for lon, lat, *_ in line:
+    for point in line:
+        if not _is_list(point) or len(point) < 2:
+            raise _NotKnown(fault)
+        lon, lat = point[0], point[1]
         if not (_is_number(lon) and _is_number(lat) and abs(lon) <= 180 and 0 <= lat <= 84):
-            raise ValueError
+            raise _NotKnown(fault)
         if not found or found[-1] != (lon, lat):
             found.append((float(lon), float(lat)))
     return found
 
 
 def _parts(zone: Zone) -> list[list[list[tuple[float, float]]]]:
-    if not all(isinstance(x, str) and x.strip() for x in (zone.center, zone.zone)):
-        raise ValueError
-    parts = [[_points(ring) for ring in part] for part in zone.parts]
-    if not parts:
-        raise ValueError
+    if not isinstance(zone, Zone) or not all(
+        isinstance(x, str) and x.strip() for x in (zone.center, zone.zone)
+    ):
+        raise _NotKnown(OUTLINE_BROKEN)
+    if not _is_list(zone.parts) or not zone.parts or not all(map(_is_list, zone.parts)):
+        raise _NotKnown(OUTLINE_BROKEN)
+    parts = [[_points(ring, OUTLINE_BROKEN) for ring in part] for part in zone.parts]
     for rings in parts:
         # A ring that is open can be one that was cut off.
         if not rings or any(len(ring) < 4 or ring[0] != ring[-1] for ring in rings):
-            raise ValueError
+            raise _NotKnown(OUTLINE_BROKEN)
         if _has_contact(rings):
-            raise ValueError
+            raise _NotKnown(OUTLINE_BROKEN)
         outer, *holes = rings
         for i, hole in enumerate(holes):
             others = holes[:i] + holes[i + 1 :]
             if not _is_in(outer, *hole[0]) or any(_is_in(x, *hole[0]) for x in others):
-                raise ValueError
+                raise _NotKnown(OUTLINE_BROKEN)
     return parts
 
 
@@ -277,22 +315,23 @@ Shape = tuple[list[tuple[float, float]], float, bool]  # points, metres on each 
 
 
 def _shapes(area: Area) -> list[Shape]:
+    if not isinstance(area, Area) or not (_is_list(area.legs) and _is_list(area.slopes)):
+        raise _NotKnown(AREA_BROKEN)
     found: list[Shape] = []
-    try:
-        for leg in area.legs:
-            line = _points(leg.line)
-            if len(line) < 2 or not (_is_number(leg.each_side_m) and leg.each_side_m > 0):
-                raise ValueError
-            found.append((line, float(leg.each_side_m), False))
-        for slope in area.slopes:
-            ring = _points(slope)
-            if ring[0] != ring[-1]:
-                ring.append(ring[0])
-            if len(ring) < 4 or _has_contact([ring]):
-                raise ValueError
-            found.append((ring, 0.0, True))
-    except (AttributeError, TypeError, ValueError, LookupError):
-        raise _NotKnown(AREA_BROKEN) from None
+    for leg in area.legs:
+        if not isinstance(leg, Leg) or not (_is_number(leg.each_side_m) and leg.each_side_m > 0):
+            raise _NotKnown(AREA_BROKEN)
+        line = _points(leg.line, AREA_BROKEN)
+        if len(line) < 2:
+            raise _NotKnown(AREA_BROKEN)
+        found.append((line, float(leg.each_side_m), False))
+    for slope in area.slopes:
+        ring = _points(slope, AREA_BROKEN)
+        if ring and ring[0] != ring[-1]:
+            ring.append(ring[0])
+        if len(ring) < 4 or _has_contact([ring]):
+            raise _NotKnown(AREA_BROKEN)
+        found.append((ring, 0.0, True))
     if not found:
         raise _NotKnown(AREA_BROKEN)
     return found
@@ -331,12 +370,13 @@ class _Part:
 
 class _Grid:
     def __init__(self, ground: Ground):
+        if not isinstance(ground, Ground) or not _is_list(ground.heights) or not ground.heights:
+            raise _NotKnown(GROUND_BROKEN)
+        if not all(map(_is_list, ground.heights)):
+            raise _NotKnown(GROUND_BROKEN)
         numbers = (ground.west_m, ground.north_m, ground.cell_m)
-        try:
-            self.rows, self.columns = len(ground.heights), len(ground.heights[0])
-            is_even = all(len(row) == self.columns for row in ground.heights)
-        except (TypeError, LookupError):
-            raise _NotKnown(GROUND_BROKEN) from None
+        self.rows, self.columns = len(ground.heights), len(ground.heights[0])
+        is_even = all(len(row) == self.columns for row in ground.heights)
         if (
             not (is_even and self.columns and all(map(_is_number, numbers)) and ground.cell_m > 0)
             or type(ground.utm_zone) is not int

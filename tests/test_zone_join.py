@@ -6,12 +6,15 @@ import random
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 from ski_planner import utm, zone_join
 from ski_planner.backcountry import shared
 from ski_planner.zone_join import (
     ABOVE,
     BELOW,
+    FEET,
+    METRES,
     NEAR_TREELINE,
     Area,
     Ground,
@@ -27,8 +30,9 @@ CELL = 10.0
 SIZE = 100  # the ground is 1,000 m wide
 UTM = 10
 WEST, NORTH = 600000.0, 5200000.0
-ZERO = Near(0.0, 0.0)
-LIMITS = Limits(1500.0, 1800.0)
+TINY = 1e-6  # 0 is no value for near
+CLOSE = Near(TINY, TINY)
+LIMITS = Limits(1500.0, 1800.0, METRES)
 to_grid = utm.to_grid(UTM)
 
 
@@ -76,7 +80,7 @@ A, B = zone("a", box(-900, -900, 500, 1900)), zone("b", box(500, -900, 1900, 190
 
 
 class Case(unittest.TestCase):
-    def ask(self, area, zones=(A, B), on=None, near=ZERO):
+    def ask(self, area, zones=(A, B), on=None, near=CLOSE):
         found = join(area, ZoneMap(zones), on or ground(), near)
         if found.fault:
             self.assertEqual(found.touched, ())
@@ -119,10 +123,32 @@ class TheZones(Case):
             self.assertEqual(self.zones(leg((x, 300), (x, 600), side=125)), "ab", x)
             self.assertEqual(len(self.zones(leg((x, 300), (x, 600), side=100))), 1, x)
 
+    def test_two_legs_in_two_zones(self):
+        one, two = leg((100, 200), (200, 200)).legs, leg((700, 200), (800, 200)).legs
+        for legs in ([*one, *two], [*two, *one]):
+            self.assertEqual(self.ask(Area(legs)), {("a", BELOW), ("b", BELOW)})
+
+    def test_the_end_of_a_leg_beside_a_cell(self):
+        """It ends 3 m before the flat side of a cell, and reaches 4 m."""
+        for points, high in (
+            (((150, 205), (197, 205)), (20, 20)),
+            (((250, 205), (213, 205)), (20, 20)),
+            (((205, 150), (205, 197)), (20, 20)),
+            (((205, 250), (205, 213)), (20, 20)),
+        ):
+            on = ground(lambda r, c, high=high: 1900.0 if (r, c) == high else 1000.0)
+            for side, found in ((4, {*shared.BANDS}), (2, {BELOW})):
+                answer = self.ask(leg(*points, side=side), (A,), on)
+                self.assertEqual(answer, {("a", band) for band in found}, (points, side))
+
+    def test_a_line_on_the_border_of_two_cells_is_in_both(self):
+        self.assertEqual({c for _, c in zone_join._around((5.0, 1.2, 5.0, 1.8), 0)}, {4, 5})
+        self.assertEqual({r for r, _ in zone_join._around((1.2, 5.0, 1.8, 5.0), 0)}, {4, 5})
+
     def test_near(self):
         area = leg((455, 200), (455, 700), side=10)  # its last cell ends at 470 m
-        for distance, found in ((0, "a"), (29, "a"), (31, "ab"), (200, "ab")):
-            self.assertEqual(self.zones(area, near=Near(distance, 0)), found, distance)
+        for distance, found in ((TINY, "a"), (29, "a"), (31, "ab"), (200, "ab")):
+            self.assertEqual(self.zones(area, near=Near(distance, TINY)), found, distance)
 
     def test_a_zone_inside_the_area(self):
         small = zone("c", box(503, 503, 506, 506))
@@ -131,7 +157,7 @@ class TheZones(Case):
 
     def test_two_centers_for_the_same_ground(self):
         second = replace(A, center="second-center")
-        found = join(leg((100, 200), (300, 700)), ZoneMap([A, second]), ground(), ZERO)
+        found = join(leg((100, 200), (300, 700)), ZoneMap([A, second]), ground(), CLOSE)
         self.assertEqual([t.center for t in found.touched], ["sample-center", "second-center"])
 
     def test_a_long_line(self):
@@ -145,13 +171,18 @@ class TheZones(Case):
         zones = (zone("s", corners(46.4, border)), zone("n", corners(border, 47.4)))
         x, y = to_grid(-121.7, border)
         on = replace(ground(), west_m=x - 500, north_m=y + 500)
-        line = [[-121.7015, border + 0.0005], [-121.6985, border + 0.0005]]
-        self.assertEqual(self.zones(Area([Leg(line, 10.0)]), zones, on), "n")
+        # 55 m from the border, and 100 m, where the area is far enough away to leave it out.
+        for up in (0.0005, 0.0009):
+            line = [[-121.7015, border + up], [-121.6985, border + up]]
+            self.assertEqual(self.zones(Area([Leg(line, 10.0)]), zones, on), "n", up)
 
     def test_a_metre_of_ground_far_from_the_middle_of_the_grid(self):
         for east, least in ((500000, 1000), (900000, 1001.5)):
             grid = zone_join._Grid(replace(ground(), west_m=east))
             self.assertGreaterEqual(grid.reach(1000) * CELL, least)
+        # A grid of 400 km, and only its east side is far from the middle.
+        wide = zone_join._Grid(replace(ground(cell=4000.0), west_m=500000))
+        self.assertGreaterEqual(wide.reach(1000) * 4000, 1001.5)
 
     def test_two_parts(self):
         parts = zone("p", box(-900, -900, 300, 1900), box(600, -900, 1900, 1900))
@@ -204,8 +235,8 @@ class TheGroundOutside(Case):
 
     def test_near_the_end_of_all_outlines(self):
         area = leg((455, 200), (455, 700), side=10)
-        self.assertEqual(self.zones(area, (A,), near=Near(29, 0)), "a")
-        self.assertEqual(self.ask(area, (A,), near=Near(31, 0)), self.OUTSIDE)
+        self.assertEqual(self.zones(area, (A,), near=Near(29, TINY)), "a")
+        self.assertEqual(self.ask(area, (A,), near=Near(31, TINY)), self.OUTSIDE)
 
 
 class TheOutlines(Case):
@@ -255,7 +286,7 @@ class TheOutlines(Case):
 class TheBands(Case):
     HERE = staticmethod(lambda: leg((200, 205), (400, 205), side=4))
 
-    def bands(self, height, near=ZERO, limits=LIMITS):
+    def bands(self, height, near=CLOSE, limits=LIMITS):
         zones = (replace(A, limits=limits),)
         found = self.ask(self.HERE(), zones, ground(height), near)
         return {band for _, band in found} if isinstance(found, set) else found
@@ -269,7 +300,7 @@ class TheBands(Case):
     def test_on_a_limit(self):
         self.assertEqual(self.bands(1500.0), {BELOW, NEAR_TREELINE})
         self.assertEqual(self.bands(1800.0), {NEAR_TREELINE, ABOVE})
-        self.assertEqual(self.bands(1500.0, limits=Limits(1500, 1500)), {*shared.BANDS})
+        self.assertEqual(self.bands(1500.0, limits=Limits(1500, 1500, METRES)), {*shared.BANDS})
 
     def test_near_a_limit(self):
         for height, found in (
@@ -281,7 +312,7 @@ class TheBands(Case):
             (1829.0, {NEAR_TREELINE, ABOVE}),
             (1831.0, {ABOVE}),
         ):
-            self.assertEqual(self.bands(height, Near(0, 30)), found, height)
+            self.assertEqual(self.bands(height, Near(TINY, 30)), found, height)
 
     def test_an_area_across_the_limits(self):
         self.assertEqual(self.bands(lambda r, c: 1400.0 + 6 * (c - 19)), {BELOW, NEAR_TREELINE})
@@ -301,21 +332,63 @@ class TheBands(Case):
         found = self.ask(across, (A, B), on)
         high = {("b", BELOW), ("b", NEAR_TREELINE), ("b", ABOVE)}
         self.assertEqual(found, {("a", BELOW)} | high)
-        low = replace(A, limits=Limits(500, 800))
+        low = replace(A, limits=Limits(500, 800, METRES))
         self.assertIn(("a", ABOVE), self.ask(across, (low, B), on))
 
     def test_limits_that_are_missing_or_wrong(self):
         for limits in (
             None,
-            Limits(1800, 1500),
-            Limits(None, 1500),
-            Limits(1500, math.nan),
-            Limits("1500", 1800),
-            Limits(1500, 9999),
+            Limits(1800, 1500, METRES),
+            Limits(None, 1500, METRES),
+            Limits(1500, math.nan, METRES),
+            Limits("1500", 1800, METRES),
+            Limits(1500, 9999, METRES),
+            Limits(5000, 14500, FEET),
         ):
             self.assertEqual(self.bands(1000.0, limits=limits), "band_limits_missing")
         # Only the zones that the area touches need them.
         self.assertEqual(self.zones(self.HERE(), (A, replace(B, limits=None))), "a")
+
+    def test_limits_in_feet(self):
+        """3,000 and 4,000 ft are 914 and 1,219 m. As metres they are good limits too, and
+        then each ground here is below treeline."""
+        limits = Limits(3000, 4000, FEET)
+        for height, found in (
+            (914.3, {BELOW}),
+            (914.4, {BELOW, NEAR_TREELINE}),
+            (914.5, {NEAR_TREELINE}),
+            (1100.0, {NEAR_TREELINE}),
+            (1219.1, {NEAR_TREELINE}),
+            (1219.2, {NEAR_TREELINE, ABOVE}),
+            (1219.3, {ABOVE}),
+        ):
+            self.assertEqual(self.bands(height, limits=limits), found, height)
+            self.assertEqual(self.bands(height, limits=replace(limits, unit=METRES)), {BELOW})
+
+    def test_limits_with_no_unit(self):
+        for unit in (None, "", "feet", "FT", "km", 1, ["ft"], True):
+            limits = Limits(3000, 4000, unit)
+            self.assertEqual(self.bands(1100.0, limits=limits), "band_limits_missing", unit)
+        with self.assertRaises(TypeError):
+            Limits(3000, 4000)
+
+    def test_ground_outside_the_published_heights(self):
+        limits = Limits(5000, 6000, FEET)
+        for height, band in ((-90.0, BELOW), (0.0, BELOW), (2700.0, ABOVE), (4390.0, ABOVE)):
+            self.assertEqual(self.bands(height, limits=limits), {band}, height)
+
+    def test_one_high_cell_beside_the_area(self):
+        """The ground between counts: half of the height of a cell beside, and a quarter of
+        the height of one at a corner."""
+        here = leg((204, 205), (206, 205), side=1)  # in one cell only
+        for r in (19, 20, 21):
+            for c in (19, 20, 21):
+                share = 1 / (1 + abs(r - 20)) / (1 + abs(c - 20))
+                for top, found in ((1490, {BELOW}), (1510, {BELOW, NEAR_TREELINE})):
+                    high = 1000 + (top - 1000) / share
+                    on = ground(lambda y, x, r=r, c=c, h=high: h if (y, x) == (r, c) else 1000.0)
+                    answer = self.ask(here, (A,), on)
+                    self.assertEqual(answer, {("a", band) for band in found}, (r, c, top))
 
     def test_the_names_are_those_of_the_rules(self):
         self.assertEqual((BELOW, NEAR_TREELINE, ABOVE), shared.BANDS)
@@ -365,6 +438,108 @@ class TheElevation(Case):
             {"utm_zone": 14},  # so far away that the grid is no good
         ):
             self.assertEqual(self.ask(here, on=replace(good, **change)), "ground_broken", change)
+
+
+class AWrongKind(Case):
+    """It is "not known" with no part of an answer, and it stops nothing."""
+
+    KINDS = (None, 7, 1.5, True, "text", b"bytes", {}, {"a": 1}, {1}, object(), [None], [[7]], int)
+
+    def setUp(self):
+        self.here = leg((200, 205), (400, 205))
+
+    def good(self, **change):
+        given = {"area": self.here, "zones": ZoneMap([A, B]), "ground": ground(), "near": CLOSE}
+        found = join(**given | change)
+        self.assertEqual(found.touched == (), found.fault is not None)
+        return found.fault
+
+    def test_each_input_of_join(self):
+        self.assertIsNone(self.good())
+        for name, fault in (
+            ("area", "area_broken"),
+            ("zones", "outline_broken"),
+            ("ground", "ground_broken"),
+            ("near", "near_not_decided"),
+        ):
+            for bad in (*self.KINDS, [A, B], LIMITS):
+                self.assertEqual(self.good(**{name: bad}), fault, (name, bad))
+
+    def test_a_zone(self):
+        for bad in self.KINDS:
+            for zones in (bad, [bad], [A, B, bad], [A, B, replace(A, parts=bad)]):
+                with self.subTest(zones=zones):
+                    # An empty one has no zone at all.
+                    fault = "outside_the_outlines" if zones == {} else "outline_broken"
+                    self.assertEqual(self.good(zones=ZoneMap(zones)), fault)
+            for parts in ([bad], [[bad]], [[[*box(0, 0, 90, 90), bad]]]):
+                zones = ZoneMap([A, B, replace(A, parts=parts)])
+                self.assertEqual(self.good(zones=zones), "outline_broken", parts)
+
+    def test_limits(self):
+        for bad in (*self.KINDS, (1500, 1800), {"low": 1500, "high": 1800, "unit": "m"}):
+            zones = ZoneMap([replace(A, limits=bad)])
+            self.assertEqual(self.good(zones=zones), "band_limits_missing", bad)
+            # 7 and 1.5 are numbers, and here they are good for the low limit only.
+            for name in ("high", "unit") if bad in (7, 1.5) else ("low", "high", "unit"):
+                zones = ZoneMap([replace(A, limits=replace(LIMITS, **{name: bad}))])
+                self.assertEqual(self.good(zones=zones), "band_limits_missing", (name, bad))
+
+    def test_the_parts_of_an_area(self):
+        for bad in self.KINDS:
+            for area in (
+                Area(bad),
+                Area([bad]),
+                Area(self.here.legs, bad),
+                Area(self.here.legs, [bad]),
+                Area([Leg(bad, 10.0)]),
+                Area([Leg([at(200, 205), bad], 10.0)]),
+            ):
+                self.assertEqual(self.good(area=area), "area_broken", area.slopes)
+            if bad not in (7, 1.5):
+                area = Area([Leg(self.here.legs[0].line, bad)])
+                self.assertEqual(self.good(area=area), "area_broken", bad)
+
+    def test_the_parts_of_the_ground(self):
+        for bad in self.KINDS:
+            on = replace(ground(), heights=[bad])
+            # A list is a good row, and then its height is what is missing.
+            fault = "elevation_missing" if isinstance(bad, list) else "ground_broken"
+            self.assertEqual(self.good(ground=on), fault, bad)
+            on = replace(ground(), heights=bad)
+            fault = "elevation_missing" if bad == [[7]] else "ground_broken"  # one good cell
+            self.assertEqual(self.good(ground=on), fault, bad)
+            on = replace(ground(), utm_zone=10.0 if bad == 7 else bad)
+            self.assertEqual(self.good(ground=on), "ground_broken", bad)
+            rows = [[bad if c == 30 else 1000.0 for c in range(SIZE)] for _ in range(SIZE)]
+            if bad not in (7, 1.5):
+                found = self.good(ground=replace(ground(), heights=rows))
+                self.assertEqual(found, "elevation_missing", bad)
+                for name in ("west_m", "north_m", "cell_m"):
+                    found = self.good(ground=replace(ground(), **{name: bad}))
+                    self.assertEqual(found, "ground_broken", (name, bad))
+
+    def test_a_number_that_is_too_large_for_a_float(self):
+        huge = 10**400
+        self.assertEqual(self.good(near=Near(huge, 1)), "near_not_decided")
+        self.assertEqual(self.good(ground=ground(huge)), "elevation_missing")
+        self.assertEqual(
+            self.good(zones=ZoneMap([replace(A, limits=Limits(1500, huge, FEET))])),
+            "band_limits_missing",
+        )
+
+    def test_a_fault_of_our_own_code_is_not_hidden(self):
+        zones, area = ZoneMap([A, B]), slope((700, 200), (800, 700), (900, 300))
+        for error in (AttributeError, TypeError, ValueError, LookupError):
+            for name, call in (
+                ("_has_contact", lambda: ZoneMap([A])),
+                ("_has_contact", lambda: self.good(area=area, zones=zones)),
+                ("_bands", self.good),
+                ("_Grid", self.good),
+            ):
+                fault = mock.patch.object(zone_join, name, side_effect=error)
+                with self.subTest(name=name, error=error), fault, self.assertRaises(error):
+                    call()
 
 
 class TheArea(Case):
@@ -543,8 +718,10 @@ class ItIsOff(Case):
         area = leg((100, 200), (300, 700))
         found = join(area, ZoneMap([A, B]), ground())
         self.assertEqual((found.touched, found.fault), ((), "near_not_decided"))
-        for near in (Near(-1, 0), Near(0, math.nan), Near(None, 0), Near(0, "1")):
-            self.assertEqual(self.ask(area, near=near), "near_not_decided")
+        self.assertEqual(self.ask(area, near=Near(TINY, TINY)), {("a", BELOW)})
+        for bad in (0, 0.0, -0.0, -1, -TINY, math.nan, math.inf, -math.inf, None, "1", True):
+            for near in (Near(bad, TINY), Near(TINY, bad), Near(bad, bad)):
+                self.assertEqual(self.ask(area, near=near), "near_not_decided", near)
 
     def test_nobody_calls_it(self):
         package = Path(zone_join.__file__).parent

@@ -9,8 +9,8 @@ has no number for it, and without it each answer is "not known". The tests use m
 areas and heights. No real outline or place is in this repository.
 
 ```python
-zones = ZoneMap([Zone("sample-center", "Example Zone", parts, Limits(1500.0, 1800.0))])
-found = join(Area([Leg(line, each_side_m=200.0)], slopes), zones, ground, near)
+zones = ZoneMap([Zone("sample-center", "Example Zone", parts, Limits(5000, 6000, FEET))])
+found = join(Area([Leg(line, each_side_m=200.0)], slopes), zones, ground, NEAR)
 found.touched  # Touched(center, zone, band), or nothing when there is a fault
 found.fault    # None, or why it is not known
 ```
@@ -22,9 +22,12 @@ found.fault    # None, or why it is not known
 | `Leg` | A line of `[longitude, latitude]`, and the width in metres on **each** side of it |
 | Slopes | One ring each. The last point can be left out |
 | `Zone` | The center, the name, and the parts as in a GeoJSON MultiPolygon: the outer ring, and then the holes. The last point of a ring is its first one |
-| `Limits` | For one zone: below `low_m` is below treeline, over `high_m` is above treeline, and between them is near treeline |
+| `Limits` | For one zone: below `low` is below treeline, over `high` is above treeline, and between them is near treeline. The unit is required, `FEET` or `METRES`, as the source states it. The module changes it to metres, in one place |
 | `Ground` | Heights in metres on a UTM grid (WGS 84), rows from north to south. The terrain tool uses the same kind of grid. It must reach one cell past the area |
-| `Near` | A distance and a height. So close to an edge counts as both sides |
+| `Near` | A distance and a height in metres, each over 0. So close to an edge counts as both sides |
+
+Lists, tuples and arrays of the standard library are good for each list. An input of a wrong kind
+gives "not known", with the fault of that input.
 
 ## The rules
 
@@ -35,6 +38,10 @@ found.fault    # None, or why it is not known
 - A band counts only for the zone where that ground is. High ground in one zone gives no high band
   to the other one.
 - The ground between the middles of two cells counts too, as a smooth surface.
+- **Ground outside the heights that a center publishes still has a band.** Ground below the lowest
+  published height takes the lowest band, and ground above the highest one takes the highest band.
+  The answer is never "no band", and it does not say that the ground is outside. The Design Doc does
+  not have this rule yet.
 - All of the area must be in the outlines, and so must the ground that is near it. One piece
   outside, a hole or a gap between two outlines makes the place "not known". It never says "no
   zone", and it never takes the nearest zone.
@@ -42,16 +49,17 @@ found.fault    # None, or why it is not known
 
 | Fault | When |
 | --- | --- |
-| `near_not_decided` | There is no `Near`, or it is not a number of 0 or more |
-| `outline_broken` | Lines of one part cross or touch, a ring is open, a hole is outside its ring or in another hole, a value is no longitude or latitude, or a name is missing. **One broken outline makes the map not known for each place**, because nobody can say where that zone is |
+| `near_not_decided` | There is no `Near`, or one of its two values is not a number over 0 |
+| `outline_broken` | Lines of one part cross or touch, a ring is open, a hole is outside its ring or in another hole, a value is no longitude or latitude, a name is missing, or a zone is of a wrong kind. **One broken outline makes the map not known for each place**, because nobody can say where that zone is |
 | `area_broken` | A line or a slope of the area has no good form, or there is no leg and no slope |
 | `ground_broken` | The grid has no form that can be read, or it is more than 7 degrees from the middle of its UTM zone |
 | `outside_the_outlines` | A piece of the area, or ground near it, is in no outline |
 | `elevation_missing` | A cell of the area or one beside it has no height, or a height under -100 m or over 4,400 m |
-| `band_limits_missing` | A zone that the area touches has no limits, or wrong ones |
+| `band_limits_missing` | A zone that the area touches has no limits, limits with no unit or an unknown one, or wrong ones |
 
-The calculation has a precision of 1 cm. A gap between two outlines that is narrower than about
-2 cm is no gap. That is no limit for "near".
+The calculation has a precision of 1 cm. A gap between two outlines that is wider than about 2 cm
+always makes the place "not known". A narrower gap can do that too: one of 1 cm did in a trial. That
+is no limit for "near".
 
 ## What it costs
 
@@ -68,13 +76,18 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
 
 ## Open
 
-1. **The distance and the height for "near".** The Design Doc has none. `NEAR` waits for them.
+1. **The distance and the height for "near".** The Design Doc has none. `NEAR` waits for them. The
+   hook may use only `NEAR`, and never a value that is stored with a place or a map.
 2. **The heights of the bands for each zone.** The Design Doc has none. The bands in the list of
-   the places are written by hand, and such a list is never proven.
-3. **Real outlines.** Nothing reads them yet. Neighbours whose common border does not fit by more
-   than 2 cm, or a ring that touches itself, would make places "not known". Only the first real
+   the places are written by hand, and such a list is never proven. The reader of the heights takes
+   the unit from the source. `Limits` has two numbers, so it can not hold a gap or an overlap
+   between the published ranges. What to do with such ranges is open.
+3. **Real outlines.** Nothing reads them yet. Neighbours whose common border does not fit, also
+   by 1 or 2 cm, or a ring that touches itself, would make places "not known". Only the first real
    outlines can show if that happens.
 4. **The elevation** of each place. Nothing loads it yet. A source in NAD 83 is 1 to 2 m off from
-   WGS 84, so it must be changed first.
+   WGS 84, so it must be changed first. This module can not see a wrong "no data" value of 0 or a
+   grid that is upside down: both give a wrong band. So the loader must take the "no data" value,
+   the direction of the rows and the unit from the file, and compare some points with known heights.
 5. **The hook.** `ratings_page.rule_places` must turn each `Touched` into a `Touch`, and set
    `bands_proven` only when there is no fault. A reader of the areas must change feet to metres.
