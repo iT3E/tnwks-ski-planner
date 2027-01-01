@@ -615,12 +615,18 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             self.assert_no_level_and_no_stop(copy, answer)
 
     def test_texts_and_tomorrow_are_no_possible_high(self):
-        text = "The danger stays high on steep ground above the trees for all of the day"
+        text = "High winds move the snow, and the danger is not high on any slope of the zone"
         days = product(1, 1, 1, 1)["danger"]
         days = [{**days[0], "valid_day": "today"}, {**days[1], "upper": 4}]
         answer = product(danger=days, bottom_line=text, danger_text=text)
         copy = update(Fake(layer(p=1, q=1), answer, LOW_Q), self.old, PQ, self.LATER)
         self.assert_no_level_and_no_stop(copy)
+        self.assertNotIn(text, json.dumps(copy))
+        # N5: a sentence that says High counts, as the word alone does.
+        text = "The danger stays high on steep ground above the trees for all of the day"
+        answer = product(danger=days, bottom_line="x", danger_text=text)
+        copy = update(Fake(layer(p=1, q=1), answer, LOW_Q), self.old, PQ, self.LATER)
+        self.assert_stops(copy)
         self.assertNotIn(text, json.dumps(copy))
 
     def test_a_high_in_a_zone_of_the_map_that_we_do_not_know(self):
@@ -886,7 +892,11 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         for value in words:
             days = product(1, 1, 1, 1)["danger"]
             odd = product(danger=[{**days[0], "alpine": value}, days[1]])
-            self.assert_no_level_and_no_stop(self.after(self.old, odd), value)
+            copy = self.after(self.old, odd)
+            if value in ("Hi\u200bgh", "\uff28igh"):  # N5: this is the word High
+                self.assert_stops(copy, value)
+            else:
+                self.assert_no_level_and_no_stop(copy, value)
         # A day with another name is never left out, also when it has no level.
         for day in ({"valid_day": "today"}, {"valid_day": True}, {}):
             days = product(1, 2, 3, 3)["danger"]
@@ -1021,6 +1031,96 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         # The text may say High when a band says it too. Its place has the line then.
         answer = {**product(1, 1, 1, 4), **more, "danger_level_text": "High"}
         self.assertEqual(self.after(self.old, answer)["faults"], {})
+
+    # N5
+    NORMAL = (
+        "Low",
+        "  moderate ",
+        "<b>Considerable</b>",
+        "No rating",
+        "The danger is not high today.",
+        "Today the avalanche danger is not high or extreme on any slope of this zone.",
+        "The danger is no longer high, and it goes down during the day.",
+        "High winds on the ridges move the snow, and the danger stays moderate there.",
+        "The danger is greatest at high elevations.",
+        "The danger is highly variable from one slope to the next.",
+        "You can find extreme terrain near slopes with a low danger.",
+        "Look at the snow for yourself before you go on a slope.",
+        "A weak layer formed 5 days ago, 14 inches below the surface.",
+    )
+    SAYS_HIGH = (
+        "high",
+        "HIGH danger",
+        "4 - High",
+        "High&nbsp;",
+        "High" + " " * 60,
+        "<span class='the-level-of-the-day-in-large-letters'>High</span>",
+        "High on all slopes above trees",
+        "There is high danger on all steep slopes above the trees today.",
+        "Expect HIGH avalanche danger on all steep slopes above the trees.",
+        "Expect <b>high</b>\n avalanche danger on all steep slopes above the trees.",
+        "Today the avalanche danger is high on all steep slopes above the trees.",
+        "The danger on slopes above the trees will be very high from noon to the evening.",
+        "Avalanche danger: HIGH. Stay away from all steep slopes and from the ground below.",
+        "The danger is moderate in the morning and then rises to high during the day.",
+        "The avalanche danger is not high but extreme on all steep slopes of the zone.",
+        "Yesterday the danger was not high. Now the avalanche danger is extreme here.",
+    )
+    ODD = (
+        "four",
+        "IV",
+        "red",
+        "severe",
+        "not low",
+        "2 - Moderate",
+        "H\u0456gh",
+        "\u0397igh danger on all steep slopes above the trees today and tomorrow",
+        "The danger level is now at four on all steep slopes above the trees.",
+        "Today the danger is level 4 on all steep slopes above the trees.",
+        "Danger rating of 5 on all steep slopes above the trees for the whole day.",
+    )
+
+    def test_the_danger_text_beside_low_levels(self):
+        def after(text, **levels):
+            answer = {**product(1, 1, 1, 1), "danger_level_text": text}
+            return update(Fake(layer(**{"p": 1, "q": 1} | levels), answer, LOW_Q), None, PQ)
+
+        for text in self.NORMAL:
+            copy = after(text)
+            self.assertEqual(copy["faults"], {}, text)
+            self.assertEqual(self.item(copy, now=NOW)["rank"], 1, text)
+        for text in self.SAYS_HIGH:
+            copy = after(text)
+            self.assertEqual(copy["faults"], {"zone-p": "level_not_known"}, text)
+            self.assert_stops(copy, text, NOW)
+        for text in self.ODD:
+            copy = after(text)
+            self.assertEqual(copy["faults"], {"zone-p": "level_not_known"}, text)
+            self.assert_no_level_and_no_stop(copy, text, NOW)
+            # With no level on the map, nobody has said that it is below High.
+            self.assert_stops(after(text, p=-1), text, NOW)
+
+    def test_the_words_of_the_map_beside_a_low_number(self):
+        def after(text, key, zone):
+            on_map = deepcopy(layer(p=1, q=1, other=1))
+            for about in (x["properties"] for x in on_map["features"]):
+                if (about["name"], about["center_id"]) == (zone, "SAMPLE"):
+                    about[key] = text
+            return update(Fake(on_map, product(1, 1, 1, 1), LOW_Q), None, PQ)
+
+        for key in ("danger", "danger_level_text"):
+            for zone in ("zone-p", "zone-other"):
+                for text in (None, "", "none", *self.NORMAL):
+                    copy = after(text, key, zone)
+                    self.assertEqual(copy["possible_high"], [], (key, zone, text))
+                    self.assertEqual(self.item(copy, now=NOW)["rank"], 1, (key, zone, text))
+                for text in (*self.SAYS_HIGH, *self.ODD):
+                    # The same as the number 4 in this zone.
+                    copy = after(text, key, zone)
+                    names = [x["zone"] for x in copy["possible_high"]]
+                    self.assertEqual(names, [zone], (key, zone, text))
+                    if zone == "zone-p":
+                        self.assert_stops(copy, (key, zone, text), NOW)
 
     def test_no_level_on_the_map_and_no_full_answer(self):
         """N3. Nobody has said that the zone is below High."""

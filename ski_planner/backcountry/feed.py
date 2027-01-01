@@ -13,6 +13,7 @@ An answer that nobody can read gives no level. When it may hold a High, that
 High is kept: see possible_high in center_feed.py.
 """
 
+import html
 import re
 import unicodedata
 from collections.abc import Iterator, Mapping
@@ -49,8 +50,25 @@ NO_RATING_CODES = (-1, 0)
 MAP_MAX_AGE = LEVEL_MAX_AGE  # how long the rules use a level of the map
 # What a value of a stored copy can raise. One bad reading never hides another.
 BAD_ITEM = (FeedError, KeyError, TypeError, AttributeError, ValueError, OverflowError)
-# Longer texts are prose, and "high" in prose is no rating.
+# In a longer text, "high" alone is no rating: "high winds". SAYS_HIGH looks at those.
 LONGEST_RATING = 40
+LEAST_WORDS = 5  # our own number: a text with fewer words is a label, not a sentence
+SCALE_TEXTS = {word.lower() for word in (NO_RATING_WORD, *WORDS.values())}
+# The same for a text as _plain makes it. In doubt one of these fits too often, and
+# then there is no level or no call.
+NOT_HIGH = re.compile(r"\b(?:not|never|no longer) high\b(?: n?or extreme\b)?")
+SAYS_HIGH = re.compile(
+    r"\b(?:high|extreme) (?:avalanche )?(?:danger|hazard)\b"
+    r"|\b(?:danger|hazard)(?: \w+){0,6}? (?:is|are|be|remains|stays|becomes|reaches)"
+    r"(?: (?:now|still|again|very))* (?:high|extreme)\b"
+    r"|\b(?:danger|hazard) (?:level |rating )?(?:high|extreme)\b"
+    r"|\b(?:rises?|rising|rose|risen|increas(?:es?|ed|ing)|up) to (?:high|extreme)\b"
+    r"|\bbut (?:even )?extreme\b"
+)
+SAYS_4_OR_5 = re.compile(
+    r"\b(?:danger|hazard|level|rating)(?: (?:level|rating|is|now|at|of|will|be))*"
+    r" (?:4|5|four|five|iv|v)\b"
+)
 LONGEST_TEXT = 300  # our own number, for a name or a link
 # The whole list. Another name with "id" in it can hold a level: "rating_id".
 NO_RATING_KEYS = ("id", "zone_id", "center_id", "name", "url", "link", "author")
@@ -59,6 +77,7 @@ DAYS = ("current", "tomorrow")
 # no other field of a forecast like this, but the danger and its text.
 LEVEL_NAMES = ("danger", "rating", "upper", "middle", "lower", "alpine", "treeline")
 DANGER_TEXT = "danger_level_text"
+MAP_TEXTS = ("danger", DANGER_TEXT)  # the words of the map beside its danger_level
 # Only the digits 0 to 9, and nothing after the date but a time.
 FULL_DATE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
@@ -182,6 +201,34 @@ def _names_a_level(key: object) -> bool:
     return any(part in name for part in LEVEL_NAMES)
 
 
+def _plain(text: str) -> str:
+    """Small letters, with no accents, marks, tags or signs that nobody can see."""
+    text = re.sub("<[^>]*>", " ", html.unescape(text))
+    signs = unicodedata.normalize("NFKD", text)
+    text = "".join(x for x in signs if unicodedata.category(x) not in ("Mn", "Cf"))
+    return re.sub(r"[\s:*_\"'()\-\u2013\u2014\u2019]+", " ", text.lower()).strip()
+
+
+def _text_says_high(text: str) -> bool:
+    plain = _plain(text)
+    if len(plain.split()) < LEAST_WORDS and len(plain) <= LONGEST_RATING:
+        return sounds_high(text) or sounds_high(plain)
+    plain = NOT_HIGH.sub(" ", plain)
+    return bool(SAYS_HIGH.search(plain)) or (len(plain) <= LONGEST_RATING and sounds_high(plain))
+
+
+def _is_normal_text(text: str) -> bool:
+    """A danger text that may stand beside levels below High: nothing, a word of the
+    scale, or a sentence that says no level of its own. Each other label is refused,
+    because a level has too many spellings: "four", "IV", "red". So is a letter that
+    only looks like one of ours."""
+    plain = _plain(text)
+    if not plain or plain in SCALE_TEXTS:
+        return True
+    is_odd = any(sign.isalpha() and not sign.isascii() for sign in plain)
+    return not is_odd and len(plain.split()) >= LEAST_WORDS and not SAYS_4_OR_5.search(plain)
+
+
 def _holds_high(value: object) -> bool:
     to_do = [value]
     while to_do:
@@ -192,9 +239,7 @@ def _holds_high(value: object) -> bool:
                 to_do.extend(v for key, v in part.items() if key not in NO_RATING_KEYS)
         elif isinstance(part, list):
             to_do.extend(part)
-        elif isinstance(part, str) and len(part) > LONGEST_RATING:
-            continue
-        elif sounds_high(part):
+        elif _text_says_high(part) if isinstance(part, str) else sounds_high(part):
             return True
     return False
 
@@ -250,8 +295,11 @@ def has_unknown_level(answer: object) -> bool:
         for key, value in part.items()
         if part is not answer or key != DANGER_TEXT or not isinstance(value, str)
     ]
+    about, is_summary = answer.get(DANGER_TEXT), answer.get("product_type") == "summary"
+    if isinstance(about, str) and not is_summary and not _is_normal_text(about):
+        return True
     if "danger" not in answer and not any(_names_a_level(key) for key, _ in fields):
-        return answer.get("product_type") != "summary"
+        return not is_summary
     to_do = [value for key, value in fields if _names_a_level(key)]
     while to_do:
         part = to_do.pop()
@@ -278,7 +326,12 @@ def highs_on_map(layer: object, center: Center) -> set[str]:
         if isinstance(whose, str) and whose.strip() and whose != center.feed_id:
             continue
         is_high = any(_is_on_danger(key) and _holds_high(v) for key, v in about.items())
-        if is_high or _has_warning(about):
+        # The words beside its number. When we do not know them, they can say High.
+        texts = [about.get(key) for key in MAP_TEXTS]
+        is_odd = any(
+            isinstance(x, str) and not _is_normal_text(x) and _plain(x) != "none" for x in texts
+        )
+        if is_high or is_odd or _has_warning(about):
             name = about.get("name")
             found.add(name if isinstance(name, str) and can_be_stored(name) else "")
     return found
@@ -353,7 +406,8 @@ def reading(product: object, zone: Zone, center: Center, read_at: datetime) -> d
     # band has a level then. The level of the map stays, so a High stops the call.
     highest = max((r["danger"] or 0 for r in ratings.values()), default=0)
     # The code is the same for a warning, because it goes into the log.
-    if highest < HIGH and (_holds_high(about) or has_warning(product)):
+    is_odd = isinstance(about, str) and (_text_says_high(about) or not _is_normal_text(about))
+    if highest < HIGH and (is_odd or has_warning(product)):
         raise FeedError("level_not_known")
     map_danger = None
     if zone.highest > highest:
