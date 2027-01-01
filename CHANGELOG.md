@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.35.0 - 2027-01-01
+
+### Added
+
+* The terrain check has a stage 4 that runs version 3.0 of the model against itself with other inputs, and counts the cells that change. Its page has the result of stage 3: version 3.0 is below 95%, so no class is used
+
 ## v0.34.0 - 2027-01-01
 
 ### Added
