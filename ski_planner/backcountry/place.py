@@ -377,12 +377,23 @@ def _no_number(rows: Iterable[Row]) -> list[Row]:
 
 
 def hold_back(
-    rows: Iterable[Row], failed: Collection[str], inputs: Inputs, ski_day: date, now: datetime
+    rows: Iterable[Row],
+    failed: Collection[str],
+    inputs: Inputs,
+    ski_day: date,
+    now: datetime,
+    unseen: Mapping[str, tuple[Level, ...]] | None = None,
 ) -> list[Row]:
     """After a failed check: no line for these places, and no rank for any. A
-    High of a failed place still stops the call."""
+    High of a failed place still stops the call, also one that only the check saw: "unseen"
+    has those by the ID of the place."""
+
+    def each_high(place: Place) -> tuple[Level, ...]:
+        found = highs(place, inputs, ski_day, now)
+        return (*found, *(x for x in (unseen or {}).get(place.id, ()) if x not in found))
+
     return _no_number(
-        unreadable(row.place, CHECK_FAILED, highs(row.place, inputs, ski_day, now))
+        unreadable(row.place, CHECK_FAILED, each_high(row.place))
         if row.place.id in failed
         else _without_rank(row, RANK_CHECK_FAILED)
         for row in rows

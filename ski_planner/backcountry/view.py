@@ -90,7 +90,7 @@ def view(
         failed += found.names()
         # A fault of the whole list holds back each line.
         held = [item.id for item in places] if found.whole else list(found.places)
-        rows = places_.hold_back(rows, held, inputs, ski_day, now)
+        rows = places_.hold_back(rows, held, inputs, ski_day, now, found.highs)
     return _json(rows, ski_day, now, sorted(set(failed)))
 
 

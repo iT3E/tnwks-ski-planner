@@ -277,10 +277,7 @@ Each one takes the careful side.
   time, or for after the ski day, does not count.
 - When a touched zone has no reading for the ski day, the zone can have a new name. Two centers
   can have a zone of the same name, so a zone counts as read only with a reading of each of its
-  centers. The second check looks for such a High by its own way (`high_is_not_seen`).
-- A High in a touched zone counts for the place by the name of the zone, whatever its center is.
-  This is the careful side, and less proof never leaves out a High that more proof would count.
-  So each High of the centers of the place counts then, also one that belongs to
+  centers. So each High of the centers of the place counts then, also one that belongs to
   another place. When a center leaves out one zone and has a High in another one,
   no place has a rank.
 - That stop is smaller when the last answer of the map of the center, not older than
@@ -288,6 +285,11 @@ Each one takes the careful side.
   place itself has no level, and a High in a zone that another place of ours touches, of
   the same center, does not stop the call. A High in a zone that no place knows still does: it can be
   the new name, also when the old name is still on the map.
+- A High in a touched zone counts for the place by the name of the zone, whatever its center is.
+  This is the careful side, and less proof never leaves out a High that more proof would count.
+- The second check looks by its own way for a High that the row of a place does not show, in a
+  zone and band of the place or under a new name (`high_is_not_seen`). Then the place has the
+  warning, no place has a rank, and the call is "No call for this day".
 - `Place.forecast` says if a center publishes a forecast there. Only `none` changes a
   rule: a High far away is not about this place. The place has no level, no class
   and no rank, and the page says that this does not mean less danger. `none` needs

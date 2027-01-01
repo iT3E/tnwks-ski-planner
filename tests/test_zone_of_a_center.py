@@ -8,6 +8,7 @@ from unittest import mock
 
 import backcountry_sample as make
 from backcountry_sample import BANDS, DAY, LINK, NOW, ON
+from test_backcountry_page import Asked, items, page_of, part_of
 
 from ski_planner.backcountry import check, danger, words
 from ski_planner.backcountry import place as rules
@@ -207,6 +208,119 @@ class TheCheckSeesItToo(Case):
             answer, rows = self.page([BOTH, Q], levels)
         self.assertEqual(answer["failed_checks"], ["high_is_not_seen"])
         self.assertEqual([r["rank"] for r in rows.values()], [None, None])
+
+
+def old_zones_are_read(touches, levels, *_):
+    """The fault of before: the name of a zone alone."""
+    return all(t.zone in {x.zone for x in levels} for t in touches)
+
+
+class OnlyTheCheckSeesIt(Case):
+    """The rule has a fault, and the High still stops the call."""
+
+    NEW_NAME = (Q_LOW, level("c1", "x"), level("c2", "x-new", 4))
+    OWN_ZONE = (Q_LOW, level("c1", "x", 4))  # no reading of c2, so there is no line
+
+    @staticmethod
+    def each_fault():
+        def blind():
+            return mock.patch.object(rules, "_highs", return_value=((), False))
+
+        def old():
+            return mock.patch.object(danger, "zones_are_read", old_zones_are_read)
+
+        here = OnlyTheCheckSeesIt
+        return (
+            ("the old rule", old, here.NEW_NAME),
+            ("blind, new name", blind, here.NEW_NAME),
+            ("blind, own zone", blind, here.OWN_ZONE),
+        )
+
+    def test_the_answer(self):
+        for name, fault, levels in self.each_fault():
+            with self.subTest(name), fault():
+                answer, rows = self.page([BOTH, Q], levels)
+                self.assertEqual(answer["failed_checks"], ["high_is_not_seen"])
+                self.assertEqual(answer["call"]["text"], words.NO_CALL_TODAY)
+                self.assertEqual([r["rank"] for r in rows.values()], [None, None])
+                warning = rows["p"]["not_placed"]
+                self.assertEqual(warning["text"], words.HIGH_NOT_PLACED)
+                self.assertEqual([x["zone"] for x in warning["sources"]], [levels[-1].zone])
+                self.assertIsNone(rows["q"]["not_placed"])
+
+    def test_the_page(self):
+        names = {"p": "Place P", "q": "Place Q"}
+        for name, fault, levels in self.each_fault():
+            with self.subTest(name), fault():
+                places = [BOTH, Q]
+                part = part_of(
+                    page_of(Asked(None, places, self.inputs(places, levels)), names=names)
+                )
+                self.assertEqual(part["failed_checks"], ["high_is_not_seen"])
+                self.assertEqual(part["call"]["text"], words.NO_CALL_TODAY)
+                self.assertEqual(part["ranked"], [])
+                self.assertEqual(items(part)["p"]["high"]["text"], words.HIGH_NOT_PLACED)
+                self.assertIsNone(items(part)["q"]["high"])
+
+    def test_the_highs_of_both_are_there_and_none_twice(self):
+        first, second = level("c2", "x-new", 4), level("c2", "x-new", 5, HIGH_BAND)
+        inputs = self.inputs([BOTH, Q], [Q_LOW, level("c1", "x"), first])
+        row = rules.look_at(BOTH, inputs, DAY, NOW)
+        held = rules.hold_back([row], ["p"], inputs, DAY, NOW, {"p": (first, second)})
+        self.assertEqual(held[0].high_not_placed, (first, second))
+        held = rules.hold_back([row], ["p"], inputs, DAY, NOW, {"q": (second,)})
+        self.assertEqual(held[0].high_not_placed, (first,))
+
+
+class AHighInItsOwnZone(Case):
+    def row(self, place, levels, **changes):
+        inputs = self.inputs([place, Q], [Q_LOW, *levels])
+        inputs = replace(inputs, **changes)
+        return rules.look_at(place, inputs, DAY, NOW), inputs
+
+    def names(self, row, inputs):
+        return check.faults([row], inputs, DAY, NOW).names()
+
+    def test_a_row_with_no_line_and_no_warning(self):
+        row, inputs = self.row(BOTH, [level("c1", "x", 4)])
+        self.assertEqual(self.names(row, inputs), [])
+        found = self.names(replace(row, high_not_placed=()), inputs)
+        self.assertEqual(found, ["high_is_not_seen"])
+
+    def test_a_line_below_high(self):
+        row, inputs = self.row(place_of("p", ("x", "c1")), [level("c1", "x", 4)])
+        self.assertEqual((row.line.danger, row.high_not_placed), (4, ()))
+        self.assertEqual(self.names(row, inputs), [])
+        low = replace(row, line=replace(row.line, danger=2))
+        self.assertIn("high_is_not_seen", self.names(low, inputs))
+
+    def test_a_line_with_no_class_shows_its_high(self):
+        p = place_of("p", ("x", "c1"))
+        row, inputs = self.row(p, [level("c1", "x", 4)], terrain={})
+        self.assertEqual((row.line.danger, row.line.terrain_class), (4, None))
+        for high in (row.high_not_placed, ()):
+            found = self.names(replace(row, high_not_placed=high), inputs)
+            self.assertNotIn("high_is_not_seen", found)
+
+    def test_a_high_of_another_zone_or_band_is_no_alarm(self):
+        p = place_of("p", ("x", "c1"))
+        for high in (level("c1", "x", 4, HIGH_BAND), level("c1", "z", 4)):
+            row, inputs = self.row(p, [level("c1", "x"), high])
+            self.assertEqual(self.names(row, inputs), [])
+
+
+class AHighThatStartsDuringTheDay(Case):
+    def test_the_check_sees_it(self):
+        start = danger.ski_hours(DAY)[0] + timedelta(hours=3)
+        for hours, is_seen in ((0, True), (6.9, True), (7, False)):
+            at = start + timedelta(hours=hours)
+            high = level("c2", "x-new", 4, valid_from=at, valid_to=at + timedelta(days=1))
+            inputs = self.inputs([BOTH, Q], [Q_LOW, level("c1", "x"), high])
+            rows = [rules.look_at(p, inputs, DAY, NOW) for p in (BOTH, Q)]
+            self.assertEqual(bool(rows[0].high_not_placed), is_seen)
+            blind = [replace(r, high_not_placed=()) for r in rows]
+            found = check.faults(blind, inputs, DAY, NOW).places
+            self.assertEqual(found, {"p": ("high_is_not_seen",)} if is_seen else {})
 
 
 if __name__ == "__main__":
