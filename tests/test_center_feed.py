@@ -1131,6 +1131,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "The danger is not high, but it could be on the ridges by noon.",
         "The danger won't be high this morning, and it worsens during the day.",
         "The danger is not high, however the wind builds new slabs all day.",
+        "The danger was not high at dawn, and it has gone up since.",
         "High consequences and a high avalanche danger on all steep slopes.",
     )
     ODD = (

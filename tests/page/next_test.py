@@ -1176,6 +1176,8 @@ class NextPage(unittest.TestCase):
         )
         with mock.patch.multiple(summary, **faults) if faults else contextlib.nullcontext():
             data = api.Answer(moved, ratings).get(now)
+        # A test sends one answer more than once. SERVER_TIME gives each one its own time.
+        del data["server_time"]
         change(data)
         return data
 
@@ -1588,7 +1590,6 @@ class NextPage(unittest.TestCase):
 
         # The server is away, or it gives the same old answer: no storm, and an honest text.
         same = self.server_data(answer)
-        del same["server_time"]  # the same ratings, and the time of each answer
         for name, reply in (
             ("away", lambda route: route.fulfill(status=503, json={})),
             ("same", lambda route: route.fulfill(json=same)),
