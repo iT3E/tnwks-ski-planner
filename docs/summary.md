@@ -352,10 +352,13 @@ a text of that run was read.
 8. Only a full reading counts. A reading is not full when it is not finished, when a letter has
    no rank, or when the reader saw a name or the key before all cases were ranked. Then
    another reader takes the place. Without three full readings no model goes on. Two of two is
-   not enough.
-9. Who read texts of an earlier run can not be a reader. Who knows the texts of the fixed rules
-   from work on this code or from its review can not be one either, because that reading is not
-   blind.
+   not enough. The report gives the number of readings that did not count and the reason for
+   each, with no name of a person, so that no reading disappears. Only the reasons of points 8
+   and 9 rule a reading out, and never what the reader preferred.
+9. A reader is somebody who has not used the app. The fixed rules write the "Automatic summary"
+   on its page, so who has read it can know their style. Who read texts of an earlier run can
+   not be a reader, and who knows the texts of the fixed rules from work on this code or from
+   its review can not be one either. Such a reading is not blind.
 10. After a fault of point 7 is fixed, each model that `failed-by=` names needs a new run with
     new readers. When it names `rules` or `unknown`, all models need one. The report names the
     earlier run and its result too, so that no run disappears.
@@ -363,8 +366,14 @@ a text of that run was read.
     says who gives the go (section 9, phase 7). The ranks that the readers gave two models
     against each other are not used for it.
 
-The `key` lines have all that the count needs. A model that is in no `key` line has no part in
-the reading, and its line `model=` has the result.
+The `key` lines have all that the count needs. A model that is in no `key` line has no text that
+counts, for one of two reasons:
+
+- It has no part in the reading, because its result is not `passed` or `not_passed`, or because
+  an error of our own program lost its answers. Its line `model=` has the result.
+- The texts of all ten cases could not be made, and none of these failures was in a text of
+  this model. Each `key` line then has only `failed-by=` with others, `rules` or `unknown`. When
+  a text of the model itself failed, `failed-by=` names it, so it is in a `key` line.
 
 A `text` line with `failed=` means that the texts of that case could not be made. It has the
 kind of the error and no name, so a reader may see it. The `key` line of the case has
