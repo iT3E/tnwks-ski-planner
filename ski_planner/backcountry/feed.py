@@ -49,21 +49,29 @@ NO_RATING_CODES = (-1, 0)
 MAP_MAX_AGE = LEVEL_MAX_AGE  # how long the rules use a level of the map
 # What a value of a stored copy can raise. One bad reading never hides another.
 BAD_ITEM = (FeedError, KeyError, TypeError, AttributeError, ValueError, OverflowError)
-# In a longer text, "high" alone is no rating: "high winds". SAYS_HIGH looks at those.
+# In a text on danger, each "high" and each "extreme" counts. The two lists below are
+# the whole of what does not. In doubt a word counts, and then there is no call.
 LONGEST_RATING = 40
 LEAST_WORDS = 5  # our own number: a text with fewer words is a label, not a sentence
 SCALE_TEXTS = {word.lower() for word in (NO_RATING_WORD, *WORDS.values())}
-# The same for a text as _plain makes it. In doubt one of these fits too often, and
-# then there is no level or no call.
-NOT_HIGH = re.compile(r"\b(?:not|never|no longer) high\b(?: n?or extreme\b)?")
-SAYS_HIGH = re.compile(
-    r"\b(?:high|extreme) (?:avalanche )?(?:danger|hazard)\b"
-    r"|\b(?:danger|hazard)(?: \w+){0,6}? (?:is|are|be|remains|stays|becomes|reaches)"
-    r"(?: (?:now|still|again|very))* (?:high|extreme)\b"
-    r"|\b(?:danger|hazard) (?:level |rating )?(?:high|extreme)\b"
-    r"|\b(?:rises?|rising|rose|risen|increas(?:es?|ed|ing)|up) to (?:high|extreme)\b"
-    r"|\bbut (?:even )?extreme\b"
+# What ends a part of a sentence. "Danger: high. Winds ..." is not about high winds.
+BREAKS = re.compile(r"<[^>]*>|&(?!nbsp;)[a-zA-Z]{1,31};|[^\w\s&;#'\u2019-]|\s[-]+\s|[\r\n]+")
+NOT_HIGH = re.compile(
+    r"(?<!\bif )\b(?:not|never|no longer|isn t)(?: at)? (?:high|extreme)\b(?: n?or (?:high|extreme)\b)?"
 )
+# With one of these the danger can still be High later, or here and not there.
+NOT_FOR_LONG = re.compile(
+    r"\b(?:yet|until|till|but|except|later|soon|unless|only|rises?|rising|risen|rose|increas\w+|becom\w+)\b"
+)
+# Words for the ground and the weather, right after it.
+NO_RATING_WORDS = re.compile(
+    r"\bhigh (?:elevations?|altitudes?|alpine|country|mountains?|peaks?|summits?|ridges?"
+    r"|ridgelines?|ridgetops?|winds?|gusts?|temperatures?|pressure|clouds?|humidity"
+    r"|freezing levels?|snow levels?)\b"
+    r"|\bextreme (?:terrain|cold|winds?|temperatures?|weather)\b"
+)
+HIGH_WORD = re.compile(r"\b(?:high|extreme)\b")
+ON_DANGER = re.compile(r"\b(?:danger\w*|hazard\w*|rat(?:ing|ings|ed)|avalanche conditions?)\b")
 SAYS_4_OR_5 = re.compile(
     r"\b(?:danger|hazard|level|rating)(?: (?:level|rating|is|now|at|of|will|be))*"
     r" (?:4|5|four|five|iv|v)\b"
@@ -205,22 +213,32 @@ def _sign(code: re.Match) -> str:
     return chr(number) if number < 0x110000 else " "
 
 
+def _no_numbers(text: str) -> str:
+    return re.sub("&#(?:([0-9]{1,7})|[xX]([0-9a-fA-F]{1,6}));", _sign, text)
+
+
 def _plain(text: str) -> str:
     """Small letters, with no accents, marks, tags or signs that nobody can see. A
     sign of HTML by its number is that sign, and one by its name is a space."""
-    text = re.sub("&#(?:([0-9]{1,7})|[xX]([0-9a-fA-F]{1,6}));", _sign, text)
-    text = re.sub("<[^>]*>|&[a-zA-Z]{1,31};", " ", text)
+    text = re.sub("<[^>]*>|&[a-zA-Z]{1,31};", " ", _no_numbers(text))
     signs = unicodedata.normalize("NFKD", text)
     text = "".join(x for x in signs if unicodedata.category(x) not in ("Mn", "Cf"))
     return re.sub(r"[\s:*_\"'()\-\u2013\u2014\u2019]+", " ", text.lower()).strip()
 
 
-def _text_says_high(text: str) -> bool:
+def _text_says_high(text: str, *, is_on_danger: bool = True) -> bool:
+    """Each "high" counts but for the two lists above. A text whose field has no name
+    for danger must speak of it itself: "stay high on the ridge" is an advice."""
     plain = _plain(text)
     if len(plain.split()) < LEAST_WORDS and len(plain) <= LONGEST_RATING:
         return sounds_high(text) or sounds_high(plain)
-    plain = NOT_HIGH.sub(" ", plain)
-    return bool(SAYS_HIGH.search(plain)) or (len(plain) <= LONGEST_RATING and sounds_high(plain))
+    if not is_on_danger and len(plain) > LONGEST_RATING and not ON_DANGER.search(plain):
+        return False
+    parts = " | ".join(map(_plain, BREAKS.split(_no_numbers(text))))
+    parts = NO_RATING_WORDS.sub(" | ", parts)
+    if not NOT_FOR_LONG.search(plain):
+        parts = NOT_HIGH.sub(" | ", parts)
+    return bool(HIGH_WORD.search(parts))
 
 
 def _is_normal_text(text: str) -> bool:
@@ -235,7 +253,7 @@ def _is_normal_text(text: str) -> bool:
     return not is_odd and len(plain.split()) >= LEAST_WORDS and not SAYS_4_OR_5.search(plain)
 
 
-def _holds_high(value: object) -> bool:
+def _holds_high(value: object, *, is_on_danger: bool = True) -> bool:
     to_do = [value]
     while to_do:
         part = to_do.pop()
@@ -245,7 +263,10 @@ def _holds_high(value: object) -> bool:
                 to_do.extend(v for key, v in part.items() if key not in NO_RATING_KEYS)
         elif isinstance(part, list):
             to_do.extend(part)
-        elif _text_says_high(part) if isinstance(part, str) else sounds_high(part):
+        elif isinstance(part, str):
+            if _text_says_high(part, is_on_danger=is_on_danger):
+                return True
+        elif sounds_high(part):
             return True
     return False
 
@@ -280,7 +301,7 @@ def may_hold_high(answer: object) -> bool:
     parts = _dicts(answer, with_tomorrow=False)
     fields = [(key, value) for part in parts for key, value in part.items()]
     if not any(_is_on_danger(key) for key, _ in fields):
-        return _holds_high(answer)
+        return _holds_high(answer, is_on_danger=False)
     return any(_holds_high(value) for key, value in fields if _names_a_level(key))
 
 

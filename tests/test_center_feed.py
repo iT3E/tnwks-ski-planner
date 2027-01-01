@@ -1023,7 +1023,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             "media": [],
             "operating_zone": "x",
         }
-        for text in (None, "", "Low", "Travel is as usual today", "high up " * 9):
+        for text in (None, "", "Low", "Travel is as usual today", "High winds, " * 9):
             answer = {**product(1, 1, 1, 1), **more, "danger_level_text": text}
             copy = self.after(self.old, answer)
             self.assertEqual(copy["faults"], {}, text)
@@ -1046,6 +1046,12 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "It&#8217;s a day with little new snow &amp; no wind &#9999999; on the slopes.",
         "The danger is highly variable from one slope to the next.",
         "You can find extreme terrain near slopes with a low danger.",
+        "High pressure brings sun and a low danger on all slopes today.",
+        "The hazard is low, with high clouds and extreme cold on the summits.",
+        "High-elevation slopes have a moderate danger, and all others a low one.",
+        "There are strong gusts on high ridges, so the rating there is considerable.",
+        "The danger is never high today, and it stays low on each slope.",
+        "The danger isn\u2019t high today on any slope of this zone.",
         "Look at the snow for yourself before you go on a slope.",
         "A weak layer formed 5 days ago, 14 inches below the surface.",
     )
@@ -1067,6 +1073,29 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "Avalanche danger: HIGH. Stay away from all steep slopes and from the ground below.",
         "The danger is moderate in the morning and then rises to high during the day.",
         "The avalanche danger is not high but extreme on all steep slopes of the zone.",
+        # The two of the review.
+        "Avalanche danger will rise from Moderate to High by noon",
+        "HIGH avalanche conditions near and above treeline today",
+        "The danger will reach High in the afternoon on all sunny slopes.",
+        "Expect a danger rating of High above the trees by the evening.",
+        "Considerable to High danger on slopes above the trees for the whole day.",
+        "Moderate below the trees, high above them, for the whole of the day.",
+        "The hazard climbs quickly to EXTREME when the storm comes in tonight.",
+        "The danger could be high on slopes with a lot of new snow.",
+        "High and rising avalanche hazard on each slope that has new snow.",
+        "Danger: HIGH\nWinds are strong and there is a lot of new snow.",
+        "Danger today is High. Winds are strong and there is a lot of snow.",
+        "Danger today is high - winds are strong and there is much new snow.",
+        "<p>Danger above the trees today: High</p><p>Winds are strong there.</p>",
+        "Danger above the trees today: High&mdash;winds are strong there.",
+        "The danger is not high yet, and it goes up during the whole day.",
+        "The danger is not high now but it rises during the day.",
+        "The danger is not only high above the trees, but on each slope.",
+        "The danger is considerable, if not high, on each slope above the trees.",
+        "The danger is not high below the trees and it is high above them.",
+        "High north slopes have the worst danger of the whole zone today.",
+        "Use extreme caution on each slope, the danger is there all day.",
+        "Conditions above the trees are high and there is a lot of snow.",
         "Yesterday the danger was not high. Now the avalanche danger is extreme here.",
     )
     ODD = (
@@ -1102,6 +1131,15 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             self.assert_no_level_and_no_stop(copy, text, NOW)
             # With no level on the map, nobody has said that it is below High.
             self.assert_stops(after(text, p=-1), text, NOW)
+
+    def test_a_long_text_in_an_answer_with_no_danger(self):
+        """Then each text of the answer is searched, also an advice for the way."""
+        calm = "Stay high on the ridge and look for a good way down to the lake."
+        says = "Above the trees we have high avalanche conditions for the whole day."
+        for text, stops in ((calm, False), (says, True)):
+            odd = {"product_type": "summary", "bottom_line": text}
+            copy = self.after(self.old, odd)
+            (self.assert_stops if stops else self.assert_no_level_and_no_stop)(copy, text)
 
     def test_the_words_of_the_map_beside_a_low_number(self):
         def after(text, key, zone):
