@@ -26,6 +26,15 @@ def window(ski_day: date) -> tuple[datetime, datetime]:
     return end - WINDOW_LENGTH, end
 
 
+def whole_date(day: date) -> tuple[datetime, datetime]:
+    """From midnight to midnight in the mountains, in UTC. 23 or 25 hours on two days."""
+    begin, end = (
+        datetime.combine(d, time(), MOUNTAIN_TIME).astimezone(UTC)
+        for d in (day, day + timedelta(days=1))
+    )
+    return begin, end
+
+
 def local_date(at: datetime) -> date:
     return at.astimezone(MOUNTAIN_TIME).date()
 

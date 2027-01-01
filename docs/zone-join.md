@@ -138,8 +138,9 @@ Each record of an area also needs the first three of these, and can have the las
   a change of one route touches no other area. A change of the place touches the areas of all its
   routes. The list has no line of a route, so code can not compare the two shapes.
 - These fields do not count: the ID of the place, which the join compares by itself, the center, if
-  there is a forecast, the snow station, the sources and how good they are, the season, and the time
-  when a road is closed. A test fails for a new field of the list until somebody has decided on it.
+  there is a forecast, the snow station, the sources and how good they are, the season, the time
+  when a road is closed, the `area` that groups the places, `good_for`, `climb_measured_ft`,
+  `climb_published_ft`, `miles_up` and `terrain_class`. A test fails for a new field of the list until somebody has decided on it.
 - **Make the fingerprints from the list as it was when the area was drawn.** One from the list of
   today also says "drawn for this form" where the route changed after the drawing. If the old list
   is not there, a person must look at each route.

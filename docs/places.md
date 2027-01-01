@@ -18,7 +18,7 @@ and never a value.
 well-known public places.
 
 The file is `{"schema": 1, "places": [...]}`, and can have a text `about` that
-nobody reads. It holds 50 places at most, with 8 routes each, in 500 kB.
+nobody reads. It holds 60 places at most, with 8 routes each, in 500 kB.
 
 A **place** is a mountain, with one point for the weather:
 
@@ -29,6 +29,7 @@ A **place** is a mountain, with one point for the weather:
 | `lat`, `lon`, `height_ft` | yes | The point whose weather we show, in Washington or Oregon |
 | `center` | yes | `nwac`, `coaa` or `wac`, only when that center covers the place. `none`: no center publishes a forecast there. `not_known`: we could not find out. The names and links are in `ski_planner/places.py` |
 | `station` | no | A SNOTEL station, as `909:WA:SNTL` |
+| `area` | no | A name for a group of places, 80 characters at most. The app has no list of areas: places with the same text are one area |
 | `routes` | yes | 1 to 8 routes |
 
 A **route**. Each list in it holds 12 items at most:
@@ -43,7 +44,10 @@ A **route**. Each list in it holds 12 items at most:
 | `elevation_bands` | no | `band` (`below_treeline`, `near_treeline` or `above_treeline`, each one time). `low_ft` and `high_ft` can be left out |
 | `aspects` | no | `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW` |
 | `hazards` | no | Texts of 400 characters at most, one line each |
-| `distance`, `gain`, `high_point`, `season`, `steepest`, `turn_around` | no | One text each, with its unit. `turn_around` is an easier way or where to turn around |
+| `distance`, `gain`, `high_point`, `season`, `steepest`, `turn_around`, `good_for` | no | One text each, with its unit. `turn_around` is an easier way or where to turn around |
+| `climb_measured_ft`, `climb_published_ft` | no | The climb in whole feet: measured on our line of the route, and as a source gives it |
+| `miles_up` | no | Miles one way, on our line |
+| `terrain_class` | no | `class` (`simple`, `challenging` or `complex`) and `from`: `published` when a source gives the class, `our_reading` when we took it from the words of the sources. The slope map of the app never goes in here |
 | `sources_disagree` | no | Texts: where the sources differ |
 
 The **winter access** of a route. Each field can be left out:
@@ -66,19 +70,27 @@ like. Write what the hazard is.
 
 The real list is private. Keep it out of this repository, of the image and of
 pull requests. An encrypted Secret that is mounted as a file is a good home. The
-app reads the file again on each run, so a change needs no restart. When
+app reads the file again on each run, so a change needs no restart, and a new place
+or route needs no release. A release refuses a file with a field that it does not
+know: update the app first, and the list after it. When
 `PLACES_FILE` is empty again, the next run deletes `places.json`, and the places in
 the database too ([stored-results.md](stored-results.md)).
 
 ## The read
 
-- **One request for each of seven models**, for all places together: ten values
-  for 15 days. Open-Meteo counts each place, and permits 600 calls a minute and
+- **One request for each of seven models**, for all places together: eleven values
+  for 15 days. Open-Meteo counts each place, and more than ten values or 14 days as
+  more calls. It permits 600 calls a minute and
   10,000 a day for non-commercial use. Sixty places, the most that the list can
-  hold, are about 460 calls. The resorts need 170 more, so the app waits 61
+  hold, are about 500 calls. The resorts need 170 more, so the app waits 61
   seconds before it reads the places. With a read each 6 hours, both are about
-  2,500 calls a day. With `INTERVAL_MINUTES` at its lowest, they are
-  about 7,700: the places are read each 3 hours at most.
+  2,700 calls a day. With `INTERVAL_MINUTES` at its lowest, they are
+  about 8,100: the places are read each 3 hours at most.
+- **The past 21 days: one more request a day**, for all places together, from one
+  model. It counts as about 100 calls for 60 places. It waits another 61 seconds, so it
+  has a minute of its own. A place that is new in the list is asked for alone. After
+  a failed read the older days stay, and the next read tries again. They are in memory:
+  a start of the collector asks again.
 - **A rounded point.** A request carries the point with two decimals, about 1 km,
   and the height to 50 m. It carries no name. The exact point stays in the file.
 - **The votes** are those of the resorts: the same models, the same order in a
@@ -101,9 +113,9 @@ off until `PLACE_VOTES` has the exact word `on`.
 
 - **No more calls.** The votes come from the hours that the collector has read for
   the weather of the places. For 60 places, the most that the list can hold, a read
-  is 450 calls and 7 small files with the time of a run, with the votes and without
+  is 500 calls and 7 small files with the time of a run, with the votes and without
   them. The resorts need up to 170 more, in an earlier minute. With a read each 6
-  hours, both are about 2,500 calls a day, of 10,000.
+  hours, both are about 2,700 calls a day, of 10,000.
 - **The resorts come first.** Their read ends before the places wait their 61
   seconds. A fault in one place costs only the votes of that place, and any other
   fault only the votes. The log has the number of places and the kind of the fault.
@@ -163,8 +175,17 @@ centers, the lowest and the highest center, and how many gave a value. It is
 | `places[]` | In the order of their names. The page keeps this order |
 
 A place has the fields of the list. Its `routes[]` have all fields of a route: a
-list that the file leaves out is empty, and another value is `null`. A place also
-has:
+list that the file leaves out is empty, and another value is `null`. Four fields of a
+route have another form than in the list:
+
+| Field of a route | Meaning |
+| --- | --- |
+| `climb` | `ft` and `from`: `measured` when the list has it, else `published`. `null`: not known |
+| `miles_up` | Miles one way, or `null` |
+| `terrain_class` | `class`, `from` and `text`. The page shows `text` as it is. `null`: not known |
+| `sources_not_opened` | How many `sources` have `opened` false |
+
+A place also has:
 
 | Field | Meaning |
 | --- | --- |
@@ -175,6 +196,9 @@ has:
 | `station` | `name` and `url`, or `null` |
 | `model_urls` | For each model that answered, its public page for the rounded point |
 | `days[]` | The next 7 ski days, the same as for the resorts |
+| `five_days[]` | The first five dates of `days`, each from midnight to midnight. `forecasts` has `snow_in`, `high_f`, `low_f`, `gust_mph` and `model` of each center, or `null` |
+| `five_days[].fresh_snow_in` | A spread: the new snow of the date and the two dates before it, added up in each forecast by itself |
+| `past` | `read_at`, `model` and `days`: the 21 dates before the read, the oldest one first, each with `snow_in`, `high_f` and `gust_mph`. From one weather model, and no measurement. A date with a missing hour has `null`. `past` is `null` until the first read |
 | `days[].before` | A window: the 24 hours to 07:00 of the date, the new snow of the morning. `votes` has `snow_in`, `model`, `source_time` and `source_time_basis` of each center, or `null` |
 | `days[].outside` | A window: 07:00 to 17:00 of the date |
 | `recent.days[]` | A window for each of the last 3 days, the oldest one first. `station_snow_in` is measured, from the water at the station. All else is from the models |

@@ -19,7 +19,7 @@ from statistics import median
 from time import sleep
 from urllib.parse import urlencode
 
-from . import open_meteo, places, poc, rules, skiday, snotel, snow, units
+from . import open_meteo, place_past, places, poc, rules, skiday, snotel, snow, units
 from .fetch import SourceError
 from .open_meteo import Model, Run
 from .places import Place, PlaceError, Route
@@ -30,6 +30,8 @@ SCHEMA = 1
 FILE = "places.json"
 DAYS = poc.DAYS
 RECENT_DAYS = 3
+FIVE_DAYS = 5
+FRESH_DAYS = 3  # the chosen date and the two before it
 HOURS = 72
 
 # A model has a new run every 6 hours, and the next read can be just before it.
@@ -50,7 +52,7 @@ OUT_FROM, OUT_UNTIL = time(7, 0), time(17, 0)
 LEVELS = (850, 700, 500)
 LEVEL_M = (0.0, 7000.0)
 FREEZING_M = (0.0, 7000.0)
-# Ten values. Open-Meteo counts a request with more than ten as more calls.
+# Eleven values. Open-Meteo counts a request with more than ten as more calls: 1.1 here.
 HOURLY = (
     "precipitation",
     "temperature_2m",
@@ -58,6 +60,7 @@ HOURLY = (
     "freezing_level_height",
     *(f"wind_speed_{p}hPa" for p in LEVELS),
     *(f"geopotential_height_{p}hPa" for p in LEVELS),
+    "wind_gusts_10m",
 )
 HEIGHT_STEP_FT = 100  # no exact number for a height from a model
 
@@ -76,9 +79,9 @@ FORECAST_TEXT = {
 }
 
 # For each hour: water in mm, temperature in C, wind at 10 m in km/h, and then
-# the freezing level in m and the wind at the height of the place in km/h.
+# the freezing level in m, the wind at the height of the place and the gusts at 10 m in km/h.
 Hours = Mapping[datetime, tuple[float | None, ...]]
-TEMPERATURE, WIND, FREEZING, WIND_ALOFT = 1, 2, 3, 4
+TEMPERATURE, WIND, FREEZING, WIND_ALOFT, GUST = 1, 2, 3, 4, 5
 
 
 @dataclass(frozen=True)
@@ -151,9 +154,10 @@ def parse_hours(answer: Mapping, place: Place) -> Hours:
         for p in LEVELS
     ]
     aloft = [wind_at(place.height_m, levels) for levels in zip(*pairs, strict=True)]
+    gusts = column("wind_gusts_10m", "km/h", open_meteo.WIND_KMH)
     return {
-        at: (*row, level, wind)
-        for (at, row), level, wind in zip(base.items(), freezing, aloft, strict=True)
+        at: (*row, level, wind, gust)
+        for (at, row), level, wind, gust in zip(base.items(), freezing, aloft, gusts, strict=True)
     }
 
 
@@ -330,6 +334,29 @@ def votes(found: Sequence[Series], begin: datetime, end: datetime, now: datetime
     return out
 
 
+def whole_date(found: Sequence[Series], day: date, now: datetime) -> dict:
+    """One date from midnight to midnight: what each forecast says, and the fresh snow up to
+    its end. Each forecast adds its own three dates, and then the middle counts."""
+    begin, end = skiday.whole_date(day)
+    first, _ = skiday.whole_date(day - timedelta(days=FRESH_DAYS - 1))
+    fresh = each_center(found, first, end, now, _snow_cm)
+    forecasts: dict[str, dict | None] = dict.fromkeys(rules.CENTERS)
+    for center, (centimeters, series) in each_center(found, begin, end, now, _snow_cm).items():
+        # All numbers of a center are from one model.
+        forecasts[center] = {
+            "snow_in": float(units.snow_in(centimeters)),
+            "high_f": units.fahrenheit(_of(TEMPERATURE, max)(series.hours, begin, end)),
+            "low_f": units.fahrenheit(_of(TEMPERATURE, min)(series.hours, begin, end)),
+            "gust_mph": units.mph(_of(GUST, max)(series.hours, begin, end)),
+            "model": series.model.name,
+        }
+    return {
+        "date": day.isoformat(),
+        "fresh_snow_in": snow_spread([v for v, _ in fresh.values()]),
+        "forecasts": forecasts,
+    }
+
+
 def by_hour(found: Sequence[Series], now: datetime) -> dict | None:
     """The next hours, from one model of each center that has all of them. A
     center that ends in the middle would make a step that is no weather."""
@@ -391,8 +418,37 @@ def _day(found: Sequence[Series], day: date, now: datetime) -> dict:
     }
 
 
+TERRAIN_TEXT = {
+    "simple": "Simple terrain",
+    "challenging": "Challenging terrain",
+    "complex": "Complex terrain",
+}
+TERRAIN_FROM_TEXT = {
+    "published": "published",
+    "our_reading": "our reading of the sources, not checked",
+}
+
+
+def _climb(route: Route) -> dict | None:
+    """The measured one first. None when nobody knows."""
+    for feet, origin in (
+        (route.climb_measured_ft, "measured"),
+        (route.climb_published_ft, "published"),
+    ):
+        if feet is not None:
+            return {"ft": feet, "from": origin}
+    return None
+
+
+def _terrain_class(given: places.TerrainClass | None) -> dict | None:
+    if given is None:
+        return None
+    text = f"{TERRAIN_TEXT[given.name]} ({TERRAIN_FROM_TEXT[given.from_]})"
+    return {"class": given.name, "from": given.from_, "text": text}
+
+
 def _route(route: Route) -> dict:
-    """The route as the list gives it. Nothing here is computed."""
+    """The route as the list gives it. Nothing here is looked up or guessed."""
     access = route.winter_access
     return {
         "id": route.id,
@@ -411,9 +467,13 @@ def _route(route: Route) -> dict:
         "aspects": list(route.aspects),
         "hazards": list(route.hazards),
         **{k: getattr(route, k) for k in places.DETAILS},
+        "climb": _climb(route),
+        "miles_up": route.miles_up,
+        "terrain_class": _terrain_class(route.terrain_class),
         "sources_disagree": list(route.sources_disagree),
         "source_confidence": route.source_confidence,
         "sources": [{**asdict(s), "read_on": s.read_on.isoformat()} for s in route.sources],
+        "sources_not_opened": sum(not s.opened for s in route.sources),
     }
 
 
@@ -436,11 +496,19 @@ def as_listed(place: Place) -> dict:
     }
 
 
-def _place(place: Place, found: Sequence[Series], stations: Mapping, now: datetime) -> dict:
+def _place(
+    place: Place,
+    found: Sequence[Series],
+    stations: Mapping,
+    now: datetime,
+    past: Mapping | None = None,
+) -> dict:
     station, asked, center = place.station, place.asked, place.center
     listed = as_listed(place)
+    days = skiday.days_to_call(now)
     return {
         **{k: listed[k] for k in ("id", "name", "lat", "lon", "height_ft")},
+        "area": place.area,  # not in LISTED: the zones of a place do not depend on it
         "forecast_height_ft": units.feet(asked.middle_m),
         "routes": listed["routes"],
         "avalanche_center": listed["avalanche_center"],
@@ -449,12 +517,21 @@ def _place(place: Place, found: Sequence[Series], stations: Mapping, now: dateti
         "station": None if station is None else {"name": station.name, "url": station.link},
         "model_urls": {s.model.name: open_meteo.link(s.model, asked) for s in found},
         "recent": recent(found, stations.get(station.id) if station else None, now),
-        "days": [_day(found, d, now) for d in skiday.days_to_call(now)[:DAYS]],
+        "days": [_day(found, d, now) for d in days[:DAYS]],
+        "five_days": [whole_date(found, d, now) for d in days[:FIVE_DAYS]],
+        "past": past,
         "hourly": by_hour(found, now),
     }
 
 
-def results(listed: Sequence[Place], forecasts: Mapping, stations: Mapping, now: datetime) -> dict:
+def results(
+    listed: Sequence[Place],
+    forecasts: Mapping,
+    stations: Mapping,
+    now: datetime,
+    past: Mapping[places.Point, Mapping] | None = None,
+) -> dict:
+    known = past or {}
     return {
         "schema": SCHEMA,
         "kind": "weather_only",
@@ -462,7 +539,7 @@ def results(listed: Sequence[Place], forecasts: Mapping, stations: Mapping, now:
         "notice": list(NOTICE),
         "run_at": poc._time(now),
         "source": open_meteo.SOURCE,
-        "places": [_place(p, forecasts[p.id], stations, now) for p in listed],
+        "places": [_place(p, forecasts[p.id], stations, now, known.get(p.asked)) for p in listed],
     }
 
 
@@ -482,6 +559,7 @@ class Newest:
         self.wait, self.extra = wait, extra
         self.read_at: datetime | None = None
         self.listed: tuple[Place, ...] | None = None
+        self.past = place_past.Past()
 
     def _more(self, listed: Sequence[Place], forecasts: Mapping, now: datetime) -> Mapping:
         try:
@@ -489,6 +567,15 @@ class Newest:
         except Exception as e:  # the weather of the places does not wait for it
             log.error("the votes of the places stopped: %s", type(e).__name__)
             return {}
+
+    def _past(self, fetcher, listed: Sequence[Place], now: datetime) -> Mapping:
+        """One request a day, in a minute of its own. The forecast does not depend on it."""
+        try:
+            if self.past.wanted(listed, now) and not self.wait(PAUSE.total_seconds()):
+                self.past.update(fetcher, listed, now)
+        except Exception as e:
+            log.error("the past days of the places stopped: %s", type(e).__name__)
+        return self.past.rows
 
     def update(self, fetcher, file: Path | None, folder: Path, now: datetime) -> str:
         """What happened, as a short code with no name of a place."""
@@ -507,7 +594,9 @@ class Newest:
             if not any(forecasts.values()):
                 # The old file stays and tells its age. The next run asks again.
                 return "no_forecast"
-            data = results(listed, forecasts, read_stations(fetcher, listed, now), now)
+            stations = read_stations(fetcher, listed, now)
+            past = self._past(fetcher, listed, now)
+            data = results(listed, forecasts, stations, now, past)
             poc.write(folder, {**data, **self._more(listed, forecasts, now)}, FILE)
         except PlaceError as e:
             log.error("the list of places: %s", e)
