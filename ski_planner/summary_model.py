@@ -44,6 +44,10 @@ LOCAL_MODELS = ("gemma3:12b", "llama3.1:8b", "qwen3:8b")
 # before a second person uses the app.
 HOSTED_MODELS = ("claude-sonnet-bridge-infra",)
 
+# The one address that gets the key and the facts: scheme, host and port. It is fixed
+# here on purpose, and no setting widens it. A new address needs a change of this line.
+GATEWAY = ("http", "10.10.91.142", 4000)
+
 TIME_LIMIT_S = 30.0  # the exit check of phase 7
 MAX_ANSWER_BYTES = 64 * 1024
 MAX_TEXT = 4000
@@ -68,6 +72,26 @@ class Settings:
     seconds: float = TIME_LIMIT_S
 
 
+def _gateway(url: str) -> str:
+    """The address of the gateway, built from GATEWAY and never from the setting. Any
+    other address is refused by its parsed parts. The error does not repeat it."""
+    try:
+        parts = urlsplit(url)
+        found = (parts.scheme, parts.hostname, parts.port)
+    except ValueError:  # its text can hold the address
+        found = None
+    if (
+        found != GATEWAY
+        or "@" in parts.netloc
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+    ):
+        raise ConfigError("SUMMARY_MODEL_URL is not the address of the gateway")
+    scheme, host, port = GATEWAY
+    return f"{scheme}://{host}:{port}"
+
+
 def settings(env: Mapping[str, str] = os.environ) -> Settings | None:
     """None: the step is off. To take the model away, remove SUMMARY_MODEL."""
     model = (env.get("SUMMARY_MODEL") or "").strip()
@@ -75,10 +99,7 @@ def settings(env: Mapping[str, str] = os.environ) -> Settings | None:
         return None
     if model not in LOCAL_MODELS + HOSTED_MODELS:
         raise ConfigError("SUMMARY_MODEL is not a model that the app may ask")
-    url = (env.get("SUMMARY_MODEL_URL") or "").strip().rstrip("/")
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
-        raise ConfigError("SUMMARY_MODEL_URL is not the address of the gateway")
+    url = _gateway((env.get("SUMMARY_MODEL_URL") or "").strip())
     key = (env.get("SUMMARY_MODEL_KEY") or "").strip()
     if not key or not key.isascii() or not key.isprintable():
         raise ConfigError("SUMMARY_MODEL_KEY is not set")
