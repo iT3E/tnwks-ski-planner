@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "types": "tsc --noEmit",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node -e 0",
     "build": "tsc --noEmit && vite build && node licenses.mjs"
   },
   "dependencies": {

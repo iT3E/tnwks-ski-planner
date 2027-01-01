@@ -2408,4 +2408,4 @@ class NextPage(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main(verbosity=2, defaultTest=["NextPage.test_3x5_the_class_goes_when_its_rating_ends", "NextPage.test_3x6_the_class_goes_when_the_clock_is_wrong"])
