@@ -210,6 +210,60 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
     }
 
 
+# The unit, the limit and the first words of the source of each caution (Appendix B).
+CAUTIONS = {
+    "new_snow": ("in", 3.9, "Swiss avalanche leaflet"),
+    "much_new_snow": ("in", 11.8, "Swiss avalanche leaflet"),
+    "strong_wind": ("mph", 24.8, "Swiss avalanche leaflet"),
+    "wind_moves_snow": ("mph", 8.9, "Li and Pomeroy"),
+    "rain_on_snow": ("in", 0, "SLF avalanche leaflet"),
+    "steep_ground": ("degrees", 25, "Perla"),
+    "slope_from_18": ("degrees", 18, "Our own rule"),
+    "slope_above": ("", None, "Our own rule"),
+    "harder_terrain_near": ("", None, "Our own rule"),
+    "weather_not_known": ("hours", 12, "Our own rule"),
+}
+
+
+def _cautions_are_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> bool:
+    """A value that is not the highest one of the votes in US units, or a wrong unit, limit
+    or source. Half of the last decimal is the rounding."""
+    votes = inputs.votes.get(row.place.id, ())
+    wind = max(_numbers(votes, "wind_kmh"), default=0) / 1.609344
+    rain = max(_numbers(votes, "rain_mm"), default=0) / 25.4
+    snow = [*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")]
+    snow += _known_snow(row, inputs)
+    # -5 C is 23.0 F, and the rules round before they compare.
+    colds = _numbers(votes, "coldest_c")
+    if not _weather_is_complete(votes, ski_day, now) or min(colds) < -4.9:
+        snow += [1.5 * x for x in _numbers(votes, "water_mm")]
+    for caution in row.cautions:
+        unit, limit, source = CAUTIONS[caution.code]
+        shown = None if caution.limit is None else float(caution.limit)
+        if caution.unit != unit or shown != limit or not caution.source.startswith(source):
+            return True
+        if caution.votes is not None and not 0 <= caution.votes <= len(votes):
+            return True
+        value = None if caution.value is None else float(caution.value)
+        if unit in ("", "hours"):
+            if value is not None:
+                return True
+        elif value is None:
+            return True
+        elif unit == "mph":
+            if abs(value - wind) > 0.051:
+                return True
+        elif unit == "degrees":
+            if caution.value != steepness(inputs.terrain[row.place.id].max_slope_deg):
+                return True
+        elif caution.code == "rain_on_snow":
+            if abs(value - rain) > 0.0101:
+                return True
+        elif value > max(snow, default=0) / 2.54 + 0.051:  # too low: _snow_is_too_low
+            return True
+    return False
+
+
 def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[str]:
     if "place_unreadable" in row.reasons and row.line is None and row.rank is None:
         return []
@@ -218,6 +272,8 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
         found.append("caution_is_missing")
     if _snow_is_too_low(row, inputs):
         found.append("snow_is_too_low")
+    if _cautions_are_wrong(row, inputs, ski_day, now):
+        found.append("caution_is_wrong")
     if row.line is not None:
         if not _danger_is_the_published_one(row, inputs, ski_day, now):
             found.append("danger_is_not_the_published_one")

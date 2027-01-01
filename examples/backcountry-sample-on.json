@@ -178,8 +178,8 @@
         },
         {
           "code": "harder_terrain_near",
-          "name": "Challenging or complex terrain within 120 m",
-          "reason": "It is in this place or less than 120 m away, or the ground there has no data",
+          "name": "Challenging or complex terrain within 390 ft",
+          "reason": "It is in this place or less than 390 ft away, or the ground there has no data",
           "value": null,
           "limit": null,
           "unit": "",
@@ -334,8 +334,8 @@
         },
         {
           "code": "harder_terrain_near",
-          "name": "Challenging or complex terrain within 120 m",
-          "reason": "It is in this place or less than 120 m away, or the ground there has no data",
+          "name": "Challenging or complex terrain within 390 ft",
+          "reason": "It is in this place or less than 390 ft away, or the ground there has no data",
           "value": null,
           "limit": null,
           "unit": "",
@@ -412,8 +412,8 @@
         },
         {
           "code": "harder_terrain_near",
-          "name": "Challenging or complex terrain within 120 m",
-          "reason": "It is in this place or less than 120 m away, or the ground there has no data",
+          "name": "Challenging or complex terrain within 390 ft",
+          "reason": "It is in this place or less than 390 ft away, or the ground there has no data",
           "value": null,
           "limit": null,
           "unit": "",
@@ -579,8 +579,8 @@
         },
         {
           "code": "harder_terrain_near",
-          "name": "Challenging or complex terrain within 120 m",
-          "reason": "It is in this place or less than 120 m away, or the ground there has no data",
+          "name": "Challenging or complex terrain within 390 ft",
+          "reason": "It is in this place or less than 390 ft away, or the ground there has no data",
           "value": null,
           "limit": null,
           "unit": "",

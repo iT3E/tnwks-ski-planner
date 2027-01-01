@@ -299,8 +299,8 @@ def of_terrain(max_slope_deg: float, has_slope_above: bool, harder_near: bool) -
         reason = "An avalanche from a slope above can reach this place"
         found.append(_make("slope_above", "Slope above", reason))
     if harder_near and shared.HARDER_NEAR_ADDS_A_CAUTION:
-        name = "Challenging or complex terrain within 120 m"
-        reason = "It is in this place or less than 120 m away, or the ground there has no data"
+        name = "Challenging or complex terrain within 390 ft"
+        reason = "It is in this place or less than 390 ft away, or the ground there has no data"
         found.append(_make("harder_terrain_near", name, reason))
     return found
 
