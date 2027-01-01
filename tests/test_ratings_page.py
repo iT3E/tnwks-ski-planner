@@ -287,6 +287,13 @@ class FromTheRowToThePage(Case):
                     if late > 61 + takes:
                         self.assertEqual(found, {})
 
+    def test_each_level_and_each_zone_of_the_map_has_the_latest_time(self):
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        made = forecast_page.parts(self.read(NOW), DAY)
+        latest = datetime.fromisoformat(right(NOW)["at"]) + timedelta(minutes=65)
+        for name in ("levels", "zones_on_map"):
+            self.assertEqual({x.latest_now for x in made[name]}, {latest}, name)
+
     def test_what_a_missed_read_costs(self):
         """A right page. Each read there: a level at all times. One missed: none in the hour
         before the next read, because nobody can tell there that the page is not late."""
