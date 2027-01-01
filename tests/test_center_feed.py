@@ -465,7 +465,27 @@ NOT_OVER = (
     "The avalanche warning has expired. It is back.",
     "The avalanche warning has expired. The avalanche warning has expired.",
     "Avalanche warning expired 4",
+    # Words in < and >, as a tag or to be read, and signs that are not of our letters.
+    "The avalanche warning has expired <a new one is in effect>",
+    "The avalanche warning <for the coast only> has expired",
+    "The avalanche warning has expired &#60;a new one is in effect&#62;",
+    "The avalanche warning has expired &#x3c;a new one is in effect&#x3e;",
+    "The avalanche warning has expired &lt;a new one is in effect&gt;",
+    '<img src="a.png" alt="A new one is in effect">The avalanche warning has expired',
+    '<a href="/a" title="A new one is in effect">The avalanche warning has expired</a>',
+    '<p title="A new one is in effect">The avalanche warning has expired</p>',
+    "<b a new one is in effect>The avalanche warning has expired</b>",
+    "The avalanche warning has expired <!-- a new one is in effect -->",
+    "The avalanche warning has expired <",
+    "The avalanche warning has expired >",
+    "The avalanche warning has expired &amp;",
+    "The avalanche warning has expired \u2260",
+    "The avalanche warning has expired \u2014",
+    "The avalanche warning has e\u0301xpired",
+    "The avalanche warning has expired\u200b",
     # Calm for a reader. They stop the call too, and that is accepted.
+    "The avalanche warning has expired&nbsp;",
+    "The avalanche warning has expired\xa0",
     "No, the avalanche warning has expired.",
     "The avalanche warning is over, and the danger is moderate.",
     "The avalanche watch ended and the danger is low.",
@@ -1106,6 +1126,8 @@ class NoAnswerLosesAHigh(unittest.TestCase):
         "Avalanche warning has expired",
         "The avalanche watch has ended.",
         "<b>Avalanche warning</b>: expired",
+        "<div><p>The <STRONG>avalanche</STRONG> warning<br/> has expired.</p></div>",
+        "<h3>Avalanche watch ended</h3>",
         "There is no avalanche watch today, and the danger is low.",
         "Yesterday the danger was high. Today the danger is down to moderate.",
         "Yesterday the avalanche danger was extreme, now it has dropped to considerable.",
@@ -1229,6 +1251,13 @@ class NoAnswerLosesAHigh(unittest.TestCase):
             ("Travel in avalanche terrain is not recommended on this day.", False),
         ):
             self.assertEqual(feed._text_says_high(text, is_on_danger=False), is_high, text)
+
+    def test_the_closed_list_of_a_warning_that_is_over(self):
+        """Exactly these, and nobody adds one without this test."""
+        ends = ("expired", "has expired", "ended", "has ended")
+        named = [f"avalanche {name} {end}" for name in ("warning", "watch") for end in ends]
+        self.assertEqual(feed.WARNING_OVER, {*named, *("the " + x for x in named)})
+        self.assertEqual(len(feed.WARNING_OVER), 16)
 
     def test_the_danger_text_beside_low_levels(self):
         def after(text, **levels):

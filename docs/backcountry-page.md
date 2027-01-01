@@ -101,6 +101,7 @@ All of it is needed. Nothing here is set today.
 | `AVALANCHE_ZONES` | Collector | The published names of the zones to read, with `;` between them, exactly as on the map of the center. Empty: nothing is read. One wrong name can stop each call for up to 72 hours |
 | `AVALANCHE_KEEP_HOURS` | Collector and page, the same | 6 to 168. Empty is 48 |
 | `DATABASE_URI` | Collector and page | The same database. The user of the page needs to read `forecast_copy`, and no more |
+| `PLACE_VOTES` | Collector and page | `on`, this exact word. The collector makes the five votes of the weather, and the page gives them to the rules. Without it each place has "Weather not known" and no rank |
 | `PLACES_FILE` | Collector | The list of places. With no list there is no place to rate |
 | `INTERVAL_MINUTES` | Collector | 360 or less. With more there are hours with no level, because the check of the clock is too old |
 
@@ -118,8 +119,8 @@ All of it is needed. Nothing here is set today.
 - The terrain of each place, from the terrain tool. With the zones and without the terrain, a
   place shows its published rating alone, with "Terrain class not known". It has no rank, and
   a High there stops the call for all places.
-- The five votes of the weather of each place, in the form of the rules. Without them a place
-  has no rank.
+- The check of the rule for the slope above a place ([backcountry.md](backcountry.md)), and the
+  elevation around each place for it. Until it has passed, no place has a rank.
 - The longest drive, which only sorts places that share a rank.
 - The proof for a place where no center publishes a forecast.
 

@@ -115,7 +115,9 @@ off until `PLACE_VOTES` has the exact word `on`.
   `null`, because a sum with a gap looks like less snow. The snow of the known hours
   is then in `at_least`, with `missing_hours`. It is from the model of the center with
   the most of it. It can only add a caution for snow. It is never a vote, lowers
-  nothing and gives no rank: "Weather not known" stays.
+  nothing and gives no rank: "Weather not known" stays. A run that ends before the
+  window does counts with its hours in reach, and the hours after its end are missing. A
+  run that is too old gives nothing.
 - **Never fewer than five without a word.** Each center has a key, and `null`
   says that it gave nothing. Then the rules say "Weather not known". A day past
   the end of a run is such a case. The log has the number of places with all five
@@ -129,11 +131,14 @@ They are in `places.json` under `caution_votes`: `read_at`, and for each day
 `snow_cm`, `water_mm`, `rain_mm`, `wind_kmh` and `coldest_c`. With no `snow_cm` it can
 have `at_least`, with `model`, `run`, `run_basis`, `snow_cm` and `missing_hours`.
 `place_votes.read` gives the votes back with the names of the fields in the rules, and
-`place_votes.read_at_least` the snow of the known hours. Nothing calls them yet.
+`place_votes.read_at_least` the snow of the known hours. The rules
+of the avalanche part read both for each answer ([backcountry.md](backcountry.md)), and nothing else
+does.
 
 **Before the switch-on:** the collector and the web service both need a version that
 knows `caution_votes`. The web service takes this part out of its answer, and an older
-one would give it to the page. So update both first, and set `PLACE_VOTES` after that.
+one would give it to the page. So update both first, and set `PLACE_VOTES` after that. Both
+need the setting: the collector makes the votes, and the web service gives them to the rules.
 
 ## places.json
 

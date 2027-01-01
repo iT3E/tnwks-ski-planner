@@ -72,6 +72,7 @@ SURELY_HIGH = re.compile(
     r"|\bvery dangerous\b|(?<!\bno )\bavalanche (?:warnings?|watch(?:es)?)\b"
     r"|\bhighest (?:level|rating|step) (?:of|on) (?:\w+ ){1,3}scale\b"
 )
+BARE_TAG = re.compile("</?(?:p|b|i|em|strong|span|div|br|h[1-6]) ?/?>", re.IGNORECASE)
 # A warning is over only when this is the whole text. This list stays closed: with one word,
 # one sentence or a question mark more, the text counts as a warning that is in force.
 WARNING_OVER = frozenset(
@@ -271,10 +272,12 @@ def _plain(text: str) -> str:
 
 
 def _is_warning_over(text: str) -> bool:
-    """The whole text is one of the closed sentences, with or without its full stop. A sign
-    by its name, such as &quest;, is no space here."""
-    has_sign = "&" in _no_numbers(text).replace("&nbsp;", " ")
-    return not has_sign and _plain(text).removesuffix(".") in WARNING_OVER
+    """The whole text is one of the closed sentences, with or without its full stop. Only a
+    tag with nothing in it but its name goes first. What is left of < and >, a sign by its
+    name, and each sign that is not ASCII can say more, so then the warning is in force."""
+    text = _no_numbers(BARE_TAG.sub(" ", text))
+    has_more = not text.isascii() or any(sign in text for sign in "<>&")
+    return not has_more and _plain(text).removesuffix(".") in WARNING_OVER
 
 
 def _text_says_high(text: str, *, is_on_danger: bool = True) -> bool:

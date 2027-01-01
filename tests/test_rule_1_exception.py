@@ -39,7 +39,6 @@ NO_CLASS = {
     "no terrain": None,
     "a cell with no value": missing_cell(),
     "no slope": replace(make.ground(), max_slope_deg=None),
-    "no runout": replace(make.ground(), runout_v2=None),
     "class and slope do not fit": make.ground(3, 3, 5.0),
     "another cell size": replace(make.ground(), cell_m=10),
 }

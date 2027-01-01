@@ -229,7 +229,10 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
     )
     # Off by default.
     ratings = ratings_page.ratings(
-        settings.avalanche, settings.database_uri, lambda: listed_places(listed)
+        settings.avalanche,
+        settings.database_uri,
+        lambda: listed_places(listed),
+        has_votes=settings.place_votes,
     )
     return server.Server(
         address,

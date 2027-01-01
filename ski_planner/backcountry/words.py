@@ -35,6 +35,7 @@ NO_CENTER = (
     "This does not mean that the danger is less"
 )
 TERRAIN_NOT_KNOWN = "Terrain class not known"
+SLOPE_NOT_KNOWN = "Slope above not known"
 LATE = "A center can change a level during the day. This page can be up to 3 hours late"
 
 REASONS = {
@@ -65,6 +66,10 @@ REASONS = {
     ),
     "level_without_credit": "The official danger level is missing: the credit of the center is missing",
     "terrain_no_data": TERRAIN_NOT_KNOWN,
+    "slope_above_not_known": SLOPE_NOT_KNOWN,
+    "slope_above_not_checked": (
+        "No rank: the rule for the slope above a place has not passed its check yet"
+    ),
     "weather_not_known": "Weather not known",
     "day_is_over": "No rank: this ski day is over",
     "rank_held_back": "No rank: this app can not place the rating of another place",

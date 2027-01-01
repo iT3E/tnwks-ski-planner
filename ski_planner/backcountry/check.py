@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from ski_planner.backcountry import shared
+from ski_planner.backcountry import shared, slope_above
 from ski_planner.backcountry.place import Inputs, Row
 from ski_planner.backcountry.shared import age, steepness, utc
 from ski_planner.backcountry.terrain import Terrain
@@ -98,19 +98,27 @@ def _hardest(ground: Terrain) -> tuple[int, bool] | None:
     return min(max(own), 3), None in near or max(near) > 1
 
 
+def _slope_above(ground: Terrain) -> str:
+    """A runout is a yes. Else the answer of the rule counts after its check only."""
+    runouts = {ground.runout_v2, ground.runout_v3}
+    if True in runouts:
+        return "yes"
+    is_used = slope_above.CHECK == "passed" and runouts <= {None, False}
+    return ground.slope_above if is_used and ground.slope_above in ("yes", "no") else "not known"
+
+
 def _class_is_hard_enough(row: Row, inputs: Inputs) -> bool:
     ground = inputs.terrain[row.place.id]
     found = _hardest(ground)
     if ground.cell_m != 30 or found is None:
         return False
     model, is_near = found
-    runouts = (ground.runout_v2, ground.runout_v3)
-    if {type(x) for x in runouts} != {bool} or not 0 <= ground.max_slope_deg <= 90:
+    if not 0 <= ground.max_slope_deg <= 90:
         return False
-    # The class and the slope contradict each other, and no runout explains it.
+    # The class and the slope contradict each other, and no slope above explains it.
     if (
         model > 1
-        and True not in runouts
+        and _slope_above(ground) == "no"
         and steepness(ground.max_slope_deg) < {2: 18, 3: 25}[model]
     ):
         return False
@@ -142,6 +150,19 @@ def _weather_is_complete(votes: Sequence, ski_day: date, now: datetime) -> bool:
     return shared.all_centers_voted(votes)
 
 
+def _known_snow(row: Row, inputs: Inputs) -> list[float]:
+    return _numbers(inputs.at_least.get(row.place.id, ()), "snow_cm")
+
+
+def _snow_is_too_low(row: Row, inputs: Inputs) -> bool:
+    """A caution for snow with a lower number than a vote or the known hours have. Half of
+    the last decimal is the rounding."""
+    votes = inputs.votes.get(row.place.id, ())
+    most = max([*_numbers(votes, "snow_cm"), *_known_snow(row, inputs)], default=0)
+    shown = [c.value for c in row.cautions if c.code in ("new_snow", "much_new_snow")]
+    return any(x is None or float(x) < most / 2.54 - 0.051 for x in shown)
+
+
 def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> set[str]:
     """The cautions that the metric limits of the document ask for."""
     votes = inputs.votes.get(row.place.id, ())
@@ -150,10 +171,12 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
     if not complete or min(_numbers(votes, "coldest_c")) < -5:
         snow += [1.5 * x for x in _numbers(votes, "water_mm")]
     most_snow = max(snow, default=0)
+    # The snow of the known hours is no vote, so it is not in "complete" or in the wind.
+    with_parts = max(most_snow, *_known_snow(row, inputs), 0)
     most_wind = max(_numbers(votes, "wind_kmh"), default=0)
     needed = {
-        "new_snow": most_snow >= 10,
-        "much_new_snow": most_snow >= 30,
+        "new_snow": with_parts >= 10,
+        "much_new_snow": with_parts >= 30,
         "strong_wind": most_wind >= 40,
         "wind_moves_snow": most_wind >= 4 * 3.6 and (most_snow > 0 or not complete),
         "rain_on_snow": max(_numbers(votes, "rain_mm"), default=0) > 0,
@@ -164,7 +187,7 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
         slope = steepness(ground.max_slope_deg)
         needed["steep_ground"] = slope >= 25
         needed["slope_from_18"] = 18 <= slope < 25
-        needed["slope_above"] = ground.runout_v2 or ground.runout_v3
+        needed["slope_above"] = _slope_above(ground) == "yes"
         found = _hardest(ground)
         needed["harder_terrain_near"] = shared.HARDER_NEAR_ADDS_A_CAUTION and (
             found is None or found[1]
@@ -180,6 +203,8 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
     found = []
     if _missing_cautions(row, inputs, ski_day, now):
         found.append("caution_is_missing")
+    if _snow_is_too_low(row, inputs):
+        found.append("snow_is_too_low")
     if row.line is not None:
         if not _danger_is_the_published_one(row, inputs, ski_day, now):
             found.append("danger_is_not_the_published_one")
@@ -196,6 +221,10 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
         found.append("rank_without_a_level_below_high")
     if row.line is None or row.line.terrain_class is None:
         found.append("rank_without_a_class")
+    else:
+        ground = inputs.terrain[row.place.id]
+        if slope_above.CHECK != "passed" or _slope_above(ground) == "not known":
+            found.append("rank_with_slope_above_not_known")
     votes = inputs.votes.get(row.place.id, ())
     if row.reasons or not _weather_is_complete(votes, ski_day, now):
         found.append("rank_with_missing_data")
