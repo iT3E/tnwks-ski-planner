@@ -10,13 +10,16 @@ import {
   fittingText,
   fromLink,
   gearFor,
+  highKey,
   highOf,
+  type Place,
   type Question,
   startSettings,
   toLink,
   type Tour,
   usable,
   warningsAt,
+  withPart,
 } from "./decide.ts";
 
 const START = startSettings();
@@ -129,20 +132,47 @@ test("with High there is no tour", () => {
 
 test("a High that may not show any more is still known, and nothing else is one", () => {
   const url = credit.url;
+  const end = Date.parse(credit.valid_to);
   const high = { ...danger, state: "high", level: 4, word: "High" };
+  const broken = { danger: null, url, end: null };
+  assert.deepEqual(highOf(go({ danger: high }), true), { danger: high, url, end });
+  assert.deepEqual(highOf(go({ danger: high, good_until: null }), true), { danger: high, url, end });
+  assert.deepEqual(highOf(go({ danger: high }), false), broken, "no level from an answer that is not whole");
   for (const more of [
-    { danger: high },
-    { danger: { ...high, credits: [] } }, // not whole, so it never shows
-    { danger: { ...danger, level: 5 } },
     { danger: { ...danger, state: "high", level: null } },
     { reason: "high_danger" },
     { warnings: [{ code: "high_may_apply", text: "A High may apply here too." }] },
   ])
-    assert.deepEqual(highOf(go(more)), { url }, JSON.stringify(more));
-  assert.deepEqual(highOf({ reason: "high_danger" }), { url: null });
-  assert.deepEqual(highOf(go({ danger: { ...high, official_forecast: "http://example.org" } })), { url: null });
+    for (const isWhole of [true, false]) assert.deepEqual(highOf(go(more), isWhole), broken, inspect(more));
+  assert.deepEqual(highOf({ reason: "high_danger" }, false), { danger: null, url: null, end: null });
+  assert.equal(highOf(go({ danger: { ...high, official_forecast: "http://example.org" } }), false)?.url, null);
   for (const data of [go(), go({ danger: null, warnings: null }), go({ warnings: [null] }), null, undefined, "High", 4])
-    assert.equal(highOf(data), null);
+    assert.equal(highOf(data, true), null);
+});
+
+test("a High belongs to a day, a start and a kind of tour", () => {
+  const asked = question();
+  const [city, town] = ["city", "town"].map((id) => ({ town: id, limit_min: 180 })) as [Place, Place];
+  const same = (more: Partial<Question>) => highKey({ ...asked, ...more }) === highKey(asked);
+  assert.ok(same({ group: { gear_and_training: false, passes: ["a"] } }));
+  assert.ok(same({ weights: { ...START.weights, drive: "a_lot" } }));
+  assert.ok(same({ starts: [{ ...city, limit_min: 240 }] }));
+  assert.ok(!same({ date: "2027-01-17" }));
+  assert.ok(!same({ kind: "any" }));
+  assert.ok(!same({ starts: [town] }));
+  assert.ok(!same({ starts: [city, town] }));
+  // With two starts a limit can make another tour the closest one.
+  const two = (limit_min: number) => highKey({ ...asked, starts: [city, { ...town, limit_min }] });
+  assert.notEqual(two(180), two(240));
+  const at = (lat: number) => highKey({ ...asked, starts: [{ lat, lon: -122, limit_min: 180 }] });
+  assert.notEqual(at(47), at(46));
+});
+
+test("a list of credits that is missing or broken is no answer, also with no level", () => {
+  const bare = { ...danger, state: "not_known", level: null, word: null };
+  const shown = (credits: unknown) => isShown({ call: "resort", danger: { ...bare, credits } });
+  assert.ok(shown([]));
+  for (const credits of [null, undefined, {}, "x", [null]]) assert.ok(!shown(credits), inspect(credits));
 });
 
 test("a maybe names its condition", () => {
@@ -198,9 +228,23 @@ test("a broken link or an old phone gets the start values", () => {
   assert.deepEqual(fromLink("#day?x=1"), { isOpen: true, settings: null });
   for (const hash of ["", "#", "#days", "#places", "#backcountry"]) assert.equal(fromLink(hash).isOpen, false);
   const odd = fromLink("#day?new_snow=huge&drive=a_lot&avalanche_danger=no&passes=a,<b>,a,").settings;
-  assert.deepEqual(odd, { weights: { ...START.weights, drive: "a_lot" }, passes: ["a"] });
+  assert.deepEqual(odd, { weights: { drive: "a_lot" }, passes: ["a"] });
   for (const text of [null, "", "{", "null", "[]", '{"weights":5,"passes":"a","gear":{"date":1,"ready":"yes"}}'])
     assert.deepEqual(fairKept(text), { ...START, gear: null }, String(text));
+});
+
+test("only what is valid in a link counts, and the rest stays as the person has it", () => {
+  for (const all of ["new_snow=huge", "wind=", "passes=<b>", "passes=,", "avalanche_danger=no", "drive=&passes=A"])
+    assert.deepEqual(fromLink("#day?" + all), { isOpen: true, settings: null }, all);
+  const own = { weights: { ...START.weights, wind: "a_lot" as const, ticket_cost: "matters" as const }, passes: ["b"] };
+  const over = (all: string) => withPart(own, fromLink("#day?" + all).settings ?? { weights: {}, passes: null });
+  assert.deepEqual(over("drive=no&new_snow=huge&passes=<b>"), { ...own, weights: { ...own.weights, drive: "no" } });
+  assert.deepEqual(over("passes="), { ...own, passes: [] }, "a group with no pass says so");
+  assert.deepEqual(over("passes=a,<b>"), { ...own, passes: ["a"] });
+  assert.deepEqual(over("wind=matters"), { ...own, weights: { ...own.weights, wind: "matters" } });
+  // A stored list of broken names is no "No pass".
+  assert.equal(fairKept('{"passes":["<b>"]}').passes, null);
+  assert.deepEqual(fairKept('{"passes":[]}').passes, []);
 });
 
 test("the danger always counts, and the answer on gear holds for one day", () => {

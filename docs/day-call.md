@@ -153,13 +153,18 @@ without a rated tour, an end time and a yes on gear and training.
 | The `Date` of the server and the clock of the device are over 5 minutes apart, or there is no `Date` | "Check the clock of this device" |
 | `good_until` has passed | "This answer has ended", and the page asks again |
 
-When an answer may not show any more and its rating was High, or a High could apply there, the screen says so
-with the link to the official forecast and no level. A failed read does not end that.
+A High never goes away without a word. When the next read fails, also after a change of the weights, the passes
+or the answer on gear, the last High for the same day, start and kind of tour stays as a warning, with its
+center, link and valid time. A good answer takes its place, or its time ends. It never goes to another day,
+start or kind. With one start its drive limit does not matter for this. With more starts another limit can make
+another tour the closest, so there it counts. When the time of an answer is over, when the clock is wrong, or
+when the answer is not whole, the words name no level and give the link to the official forecast.
 
 What matters to the group, the passes and the answer on gear and training stay in the browser
 (`ski.daycall` in the local storage). The answer on gear holds for one day. A link to share has the weights and
 the passes after the `#`, so no server gets them from the address. It never has the answer on gear, the start or the
-day. The settings of a link are kept only after "Keep these".
+day. Only the valid values of a link count, and the others stay as the person has them. With no valid value
+the link changes nothing. The settings of a link are kept only after "Keep these".
 
 `tests/test_decide_page.py` compares the names, the start weights and the invented resorts of the page with the
 ones of the server.

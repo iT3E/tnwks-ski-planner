@@ -22,6 +22,7 @@ import {
   type Fact,
   fittingText,
   gearFor,
+  type Part,
   type Place,
   readKept,
   SAMPLE_RESORTS,
@@ -30,6 +31,7 @@ import {
   toLink,
   type Value,
   warningsAt,
+  withPart,
   writeKept,
 } from "@/lib/decide";
 import { MAY_HIGH } from "@/lib/backcountry";
@@ -262,11 +264,20 @@ const Box = ({ icon, head, text, children }: { icon: ReactNode; head: string; te
   </div>
 );
 
-/** An answer that may not show any more never takes a High with it without a word. */
-const HighBefore = ({ url }: { url: string | null }) => (
+/** No failed read, wrong clock or ended time takes a High away without a word. */
+const HighBefore = ({ high }: { high: NonNullable<Look["high"]> }) => (
   <div data-high-before className={cn(AMBER, "mt-4")}>
-    <p>{MAY_HIGH}.</p>
-    <Out url={url}>Official forecast</Out>
+    {high.danger ? (
+      <>
+        <p className="mb-2">No newer answer yet. The last one for this day had:</p>
+        <Published danger={high.danger} />
+      </>
+    ) : (
+      <>
+        <p>{MAY_HIGH}.</p>
+        <Out url={high.url}>Official forecast</Out>
+      </>
+    )}
   </div>
 );
 
@@ -275,7 +286,7 @@ function CallPart({ look, date }: { look: Look; date: string }) {
   return (
     <>
       <CallText look={look} date={date} />
-      {look.high && <HighBefore url={look.high.url} />}
+      {look.high && <HighBefore high={look.high} />}
     </>
   );
 }
@@ -449,17 +460,17 @@ interface Asking {
   isSample: boolean;
 }
 interface Ways {
-  link: Settings | null;
+  link: Part | null;
   onSide(side: Side): void;
 }
 
 function Screen(props: Asking & Ways) {
   const { date, kind, isSample } = props;
   const [own, setOwn] = useState(readKept);
-  const [linked, setLinked] = useState(props.link);
+  const [linked, setLinked] = useState(() => props.link && withPart(own, props.link));
   const [isOpen, setOpen] = useState(false);
   useEffect(() => {
-    if (props.link) setLinked(props.link);
+    if (props.link) setLinked(withPart(own, props.link));
   }, [props.link]);
   useEffect(() => {
     scrollTo(0, 0);

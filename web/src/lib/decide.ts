@@ -35,16 +35,27 @@ export const startSettings = (): Settings => ({
 });
 const isId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9-]{1,64}$/.test(id);
 const MAX_PASSES = 60;
-/** What a phone or a link holds can be old or broken. What is no choice gets its start value. */
-function fairSettings(raw: { weights?: Partial<Record<Factor, unknown>>; passes?: unknown }): Settings {
-  const made = startSettings();
+/** The valid part of what a phone or a link holds. It can be old or broken. Passes are null when nobody
+ * said anything that holds: a list of broken names is not "No pass". */
+export interface Part {
+  weights: Partial<Weights>;
+  passes: string[] | null;
+}
+function validPart(raw: { weights?: Partial<Record<Factor, unknown>>; passes?: unknown }): Part {
+  const weights: Partial<Weights> = {};
   for (const [factor] of FACTORS) {
     const found = choicesOf(factor).find(([weight]) => weight === raw.weights?.[factor]);
-    if (found) made.weights[factor] = found[0];
+    if (found) weights[factor] = found[0];
   }
-  if (Array.isArray(raw.passes)) made.passes = [...new Set(raw.passes.filter(isId))].slice(0, MAX_PASSES);
-  return made;
+  const given = Array.isArray(raw.passes) ? raw.passes : null;
+  const ids = [...new Set(given?.filter(isId))].slice(0, MAX_PASSES);
+  return { weights, passes: given && (ids.length || !given.length) ? ids : null };
 }
+/** Puts the valid part over settings that are there. The rest of them stays. */
+export const withPart = (own: Settings, part: Part): Settings => ({
+  weights: { ...own.weights, ...part.weights },
+  passes: part.passes ?? own.passes,
+});
 
 /** "new snow (a lot), drive". For the line of the closed section. */
 export const countsText = ({ weights }: Settings) =>
@@ -60,18 +71,17 @@ export function toLink({ weights, passes }: Settings): string {
   if (passes) all.set("passes", passes.join(","));
   return START + "?" + all.toString();
 }
-/** Is this the address of the screen, and which settings came with it? */
-export function fromLink(hash: string): { isOpen: boolean; settings: Settings | null } {
+/** Is this the address of the screen, and which settings came with it? Null when none of them is valid. */
+export function fromLink(hash: string): { isOpen: boolean; settings: Part | null } {
   if (hash === START) return { isOpen: true, settings: null };
   if (!hash.startsWith(START + "?")) return { isOpen: false, settings: null };
   const all = new URLSearchParams(hash.slice(START.length + 1));
-  const hasOne = FACTORS.some(([factor]) => all.has(factor)) || all.has("passes");
-  const passes = all.get("passes");
   const weights = Object.fromEntries(FACTORS.map(([factor]) => [factor, all.get(factor)]));
-  return {
-    isOpen: true,
-    settings: hasOne ? fairSettings({ weights, passes: passes?.split(",").filter(Boolean) }) : null,
-  };
+  // "passes=" is a link of a group with no pass.
+  const passes = all.get("passes");
+  const part = validPart({ weights, passes: passes === "" ? [] : passes?.split(",") });
+  const isEmpty = !Object.keys(part.weights).length && !part.passes;
+  return { isOpen: true, settings: isEmpty ? null : part };
 }
 
 const KEY = "ski.daycall";
@@ -84,7 +94,7 @@ export function fairKept(text: string | null): Kept {
     const raw = (JSON.parse(text ?? "{}") ?? {}) as Partial<Kept>;
     const { date, ready } = raw.gear ?? {};
     const gear = typeof date === "string" && typeof ready === "boolean" ? { date, ready } : null;
-    return { ...fairSettings(raw), gear };
+    return { ...withPart(startSettings(), validPart(raw)), gear };
   } catch {
     return { ...startSettings(), gear: null };
   }
@@ -201,9 +211,9 @@ export function usable(data: unknown, asked: Question, isSample: boolean): data 
   if (!a.facts.every((f) => f.resort && f.tour)) return false;
   const { danger, tour } = a;
   const level = danger?.level ?? null;
-  // No credit, no rating. And High is never beside a tour.
-  if (danger && level !== null && (WORDS[level] !== danger.word || !danger.credits?.length)) return false;
-  if (danger && level !== null && !danger.credits.every(isFull)) return false;
+  // No credit, no rating. And High is never beside a tour. With no level the list is empty, and a list.
+  if (danger && !(Array.isArray(danger.credits) && danger.credits.every(isFull))) return false;
+  if (danger && level !== null && (WORDS[level] !== danger.word || !danger.credits.length)) return false;
   if (isHigh(a) && (tour || !["resort", "no_call"].includes(a.call))) return false;
   if (a.call === "backcountry_if") return tour !== null && a.conditions.length > 0;
   if (a.call !== "backcountry") return true;
@@ -221,16 +231,34 @@ export function usable(data: unknown, asked: Question, isSample: boolean): data 
 const isHigh = (a: DayAnswer) =>
   (a.danger?.level ?? 0) >= 4 || a.danger?.state === "high" || a.reason === "high_danger";
 
-/** When an answer may not show any more, or is not whole: was its rating High, or may it have been?
- * Gives the address of the official forecast, or null inside when the answer has none. */
-export function highOf(data: unknown): { url: string | null } | null {
+/** What is left of an answer whose rating was High, or may have been. */
+export interface High {
+  /** With its level and credit, from a whole answer. Else null, and then the words name no level. */
+  danger: DayDanger | null;
+  url: string | null;
+  /** The end of the rating. Null when the answer has none. */
+  end: number | null;
+}
+export function highOf(data: unknown, isWhole: boolean): High | null {
   const a = data as DayAnswer | null;
   if (typeof a !== "object" || !a) return null;
   const mayApply = Array.isArray(a.warnings) && a.warnings.some((w) => w?.code === "high_may_apply");
   if (!mayApply && !isHigh(a)) return null;
   const url = a.danger?.official_forecast;
-  return { url: secure(url) ? url : null };
+  const danger = isWhole && (a.danger?.level ?? 0) >= 4 ? a.danger : null;
+  const last = Math.max(...(danger?.credits ?? []).map((c) => Date.parse(c.valid_to)));
+  const end = !danger ? Number.NaN : a.good_until ? Date.parse(a.good_until) : last;
+  return { danger, url: secure(url) ? url : null, end: Number.isNaN(end) ? null : end };
 }
+/** A High is about the closest tour for a day, a start and a kind of tour. Weights, passes and the
+ * answer on gear do not change it. With one start its limit does not change which tour is the closest.
+ * With more starts it can, so there the limits count. */
+export const highKey = ({ date, kind, starts }: Question): string =>
+  JSON.stringify([
+    date,
+    kind,
+    starts.map(({ limit_min, ...at }) => (starts.length > 1 ? { ...at, limit_min } : at)),
+  ]);
 
 /** One form for a route with no known drive, here and in the list of the backcountry side. */
 export function fittingText({ fitting, drive_not_known }: Tour): string {

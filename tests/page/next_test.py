@@ -194,7 +194,6 @@ SHEETS["phone-mountain"] = [
         for name in (
             "way-resorts",
             "way-backcountry",
-            "go",
             "resort",
             "close",
             "gear",
@@ -202,6 +201,7 @@ SHEETS["phone-mountain"] = [
             "possible",
             "high",
             "extreme",
+            "high-kept",
             "failed",
             "clock",
             "clock-high",
@@ -3842,7 +3842,9 @@ class NextPage(PageTest):
         page.goto(self.at + "/next/#day?drive=a_lot&wind=no&passes=")
         came = page.get_by_role("region", name="Settings of a link")
         expect(came).to_be_visible()
-        expect(counts).to_contain_text("Counts: new snow, drive (a lot), avalanche danger")
+        # What is not in the link stays as the person has it.
+        mixed = "Counts: new snow (a lot), drive (a lot), avalanche danger, ticket cost"
+        expect(counts).to_contain_text(mixed)
         self.weigh(page, "drive", "Matters")
         self.look_at_day(page)
         page.evaluate("scrollTo(0, 0)")
@@ -3860,7 +3862,28 @@ class NextPage(PageTest):
         self.assertNotEqual(page.evaluate("localStorage.getItem('ski.daycall')"), kept)
         expect(gear).to_have_attribute("aria-checked", "true")
         page.reload()
-        expect(counts).to_contain_text("Counts: new snow, drive (a lot), avalanche danger")
+        expect(counts).to_contain_text(mixed)
+        self.clean()
+
+    def test_d7b_a_link_with_nothing_valid_changes_nothing(self):
+        page = self.decide()
+        self.weigh(page, "wind", "Matters a lot")
+        passes = page.locator("[data-passes]")
+        passes.get_by_role("button", name="Sample Hill Resort").click()
+        kept = page.evaluate("localStorage.getItem('ski.daycall')")
+        for link in ("new_snow=huge", "passes=<b>", "wind=&avalanche_danger=no"):
+            with self.subTest(link=link):
+                page.goto(self.at + "/next/#places")
+                page.goto(self.at + "/next/?detail=medium&again=1#day?" + link)
+                self.expect_screen(page)
+                expect(page.get_by_role("region", name="Settings of a link")).to_have_count(0)
+                expect(page.locator("[data-section=weights]")).to_contain_text("wind (a lot)")
+                self.weigh(page, "wind", "Matters a lot")
+                own = passes.get_by_role("button", name="Sample Hill Resort")
+                expect(own).to_have_attribute("aria-pressed", "true")
+                none = passes.get_by_role("button", name="No pass")
+                expect(none).to_have_attribute("aria-pressed", "false")
+                self.assertEqual(page.evaluate("localStorage.getItem('ski.daycall')"), kept)
         self.clean()
 
     def test_d8_missing_weather(self):
@@ -3974,24 +3997,115 @@ class NextPage(PageTest):
         link = high.get_by_role("link", name="Official forecast")
         expect(link).to_have_attribute("href", "https://example.org/sample-forecast")
 
+    def kept_high(self, page):
+        """The last rating with its level, center, link and time, and no call."""
+        self.call_is(page, "failed", "No answer")
+        high = page.locator("[data-high-before]")
+        expect(high).to_contain_text("No newer answer yet. The last one for this day had:")
+        expect(high.locator("[data-danger]")).to_have_attribute("data-danger", "4")
+        expect(high).to_contain_text("High")
+        expect(high).to_contain_text(re.compile(r"Valid \w{3} 6 PM to \w{3} 6 PM"))
+        link = high.get_by_role("link", name="Sample Avalanche Center")
+        expect(link.first).to_have_attribute("href", "https://example.org/sample-forecast")
+
+    def no_network(self, page):
+        page.route(self.DAY_PATH, lambda route: route.fulfill(status=503))
+
     def test_d9b_a_failed_read_does_not_end_a_high(self):
         page = self.decide(before=lambda p: p.clock.install())
         self.ask(page, "city", 3, 240, "any")
         self.call_is(page, "resort", "Resort day")
         expect(page.locator("[data-high-before]")).to_have_count(0)
-        page.route(self.DAY_PATH, lambda route: route.fulfill(status=503))
+        self.no_network(page)
         page.clock.run_for(11 * 60_000)
-        part = self.call_is(page, "failed", "No answer")
-        self.high_before(page)
-        # Also while the next read is on its way, and after it fails too.
-        part.get_by_role("button", name="Try again").click()
-        self.call_is(page, "failed", "No answer")
-        self.high_before(page)
-        # It belongs to this question alone.
-        self.ski_day(page, 0)
-        self.call_is(page, "failed", "No answer")
-        expect(page.locator("[data-high-before]")).to_have_count(0)
+        self.kept_high(page)
+        # Also after the next read fails too.
+        page.get_by_role("button", name="Try again").click()
+        self.kept_high(page)
         self.clean(["503"])
+
+    def test_d9c_a_high_stays_when_the_settings_change_and_the_read_fails(self):
+        page = self.decide()
+        self.ask(page, "city", 3, 240, "any", gear=None)
+        self.call_is(page, "resort", "Resort day")
+        self.no_network(page)
+        before = page.locator("[data-high-before]")
+        page.locator("[data-gear]").get_by_role("radio", name="Yes, everyone").click()
+        self.kept_high(page)
+        self.look_at_day(page)
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "day-high-kept")
+        self.weigh(page, "new_snow", "Matters a lot")
+        self.kept_high(page)
+        page.locator("[data-passes]").get_by_role("button", name="Sample Hill Resort").click()
+        self.kept_high(page)
+        page.get_by_label("Longest drive").select_option("300")
+        self.kept_high(page)
+        # Never on another day, at another start or for another kind of tour. And it is there again after.
+        for change, back in (
+            (lambda: self.ski_day(page, 0), lambda: self.ski_day(page, 3)),
+            (
+                lambda: page.get_by_label("Driving from").select_option("town"),
+                lambda: page.get_by_label("Driving from").select_option("city"),
+            ),
+            (
+                lambda: page.get_by_label("Kind of day").select_option("gentler"),
+                lambda: page.get_by_label("Kind of day").select_option("any"),
+            ),
+        ):
+            change()
+            self.call_is(page, "failed", "No answer")
+            expect(before).to_have_count(0)
+            expect(page.locator("[data-danger]")).to_have_count(0)
+            back()
+            self.kept_high(page)
+        # A good answer takes its place.
+        page.unroute(self.DAY_PATH)
+        page.get_by_role("button", name="Try again").click()
+        self.call_is(page, "resort", "Resort day")
+        expect(before).to_have_count(0)
+        self.clean(["503"])
+
+        def calm(data, headers):
+            data |= {"call": "resort", "reason": "compared", "danger": None, "good_until": None}
+
+        self.day_edit(calm)(page)
+        self.weigh(page, "new_snow", "Matters")
+        expect(page.locator("[data-day-danger]")).to_have_count(0)
+        self.call_is(page, "resort", "Resort day")
+        page.unroute(self.DAY_PATH)
+        self.no_network(page)
+        self.weigh(page, "new_snow", "Matters a lot")
+        self.call_is(page, "failed", "No answer")
+        expect(before).to_have_count(0)
+        self.clean(["503"])
+
+    def test_d9d_a_kept_high_ends_with_its_time(self):
+        def ends_soon(data, headers):
+            data["good_until"] = (datetime.now(UTC) + timedelta(seconds=90)).isoformat()
+
+        page = self.decide(before=lambda p: (p.clock.install(), self.day_edit(ends_soon)(p)) and None)
+        self.ask(page, "city", 3, 240, "any", gear=None)
+        self.call_is(page, "resort", "Resort day")
+        page.unroute(self.DAY_PATH)
+        self.no_network(page)
+        page.locator("[data-gear]").get_by_role("radio", name="Yes, everyone").click()
+        self.kept_high(page)
+        page.clock.run_for(3 * 60_000)
+        self.call_is(page, "failed", "No answer")
+        expect(page.locator("[data-high-before], [data-danger]")).to_have_count(0)
+        self.clean(["503"])
+
+    def test_d9e_an_answer_with_no_list_of_credits_does_not_break_the_screen(self):
+        def no_credits(data, headers):
+            data["danger"]["credits"] = None
+
+        page = self.decide(before=self.day_edit(no_credits))
+        self.ask(page, "harbor", 1, 240, "any")
+        self.call_is(page, "failed", "No answer")
+        self.high_before(page)
+        self.look_at_day(page)
+        self.clean()
 
     def test_d10_no_old_answer_while_the_next_one_loads(self):
         page = self.decide()
@@ -4014,6 +4128,20 @@ class NextPage(PageTest):
         expect(page.locator("[data-day-call]")).not_to_have_attribute("data-day-call", "loading")
         self.clean()
 
+    @staticmethod
+    def list_of(answer):
+        """Gives the list of places, a failed read (None), or no answer yet ("later")."""
+        asked = []
+
+        def places(route):
+            asked.append(route)
+            if answer is None:
+                route.fulfill(status=503)
+            elif answer != "later":
+                route.fulfill(json=answer)
+
+        return asked, places
+
     def test_d11_no_way_in_without_a_list_of_tours(self):
         example = json.loads(PLACES.read_text())
         real = {name: value for name, value in example.items() if name != "sample"}
@@ -4027,15 +4155,7 @@ class NextPage(PageTest):
             ("it loads", "later", 0),
         ):
             with self.subTest(state=state):
-                asked = []
-
-                def places(route, answer=answer, asked=asked):
-                    asked.append(route)
-                    if answer is None:
-                        route.fulfill(status=503)
-                    elif answer != "later":
-                        route.fulfill(json=answer)
-
+                asked, places = self.list_of(answer)
                 page = self.open(before=lambda p, h=places: p.route("**/api/places", h))
                 page.get_by_role("radio").first.wait_for()
                 page.wait_for_timeout(500)
