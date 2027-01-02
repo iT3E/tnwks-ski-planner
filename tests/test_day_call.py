@@ -14,8 +14,9 @@ import fakes  # noqa: F401
 import test_web
 from test_poc import REGISTER, sources
 
-from ski_planner import day_call, forbidden_words, open_meteo, poc, rules
-from ski_planner.backcountry.words import NO_CALL_TODAY
+from ski_planner import day_call, forbidden_words, open_meteo, poc, rules, skiday
+from ski_planner.backcountry.place import PLACE_INCOMPLETE
+from ski_planner.backcountry.words import HIGH_MAY_APPLY, NO_CALL_TODAY
 from ski_planner.day_call import A_LOT, MATTERS, NO, Danger, Resort, Tour
 from ski_planner.web import api, backcountry_sample, day_call_page, server
 
@@ -23,6 +24,8 @@ DAY = date(2027, 1, 5)  # a Tuesday
 NOW = datetime(2027, 1, 4, 20, tzinfo=UTC)
 LATER = NOW + timedelta(hours=20)
 CENTERS = rules.CENTERS
+CASES = Path(__file__).resolve().parent.parent / "web" / "src" / "lib" / "closest.cases.json"
+HUGE = (10**400, -(10**400), float("inf"), float("-inf"), float("nan"), 1e308)
 LOW, MODERATE, CONSIDERABLE = (Danger("ranked", n, LATER) for n in (1, 2, 3))
 HIGHS = (Danger("high", 4, LATER), Danger("high", 5, LATER), Danger("high"))
 NOT_A_GO = (Danger(), *(Danger("not_ranked", n, LATER) for n in (1, 2, 3)))
@@ -230,6 +233,12 @@ class Forecasts(unittest.TestCase):
         self.assertEqual(call.others, 2)
         self.assertEqual(self.again(tour("7.0")).others, 0)
 
+    def test_each_forecast_brings_its_own_gusts_only(self):
+        call = self.again(Tour("creek", "a", 120, even(Decimal(4)), {**even(10), "ecmwf": 45}))
+        self.assertEqual(call.call, "resort")
+        self.assertEqual(call.each, {**dict.fromkeys(CENTERS, "close"), "ecmwf": "resort"})
+        self.assertEqual(call.others, 4)
+
     def test_it_needs_three_and_a_sum(self):
         two = {c: Decimal(1) for c in CENTERS[:2]}
         self.assertEqual(self.again(Tour("creek", "a", 120, two, even(5))).each, {})
@@ -293,6 +302,10 @@ class Ratings(unittest.TestCase):
             self.assertFalse(found.can_go, text)
         self.assertFalse(day_call.danger_of(part(item(rank_until=NOW)), "creek", NOW).can_go)
 
+    def test_the_end_of_a_high_is_kept(self):
+        lists = part(others=[item(rank=None, high={"text": "x"})])
+        self.assertEqual(day_call.danger_of(lists, "creek", NOW), Danger("high", None, LATER))
+
     def test_a_high_counts_first(self):
         warned = item(level=None, rank=None, until=None, high={"text": "x"})
         for lists in (
@@ -318,6 +331,24 @@ class Closest(unittest.TestCase):
             for other in ordered[n + 1 :]:
                 pair = [(tour(place="a"), other), (tour(place="b"), worse)]
                 self.assertEqual(day_call.closest(pair)[1], worse)
+        held = Danger("not_ranked", 2, LATER)
+        pair = [(tour(place="a"), MODERATE), (tour(place="b"), held)]
+        self.assertEqual(day_call.closest(pair)[1], held, "the same level, and no rank")
+
+    def test_the_closest_resort_when_there_is_no_pick(self):
+        """With equal drives the one with more snow, then the ID, as in the resort call."""
+        inputs = [
+            rules.Resort(id=i, votes=even(Decimal(snow)), drives={"0": 60})
+            for i, snow in (("a", "0.5"), ("c", "1.0"), ("b", "1.0"))
+        ]
+        side, is_pick, _ = day_call_page._resort_side(inputs, {"0": 120}, {})
+        self.assertEqual((side.id, is_pick), ("b", False))
+
+    def test_a_resort_out_of_reach_is_not_one_with_no_known_drive(self):
+        for minutes, known in ((None, False), (121, True), (rules.NO_ROUTE, True)):
+            inputs = [rules.Resort(id="a", votes=even(Decimal(5)), drives={"0": minutes})]
+            found = day_call_page._resort_side(inputs, {"0": 120}, {})
+            self.assertEqual(found, (None, False, known), minutes)
 
 
 class Calendar(unittest.TestCase):
@@ -464,7 +495,6 @@ class Http(unittest.TestCase):
             end = ends[found["resort"]["id"]]
             own = test_web.StubRouter().drive((first["lat"], first["lon"]), end, 0, ())[0]
             self.assertEqual(found["resort"]["drive_min"], own)
-            self.assertEqual(found["facts"][1]["resort"]["value"], own)
             shown.add(own)
         self.assertEqual(len(shown), 2)
 
@@ -487,6 +517,42 @@ class Http(unittest.TestCase):
         ):
             self.assertEqual(self.post({**good, **change}), (400, {"error": code}), change)
         self.assertEqual(self.post(None), (400, {"error": "wrong_fields"}))
+
+    def test_a_number_that_is_too_large_is_refused(self):
+        self.server.places = Folder()
+        codes = {"lat": "start_outside_the_area", "lon": "start_outside_the_area"}
+        codes["limit_min"] = "wrong_limit"
+        for (field, code), value in itertools.product(codes.items(), HUGE):
+            starts = [{**test_web.OLYMPIA, field: value}]
+            plain = {"date": "2026-12-31", "starts": starts}
+            for path, body in (
+                ("/api/call", plain),
+                ("/api/place-drives", plain),
+                (day_call_page.PATH, question(starts)),
+            ):
+                self.assertEqual(self.post(body, path), (400, {"error": code}), (path, field))
+
+    def test_a_length_that_is_too_large_is_refused(self):
+        for length in ("4097", "9" * 5000, "0" * 5000, "-1", "1e3"):
+            head = {"Content-Type": "application/json", "Content-Length": length}
+            answer, body = self.ask("POST", day_call_page.PATH, b"", head)
+            self.assertEqual((answer.status, json.loads(body)), (413, {"error": "wrong_size"}))
+
+    def test_it_says_when_the_tours_are_older(self):
+        for run_at, age in (
+            ("2026-12-30T22:57:00Z", None),
+            ("2026-12-30T22:56:31Z", None),
+            ("2026-12-30T23:20:00Z", None),
+            ("2026-12-30T22:56:00Z", "1 min"),
+            ("2026-12-30T21:57:00Z", "1 h"),
+            ("2026-12-30T06:37:00Z", "16 h 20 min"),
+        ):
+            self.server.places = Folder(run_at=run_at)
+            found = self.post(question())[1]
+            self.assertEqual(found["read_at"], {"resorts": "2026-12-30T22:57:00Z", "tours": run_at})
+            older = [w["text"] for w in found["warnings"] if w["code"] == "tours_older"]
+            text = f"The forecasts for the tours are {age} older than the ones for the resorts."
+            self.assertEqual(older, [text] if age else [], run_at)
 
     def test_the_log_has_nothing_of_the_group(self):
         """The server writes the line after the answer, so the test waits for it."""
@@ -528,6 +594,137 @@ class Sample(unittest.TestCase):
             (60, 120, 240),
         ):
             yield self.one(n, town, limit, ready=ready, kind=kind, ticket_cost=A_LOT, passes=[])
+
+    def test_a_high_that_is_only_possible_names_no_level(self):
+        seen = set()
+        for a in self.every():
+            if a["reason"] != "high_danger":
+                self.assertNotIn("A High may apply at", a["text"])
+                continue
+            level = a["danger"]["level"]
+            seen.add(level)
+            self.assertEqual((a["call"], a["tour"]), ("resort", None))
+            if level is None:
+                self.assertTrue(a["text"].startswith("A High may apply at the closest tour"))
+                self.assertIn("We cannot tell", a["text"])
+                self.assertIsNone(a["danger"]["word"])
+                texts = [a["headline"], a["text"], *(w["text"] for w in a["warnings"])]
+                self.assertNotRegex(" ".join(texts), "Extreme|High or|is High")
+            else:
+                self.assertIn("is High or Extreme", a["text"])
+        self.assertLessEqual({None, 4}, seen)
+
+    def test_a_place_with_gaps_says_that_a_high_may_apply(self):
+        """With a High in force and without one, so the sentence tells nothing of its own."""
+        self.assertEqual(
+            day_call_page._sentence(day_call_page.WARNINGS["high_may_apply"]), HIGH_MAY_APPLY
+        )
+        self.assertEqual(day_call_page.PLACE_INCOMPLETE, PLACE_INCOMPLETE)
+        days = {bool(d["call"]["sources"]): n for n, d in enumerate(self.data["days"])}
+        self.assertEqual(set(days), {True, False})
+        for n in days.values():
+            a = self.one(n, "harbor")
+            self.assertEqual((a["tour"]["place"], a["danger"]["state"]), ("ridge", "not_known"))
+            self.assertIn({"code": "high_may_apply", "text": HIGH_MAY_APPLY}, a["warnings"])
+            self.assertNotEqual(a["call"], "backcountry")
+            self.assertEqual(a["conditions"][0]["code"], "danger_not_known")
+        for a in self.every():
+            codes = [w["code"] for w in a["warnings"]]
+            is_there = a["tour"] is not None and a["tour"]["place"] == "ridge"
+            self.assertEqual("high_may_apply" in codes, is_there)
+
+    def test_a_rating_that_has_ended_leaves_nothing_behind(self):
+        for lists in ("ranked", "high_or_extreme", "not_ranked"):
+            for x in self.data["days"][0][lists]:
+                x["remove_after"] = self.now.isoformat()
+        a = self.one(0)
+        self.assertEqual(a["tour"]["place"], "hut")
+        rest = {k: v for k, v in a["danger"].items() if k != "official_forecast"}
+        none = {"state": "not_known", "level": None, "word": None, "credits": []}
+        self.assertEqual(rest, none)
+
+    def test_a_high_stays_one_when_drives_are_not_known(self):
+        body = json.dumps(question([{"town": "city", "limit_min": 240}], day=self.dates[0]))
+        asked = day_call_page.parse(body.encode(), is_sample=True)
+        sides = day_call_page.Sides(
+            None, [(tour(), HIGHS[0])], {}, {}, {}, drives_missing=2, resort_drives_known=False
+        )
+        a = day_call_page._compare(asked, sides)
+        self.assertEqual((a["call"], a["reason"], a["warnings"]), ("resort", "high_danger", []))
+
+    def test_the_drive_of_a_group(self):
+        """The numbers, the side and the sentence are all about the longest drive. A number shows
+        only when the first start has that drive."""
+        seen = set()
+        towns = self.data["drives"]
+        for pair in itertools.permutations(towns, 2):
+            starts = [{"town": t, "limit_min": 600} for t in pair]
+            body = json.dumps(question(starts, day=self.dates[0])).encode()
+            a = day_call_page.make_sample(day_call_page.parse(body, True), self.data, self.now)
+            drive = a["facts"][1]
+            resorts = [day_call_page.day_call_sample.DRIVES[t][a["resort"]["id"]] for t in pair]
+            tours = [towns[t][a["tour"]["place"]][a["tour"]["route"]] for t in pair]
+            for side, minutes in (("resort", resorts), ("tour", tours)):
+                shown = minutes[0] if minutes[0] == max(minutes) else None
+                self.assertEqual(drive[side]["value"], shown, pair)
+                self.assertEqual(drive[side]["text"] == "not known", False)
+                self.assertEqual(a[side]["drive_min"], minutes[0], "the own minutes")
+                seen.add(shown is None)
+            more = max(resorts) - max(tours)
+            expected = None if abs(more) < 30 else "backcountry" if more > 0 else "resort"
+            self.assertEqual((drive["side"], drive["missing"]), (expected, False))
+            self.assertIn("of your group", drive["text"])
+        self.assertEqual(seen, {True, False})
+        alone = self.one(0)["facts"][1]
+        self.assertNotIn("group", alone["text"])
+        self.assertEqual(alone["tour"]["value"], 70)
+
+    def test_the_closest_tour_is_closest_for_the_group(self):
+        """One start is near to the first place, and the other start is far from it."""
+        places = [
+            {"id": i, "name": i, "five_days": [], "routes": [{"id": "r", "name": "r"}]}
+            for i in ("near", "even")
+        ]
+        asked = day_call_page.parse(
+            json.dumps(
+                question(
+                    [{"town": t, "limit_min": 240} for t in ("city", "town")], day="2027-01-05"
+                )
+            ).encode(),
+            is_sample=True,
+        )
+        drives = {"near": [20, 200], "even": [90, 95]}
+        tours, own, *_ = day_call_page._tour_side(
+            asked, places, lambda p, _: drives[p["id"]], lambda _: {}, None, self.now
+        )
+        self.assertEqual({t.place: t.drive_min for t, _ in tours}, {"near": 200, "even": 95})
+        self.assertEqual(own["near", "r"], 20)
+        self.assertEqual(day_call.closest(tours)[0].place, "even")
+
+    def test_tours_with_no_known_drive_are_counted_and_named(self):
+        for gaps in range(3):
+            drives = {**self.data["drives"]["city"], "hut": {"hut-1": 70, "hut-2": 70}}
+            for route in list(drives["glade"])[:gaps]:
+                drives["glade"] = {**drives["glade"], route: None}
+            data = {**self.data, "drives": {**self.data["drives"], "city": drives}}
+            body = json.dumps(question([{"town": "city", "limit_min": 240}], day=self.dates[0]))
+            asked = day_call_page.parse(body.encode(), is_sample=True)
+            a = day_call_page.make_sample(asked, data, self.now)
+            self.assertEqual(a["tour"]["drive_not_known"], gaps)
+            codes = [w["code"] for w in a["warnings"]]
+            self.assertEqual(codes.count("drives_missing"), int(gaps > 0))
+
+    def test_no_known_drive_at_all_is_not_the_same_as_no_tour(self):
+        none = {p: dict.fromkeys(routes) for p, routes in self.data["drives"]["city"].items()}
+        data = {**self.data, "drives": {**self.data["drives"], "city": none}}
+        body = json.dumps(question([{"town": "city", "limit_min": 240}], day=self.dates[0]))
+        a = day_call_page.make_sample(day_call_page.parse(body.encode(), True), data, self.now)
+        self.assertEqual((a["call"], a["reason"]), ("no_call", "drives_not_known"))
+
+    def test_a_limit_that_is_too_large_is_refused(self):
+        for value in HUGE:
+            with self.assertRaisesRegex(api.BadRequest, "wrong_limit"):
+                self.one(0, limit=value)
 
     def test_each_answer_can_be_seen(self):
         found = list(self.every())
@@ -572,6 +769,10 @@ class Sample(unittest.TestCase):
             if a["call"] == "backcountry_if":
                 self.assertTrue(a["conditions"])
                 self.assertIn("only if", a["headline"])
+            if a["call"] == "resort":
+                self.assertNotIn("not a go", a["text"])
+            if level is None and a["danger"]:
+                self.assertEqual((a["danger"]["word"], a["danger"]["credits"]), (None, []))
             if a["call"] == "close" and a["conditions"]:
                 self.assertIn("only if", a["text"])
             if a["reason"] in ("high_danger", "group_not_ready"):
@@ -630,6 +831,47 @@ class Sample(unittest.TestCase):
         self.assertTrue(json.loads(text)["sample"])
 
 
+class SharedCases(unittest.TestCase):
+    """web/src/lib/closest.test.ts reads the same file, so the page and the server agree."""
+
+    def test_the_closest_tour_that_fits(self):
+        given = json.loads(CASES.read_text(encoding="utf-8"))
+        names = [c["name"] for c in given["cases"]]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertEqual({c["kind"] for c in given["cases"]}, set(day_call.KINDS))
+        places = [
+            {**p, "name": p["id"], "routes": [{**r, "name": r["id"]} for r in p["routes"]]}
+            for p in given["places"]
+        ]
+        now = datetime(2027, 1, 15, 20, tzinfo=UTC)
+        for case in given["cases"]:
+            with self.subTest(case["name"]):
+                starts = [{"town": "city", "limit_min": case["limit"] or api.LIMIT_MIN[1]}]
+                body = question(starts, kind=case["kind"], day=given["date"])
+                asked = day_call_page.parse(json.dumps(body).encode(), is_sample=True)
+                drives = case.get("drives", given["drives"])
+                found, *_ = day_call_page._tour_side(
+                    asked,
+                    places,
+                    lambda p, r, d=drives: [d[p["id"]][r["id"]]],
+                    lambda _: {},
+                    None,
+                    now,
+                )
+                fits = {f"{t.place}/{t.route}" for t, _ in found}
+                self.assertEqual(fits, set(case["fits"]))
+                sample = {
+                    "places": places,
+                    "days": [{"ski_day": given["date"]}],
+                    "drives": {"city": drives},
+                }
+                tour = day_call_page.make_sample(asked, sample, now)["tour"]
+                if not case["closest"]:
+                    self.assertIsNone(tour)
+                else:
+                    self.assertIn(f"{tour['place']}/{tour['route']}", case["closest"])
+
+
 class Collector(unittest.TestCase):
     now = datetime(2026, 12, 30, 23, 30, tzinfo=UTC)
 
@@ -662,6 +904,51 @@ class Collector(unittest.TestCase):
             self.assertNotIn("gust_kmh", fact_of.detail)
             self.assertEqual(other.detail["gust_kmh"], 80.0)
             self.assertNotIn("gusts", other.link)
+
+    def test_one_missing_hour_gives_no_gust(self):
+        begin, end = skiday.whole_date(DAY)
+        hours = [begin + timedelta(hours=n) for n in range(1, 25)]
+        self.assertEqual(hours[-1], end)
+        gusts = dict.fromkeys(hours, 20.0)
+        self.assertEqual(open_meteo.strongest_gust(gusts, DAY), 20.0)
+        for gap in (hours[0], hours[11], hours[-1]):
+            self.assertIsNone(open_meteo.strongest_gust({**gusts, gap: None}, DAY))
+            self.assertIsNone(
+                open_meteo.strongest_gust({h: g for h, g in gusts.items() if h != gap}, DAY)
+            )
+
+    def test_the_gusts_are_of_the_whole_date_and_no_other_hour(self):
+        """Not of the 24 hours to 7 AM, in which the snow is counted."""
+        begin, end = skiday.whole_date(DAY)
+        wide = {begin + timedelta(hours=n): 20.0 for n in range(-24, 49)}
+        for hour, expected in (
+            (begin, 20.0),
+            (begin + timedelta(hours=1), 90.0),
+            (begin + timedelta(hours=20), 90.0),
+            (end, 90.0),
+            (end + timedelta(hours=1), 20.0),
+        ):
+            self.assertEqual(open_meteo.strongest_gust({**wide, hour: 90.0}, DAY), expected, hour)
+
+    def test_no_gust_past_the_horizon_of_the_model(self):
+        """The source gives a value for each hour here, also after the end of the model."""
+        seen = set()
+
+        class Fetcher:
+            def get_json(fetcher, url):
+                found = sources(self.now, {}).get_json(url)
+                for place in found if "/v1/forecast" in url else ():
+                    place["hourly_units"][open_meteo.GUSTS] = "km/h"
+                    place["hourly"][open_meteo.GUSTS] = [50.0] * len(place["hourly"]["time"])
+                return found
+
+        for model in open_meteo.MODELS:
+            for f in open_meteo.read(Fetcher(), model, REGISTER.resorts, self.now):
+                end = skiday.whole_date(f.ski_day)[1]
+                is_reached = end <= f.source_time + model.horizon
+                self.assertEqual("gust_kmh" in f.detail, is_reached, (model.name, f.ski_day))
+                seen.add(is_reached)
+        self.assertEqual(seen, {True, False}, "a vote with and one without a gust")
 
     def test_a_broken_column_takes_no_vote_away(self):
         good = {"hourly": {"time": [0, 3600], open_meteo.GUSTS: [1, 2]}}

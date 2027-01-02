@@ -31,6 +31,11 @@ HEADLINES = {
     day_call.CLOSE: "Too close to call",
     day_call.NO_CALL: "No comparison for this day",
 }
+# A High that the app cannot place, or that may apply: then no text names a level.
+HIGH_IS_POSSIBLE = (
+    "A High may apply at the closest tour that fits. We cannot tell, "
+    "so the app offers no tour for this day"
+)
 NO_TOUR = "No tour for this day"  # and no resort in the drives either
 IF_DANGER = "the avalanche danger allows it"
 IF_GROUP = "everyone has avalanche gear and training"
@@ -45,7 +50,12 @@ WARNINGS = {
     "considerable": "The published avalanche danger for this tour is Considerable",
     "facts_missing": "Some facts are not known, and they count for nobody",
     "drives_missing": "Some tours have no known drive, so a closer one is possible",
+    # As in the lists, where it stands at each place with incomplete data, with a High in force or
+    # not. So it never tells that there is one.
+    "high_may_apply": "A High may apply here too. We cannot tell",
 }
+PLACE_INCOMPLETE = "place_incomplete"  # the code of that reason in the lists
+TOURS_OLDER = "tours_older"
 REASONS = {
     day_call.HIGH_DANGER: "Avalanche danger is High or Extreme at the closest tour that fits, "
     "so the app offers no tour for this day",
@@ -92,6 +102,17 @@ class Sides:
     is_pick: bool = False
     drives_missing: int = 0
     resort_drives_known: bool = True
+    # When the collector read the forecasts of each side. The sample has no such times.
+    resorts_at: str | None = None
+    tours_at: str | None = None
+
+    @property
+    def minutes_older(self) -> int:
+        """How much older the forecasts of the tours are."""
+        if not self.resorts_at or not self.tours_at:
+            return 0
+        resorts, tours = map(datetime.fromisoformat, (self.resorts_at, self.tours_at))
+        return max(0, int((resorts - tours).total_seconds() // 60))
 
 
 # --- the question ----------------------------------------------------------------
@@ -157,8 +178,8 @@ def _resort_side(
 ) -> tuple[day_call.Resort | None, bool, bool]:
     """The pick of the resort rule, or else the closest resort that is open and in all limits."""
     call = rules.decide(inputs, limits)
-    remain = [r for r in call.rows if r.removed is None and r.longest_drive_min is not None]
-    known = bool(remain) or call.outcome != rules.DRIVES_NOT_KNOWN
+    remain = [r for r in call.rows if r.removed is None]  # so each has a known drive
+    known = call.outcome != rules.DRIVES_NOT_KNOWN
     if not remain:
         return None, False, known
     row = next(
@@ -259,7 +280,8 @@ def make(
     if resort:
         own[resort.id,] = minutes[0][resort.id]
     names |= {(r["id"], "resort"): r["name"] for r in results["resorts"]}
-    sides = Sides(resort, tours, own, names, _items(part), is_pick, missing, known)
+    times = results["run_at"], places["run_at"]
+    sides = Sides(resort, tours, own, names, _items(part), is_pick, missing, known, *times)
     return _compare(question, sides)
 
 
@@ -350,13 +372,21 @@ def _only_if(call: day_call.Call) -> str:
     return " and ".join(ONLY_IF[c] for c in call.conditions)
 
 
-def _words(call: day_call.Call, is_group: bool, has_resort: bool) -> tuple[str, str]:
+def _reason(call: day_call.Call, danger: day_call.Danger | None) -> str:
+    if call.reason == day_call.HIGH_DANGER and (danger is None or danger.level is None):
+        return HIGH_IS_POSSIBLE
+    return REASONS[call.reason]
+
+
+def _words(
+    call: day_call.Call, is_group: bool, has_resort: bool, danger: day_call.Danger | None = None
+) -> tuple[str, str]:
     """The headline and the text. Each text that leaves a tour open says what it needs."""
     headline = HEADLINES.get(call.call) or f"Backcountry only if {_only_if(call)}"
     if call.reason != day_call.COMPARED:
         if call.call == day_call.RESORT and not has_resort:
             headline = NO_TOUR
-        return headline, _sentence(REASONS[call.reason])
+        return headline, _sentence(_reason(call, danger))
     if call.call == day_call.CLOSE:
         has_side = any(f.side for f in call.facts)
         parts = [
@@ -387,16 +417,20 @@ def _answer(
     danger: day_call.Danger | None,
     sample_text: str | None = None,
 ) -> dict:
-    is_offered = tour is not None and call.call != day_call.NO_CALL
-    is_offered &= call.reason == day_call.COMPARED
-    if call.reason == day_call.NO_RESORT:
-        is_offered = tour is not None
+    is_offered = tour is not None and call.reason in (day_call.COMPARED, day_call.NO_RESORT)
     resort = sides.resort if sides else None
     warnings = list(call.warnings)
     if sides and sides.drives_missing and call.reason != day_call.HIGH_DANGER:
         warnings.append("drives_missing")
+    if is_offered and _is_incomplete(sides.items.get(tour.place)):
+        warnings.append("high_may_apply")
+    said = [{"code": c, "text": _sentence(WARNINGS[c])} for c in warnings]
+    if sides and sides.minutes_older:
+        age = _hours(sides.minutes_older)
+        older = f"The forecasts for the tours are {age} older than the ones for the resorts"
+        said.append({"code": TOURS_OLDER, "text": _sentence(older)})
     is_group = len(question.starts) > 1
-    headline, text = _words(call, is_group, resort is not None)
+    headline, text = _words(call, is_group, resort is not None, danger)
     compared = len(call.each)
     return {
         "schema": SCHEMA,
@@ -410,7 +444,10 @@ def _answer(
         "headline": headline,
         "text": text,
         "conditions": [{"code": c, "text": _sentence(CONDITIONS[c])} for c in call.conditions],
-        "warnings": [{"code": c, "text": _sentence(WARNINGS[c])} for c in warnings],
+        "warnings": said,
+        "read_at": {"resorts": sides.resorts_at, "tours": sides.tours_at}
+        if sides and sides.resorts_at
+        else None,
         "resort": resort and _resort(question, sides),
         "tour": _tour(question, sides, tour) if is_offered else None,
         "danger": _danger(sides, tour, danger),
@@ -427,6 +464,11 @@ def _answer(
         else None,
         "good_until": danger.until.isoformat() if danger and danger.until else None,
     }
+
+
+def _is_incomplete(item: Mapping | None) -> bool:
+    reasons = (item or {}).get("reasons") or ()
+    return any(r["code"] == PLACE_INCOMPLETE for r in reasons)
 
 
 def _resort(question: Question, sides: Sides) -> dict:
@@ -480,6 +522,14 @@ def _value(value, unit: str | None, text: str | None) -> dict:
     return {"value": value, "unit": unit, "text": "not known" if value is None else text}
 
 
+def _longest(own: int, longest: int) -> dict:
+    """The drive that counts. A person sees only the own minutes (design, section 4.1.4), so the
+    longest drive of another start stays without a number."""
+    if own == longest:
+        return _value(own, "min", _hours(own))
+    return {"value": None, "unit": "min", "text": "The longest drive is from another start"}
+
+
 def _inches(value: Decimal | None) -> dict:
     return _value(None if value is None else float(value), "in", f"{value} in")
 
@@ -495,7 +545,7 @@ def _fact(fact: day_call.Fact, question: Question, sides: Sides, tour: day_call.
         "missing": fact.missing,
         "resort": here,
         "tour": there,
-        "text": _sentence(_why(fact)),
+        "text": _sentence(_why(fact, len(question.starts) > 1)),
     }
 
 
@@ -505,7 +555,7 @@ def _both(fact: day_call.Fact, sides: Sides, tour: day_call.Tour) -> tuple[dict,
         return _inches(here), _inches(there)
     if fact.factor == day_call.DRIVE:
         own = sides.own[sides.resort.id,], sides.own[tour.place, tour.route]
-        return tuple(_value(m, "min", _hours(m)) for m in own)
+        return tuple(_longest(*pair) for pair in zip(own, (here, there), strict=True))
     if fact.factor == day_call.WIND:
         return tuple(_value(g, "mph", f"{g} mph gusts") for g in (here, there))
     if fact.factor == day_call.DANGER:
@@ -524,7 +574,7 @@ def _both(fact: day_call.Fact, sides: Sides, tour: day_call.Tour) -> tuple[dict,
     )
 
 
-def _why(fact: day_call.Fact) -> str:
+def _why(fact: day_call.Fact, is_group: bool = False) -> str:
     """What the fact does, in one sentence."""
     if fact.missing:
         return "Not known, so it counts for nobody"
@@ -536,6 +586,13 @@ def _why(fact: day_call.Fact) -> str:
             return "Less than 2 in apart, so it counts for nobody"
         return f"{'The resort' if resort else 'The tour'} gets more new snow by 7 AM"
     if fact.factor == day_call.DRIVE:
+        if is_group:
+            if not fact.side:
+                return (
+                    "The longest drives of your group are less than 30 minutes apart, "
+                    "so it counts for nobody"
+                )
+            return f"The longest drive of your group is shorter to {'the resort' if resort else 'the tour'}"
         if not fact.side:
             return "Less than 30 minutes apart, so it counts for nobody"
         return f"{'The resort' if resort else 'The tour'} is the shorter drive"
