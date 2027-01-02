@@ -90,7 +90,6 @@ export function corridors(m: Mountain, cell: number, nx: number, ny: number): Ui
   };
   for (const run of m.about.runs) if (!run.area) stamp(run.points, run.level === "expert" ? 8 : 14);
   for (const lift of m.about.lifts) stamp(lift.points, 9);
-  for (const route of m.about.routes ?? []) stamp(route.points, 12);
   return out;
 }
 
