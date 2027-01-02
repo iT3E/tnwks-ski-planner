@@ -122,16 +122,28 @@ def _row(series: Series, end: datetime, values: Mapping[str, float | None]) -> d
     }
 
 
+def _is_cold(coldest_c: float) -> bool:
+    return coldest_c * 9 / 5 + 32 < COLD_BELOW_F
+
+
 def at_least(
-    found: Sequence[Series], center: str, begin: datetime, end: datetime, now: datetime
+    found: Sequence[Series],
+    center: str,
+    begin: datetime,
+    end: datetime,
+    now: datetime,
+    has_cold_vote: bool,
 ) -> dict | None:
     """The known hours of the model of this center that can give the most snow for a caution,
     and then of the wettest one. So warm rain of one model does not hide the cold water of
     another. One model gives all sums. They can only add a caution for snow: this is no vote,
-    and the vote stays incomplete."""
+    and the vote stays incomplete.
+
+    has_cold_vote: a vote of any center is cold. Then the rules count the water of each model as
+    snow, so the choice does too."""
 
     def amounts(part: Known) -> tuple[float, float, float]:
-        may_be_cold = part.coldest_c is None or part.coldest_c * 9 / 5 + 32 < COLD_BELOW_F
+        may_be_cold = has_cold_vote or part.coldest_c is None or _is_cold(part.coldest_c)
         snows = part.snow_cm or 0, part.water_mm * COLD_SNOW_CM_PER_MM if may_be_cold else 0
         return max(snows), part.water_mm, part.snow_cm or 0
 
@@ -165,10 +177,12 @@ def of_place(found: Sequence[Series], ski_day: date, now: datetime) -> dict[str,
         out[center] = _row(series, end, dict(zip(VALUES, values, strict=True)))
         if (wind := wind_at_height(series.hours, begin, end)) is not None:
             out[center][WIND_AT_HEIGHT] = round(wind, DIGITS)
+    degrees = [row["coldest_c"] for row in out.values() if row is not None]
+    has_cold_vote = any(_is_cold(at_c) for at_c in degrees if at_c is not None)
     for center, row in out.items():
         if row is not None and row["snow_cm"] is not None:
             continue
-        if least := at_least(found, center, begin, end, now):
+        if least := at_least(found, center, begin, end, now, has_cold_vote):
             empty = {k: least[k] for k in ("model", "run", "run_basis")} | dict.fromkeys(VALUES)
             out[center] = {**(row or empty), AT_LEAST: least}
     return out

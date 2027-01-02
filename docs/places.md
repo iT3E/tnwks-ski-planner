@@ -128,7 +128,8 @@ off until `PLACE_VOTES` has the exact word `on`.
   `null`, because a sum with a gap looks like less snow. The snow of the known hours
   is then in `at_least`, with `missing_hours` and the water of the known hours. Water
   needs no temperature, so it can have more hours than the snow. Both are from one model
-  of the center: the one that can give the most snow for a caution. They can only add a
+  of the center: the one that can give the most snow for a caution. When a vote of any
+  center is at 23 F or colder, the water of each model counts there. They can only add a
   caution for snow. This is never a vote, lowers nothing and gives no rank: "Weather not
   known" stays. A run that ends before the window does counts with its hours in reach,
   and the hours after its end are missing. A run that is too old gives nothing.

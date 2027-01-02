@@ -263,6 +263,9 @@ Each one takes the careful side.
   too. Water in an hour with no temperature may be cold, so it counts. Warm water does not. One cold
   hour is enough for all of the water, so rain can be in the number. Then the reason in the caution
   says that the real number can be lower or higher, and not "at least this much".
+- **Water beside a missing forecast.** When one of the five votes does not count, nobody knows that it
+  is warm. So the water of the others counts as snow for a caution at any temperature, also when it is
+  rain. When the number in the caution comes from that water, the reason says so, with the same words.
 - A vote that is missing, too old or broken costs its own place the rank, and no other place.
 - The second check (`check.py`) reads the same numbers by itself: a missing caution for known snow,
   a caution with less snow than a vote or the known hours have, and a rank without five whole votes
