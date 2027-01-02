@@ -228,7 +228,20 @@ export function Rank({ spot }: { spot: Spot }) {
   );
 }
 
-/** The Avalanche tab: first the published danger, then our part, then all the reasons. */
+/** What stays in sight with the avalanche part closed: the published danger with its source, and the rank. */
+export function AvalancheHead({ spot }: { spot: Spot }) {
+  return (
+    <div className="mt-3 grid gap-3">
+      <Notice spot={spot} />
+      <div className="flex items-start justify-between gap-4">
+        <Danger spot={spot} />
+        <Rank spot={spot} />
+      </div>
+    </div>
+  );
+}
+
+/** The avalanche part below its head: our part, then all the reasons. */
 export function AvalancheTab({ spot, day }: { spot: Spot; day: Lists }) {
   const { published, terrain } = spot;
   const credits = published?.credits ?? [];
@@ -239,11 +252,6 @@ export function AvalancheTab({ spot, day }: { spot: Spot; day: Lists }) {
   return (
     <>
       <div className="mb-5 grid gap-3">
-        <Notice spot={spot} />
-        <div className="flex items-start justify-between gap-4">
-          <Danger spot={spot} />
-          <Rank spot={spot} />
-        </div>
         {spot.rank && <Soft>{sentence(day.call.text)}</Soft>}
         <Ours spot={spot} className="bg-muted" />
       </div>

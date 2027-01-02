@@ -8,7 +8,7 @@ export interface Pin {
   id: string;
   point: Point;
   name: string;
-  /** What stands in the pin: a number of routes, or a letter. */
+  /** What stands in the pin: the number of its row in the list. */
   sign: string;
   /** For a screen reader: the name and what the color says. */
   label: string;
@@ -51,10 +51,10 @@ export function FlowMap(props: {
   const map = projection([...props.pins, ...towns.map((point) => ({ point }))].map((p) => p.point), {
     width,
     height,
-    // Room for the days on top, and for the label and the scale below.
-    top: isWide ? 124 : 104,
+    // Room for the names, and for the scale below.
+    top: isWide ? 64 : 40,
     side: isWide ? 120 : 56,
-    bottom: isWide ? 114 : 100,
+    bottom: isWide ? 76 : 48,
   });
   const spots = apart(props.pins.map((p) => map.at(p.point)), 46);
   const names = [
@@ -120,7 +120,12 @@ export function FlowMap(props: {
                   pin.hasWarning ? "size-9 bg-primary" : pin.isFit ? "size-9 bg-blue" : "size-8 bg-muted-foreground",
                 )}
               >
-                {pin.hasWarning ? <TriangleAlert aria-hidden="true" className="size-4.5" /> : pin.sign}
+                {pin.sign}
+                {pin.hasWarning && (
+                  <span data-pin-warning className="absolute -top-0.5 -right-0.5 grid size-5 place-items-center rounded-full bg-background text-foreground shadow-sm">
+                    <TriangleAlert aria-hidden="true" className="size-3.5" />
+                  </span>
+                )}
               </span>
               <span
                 aria-hidden="true"
@@ -132,7 +137,7 @@ export function FlowMap(props: {
               </span>
             </button>
           ))}
-          <div className="absolute right-3 bottom-9 text-right text-xs font-semibold lg:right-5 lg:bottom-14" style={HALO}>
+          <div className="absolute right-3 bottom-3 text-right text-xs font-semibold lg:right-5 lg:bottom-14" style={HALO}>
             {miles} mi
             <div className="mt-0.5 h-1 rounded-full bg-foreground" style={{ width: miles * map.scale }} />
           </div>
