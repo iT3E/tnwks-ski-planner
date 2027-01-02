@@ -225,6 +225,7 @@ them again, and a test compares them with the code.
 | `places[].cautions` | Name, reason, value, limit, unit, source, and how many of the five votes meet the limit. That is 0 when only the known hours of a vote with a gap meet it |
 | `places[].no_caution` | The text for a place with a class and no caution. Null: do not write that there is none |
 | `places[].new_snow` | An upper number for the new snow of three days in inches, the same as in the caution, or null when it is not known. `counted` says if water in the cold or the known hours make it higher. Never part of the order |
+| `places[].high_is_possible` | True when a High is in force that may apply at a place with incomplete data. It is for the call alone: with no rank left, the page says "No call for this day". Do not show it at the place |
 | `places[].notes` | Two fixed texts for each place, on each screen |
 
 The name of a band (`band`) is one of `below_treeline`, `near_treeline` and

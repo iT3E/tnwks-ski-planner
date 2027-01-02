@@ -241,6 +241,9 @@ def _place(row: Row, ski_day: date, now: datetime) -> dict:
         "not_placed": _not_placed(row, now),
         "incomplete": places_.is_incomplete(row.place),
         "high_may_apply": words.HIGH_MAY_APPLY if places_.is_incomplete(row.place) else None,
+        # The words above are always there, so this says if a High is in force that may apply. It
+        # is for the call alone, and the page does not show it.
+        "high_is_possible": bool(row.high_may_apply),
         "sources_not_read": _sources_not_read(row.place),
         "reasons": [{"code": code, "text": words.REASONS[code]} for code in row.reasons],
         "cautions": [_caution(c) for c in row.cautions],

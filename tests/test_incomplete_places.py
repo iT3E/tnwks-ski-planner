@@ -2,16 +2,18 @@
 class of ours, and the number of sources that nobody read. All values are made up."""
 
 import json
+import logging
 import random
 import unittest
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest import mock
 
 import backcountry_sample as make
 from backcountry_sample import DAY, NOW, ON
 
-from ski_planner import summary
+from ski_planner import backcountry_check, backcountry_page, summary
 from ski_planner.backcountry import check, place, view, words
 from ski_planner.backcountry.place import Inputs, Place
 
@@ -140,6 +142,80 @@ class AnIncompletePlace(unittest.TestCase):
             seen += any(ranks(without).values())
             highs += any(x.danger >= 4 for x in levels) and any(ranks(with_it).values())
         self.assertTrue(seen > 50 and highs > 50, (seen, highs))
+
+
+class TheCallOfThePage(unittest.TestCase):
+    """No fault and no end may turn "No call for this day" into "No rank"."""
+
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+
+    def part(self, answer, now=NOW):
+        asked = SimpleNamespace(
+            setting=ON, names={n: n for n in NAMES}, centers=CENTERS, of=lambda day, at: answer
+        )
+        return backcountry_page.for_page([DAY.isoformat()], now, asked)[DAY.isoformat()]
+
+    def call(self, *args):
+        part = self.part(*args)
+        return part["call"]["text"], len(part["ranked"]), bool(part["failed_checks"])
+
+    def test_after_a_fault_there_is_never_a_call(self):
+        for levels in (LOWS, (*LOWS, HIGH), (make.level("zone-q", 4), make.level("zone-r", 2))):
+            for places in ([GAP, Q, R], [P, Q, R]):
+                answer = page(places, inputs(*levels))
+                for fault in ({"return_value": ["rank_order"]}, {"side_effect": RuntimeError}):
+                    with (
+                        self.subTest(levels=len(levels), places=places[0], fault=fault),
+                        mock.patch.object(backcountry_check, "faults", **fault),
+                    ):
+                        self.assertEqual(self.call(answer), (words.NO_CALL_TODAY, 0, True))
+
+    def last_end(self, answer):
+        """Just after the last rank ends, and the answer is still the kept one."""
+        found = [x["remove_rank_after"] for x in self.part(answer)["ranked"]]
+        self.assertTrue(found)
+        return max(map(datetime.fromisoformat, found)) + timedelta(seconds=1)
+
+    def test_a_kept_answer_whose_ranks_are_over(self):
+        for levels, text in (((*LOWS, HIGH), words.NO_CALL_TODAY), (LOWS, words.NO_RANK)):
+            answer = page([GAP, Q, R], inputs(*levels))
+            self.assertEqual(self.call(answer), (words.RANKED, 2, False))
+            later = self.last_end(answer)
+            self.assertEqual(self.call(answer, later), (text, 0, False))
+
+    def test_an_answer_that_does_not_say_it_may_have_a_high(self):
+        answer = page([GAP, Q, R], inputs(*LOWS))
+        for row in answer["places"]:
+            del row["high_is_possible"]
+        self.assertEqual(self.call(answer), (words.RANKED, 2, False))
+        later = self.last_end(answer)
+        self.assertEqual(self.call(answer, later), (words.NO_CALL_TODAY, 0, False))
+        names = {n: n for n in NAMES}
+        part = backcountry_page.make(answer, DAY, later, names, CENTERS)
+        part["call"]["text"] = words.NO_RANK
+        faults = backcountry_check.faults(part, answer, DAY, later, names, CENTERS)
+        self.assertEqual(faults, ["call_is_wrong"])
+
+    def test_the_answer_says_it_only_where_a_high_may_apply(self):
+        for levels, places, expected in (
+            ((*LOWS, HIGH), [GAP, Q, R], ["p"]),
+            (LOWS, [GAP, Q, R], []),
+            ((*LOWS, HIGH), [P, Q, R], []),
+        ):
+            rows = page(places, inputs(*levels))["places"]
+            self.assertEqual([x["id"] for x in rows if x["high_is_possible"]], expected)
+
+    def test_the_check_of_the_page_finds_a_lost_high(self):
+        answer = page([GAP, Q, R], inputs(*LOWS, HIGH))
+        names, later = {n: n for n in NAMES}, self.last_end(answer)
+        part = backcountry_page.make(answer, DAY, later, names, CENTERS)
+        faults = backcountry_check.faults(part, answer, DAY, later, names, CENTERS)
+        self.assertEqual((part["call"]["text"], faults), (words.NO_CALL_TODAY, []))
+        part["call"]["text"] = words.NO_RANK
+        faults = backcountry_check.faults(part, answer, DAY, later, names, CENTERS)
+        self.assertEqual(faults, ["call_is_wrong"])
 
 
 class AHighWithNoClass(unittest.TestCase):

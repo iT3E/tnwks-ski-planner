@@ -278,6 +278,9 @@ def faults(
         found.update(_of_item(item, where, rows.get(item["place"]), now, centers))
     found.update(_of_order(part["ranked"]))
     found.update(_of_call(part, items))
+    possible = any(r.get("high_is_possible", r["incomplete"]) for r in rows.values())
+    if possible and not part["ranked"] and part["call"]["text"] != "No call for this day":
+        found.add("call_is_wrong")
     ends = [x[k] for x in items for k in ("remove_after", "remove_rank_after") if x[k]]
     ends += [c["valid_to"] for x in items if x["published"] for c in x["published"]["credits"]]
     ends += [x["new_snow"]["remove_after"] for x in items if x["new_snow"]["remove_after"]]

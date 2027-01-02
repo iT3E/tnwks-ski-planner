@@ -247,7 +247,16 @@ def make(
         items = _without_ranks(items, RANK_HELD_BACK)
     elif any(x["rank"] != rows[x["place"]]["rank"] for x in items):
         items = _without_ranks(items, RANK_CHECK_FAILED)
-    return _part(items, day, answer["call"]["text"] if rows else None, _failed(answer))
+    said = answer["call"]["text"] if rows else None
+    # When the last rank ends in a kept answer, the sentence of that answer does not fit any more.
+    if any(high_is_possible(row) for row in rows.values()):
+        said = NO_CALL_TODAY
+    return _part(items, day, said, _failed(answer))
+
+
+def high_is_possible(row: Mapping) -> bool:
+    """A High that may apply at a place with gaps. An answer that does not say it may have one."""
+    return bool(row.get("high_is_possible", row["incomplete"]))
 
 
 def _failed(answer: Mapping | None) -> list[str]:
@@ -257,7 +266,8 @@ def _failed(answer: Mapping | None) -> list[str]:
 def _held_back(
     answer: Mapping | None, day: date, names: Mapping[str, str], why: str, failed: list[str]
 ) -> dict:
-    """After a fault: each place with its reason, and no value. A High keeps its warning."""
+    """After a fault: each place with its reason, and no value. A High keeps its warning. Nobody
+    knows what the fault hides, so there is never a call."""
     rows = _rows(answer, day)
 
     def high(i: str) -> str | None:
@@ -272,7 +282,7 @@ def _held_back(
         _bare(i, name, why, high(i), rows[i]["official_forecast"] if i in rows else None)
         for i, name in _names(rows, names).items()
     ]
-    return _part(items, day, None, failed)
+    return _part(items, day, NO_CALL_TODAY, failed)
 
 
 def _no_list(day: date) -> dict:
