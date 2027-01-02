@@ -325,7 +325,7 @@ function Places(props: { id: string; lines: Line[]; shown: string | null; isTooO
               )}
             >
               <span aria-hidden="true">
-                <span className={cn("block leading-tight font-bold", line.name.length > 17 ? "text-[15px]" : line.name.length > 15 ? "text-[17px]" : "text-[19px]")}>
+                <span className={cn("block leading-tight font-bold", line.name.length > 17 ? "text-[15px] tracking-tight whitespace-nowrap" : line.name.length > 15 ? "text-[17px]" : "text-[19px]")}>
                   {line.name}
                 </span>
                 <span className="block text-sm text-pale">{known(line.minutes) ? driveText(line.minutes) : "\u2013"}</span>

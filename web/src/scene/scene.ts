@@ -408,7 +408,8 @@ export class WebGLScene implements MapScene {
     let far: number;
     if (this.options.front) {
       // On a low screen the numbers may cover a top, or the mountain would be too small.
-      const top = Math.min(this.options.front.top, h * 0.45);
+      // On a wide screen the land beside the lifts is in the picture too, and it can be higher.
+      const top = Math.min(this.options.front.top + (w > 700 ? 90 : 0), h * 0.45);
       const free = { side: w > 700 ? 60 : 6, top, bottom: this.options.front.bottom };
       const found = front(this.camera, base, all, w, h, free);
       base.pitch = found.pitch;
