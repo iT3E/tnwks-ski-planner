@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from datetime import UTC, date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -26,7 +27,7 @@ from ski_planner import (
     snow,
 )
 from ski_planner.backcountry import cautions, check
-from ski_planner.backcountry.view import Inputs
+from ski_planner.backcountry.view import Inputs, weather_of
 from ski_planner.fetch import SourceError
 
 NOW, DAY = sample.NOW, sample.DAY
@@ -429,6 +430,59 @@ class AtLeast(unittest.TestCase):
             for order in (series, series[::-1]):
                 least = self.least_of({"place-0": order})
                 self.assertEqual((least["water_mm"], least["snow_cm"]), expected)
+
+    def two_models(self, one, other, elsewhere):
+        """All votes of a place where both models of one center end 30 hours before the window.
+        Each of the three is the water of an hour and its temperature."""
+
+        def filled(series, values):
+            return replace(
+                series, hours={at: (*values, *row[2:]) for at, row in series.hours.items()}
+            )
+
+        given = self.ends_early(30)["place-0"]
+        (gappy,) = [s for s in given if s.model.center == "dwd"]
+        others = [filled(s, elsewhere) for s in given if s.model.center != "dwd"]
+        pair = [filled(gappy, one), filled(gappy, other)]
+        for order in (pair, pair[::-1]):
+            yield place_votes.of_place([*others, *order], DAY, NOW)
+
+    def test_the_choice_knows_that_a_vote_of_another_center_is_cold(self):
+        """Made up: 6 mm at -6 C in one model, 8 mm at -3 C in the other, each in 52 hours."""
+        models = (6 / 52, -6), (8 / 52, -3)
+        for elsewhere, water_mm, expected in (
+            (-6, 8, Decimal("4.7")),
+            (-4.98, 8, Decimal("4.7")),
+            (-4.96, 6, None),
+            (-3, 6, None),
+        ):
+            for rows in self.two_models(*models, (0, elsewhere)):
+                with self.subTest(elsewhere=elsewhere):
+                    self.assertAlmostEqual(
+                        rows["dwd"][place_votes.AT_LEAST]["water_mm"], water_mm, places=1
+                    )
+                    day = {"from": place_votes.poc._time(place_votes.window(DAY)[0])}
+                    day |= {"to": place_votes.poc._time(place_votes.window(DAY)[1])}
+                    day["places"] = {"p": rows}
+                    stored = {"read_at": place_votes.poc._time(NOW), "days": {DAY.isoformat(): day}}
+                    data = {place_votes.KEY: stored}
+                    read = weather_of(
+                        place_votes.read(data, DAY), place_votes.read_at_least(data, DAY)
+                    )
+                    found = cautions.of_weather(read["votes"]["p"], DAY, NOW, read["at_least"]["p"])
+                    values = [c.value for c in found if c.code == "new_snow"]
+                    self.assertEqual(values, [expected] if expected else [])
+
+    def test_cold_water_counts_more_than_plain_snow_in_the_choice(self):
+        """1.2 mm at -3 C is more snow, and 1 mm at -6 C counts for more."""
+        for rows in self.two_models((1.2, -3), (1, -6), (0, -3)):
+            self.assertEqual(rows["dwd"][place_votes.AT_LEAST]["water_mm"], 52)
+
+    def test_a_model_that_hides_its_temperature_may_be_cold_in_the_choice(self):
+        """1 mm with no temperature counts as cold water, and that is more than 1.2 mm at -3 C."""
+        for rows in self.two_models((1.2, -3), (1, None), (0, -3)):
+            least = rows["dwd"][place_votes.AT_LEAST]
+            self.assertEqual((least["water_mm"], least["coldest_c"]), (52, None))
 
     def test_the_coldest_hour_is_one_with_water(self):
         (one,) = [s for s in self.ends_early(30)["place-0"] if s.model.center == "dwd"]

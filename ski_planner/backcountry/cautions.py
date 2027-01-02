@@ -295,6 +295,13 @@ def new_snow(
     return number, COLD_WATER if number > of_snow else None
 
 
+# The end of a reason when the number is made of water and not of snow.
+WATER_AS_SNOW = (
+    "is counted as snow, because it may be cold. That can include rain, so the real number can be "
+    "lower or higher"
+)
+
+
 def of_weather(
     votes: Sequence[Vote], ski_day: date, now: datetime, at_least: Sequence[KnownSnow] = ()
 ) -> list[Caution]:
@@ -310,6 +317,7 @@ def of_weather(
     snows = [snow_in(cm) for cm in snows_cm]
     some_snow = not known or any(cm > 0 for cm in snows_cm)
     parts_in = _parts_in(at_least, values)
+    plain = [*(snow_in(cm) for cm in _snows_cm(values, False)), *_parts_in(at_least)]
 
     def meet(numbers: list[Decimal], code: str) -> int:
         return sum(1 for number in numbers if number >= NUMBERS[code].limit)
@@ -322,12 +330,14 @@ def of_weather(
         if most > max(snows, default=Decimal(-1)):
             if most > max(_parts_in(at_least), default=Decimal(-1)):
                 reason += (
-                    ". Some hours of this forecast are missing. The water of its other hours is "
-                    "counted as snow, because it may be cold. That can include rain, so the real "
-                    "number can be lower or higher"
+                    ". Some hours of this forecast are missing. The water of its other hours "
+                    + WATER_AS_SNOW
                 )
             else:
                 reason += ". It is at least this much: some hours of this forecast are missing"
+        elif most > max(plain, default=Decimal(-1)):
+            # Water is in the number: one forecast has a cold hour, or one is missing.
+            reason += ". The water of this forecast " + WATER_AS_SNOW
         found.append(_make(code, name, reason, most, meet(snows, code)))
 
     found: list[Caution] = []
