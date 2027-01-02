@@ -865,10 +865,7 @@ class NextPage(PageTest):
                 ground = page.locator(f"{DRAWN} canvas[data-ready]")
                 ground.wait_for(timeout=60_000)
                 self.shot(page, f"{kind}{ONE_MAP}{name}")
-                found[kind + name] = {
-                    key: json.loads(ground.get_attribute("data-" + key))
-                    for key in ("front", "sides")
-                }
+                found[kind + name] = json.loads(ground.get_attribute("data-front"))
                 print("FRONT", kind + name, json.dumps(found[kind + name]), flush=True)
             self.clean()
             self.close(page.context)
@@ -3620,6 +3617,7 @@ if __name__ == "__main__":
         defaultTest=[
             "NextPage." + name
             for name in (
+                "test_09b_each_mountain_on_the_one_screen",
                 "test_03b_the_week_of_the_pick",
                 "test_05b_a_closed_place_with_no_answer",
                 "test_06_a_place_with_no_map_has_no_mountain",

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Call, Resort, Results, Row } from "./api.ts";
-import { driveText, gapsOf, linesOf, shownOn, spoken, tall, whole } from "./week.ts";
+import * as week from "./week.ts";
+import { driveText, spoken, tall, tooOld, whole } from "./week.ts";
 
 const NOW = Date.parse("2027-01-02T12:00:00Z");
 const DATE = "2027-01-03";
@@ -19,6 +20,14 @@ const call = (change: Partial<Call> & { out?: Record<string, string> } = {}) => 
     ...rest,
   } as unknown as Call;
 };
+const at = (isTooOld = false): week.At => ({ isTooOld, now: NOW, reportHours: 24 });
+type Asked = Call | null | undefined;
+type Days = Parameters<typeof week.shownOn>[0];
+const shownOn = (d: Days, c: Asked, chosen: string | null, isTooOld = false) =>
+  week.shownOn(d, c, chosen, at(isTooOld));
+const linesOf = (all: Resort[], r: Row[], c: Asked) => week.linesOf(all, r, c, at());
+type Gap = Omit<Parameters<typeof week.gapsOf>[0], "rows" | "isTooOld"> & { rows?: Row[]; isTooOld?: boolean };
+const gapsOf = (gap: Gap) => week.gapsOf({ rows, isTooOld: false, ...gap });
 const rows = [row("a", 14.2), row("b", 13.6), row("c", null), row("d", 20), row("e", 30)];
 const day = { date: DATE, resorts: rows };
 const results = (hours: number) =>
@@ -79,4 +88,49 @@ test("the numbers as the picture has them", () => {
   // Two inches is no full bar in a week with little snow.
   assert.ok(tall(2, [2, 1, 0]) < 40);
   assert.equal(tall(null, [null]), 0);
+});
+
+const shutRow = (hours: number) => ({
+  ...row("d", 20),
+  report: { state: "read", url: "", fields: { open_status: "closed", time: new Date(NOW - hours * 3_600_000).toISOString() } },
+}) as unknown as Row;
+
+test("a place that says it is closed has no inches, with no call too", () => {
+  for (const none of [null, undefined]) {
+    const fresh = { date: DATE, resorts: [shutRow(1)] };
+    assert.deepEqual(shownOn(fresh, none, "d"), { date: DATE, state: "closed", id: "d", inches: null });
+    const line = linesOf([resort("d")], fresh.resorts, none)[0];
+    assert.deepEqual([line.isClosed, line.inches], [true, null]);
+    // An old report does not say that it is closed today, and the page does not guess.
+    const old = { date: DATE, resorts: [shutRow(25)] };
+    assert.equal(shownOn(old, none, "d").inches, null);
+    assert.equal(linesOf([resort("d")], old.resorts, none)[0].inches, null);
+  }
+  assert.equal(shownOn({ date: DATE, resorts: [shutRow(25)] }, null, "d").state, "unknown");
+  // The server has the word when it gave one.
+  assert.equal(shownOn({ date: DATE, resorts: [shutRow(25)] }, call(), "d").state, "place");
+});
+
+test("a day at home has the mark when a place that counts has a gap", () => {
+  const gap = (out: Record<string, string>, days: Row[]) => {
+    const made = call({ pick: null, reason: "no_new_snow", out });
+    const shown = shownOn({ date: DATE, resorts: days }, made, null);
+    assert.equal(shown.state, "home");
+    return gapsOf({ data: results(1), now: NOW, since: null, shown, row: undefined, rows: days, call: made });
+  };
+  assert.equal(gap({}, [row("a", 0), row("b", 1)]), null);
+  assert.equal(gap({}, [row("a", 0, 4), row("b", 1, 1)]), "1 of 5 forecasts.");
+  assert.equal(gap({ b: "drive_not_known" }, [row("a", 0), row("b", 14)]), "No drive time.");
+  assert.equal(gap({ a: "closed", b: "over_limit" }, [row("a", 0, 1), row("b", 1, 1), row("c", 0)]), null);
+});
+
+test("the server says that the forecasts are too old, and the clock here does not", () => {
+  const old = call({ pick: null, reason: "forecasts_too_old", ranking: [] });
+  assert.equal(tooOld(results(1), NOW, { [DATE]: old }), true);
+  assert.equal(tooOld(results(1), NOW, { [DATE]: call(), other: null }), false);
+  assert.equal(tooOld(results(50), NOW, {}), true);
+  const shown = shownOn(day, old, "a", true);
+  assert.deepEqual([shown.state, shown.inches], ["unknown", null]);
+  const text = gapsOf({ data: results(1), now: NOW, since: null, shown, row: rows[0], call: old, isTooOld: true });
+  assert.equal(text, "The forecasts are too old.");
 });

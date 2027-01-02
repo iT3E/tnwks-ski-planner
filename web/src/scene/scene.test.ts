@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Camera, fit, front, startYaw, type View } from "./camera.ts";
+import { Camera, face, fit, front, startYaw, type View } from "./camera.ts";
 import { cells, MIDDLE, order, sortTrees, veil } from "./fringe.ts";
 import { areas, corridors, downPath, inside, liftPath, plant, routePath, runPath, spread } from "./land.ts";
 import {
@@ -306,4 +306,18 @@ test("the front stands on its foot, with the sky free above, on a phone and on a
     for (const [x, y] of seen) assert.ok(x >= 11 && x <= w - 11 && y >= top - 1 && y <= h - 23);
     assert.ok(Math.abs(Math.max(...seen.map((p) => p[1])) - (h - 24)) < 1);
   }
+});
+
+test("the first view keeps to the lifts, and turns when the mountain would be a strip", () => {
+  const camera = new Camera(land, 40);
+  const room = { side: 6, top: 190, bottom: 6 };
+  const view: View = { yaw: 0, pitch: 0.7, far: 8, x: 0, y: 0 };
+  const line = (x: number, y: number) => [x, y, heightAt(land, x, y)] as [number, number, number];
+  const near = [line(90, -60), line(-90, -60), line(90, 60), line(-90, 60)];
+  const kept = face(camera, view, near, near, 390, 630, room);
+  assert.equal(kept.turn, 0);
+  const row = Array.from({ length: 31 }, (_, k) => line(0, -150 + k * 10));
+  const turned = face(camera, view, row, row, 390, 630, room);
+  assert.ok(Math.abs(turned.turn) >= 30);
+  assert.ok(turned.view.far < front(camera, view, row, 390, 630, room).far);
 });

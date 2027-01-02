@@ -1,6 +1,6 @@
 // The mountain of a resort in WebGL 2. It draws only when something moved, and
 // the chairs and the names lie on a second canvas on top.
-import { Camera, fit, front, startYaw, type View } from "./camera.ts";
+import { Camera, face, fit, startYaw, type View } from "./camera.ts";
 import { cells, type Inner, MIDDLE, MIST, order, type Part, sortTrees, veil } from "./fringe.ts";
 import { buffer, type GL, Program, texture } from "./gl.ts";
 import { areas, corridors, downPath, inside, liftPath, type Path, plant, routePath, runPath, spread } from "./land.ts";
@@ -408,12 +408,14 @@ export class WebGLScene implements MapScene {
     let far: number;
     if (this.options.front) {
       // On a low screen the numbers may cover a top, or the mountain would be too small.
-      // On a wide screen the land beside the lifts is in the picture too, and it can be higher.
-      const top = Math.min(this.options.front.top + (w > 700 ? 90 : 0), h * 0.45);
+      const top = Math.min(this.options.front.top, h * 0.45);
       const free = { side: w > 700 ? 60 : 6, top, bottom: this.options.front.bottom };
-      const found = front(this.camera, base, all, w, h, free);
-      base.pitch = found.pitch;
-      far = found.far;
+      const runs = (this.lifts.length ? this.runs : []).flatMap((p) => p.points);
+      const found = face(this.camera, base, all, runs, w, h, free);
+      Object.assign(base, found.view);
+      far = found.view.far;
+      const { turn, seen, fill } = found;
+      this.canvas.dataset.front = JSON.stringify({ turn, seen, fill, pitch: base.pitch, far });
     } else far = fit(this.camera, base, all, w, h, room);
     this.widest = far * 1.7;
     const turned = this.touched;
@@ -421,7 +423,7 @@ export class WebGLScene implements MapScene {
     if (!turned) {
       this.goal = { ...this.start };
       const swing = this.view || this.options.still ? 0 : 0.45;
-      this.view = { ...this.start, yaw: yaw + swing, far: far * (1 + swing * 0.25) };
+      this.view = { ...this.start, yaw: base.yaw + swing, far: far * (1 + swing * 0.25) };
     }
   }
 
