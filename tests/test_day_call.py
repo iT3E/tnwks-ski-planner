@@ -8,6 +8,7 @@ import unittest
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 import fakes  # noqa: F401
 import test_web
@@ -488,13 +489,21 @@ class Http(unittest.TestCase):
         self.assertEqual(self.post(None), (400, {"error": "wrong_fields"}))
 
     def test_the_log_has_nothing_of_the_group(self):
+        """The server writes the line after the answer, so the test waits for it."""
         self.server.places = Folder()
-        with self.assertLogs("ski_planner.web", "INFO") as seen:
+        lines, written = [], threading.Event()
+
+        def info(text, *values):
+            lines.append(text % values)
+            written.set()
+
+        with mock.patch.object(server.log, "info", info):
             self.post(question(passes=["mt-bachelor"], ready=False))
-        text = " ".join(seen.output)
-        self.assertIn("/api/day-call 200", text)
+            self.assertTrue(written.wait(5))
+        self.assertEqual(len(lines), 1)
+        self.assertIn("/api/day-call 200", lines[0])
         for part_of_it in ("bachelor", "47.04", "gear", "any"):
-            self.assertNotIn(part_of_it, text)
+            self.assertNotIn(part_of_it, lines[0])
 
 
 class Sample(unittest.TestCase):
