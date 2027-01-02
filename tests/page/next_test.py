@@ -194,6 +194,14 @@ SHEETS["next-moves"] = [
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
 SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
 SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
+# Each mountain on the one screen, with its name. The artifact had a single picture, and that
+# one comes last.
+ONE_MAP = "one-map-"
+SHEETS["desk-mountain"] = [
+    *(f"{ONE_MAP}{name}" for name in MAPS),
+    *(f"desk-{ONE_MAP}{name}" for name in MAPS),
+    "desk-mountain",
+]
 # Seen from behind and low, and from far away: no angle shows a cut side of the land.
 EDGES = (
     "crystal-mountain",
@@ -334,11 +342,17 @@ class NextPage(PageTest):
 
     @staticmethod
     def sheet(page, name, files):
-        tags = "".join(
-            f'<img style="width:{656 if f.stem.startswith("desk-") else 390}px" '
-            'src="data:image/jpeg;base64,' + base64.b64encode(f.read_bytes()).decode() + '">'
-            for f in files
-        )
+        def tag(f):
+            wide = 656 if f.stem.startswith("desk-") else 390
+            data = base64.b64encode(f.read_bytes()).decode()
+            picture = f'<img style="width:{wide}px" src="data:image/jpeg;base64,{data}">'
+            if ONE_MAP not in f.stem:
+                return picture
+            title = f.stem.partition(ONE_MAP)[2]
+            style = "margin:0;font:20px/30px sans-serif;text-align:center;color:#fff"
+            return f'<figure style="{style}">{picture}<br>{title}</figure>'
+
+        tags = "".join(tag(f) for f in files)
         page.set_content(
             f'<body style="margin:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;background:#777">{tags}</body>'
         )
@@ -618,6 +632,30 @@ class NextPage(PageTest):
         # It stays when the list is open.
         self.top(page).click()
         expect(high).to_be_in_viewport()
+
+    def test_09b_each_mountain_on_the_one_screen(self):
+        """All mountains in one open page, as when a person goes through the list."""
+        found = numbers["one"] = {}
+        for kind, size in (("", PHONE), ("desk-", DESK)):
+            page = self.one(size=size | {"device_scale_factor": 1.5 if not kind else 1})
+            self.days_of(page).first.wait_for()
+            for name in MAPS:
+                page.evaluate("(name) => { location.hash = '#place=' + name; }", name)
+                title = next(r["name"] for r in self.resorts() if r["id"] == name)
+                top = page.locator(f"canvas[aria-label='{title} with its runs and lifts']")
+                top.wait_for(timeout=60_000)
+                ground = page.locator(f"{DRAWN} canvas[data-ready]")
+                ground.wait_for(timeout=60_000)
+                self.shot(page, f"{kind}{ONE_MAP}{name}")
+                found[kind + name] = {
+                    key: json.loads(ground.get_attribute("data-" + key)) for key in ("front", "sides")
+                }
+                print("FRONT", kind + name, json.dumps(found[kind + name]), flush=True)
+            self.clean()
+            self.close(page.context)
+
+    def resorts(self):
+        return json.loads(self.file.read_text())["resorts"]
 
     def test_1_the_pick(self):
         page = self.open(query="?detail=high")
@@ -3357,4 +3395,11 @@ class NextPage(PageTest):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    # TEMPORARY, for fast looks at the frames. It goes before the review of this pull request.
+    unittest.main(
+        verbosity=2,
+        defaultTest=[
+            "NextPage.test_09b_each_mountain_on_the_one_screen",
+            "NextPage.test_09_a_possible_high_is_on_the_closed_screen",
+        ],
+    )
