@@ -1,4 +1,5 @@
 import { TALLER } from "./camera.ts";
+import { ROUTE_COLORS, ROUTE_NUMBER } from "./pack.ts";
 
 // The sun stands in the southeast, about 34 degrees high: x east, y up, z north.
 export const SUN = [0.56, 0.56, -0.61] as const;
@@ -306,9 +307,9 @@ uniform float uNear;
 uniform float uDeep; // how the depth grows with the distance
 uniform float uChosen;
 uniform float uScale;
-uniform float uWidths[6];
-uniform vec3 uColors[6];
-uniform float uShown[6];
+uniform float uWidths[10];
+uniform vec3 uColors[10];
+uniform float uShown[10];
 out vec2 vP;
 flat out vec2 vA;
 flat out vec2 vB;
@@ -328,9 +329,16 @@ void main() {
   vB = (b.xy / b.w * 0.5 + 0.5) * uSize;
   float wide = uWidths[kind] * uScale + chosen * 2.2;
   vHalf = (wide + uHalo * (kind == 5 ? 0.0 : 0.4 + 1.4 * uScale + chosen * 1.4)) * uPixel * 0.5;
+  // From 6 on a route: way up, way down, and both again for a sketch. A sketch is white with a
+  // colored edge, and the other lines are colored with a white edge.
+  bool isSketch = kind > 7;
+  int tint = kind > 5 ? 6 + int(iKind.y - ${f(ROUTE_NUMBER)} + 0.5) % ${ROUTE_COLORS.length} : kind;
+  if (isSketch && uHalo > 0.5) vHalf += 0.6 * uPixel;
   float fade = uChosen >= 0.0 && chosen < 0.5 ? 0.45 : 1.0;
-  vColor = vec4(uHalo > 0.5 ? vec3(1.0) : uColors[kind], uHalo > 0.5 ? 0.92 * fade : fade);
-  vDash = vec3(kind == 3 && uHalo < 0.5 && chosen < 0.5 ? 1.0 : 0.0, iKind.zw * min(1.0, uScale * uScale));
+  vColor = vec4((uHalo > 0.5) != isSketch ? vec3(1.0) : uColors[tint], uHalo > 0.5 ? 0.92 * fade : fade);
+  bool isDown = kind == 7 || kind == 9;
+  bool isDashed = uHalo < 0.5 && (isDown || (kind == 3 && chosen < 0.5));
+  vDash = vec3(isDashed ? 1.0 : 0.0, iKind.zw * min(1.0, uScale * uScale) * (isDown ? 0.6 : 1.0));
   vec2 along = vB - vA;
   float len = max(length(along), 1e-3);
   along /= len;

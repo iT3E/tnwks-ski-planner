@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.40.0 - 2027-01-02
+
+### Added
+
+* The backcountry sample has a 3D view of each spot: the same mountain as for a resort, with the ways up and down in place of the runs. A tap on a route in the list lights up its line. The ground is invented. A High at a place with gaps now always stays a warning, and closed roads show with their dates.
+
 ## v0.39.0 - 2027-01-02
 
 ### Added

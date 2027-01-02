@@ -7,6 +7,7 @@ export const LIFT_COLOR = "#d61e50";
 const INK = "#10202f";
 const FONT = '650 12px "Hanken Grotesk Variable", system-ui, sans-serif';
 const ROW = 20;
+const MARK = -2; // in the place of the number of a lift
 
 interface Spot {
   x: number;
@@ -36,6 +37,12 @@ export class Overlay {
   private labels: Label[] = [];
   private scale = 1;
   private extra: { spot: Spot; text: string } | null = null;
+  /** Places with a dot and a word, as x, y and height. */
+  marks: { at: [number, number, number]; text: string }[] = [];
+  private dots: { spot: Spot; text: string }[] = [];
+  /** Names of lines, without a dot. They come last, so they give way to all others. */
+  names: { at: [number, number, number]; text: string }[] = [];
+  private others: { spot: Spot; text: string }[] = [];
 
   constructor(canvas: HTMLCanvasElement, land: Mountain, paths: Path[]) {
     this.canvas = canvas;
@@ -62,6 +69,12 @@ export class Overlay {
       const [x, y] = camera.project(...chosen.at, h);
       this.extra = { spot: { x, y, seen: true }, text: chosen.name };
     }
+    const place = ({ at, text }: { at: [number, number, number]; text: string }) => {
+      const [x, y] = camera.project(...at);
+      return { spot: { x, y, seen: camera.sees(...at) }, text };
+    };
+    this.dots = this.marks.map(place);
+    this.others = this.names.map(place);
     this.scale = camera.size;
     this.name(camera, chosen?.lift ?? -1);
   }
@@ -93,7 +106,9 @@ export class Overlay {
         return;
       }
     };
+    for (const { spot, text } of this.dots) if (spot.seen) put(spot, text, MARK);
     if (this.extra) put(this.extra.spot, this.extra.text, -1);
+    for (const { spot, text } of this.others) if (spot.seen && text) put(spot, text, MARK);
     const first = chosen >= 0 ? [chosen] : [];
     for (const i of [...first, ...this.order.filter((k) => k !== chosen)]) {
       const { lift, spots } = this.lifts[i];
@@ -146,11 +161,21 @@ export class Overlay {
       }
     });
     g.globalAlpha = 1;
+    for (const { spot } of this.dots) {
+      if (!spot.seen) continue;
+      g.beginPath();
+      g.arc(spot.x, spot.y, 5, 0, Math.PI * 2);
+      g.fillStyle = INK;
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = "#ffffff";
+      g.stroke();
+    }
     g.font = FONT;
     for (const l of this.labels) {
-      const on = l.lift < 0 || l.lift === chosen;
+      const on = l.lift === -1 || l.lift === chosen;
       g.fillStyle = on ? LIFT_COLOR : INK;
-      if (l.lift < 0) g.fillStyle = "#2456e6";
+      if (l.lift === -1) g.fillStyle = "#2456e6";
       g.beginPath();
       g.roundRect(l.x, l.y, l.width, ROW, ROW / 2);
       g.fill();

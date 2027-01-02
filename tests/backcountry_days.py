@@ -60,7 +60,7 @@ TOWNS = {
 # ID of the place: name, climb in ft, miles up, class in the notes, minutes more than the nearest
 ROUTES = {
     "meadow": [
-        ("Meadow loop", 1400, 2.4, "challenging", 0),
+        ("Lower meadow", 1400, 2.4, "challenging", 0),
         ("Upper meadow", 2300, 3.6, "challenging", 15),
         ("Meadow to the crest", 3200, 4.8, "complex", 15),
     ],

@@ -39,6 +39,7 @@ PHONE = {
 DESK = {"viewport": {"width": 1440, "height": 900}, "device_scale_factor": 1.5}
 NO_MAP = "2026-12-31"  # the pick of this day has no map yet
 DRAWN = "[data-map='3d']"
+SPOT_DRAWN = "[data-spot-map='3d']"
 TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio], [role=slider]')]
   .filter((e) => e.offsetParent && !e.closest('p'))
   .map((e) => {
@@ -149,6 +150,10 @@ SHEETS["next-pick"] = [
     "flow-beta-0",
     "flow-beta-1",
     "flow-3d-0",
+    "flow-3d-turned",
+    "flow-3d-list",
+    "flow-3d-slow",
+    "flow-3d-none",
     *(f"flow-avalanche-{part}" for part in range(3)),
     "flow-weather-0",
     "flow-weather-1",
@@ -160,7 +165,7 @@ SHEETS["next-desk"] = [
     "desk-pick",
     *(
         f"desk-flow-{name}"
-        for name in ("home", "area", "beta", "3d", "avalanche", "weather", "no-call")
+        for name in ("home", "area", "beta", "3d", "3d-turned", "avalanche", "weather", "no-call")
     ),
     *(f"flow-high-area-{part}" for part in range(2)),
     "flow-high-0",
@@ -2506,10 +2511,10 @@ class NextPage(PageTest):
       }).map((pin) => pin.dataset.pin);
     }"""
 
-    def enter(self, size=PHONE, site=0, before=None, waits=True):
+    def enter(self, size=PHONE, site=0, before=None, waits=True, query="?detail=medium"):
         """Starts on the resorts and goes in through the button."""
         self.at = self.invented[site]
-        page = self.open(size=size, before=before)
+        page = self.open(size=size, before=before, query=query)
         page.get_by_role("button", name="Backcountry " + self.LABEL).click()
         if waits:
             expect(page.get_by_role("heading", level=1)).to_have_text("What kind of day?")
@@ -2662,7 +2667,7 @@ class NextPage(PageTest):
                 "Wind slab under the ridge",
                 "Sample guide page",
             ),
-            "3D": ("No 3D view yet",),
+            "3D": ("Our sketch", "Dashed line: way down", "1.4 times as tall"),
             "Avalanche": (
                 "The cautions",
                 "What this app cannot know",
@@ -2675,6 +2680,8 @@ class NextPage(PageTest):
             "Weather": ("Next five days", "Past three weeks", "One day is not known"),
         }.items():
             page.get_by_role("tab", name=name, exact=True).click()
+            if name == "3D":
+                page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
             for text in words:
                 expect(page.get_by_role("tabpanel").get_by_text(text).first).to_be_visible()
             for share in (0, 0.5, 1):
@@ -2739,6 +2746,8 @@ class NextPage(PageTest):
             else:
                 page.keyboard.press("ArrowRight")
                 expect(tab).to_have_attribute("aria-selected", "true")
+            if name == "3D":
+                page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
             self.inspect(page, 1440)
             self.shot(page, "desk-flow-" + name.lower())
         self.ski_day(page, 2)
@@ -2834,6 +2843,230 @@ class NextPage(PageTest):
         expect(page.get_by_text("We cannot say how many").first).to_be_visible()
         self.inspect(page)
         self.clean()
+
+    def to_the_mountain(self, page, has_view=True):
+        """To the 3D tab of a spot. Gives the canvas that gets the fingers."""
+        self.kind(page, "Anything")
+        self.into(page, "Sample Crest")
+        self.into(page, "Sample Meadow")
+        page.get_by_role("tab", name="3D", exact=True).click()
+        if has_view:
+            self.to_the_middle(page)
+        return page.locator("[data-spot-map] canvas").last
+
+    @staticmethod
+    def to_the_middle(page):
+        """On a phone the view starts at the lower edge, where nothing can touch it."""
+        page.locator("[data-spot-map]").evaluate("e => e.scrollIntoView({ block: 'center' })")
+
+    @staticmethod
+    def fingers(page, *ways):
+        """Real touches. Each way is a start and an end, and all fingers move together."""
+        line = page.context.new_cdp_session(page)
+        for step in range(11):
+            points = [
+                {"x": x + (to_x - x) * step / 10, "y": y + (to_y - y) * step / 10, "id": i}
+                for i, ((x, y), (to_x, to_y)) in enumerate(ways)
+            ]
+            kind = "touchMove" if step else "touchStart"
+            line.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+            page.wait_for_timeout(30)
+        line.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        line.detach()
+
+    @staticmethod
+    def drag(page, canvas, far):
+        box = canvas.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + far, y, steps=8)
+        page.mouse.up()
+
+    def test_b11_the_mountain_turns_and_loads_late(self):
+        asked = []
+        page = self.enter(before=lambda p: p.on("request", lambda r: asked.append(r.url)))
+
+        def late():
+            return [u for u in asked if "/land/" in u or "spot-mountain" in u]
+
+        self.kind(page, "Anything")
+        self.into(page, "Sample Crest")
+        self.into(page, "Sample Meadow")
+        page.wait_for_load_state("networkidle")
+        self.assertEqual(late(), [], "it loads before somebody opens the tab")
+        page.get_by_role("tab", name="3D", exact=True).click()
+        page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
+        for part in ("spot-mountain", "/land/index.json", "/land/meadow.json", "/land/meadow.bin"):
+            self.assertTrue(any(part in u for u in late()), part)
+
+        self.to_the_middle(page)
+        canvas = page.locator("[data-spot-map] canvas").last
+        north = page.get_by_role("button", name="The needle shows north")
+        back = page.get_by_role("button", name="Back to the first view")
+        expect(north).to_be_visible()
+        self.drag(page, canvas, 120)
+        expect(back).to_be_visible()
+        self.shot(page, "flow-3d-turned")
+        back.click()
+        expect(north).to_be_visible()
+        for _ in range(2):
+            page.get_by_role("button", name="Zoom in").click()
+        expect(back).to_be_visible()
+        page.get_by_role("button", name="Zoom out").click()
+        back.click()
+        expect(north).to_be_visible()
+        canvas.focus()
+        page.keyboard.press("ArrowRight")
+        expect(back).to_be_visible()
+        page.keyboard.press("0")
+        expect(north).to_be_visible()
+
+        box = canvas.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.fingers(page, ((x - 50, y), (x + 60, y)))
+        expect(back).to_be_visible()
+        back.click()
+        expect(north).to_be_visible()
+        self.fingers(page, ((x - 30, y), (x - 110, y)), ((x + 30, y), (x + 100, y)))
+        expect(back).to_be_visible()
+        back.click()
+        expect(north).to_be_visible()
+        before = page.evaluate("scrollY")
+        self.fingers(page, ((x, y - 60), (x, y + 120)))
+        page.wait_for_function("y => scrollY < y - 50", arg=before)
+        expect(north).to_be_visible()
+        self.inspect(page)
+        self.clean()
+
+    def test_b15_the_list_and_the_lines_are_one_choice(self):
+        page = self.enter()
+        canvas = self.to_the_mountain(page)
+        page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
+        rows = page.get_by_role("group", name="Routes on the map").get_by_role("button")
+        expect(rows).to_have_count(3)
+        expect(rows.nth(2)).to_contain_text("Our sketch")
+        expect(rows.filter(has_text="Our sketch")).to_have_count(1)
+
+        def pressed():
+            return [i for i in range(3) if rows.nth(i).get_attribute("aria-pressed") == "true"]
+
+        self.assertEqual(pressed(), [0])
+        seen = set()
+        for i in range(3):
+            if i:
+                rows.nth(i).click()
+            self.assertEqual(pressed(), [i])
+            self.to_the_middle(page)
+            page.wait_for_timeout(500)
+            seen.add(canvas.screenshot())
+            if i == 2:
+                self.shot(page, "flow-3d-list")
+        self.assertEqual(len(seen), 3, "the picture stays the same after a tap in the list")
+        rows.nth(2).click()
+        self.assertEqual(pressed(), [])
+
+        self.to_the_middle(page)
+        box, hit = canvas.bounding_box(), set()
+        for down in range(8, 19):
+            for right in range(2, 17):
+                x, y = box["x"] + box["width"] * right / 20, box["y"] + box["height"] * down / 20
+                page.mouse.click(x, y)
+                hit |= set(pressed())
+        self.assertEqual(hit, {0, 1, 2}, "a tap on a line does not choose its row")
+        page.mouse.click(box["x"] + 20, box["y"] + 12)
+        self.assertEqual(pressed(), [], "a tap on the sky keeps a route")
+        self.inspect(page)
+        self.clean()
+
+    def test_b12_the_wheel_belongs_to_the_page_until_a_click(self):
+        page = self.enter(size=DESK)
+        canvas = self.to_the_mountain(page)
+        page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
+        north = page.get_by_role("button", name="The needle shows north")
+        back = page.get_by_role("button", name="Back to the first view")
+        box = canvas.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.wheel(0, -240)
+        page.wait_for_timeout(1000)
+        expect(north).to_be_visible()
+        self.drag(page, canvas, 260)
+        expect(back).to_be_visible()
+        self.shot(page, "desk-flow-3d-turned")
+        back.click()
+        expect(north).to_be_visible()
+        canvas.focus()
+        box = canvas.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.wheel(0, -240)
+        expect(back).to_be_visible()
+        self.clean()
+
+    def test_b13_a_device_that_cannot_draw_gets_words(self):
+        page = self.enter(query="")
+        self.to_the_mountain(page)
+        expect(page.get_by_text("3D is slow on this device.")).to_be_visible(timeout=60_000)
+        lines = page.get_by_role("group", name="Routes on the map")
+        expect(lines).to_have_count(0)
+        self.inspect(page)
+        self.shot(page, "flow-3d-slow")
+        page.get_by_role("button", name="Open the 3D mountain").click()
+        page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
+        self.assertEqual(
+            page.evaluate("document.activeElement.getAttribute('role')"), "application"
+        )
+        expect(lines).to_be_visible()
+        self.clean(["CONTEXT_LOST"])
+
+        no_chip = """const real = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (kind, ...more) {
+          return kind === "webgl2" ? null : real.call(this, kind, ...more);
+        };"""
+        page = self.enter(before=lambda p: p.add_init_script(no_chip))
+        self.to_the_mountain(page)
+        expect(page.get_by_text("This browser cannot draw the 3D mountain.")).to_be_visible()
+        expect(page.get_by_role("group", name="Routes on the map")).to_have_count(0)
+        expect(page.get_by_role("button", name="Zoom in")).to_have_count(0)
+        self.inspect(page)
+        self.shot(page, "flow-3d-none")
+        page.get_by_role("tab", name="Beta", exact=True).click()
+        expect(page.get_by_role("tabpanel").get_by_text("Turn around").first).to_be_visible()
+        self.clean(["no 3D view", "WebGL"])
+
+    def test_b14_no_ground_and_an_old_answer(self):
+        def old(data):
+            del data["land"]
+            for place in data["places"]:
+                for route in place["routes"]:
+                    del route["miles_up"]
+                    route["winter_access"]["closures"] = [
+                        {
+                            "name": "Sample Road",
+                            "from": "11-01",
+                            "until": "05-15",
+                            "url": "https://example.org/road",
+                        }
+                    ]
+
+        page = self.enter(before=self.edited(old))
+        self.to_the_mountain(page, has_view=False)
+        expect(page.get_by_text("No 3D view yet")).to_be_visible()
+        page.get_by_role("tab", name="Beta", exact=True).click()
+        panel = page.get_by_role("tabpanel")
+        expect(
+            panel.get_by_text("Sample Road is closed from November 1 to May 15").first
+        ).to_be_visible()
+        self.inspect(page)
+        self.clean()
+
+        def gone(page):
+            page.route("**/land/**", lambda route: route.fulfill(status=503))
+
+        page = self.enter(before=gone)
+        self.to_the_mountain(page)
+        expect(page.get_by_text("The map did not load. Try again later.")).to_be_visible()
+        self.inspect(page)
+        self.clean(["503"])
 
 
 if __name__ == "__main__":

@@ -159,6 +159,36 @@ test("gaps in the drawn area cost only the place itself", () => {
   assert.equal(only(made, "b").terrain, null);
 });
 
+test("a High at a place with gaps stays a warning and ends the order", () => {
+  const high = { text: "Newer", official_forecast: null, sources: [] };
+  const words = "A High may apply here too.";
+  for (const high_may_apply of [undefined, null, words]) {
+    const made = fairDay(day([spot("a", 1, 2)], [], [spot("b", null, 0, { incomplete: true, high, high_may_apply, published: null })]));
+    assert.equal(only(made, "b").high?.text, "Newer");
+    assert.equal(warningOf(only(made, "b")), "May be High");
+    assert.deepEqual(ranks(made), [null, null]);
+    assert.equal(made.call.text, NO_CALL);
+    const over = withoutRatings(made);
+    assert.ok(only(over, "b").high, "also when the day is over");
+  }
+  // A level there is no proof, so it hides. But a High does not go without a word.
+  const level = fairDay(day([spot("a", 1, 2)], [], [spot("b", null, 4, { incomplete: true })]));
+  assert.equal(only(level, "b").published, null);
+  assert.equal(warningOf(only(level, "b")), "May be High");
+  assert.equal(level.call.text, NO_CALL);
+});
+
+test("no call for the day means no rank, whatever the lists say", () => {
+  const made = fairDay(day([spot("a", 1, 1), spot("b", 2, 2)], [], [], { call: { text: NO_CALL } }));
+  assert.deepEqual(ranks(made), [null, null]);
+  assert.deepEqual(made.ranked, []);
+  assert.equal(made.call.text, NO_CALL);
+  for (const s of spotsOf(made)) {
+    assert.ok(s.reasons.length, "it says why");
+    assert.ok(s.published, "the published danger stays");
+  }
+});
+
 test("unread sources are always mentioned", () => {
   assert.equal(sourcesText(spot("a", 1, 2)), null);
   const two = { count: 2, text: "We could not read 2 of its sources" };

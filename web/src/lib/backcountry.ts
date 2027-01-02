@@ -143,8 +143,10 @@ function fair(spot: Spot): Spot {
   const has = (text: string) => reasons.some((r) => r.text === text);
   let { published, terrain, high } = spot;
   if (spot.incomplete) {
+    // A warning stays. It is stronger than the words for a place with gaps.
+    if ((published?.danger ?? 0) >= 4 && !spot.high_may_apply)
+      high ??= { text: MAY_HIGH, official_forecast: spot.official_forecast, sources: [] };
     published = null;
-    high = null;
   } else if (published && !hasCredit(published)) {
     if (published.danger >= 4 || !WORDS[published.danger])
       high ??= { text: MAY_HIGH, official_forecast: spot.official_forecast, sources: [] };
@@ -178,11 +180,13 @@ export function fairDay(day: Lists): Lists {
   let spots = before.map(fair);
   const isLost = spots.some((s, i) => !s.rank && before[i]?.rank);
   const isHeld = spots.some((s) => s.high);
-  // The order compares places, so a single gap or an open High ends it for all.
-  if (isLost || isHeld)
+  const isStopped = day.call.text === NO_CALL;
+  // The order compares places, so a single gap or an open High ends it for all. And a day with no
+  // call has no order, whatever its lists say.
+  if (isLost || isHeld || isStopped)
     spots = spots.map((s) =>
       s.rank
-        ? { ...s, rank: null, reasons: [...s.reasons, isHeld ? NOT_PLACED : OTHERS] }
+        ? { ...s, rank: null, reasons: [...s.reasons, isHeld || isStopped ? NOT_PLACED : OTHERS] }
         : s,
     );
   const ranked = spots.filter((s) => s.rank);

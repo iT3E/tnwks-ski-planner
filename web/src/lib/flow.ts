@@ -28,11 +28,18 @@ export interface Point {
   lat: number;
   lon: number;
 }
+/** Both days are closed, as month and day: 11-01. The time can go over New Year. */
+export interface Closure {
+  name: string;
+  from: string;
+  until: string;
+  url: string;
+}
 export interface FlowRoute {
   id: string;
   name: string;
   trailhead: (Point & { name: string; stand_in?: string | null }) | null;
-  winter_access: { plowed: boolean | null; text: string | null };
+  winter_access: { plowed: boolean | null; text: string | null; closures?: Closure[] | null };
   aspects: string[];
   hazards: string[];
   distance: string | null;
@@ -73,6 +80,8 @@ export interface Answer {
   starts: Town[];
   drives: Minutes;
   forecast_names: Record<string, string>;
+  /** The folder with the 3D views. Left out: there are none. */
+  land?: string | null;
 }
 
 export type Kind = "gentler" | "chill" | "workout" | "fresh" | "any";
@@ -220,7 +229,9 @@ function pickOf(answer: Answer, wish: Wish, place: FlowPlace, day: Lists): Pick 
         : (all === 2 ? "Both" : "All " + all) + " routes fit"
       : routes.length + " of " + all + " routes " + (routes.length === 1 ? "fits" : "fit")
     : ofKind.length
-      ? "Longer than your drive"
+      ? ofKind.some((r) => isNumber(minutes[r.id]))
+        ? "Longer than your drive"
+        : "Drive not known"
       : "No route for " + KINDS[wish.kind].none;
   return {
     place,
@@ -299,13 +310,22 @@ export function areasOf(answer: Answer, wish: Wish, day: Lists): Area[] {
   );
 }
 
-const fifty = (ft: number) => Math.round(ft / 50) * 50;
+/** The exact number: a rounded one can lie on the other side of a limit of a kind of day. */
 export function climbText(routes: FlowRoute[]): string {
   const all = spread(routes.map((r) => r.climb?.ft));
   if (!all) return "not known";
-  const [low, high] = [fifty(all.low), fifty(all.high)];
-  return low === high ? feet(low) : low.toLocaleString("en-US") + " to " + feet(high);
+  return all.low === all.high ? feet(all.low) : all.low.toLocaleString("en-US") + " to " + feet(all.high);
 }
+/** Miles one way on our line, or else the words of the sources. An old answer has no field. */
+export const milesText = (route: FlowRoute) =>
+  isNumber(route.miles_up) ? route.miles_up.toFixed(1) + " mi up" : route.distance || null;
+const monthDay = (text: string) =>
+  new Date("2000-" + text + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+const isMonthDay = (text: string) => /^\d\d-\d\d$/.test(text) && !Number.isNaN(Date.parse("2000-" + text + "T12:00:00Z"));
+export const closureText = (c: Closure) =>
+  isMonthDay(c.from) && isMonthDay(c.until)
+    ? c.name + " is closed from " + monthDay(c.from) + " to " + monthDay(c.until)
+    : c.name + " has a closure. Its dates are not known";
 export const snowText = (v: number | null | undefined) => (isNumber(v) ? v.toFixed(1) + " in" : "not known");
 export const gustText = (v: number | null | undefined) => (isNumber(v) ? Math.round(v) + " mph" : "not known");
 

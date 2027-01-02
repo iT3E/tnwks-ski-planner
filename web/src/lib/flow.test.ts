@@ -6,6 +6,8 @@ import {
   apart,
   areasOf,
   climbText,
+  closureText,
+  milesText,
   type FlowPlace,
   type FlowRoute,
   fitsKind,
@@ -273,12 +275,35 @@ test("the order never crosses a rank, and High stands after the ranked", () => {
   assert.equal(picks.length, spotsOf(day).length);
 });
 
-test("climb in steps of 50 ft", () => {
+test("the climb is exact, so that it never stands on the wrong side of a limit", () => {
   const of = (...all: (number | null)[]) => climbText(all.map((ft) => route({ climb: ft === null ? null : climb(ft) })));
-  assert.equal(of(1480), "1,500 ft");
-  assert.equal(of(900, 1462, null), "900 to 1,450 ft");
+  assert.equal(of(1520), "1,520 ft"); // no chill day
+  assert.equal(of(2975), "2,975 ft"); // no big workout
+  assert.equal(of(900, 1462, null), "900 to 1,462 ft");
   assert.equal(of(null), "not known");
-  assert.equal(of(), "not known");
+});
+
+test("a field that an old answer does not have is not known", () => {
+  const old = route({ distance: "4 miles" });
+  delete (old as Partial<FlowRoute>).miles_up;
+  assert.equal(milesText(old), "4 miles");
+  assert.equal(milesText(route({ miles_up: 2.4, distance: "4 miles" })), "2.4 mi up");
+  assert.equal(milesText(route({ miles_up: null, distance: null })), null);
+});
+
+test("a closed road has its dates, and a strange date is not guessed", () => {
+  const road = { name: "Sample Road", from: "11-01", until: "05-15", url: "https://example.org/road" };
+  assert.equal(closureText(road), "Sample Road is closed from November 1 to May 15");
+  for (const until of ["", "13-45"])
+    assert.equal(closureText({ ...road, until }), "Sample Road has a closure. Its dates are not known");
+});
+
+test("with no known drive the spot does not say that the drive is too long", () => {
+  const unknown = { ...answer, drives: { city: { ...answer.drives.city, bowl: {} } } };
+  const text = (from: Answer, limit: number) =>
+    areasOf(from, wish({ limit }), day).flatMap((a) => a.picks).find((p) => p.place.id === "bowl")?.text;
+  assert.equal(text(unknown, 300), "Drive not known");
+  assert.equal(text(answer, 60), "Longer than your drive");
 });
 
 test("middle of the forecasts", () => {
