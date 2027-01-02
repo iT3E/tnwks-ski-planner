@@ -96,7 +96,7 @@ def joined(made, near=sample.CLOSE, centers=("sample-center",)):
 
 def versions(**more):
     made = Versions(
-        *(mock.ANY, THREE, FIVE, ("sample-center",), (FOUR,)), sample.CLOSE, None, 5, 3, 3
+        *(mock.ANY, THREE, FIVE, ("sample-center",), (FOUR,)), sample.CLOSE, 5.0, 5, 3, 3
     )
     return replace(made, **more)
 
@@ -794,7 +794,7 @@ class TheTexts(Case):
 FILES = {
     "area_file.py": "561d37b55ed0ae971ea395ada1f7e8bf15d1549ff5555b61932a28d216615578",
     "elevation_list.py": "f0660d46613e60464d4f54bf417a196f2116ee48e72540540cc115277a54854a",
-    "elevation_file.py": "8034f3c997067627805331f4de737159b5c94a4b2a10d7e4a3a9d5b9aee3191c",
+    "elevation_file.py": "b73923dab22a5f6e716d303e6a11678e25d144e5967475955852845a0883ccaa",
     "place_join.py": "96d5d0e65611b6a4cb8f8fd554fa9d9e7f2fda9d47b5f9e3ff02aac180f74347",
     "units.py": "abc27f11d904be3adc2a73026d21190148eefc9215f3684cdc0f94b2bb41c789",
     "utm.py": "9065bdc00f0201a70b497851666b2d98dd5f06bd83b91d6ae3f89dc74fcb38d0",

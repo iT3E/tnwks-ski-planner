@@ -481,11 +481,6 @@ class ItIsOff(unittest.TestCase):
                     self.fail(path.name)
             self.assertNotIn("join_places" if path.name != "place_join.py" else "\0", text)
 
-    def test_the_numbers_of_today_know_no_place(self):
-        """With no limit for the known points, no elevation is good, so each answer is "not
-        known" or "incomplete"."""
-        self.assertIsNone(elevation_file.LIMIT_M)
-
 
 if __name__ == "__main__":
     unittest.main()

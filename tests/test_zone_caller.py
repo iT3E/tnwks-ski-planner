@@ -45,6 +45,7 @@ SIZE = 760  # cells of 10 m: the distance of NEAR on each side of the areas, and
 PAGE = "https://example.org/made-up"
 NAMES = (("nwac", "zone-a"), ("nwac", "zone-b"), ("coaa", "zone-c"), ("wac", "zone-d"))
 LOG = "ski_planner.zone_caller"
+LIMIT_OF_THE_CODE = elevation_file.LIMIT_M  # the other tests take a smaller one
 
 
 def at(east, south):
@@ -478,10 +479,10 @@ class TheCaller(Flow):
         with mock.patch.object(elevation_file, "LIMIT_M", None):
             self.assertFalse(rules.is_proven(place_zones.place_of(place, row)))
 
-    def test_with_the_numbers_of_today_it_is_one_time_too(self):
+    def test_with_no_limit_it_is_one_time_too(self):
         """A number that is not decided is no reason to start again in each turn."""
         self.patch(elevation_file, "LIMIT_M", None)
-        caller = self.caller(python(""))
+        caller = self.caller(python("elevation_file.LIMIT_M = None"))
         self.assertTrue(self.turn(caller))
         self.assertEqual(self.states(), {"p1": "not_known", "p2": "not_known"})
         self.assertFalse(self.turn(caller))
@@ -623,6 +624,51 @@ class TheCaller(Flow):
             self.turn(self.caller(AVALANCHE_ZONES="zone-b"))
         self.assertIn("1 zones of a place are not in AVALANCHE_ZONES", log.output[0])
         self.assertNotIn("zone-", log.output[0])
+
+
+class TheLimitOfTheCode(Flow):
+    """The process as it is, with no number changed. The ground is steeper than in the other tests:
+    5 cells to one side must be more than the limit."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tile = tif.tiff([[300.0 + 2 * (r + c) for c in range(SIZE)] for r in range(SIZE)])
+
+    def setUp(self):
+        super().setUp()
+        self.patch(elevation_file, "LIMIT_M", LIMIT_OF_THE_CODE)
+
+    def entry(self, miss=0.0):
+        points = [
+            known(r, c) | {"height_m": 300.0 + 2 * (r + c - 1)}
+            for r, c in ((40.2, 70.9), (600.5, 330.1), (350.0, 700.6))
+        ]
+        points[1]["height_m"] += miss
+        return super().entry(known=points)
+
+    def test_a_refused_file_is_not_known_and_never_gentler(self):
+        """The place is then the same as one with no row at all. TheRules in test_place_zones.py
+        shows that such a place takes the rank of each."""
+        caller = self.caller(python(""))
+        place = place_weather.as_listed(places.load(self.file("places.json"))[0])
+        place = json.loads(json.dumps(place))
+        for miss, state in (
+            (4.9, "known"),
+            (5.1, "not_known"),
+            (0.0, "known"),
+            (-5.1, "not_known"),
+        ):
+            self.write("elevation.json", {"schema": 1, "files": [self.entry(miss)]})
+            self.assertTrue(self.turn(caller))
+            self.assertEqual(self.states(), {"p1": state, "p2": state}, miss)
+            row = self.db.rows["p1"]
+            found = place_zones.place_of(place, row)
+            is_good = state == "known"
+            self.assertEqual("known_point_missed" in json.dumps(row["faults"]), not is_good)
+            self.assertEqual(rules.is_proven(found), is_good)
+            self.assertFalse(rules.is_incomplete(found))
+            self.assertEqual(found == place_zones.place_of(place, None), not is_good)
+            self.assertEqual(bool(row["touches"]), is_good)
 
 
 class WhenItFails(Flow):
