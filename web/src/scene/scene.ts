@@ -414,18 +414,6 @@ export class WebGLScene implements MapScene {
       const found = front(this.camera, base, all, w, h, free);
       base.pitch = found.pitch;
       far = found.far;
-      const report = (v: View) => {
-        const seen = this.inSight(v, w, h);
-        return { yaw: +v.yaw.toFixed(2), pitch: v.pitch, far: +v.far.toFixed(2), ...seen };
-      };
-      this.canvas.dataset.front = JSON.stringify({ w, h, ...report({ ...base, far }) });
-      const sides = [];
-      for (let k = -6; k <= 6; k++) {
-        const v = { ...base, yaw: yaw + (k * Math.PI) / 12 };
-        sides.push({ turn: k * 15, ...report({ ...v, ...front(this.camera, v, all, w, h, free) }) });
-      }
-      this.canvas.dataset.sides = JSON.stringify(sides);
-      front(this.camera, base, all, w, h, free);
     } else far = fit(this.camera, base, all, w, h, room);
     this.widest = far * 1.7;
     const turned = this.touched;
@@ -435,33 +423,6 @@ export class WebGLScene implements MapScene {
       const swing = this.view || this.options.still ? 0 : 0.45;
       this.view = { ...this.start, yaw: yaw + swing, far: far * (1 + swing * 0.25) };
     }
-  }
-
-  /** What a view shows: the part of the runs in sight, the box of runs and lifts, and the
-   * highest land on the left and on the right half. */
-  private inSight(view: View, w: number, h: number) {
-    this.camera.look(view, w, h);
-    const box = [w, h, 0, 0];
-    let [all, seen] = [0, 0];
-    for (const path of [...this.runs, ...this.lifts])
-      for (const p of path.points) {
-        const [x, y] = this.camera.project(...p);
-        all++;
-        if (x >= 0 && x <= w && y >= 0 && y <= h && this.camera.sees(...p)) seen++;
-        box[0] = Math.min(box[0], x);
-        box[1] = Math.min(box[1], y);
-        box[2] = Math.max(box[2], x);
-        box[3] = Math.max(box[3], y);
-      }
-    const sky = [h, h];
-    const { half_x, half_y } = this.land.about;
-    for (let i = -30; i <= 30; i++)
-      for (let j = -30; j <= 30; j++) {
-        const [x, y] = [(i / 31) * half_x, (j / 31) * half_y];
-        const [px, py, far] = this.camera.project(x, y, heightAt(this.land, x, y));
-        if (far > 0.1 && px >= 0 && px <= w) sky[+(px > w / 2)] = Math.min(sky[+(px > w / 2)], py);
-      }
-    return { seen: +(seen / all).toFixed(3), box: box.map(Math.round), sky: sky.map(Math.round) };
   }
 
   private resize(): void {

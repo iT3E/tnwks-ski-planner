@@ -188,6 +188,7 @@ SHEETS["next-moves"] = [
     "one-start",
     "one-strip",
     "one-warned",
+    "one-warned-below",
     "one-near",
     *SHEETS["next-moves"],
 ]
@@ -521,6 +522,28 @@ class NextPage(PageTest):
         expect(self.top(page)).to_have_accessible_name(re.compile("^White Pass"))
         self.clean()
 
+    def test_03b_the_week_of_the_pick(self):
+        """A tap on the pick opens the week of that place, as with each other place."""
+        page = self.one(query="?detail=flat")
+        self.choose_day(page, SNOWY)
+        self.top(page).click()
+        expect(self.places(page).first).to_have_accessible_name(re.compile("^Crystal Mountain"))
+        self.places(page).first.click()
+        self.assertRegex(page.url, "#place=crystal-mountain$")
+        expect(self.top(page)).to_be_focused()
+        for bar in self.days_of(page).all():
+            expect(bar).to_have_accessible_name(re.compile("Crystal Mountain"))
+        # The focus has a place to be after each way back.
+        self.top(page).click()
+        self.places(page).nth(2).focus()
+        page.keyboard.press("Escape")
+        expect(self.places(page)).to_have_count(0)
+        expect(self.top(page)).to_be_focused()
+        page.get_by_role("button", name="Back to the pick").click()
+        expect(self.days_of(page).nth(1)).to_have_accessible_name(re.compile("Stay home"))
+        expect(self.top(page)).to_be_focused()
+        self.clean()
+
     def test_04_all_the_details_are_one_tap_away(self):
         page = self.one()
         self.choose_day(page, SNOWY)
@@ -537,16 +560,40 @@ class NextPage(PageTest):
         expect(self.top(page)).to_have_accessible_name(re.compile("^White Pass, 7.1 inches"))
         self.clean()
 
-    def test_05_a_closed_place_has_no_inches_and_is_not_the_pick(self):
-        made = json.loads(self.file.read_text())
-        self.addCleanup(self.file.write_text, self.file.read_text())
-        now = zulu(datetime.now(UTC) - timedelta(hours=1))
+    def rewrite(self, change):
+        """Other results from the server, for one test."""
+        old = self.file.read_text()
+        self.addCleanup(self.file.write_text, old)
+        made = json.loads(old)
         for day in made["days"]:
             for row in day["resorts"]:
-                if row["id"] == "crystal-mountain":
-                    fields = row["report"]["fields"] | {"open_status": "closed", "time": now}
-                    row["report"] |= {"state": "read", "fields": fields | {"read_at": now}}
+                change(day["date"], row)
         self.file.write_text(json.dumps(made))
+
+    @staticmethod
+    def shut(_, row):
+        """The report of the pick says that it is closed."""
+        now = zulu(datetime.now(UTC) - timedelta(hours=1))
+        if row["id"] == "crystal-mountain":
+            fields = row["report"]["fields"] | {"open_status": "closed", "time": now}
+            row["report"] |= {"state": "read", "fields": fields | {"read_at": now}}
+
+    @staticmethod
+    def calls(change):
+        """Puts a change between the call of the server and the page."""
+
+        def handle(route):
+            data = route.fetch().json()
+            change(data)
+            route.fulfill(json=data)
+
+        return lambda page: page.route("**/api/call", handle)
+
+    def places(self, page):
+        return page.get_by_role("list", name="Places").get_by_role("button")
+
+    def test_05_a_closed_place_has_no_inches_and_is_not_the_pick(self):
+        self.rewrite(self.shut)
         page = self.one()
         self.choose_day(page, SNOWY)
         expect(self.top(page)).not_to_have_accessible_name(re.compile("Crystal|Reading"))
@@ -560,6 +607,27 @@ class NextPage(PageTest):
         self.shot(page, "one-shut")
         self.clean()
 
+    def test_05b_a_closed_place_with_no_answer(self):
+        """The report alone says it, while the call is on its way and after it failed."""
+        self.rewrite(self.shut)
+        held = []
+        for name, handle in (("failed", lambda r: r.abort()), ("on its way", held.append)):
+            with self.subTest(name):
+                page = self.one(
+                    query="?detail=flat#place=crystal-mountain",
+                    before=lambda p, handle=handle: p.route("**/api/call", handle),
+                )
+                self.addCleanup(page.unroute, "**/api/call")
+                self.choose_day(page, SNOWY)
+                shut = re.compile("^Crystal Mountain, closed")
+                expect(self.top(page)).to_have_accessible_name(shut)
+                expect(page.locator("[data-number]")).to_have_text("Closed")
+                for bar in self.days_of(page).all():
+                    expect(bar).to_have_accessible_name(re.compile("Crystal Mountain, closed"))
+                self.top(page).click()
+                expect(self.places(page).filter(has_text="Crystal")).to_have_accessible_name(shut)
+        self.assertTrue(held)
+
     def test_06_a_place_with_no_map_has_no_mountain(self):
         page = self.one()
         self.choose_day(page, SNOWY)
@@ -569,7 +637,10 @@ class NextPage(PageTest):
         expect(self.top(page)).to_have_accessible_name(re.compile("^Mt. Hood Meadows"))
         page.wait_for_timeout(1500)
         expect(page.locator("canvas")).to_have_count(0)
-        expect(page.locator("[data-one-screen] p.text-center")).not_to_contain_text("Map")
+        # No map and no ground, but the drive time is from the same map data.
+        credit = page.locator("[data-one-screen] p.text-center")
+        expect(credit).not_to_contain_text("Ground")
+        expect(credit).to_contain_text("Drive © OpenStreetMap contributors")
         self.shot(page, "one-no-map")
         self.clean()
 
@@ -595,6 +666,108 @@ class NextPage(PageTest):
         expect(page.get_by_text("Stay home")).to_have_count(0)
         expect(page.locator("[data-number]")).to_have_text("\u2013")
         expect(page.locator("canvas")).to_have_count(0)
+
+    MARK = "Something is old or missing"
+
+    def test_07b_a_day_at_home_with_a_gap(self):
+        """The mark tells a plain day at home from one that rests on missing data."""
+        mark = {"role": "button", "name": self.MARK}
+        page = self.one(query="?detail=flat")
+        self.choose_day(page, DRY)
+        expect(self.top(page)).to_have_accessible_name("Stay home. All places")
+        expect(page.get_by_role(**mark)).to_have_count(0)
+
+        def no_drive(call):
+            row = next(r for r in call["ranking"] if r["id"] == "white-pass")
+            row["removed"] = "drive_not_known"
+            call["drives"][0]["minutes"]["white-pass"] = None
+
+        page = self.one(query="?detail=flat", before=self.calls(no_drive))
+        self.choose_day(page, DRY)
+        expect(self.top(page)).to_have_accessible_name("Stay home. All places")
+        page.get_by_role(**mark).click()
+        expect(page.get_by_text("No drive time.")).to_be_visible()
+
+        def fewer(date, row):
+            if date == DRY and row["id"] == "white-pass":
+                row["votes"]["ecmwf"] = row["votes"]["noaa"] = None
+                row["votes_arrived"] = sum(v is not None for v in row["votes"].values())
+
+        self.rewrite(fewer)
+        page = self.one(query="?detail=flat")
+        self.choose_day(page, DRY)
+        expect(self.top(page)).to_have_accessible_name("Stay home. All places")
+        page.get_by_role(**mark).click()
+        expect(page.get_by_text("3 of 5 forecasts.")).to_be_visible()
+        self.clean()
+
+    def test_07c_the_server_says_too_old(self):
+        """The clock of the device is wrong, and the data looks new to it."""
+
+        def old(call):
+            call |= {"pick": None, "reason": "forecasts_too_old", "ranking": []}
+
+        for address in ("", "#place=white-pass"):
+            with self.subTest(address):
+                page = self.one(query="?detail=flat" + address, before=self.calls(old))
+                self.choose_day(page, SNOWY)
+                expect(page.locator("[data-number]")).to_have_text("–")
+                page.get_by_role("button", name=self.MARK).click()
+                expect(page.get_by_text("The forecasts are too old.")).to_be_visible()
+                expect(page.get_by_text("Stay home")).to_have_count(0)
+                self.top(page).click()
+                expect(self.places(page).filter(has_text="Crystal")).to_have_accessible_name(
+                    re.compile("snow not known")
+                )
+
+    def test_07d_an_answer_that_never_comes(self):
+        """A late answer shows no other place. One that never comes stops no later day."""
+        late, never = [], []
+        days = [d["date"] for d in json.loads(self.file.read_text())["days"]]
+
+        def handle(route):
+            date = route.request.post_data_json["date"]
+            if date == days[2]:
+                return never.append(route)
+            return late.append(route) if date == days[0] and not late else route.continue_()
+
+        def before(page):
+            page.clock.install()
+            page.route("**/api/call", handle)
+
+        page = self.one(query="?detail=flat", before=before)
+        self.addCleanup(page.unroute, "**/api/call")
+        bars = self.days_of(page)
+        page.clock.run_for(2000)
+        expect(bars).to_have_count(7)
+        if self.top(page).get_attribute("aria-label").startswith("Reading"):
+            expect(page.locator("canvas")).to_have_count(0)
+        late[0].continue_()
+        expect(bars.first).to_have_accessible_name(re.compile("White Pass"))
+        for _ in range(3):
+            page.clock.run_for(11_000)
+        for index in (3, 4, 5, 6):
+            expect(bars.nth(index)).not_to_have_accessible_name(re.compile("Reading"))
+        self.assertTrue(never)
+
+    def test_07e_a_map_that_does_not_load(self):
+        down = [True]
+
+        def handle(route):
+            return route.abort() if down[0] else route.continue_()
+
+        page = self.one(
+            query="?detail=flat#place=white-pass",
+            before=lambda p: p.route("**/mountains/white-pass*", handle),
+        )
+        self.choose_day(page, SNOWY)
+        page.get_by_role("button", name=self.MARK).click()
+        expect(page.get_by_text("The map did not load.")).to_be_visible()
+        expect(page.locator("canvas")).to_have_count(0)
+        down[0] = False
+        page.get_by_role("button", name="Try again").click()
+        expect(page.locator(DRAWN)).to_have_count(1, timeout=60_000)
+        expect(page.get_by_role("button", name=self.MARK)).to_have_count(0)
 
     def test_08_the_first_visit(self):
         page = self.one(starts=[])
@@ -623,15 +796,60 @@ class NextPage(PageTest):
         expect(self.days_of(page)).to_have_count(7)
         self.clean()
 
+    def whole(self, page, part):
+        """Each word of a warning can come into sight by a scroll of the page alone."""
+        expect(part).to_be_visible()
+        faults = part.evaluate(
+            """(part) => {
+              const faults = [];
+              for (const e of part.querySelectorAll("h2, h3, p, a, li")) {
+                const say = (what) => faults.push(what + ": " + e.textContent.slice(0, 60));
+                for (let p = e.parentElement; p && p.id !== "root"; p = p.parentElement)
+                  if (getComputedStyle(p).overflowY !== "visible" && p.scrollHeight > p.clientHeight + 1)
+                    say("in a box that cuts it");
+                e.scrollIntoView({ block: "center", behavior: "instant" });
+                const r = e.getBoundingClientRect();
+                if (r.width < 2) continue;
+                const hit = document.elementFromPoint(r.x + Math.min(r.width / 2, 8), r.y + r.height / 2);
+                if (!hit || !part.contains(hit)) say("covered or out of sight");
+              }
+              return faults;
+            }"""
+        )
+        self.assertEqual(faults, [])
+
     def test_09_a_possible_high_is_on_the_closed_screen(self):
         page, _ = self.with_ratings(address="")
         high = self.high(page)
-        expect(high).to_be_visible()
         expect(high).to_be_in_viewport()
         self.shot(page, "one-warned")
+        self.whole(page, high)
+        # Under it is the whole screen, as on a day with no warning.
+        self.days_of(page).first.scroll_into_view_if_needed()
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.assertGreater(page.locator("canvas").first.bounding_box()["height"], 500)
+        self.shot(page, "one-warned-below")
         # It stays when the list is open.
         self.top(page).click()
-        expect(high).to_be_in_viewport()
+        expect(self.places(page).first).to_be_visible()
+        self.whole(page, high)
+
+    def test_09c_a_wrong_clock_with_a_high(self):
+        """Two boxes on a small phone, and each word of both can be read."""
+
+        def ratings(made):
+            made["items"] = None  # the sentences of the weather
+            made["ratings_not_shown"] = [published("High", "Example Zone 5")]
+
+        behind = "window.serverTime = () => new Date(Date.now() + 6 * 60000).toISOString()"
+        small = PHONE | {"viewport": {"width": 320, "height": 568}}
+        page, _ = self.with_ratings(ratings, size=small, script=behind, address="")
+        clock = page.get_by_role("region", name=self.WRONG_CLOCK)
+        expect(clock).to_be_in_viewport()
+        self.whole(page, clock)
+        self.whole(page, self.high(page))
+        self.days_of(page).first.scroll_into_view_if_needed()
+        expect(self.days_of(page).first).to_be_in_viewport()
 
     def test_09b_each_mountain_on_the_one_screen(self):
         """All mountains in one open page, as when a person goes through the list."""
@@ -648,7 +866,8 @@ class NextPage(PageTest):
                 ground.wait_for(timeout=60_000)
                 self.shot(page, f"{kind}{ONE_MAP}{name}")
                 found[kind + name] = {
-                    key: json.loads(ground.get_attribute("data-" + key)) for key in ("front", "sides")
+                    key: json.loads(ground.get_attribute("data-" + key))
+                    for key in ("front", "sides")
                 }
                 print("FRONT", kind + name, json.dumps(found[kind + name]), flush=True)
             self.clean()
@@ -3395,11 +3614,21 @@ class NextPage(PageTest):
 
 
 if __name__ == "__main__":
-    # TEMPORARY, for fast looks at the frames. It goes before the review of this pull request.
+    # TEMPORARY, for fast looks. It goes before the review of this pull request.
     unittest.main(
         verbosity=2,
         defaultTest=[
-            "NextPage.test_09b_each_mountain_on_the_one_screen",
-            "NextPage.test_09_a_possible_high_is_on_the_closed_screen",
+            "NextPage." + name
+            for name in (
+                "test_03b_the_week_of_the_pick",
+                "test_05b_a_closed_place_with_no_answer",
+                "test_06_a_place_with_no_map_has_no_mountain",
+                "test_07b_a_day_at_home_with_a_gap",
+                "test_07c_the_server_says_too_old",
+                "test_07d_an_answer_that_never_comes",
+                "test_07e_a_map_that_does_not_load",
+                "test_09_a_possible_high_is_on_the_closed_screen",
+                "test_09c_a_wrong_clock_with_a_high",
+            )
         ],
     )
