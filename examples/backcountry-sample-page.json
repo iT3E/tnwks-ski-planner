@@ -246,7 +246,7 @@
         "text": "Terrain class: Complex",
         "slope_above": {
           "state": "known",
-          "notice": "Slope above"
+          "notice": "Slope above. Short steeper parts are not seen. The real slope close by can be several degrees steeper."
         },
         "no_rank": [],
         "ours": "Our own class from a terrain model. It is not a statement of Sample Avalanche Center",
@@ -304,7 +304,7 @@
         {
           "code": "slope_above",
           "name": "Slope above",
-          "reason": "An avalanche from a slope above can reach this place",
+          "reason": "An avalanche from a slope above can reach this place. Short steeper parts are not seen. The real slope close by can be several degrees steeper.",
           "value": null,
           "unit": "",
           "limit": null,

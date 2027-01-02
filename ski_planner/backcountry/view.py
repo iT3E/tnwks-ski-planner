@@ -325,12 +325,17 @@ def _terrain(row: Row) -> dict:
 def _slope_above(row: Row) -> dict:
     """The state, and the words that stand beside the class. A place can have the caution before
     the check has passed, from a runout of the terrain model. Then the caution is the notice."""
-    caution = next((c.name for c in row.cautions if c.code == "slope_above"), None)
+    caution = next((_notice(c.name) for c in row.cautions if c.code == "slope_above"), None)
     is_known = row.slope_state == slope_above.STATE_KNOWN
     return {
         "state": row.slope_state,
         "notice": caution or (None if is_known else words.SLOPE_NOT_KNOWN),
     }
+
+
+def _notice(name: str) -> str:
+    """The caution beside the class, and never without what it can not see."""
+    return f"{name}. {words.SHORT_PARTS}"
 
 
 def _ours_terrain(levels: Sequence[Level]) -> str:
@@ -505,7 +510,7 @@ def _class_of(
         texts.insert(0, words.REASONS[places_.SLOPE_NOT_CHECKED])
     is_known = state == slope_above.STATE_KNOWN
     # The caution is the stronger word, so it is the notice also when the answer has none.
-    caution = next((c["name"] for c in cautions if c["code"] == "slope_above"), None)
+    caution = next((_notice(c["name"]) for c in cautions if c["code"] == "slope_above"), None)
     notice = caution or notice or (None if is_known else words.SLOPE_NOT_KNOWN)
     no_rank = [x for x in dict.fromkeys(texts) if x != notice]
     if (no_rank or not is_known) and not any(x.startswith("No rank") for x in no_rank):

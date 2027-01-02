@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from ski_planner.backcountry import shared
+from ski_planner.backcountry import shared, words
 from ski_planner.backcountry import slope_above as slopes
 from ski_planner.backcountry.shared import age, steepness, utc
 from ski_planner.backcountry.terrain import CHALLENGING, SIMPLE, is_number
@@ -79,7 +79,7 @@ NUMBERS = {
         Number("steep_ground", "25 degrees or more", Decimal("25.0"), "degrees", PERLA, ABSTRACT),
         Number("slope_from_18", "not in the design", Decimal("18.0"), "degrees", OURS, OWN),
         Number(
-            "slope_above", "18 degrees, the ground above and the line down", None, "", SHAPE, OWN
+            "slope_above", "16 degrees, the ground above and the line down", None, "", SHAPE, OWN
         ),
         Number("harder_terrain_near", "less than 120 m away", None, "", OURS, OWN),
         Number("rain_on_snow", "any rain", Decimal("0.0"), "in", RAIN, OWN),
@@ -378,7 +378,7 @@ def of_terrain(max_slope_deg: float, has_slope_above: bool, harder_near: bool) -
         reason = "The terrain data can miss a short part that is steeper"
         found.append(_make("slope_from_18", "Slope of 18 degrees or more", reason, steepest))
     if has_slope_above:
-        reason = "An avalanche from a slope above can reach this place"
+        reason = f"An avalanche from a slope above can reach this place. {words.SHORT_PARTS}"
         found.append(_make("slope_above", "Slope above", reason))
     if harder_near and shared.HARDER_NEAR_ADDS_A_CAUTION:
         name = "Challenging or complex terrain within 390 ft"

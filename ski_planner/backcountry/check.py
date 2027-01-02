@@ -139,6 +139,7 @@ def _slope_above(ground: Terrain) -> str:
     # 0 is no answer of ours, and Python takes it for False.
     can_read = all(x is None or x is False for x in runouts)
     is_used = slope_above.CHECK == "passed" and can_read
+    is_used = is_used and ground.slope_above_from_deg == 16  # an answer with the old limit is old
     return ground.slope_above if is_used and ground.slope_above in ("yes", "no") else "not known"
 
 

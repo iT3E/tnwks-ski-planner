@@ -20,6 +20,11 @@ from ski_planner.backcountry.view import Settings, view
 from ski_planner.places import Center
 from ski_planner.web import api
 
+ABOVE = (
+    "Slope above. Short steeper parts are not seen. "
+    "The real slope close by can be several degrees steeper."
+)
+
 LISTS = ("ranked", "high_or_extreme", "not_ranked")
 
 
@@ -388,10 +393,10 @@ class AnAnswerThatContradictsItself(Quiet):
         part = made(lambda a: self.slope(a, "sample-b").update(notice=None))
         item = items(part)["sample-b"]
         self.assertEqual(item["rank"], 2)
-        self.assertEqual(item["terrain"]["slope_above"]["notice"], "Slope above")
+        self.assertEqual(item["terrain"]["slope_above"]["notice"], ABOVE)
 
     def test_the_notice_without_its_caution_shows_no_value(self):
-        part = made(lambda a: self.slope(a, "sample-a").update(notice="Slope above"))
+        part = made(lambda a: self.slope(a, "sample-a").update(notice=ABOVE))
         self.assertEqual(part["failed_checks"], ["slope_contradicts_itself"])
         self.assertNobodyHasARank(part)
 

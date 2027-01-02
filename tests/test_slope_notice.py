@@ -16,6 +16,11 @@ from ski_planner.backcountry import check, place, slope_above, view, words
 from ski_planner.backcountry.place import Inputs
 from ski_planner.backcountry.view import Settings
 
+ABOVE = (
+    "Slope above. Short steeper parts are not seen. "
+    "The real slope close by can be several degrees steeper."
+)
+
 NOTICE = "Slope above not known"
 NOT_PASSED = "No rank: the rule for the slope above a place has not passed its check yet"
 NOTES = ["Model output, no field check", "Simple terrain can still avalanche"]
@@ -79,7 +84,7 @@ class TheRules(unittest.TestCase):
             self.assertIsNone(item["no_caution"])
 
     def test_known(self):
-        for above, notice in ((slope_above.NO, None), (slope_above.YES, "Slope above")):
+        for above, notice in ((slope_above.NO, None), (slope_above.YES, ABOVE)):
             item, land, codes = self.one(CHECKED, slope_above=above)
             self.assertEqual(land["slope_above"], {"state": "known", "notice": notice})
             self.assertEqual((land["class"], item["rank"], codes), ("simple", 1, []))
@@ -87,7 +92,7 @@ class TheRules(unittest.TestCase):
     def test_a_runout_before_the_check(self):
         """The first line of the table: the caution, and still no rank."""
         item, land, codes = self.one(NOT_CHECKED, runout_v2=True)
-        self.assertEqual(land["slope_above"], {"state": "not_checked", "notice": "Slope above"})
+        self.assertEqual(land["slope_above"], {"state": "not_checked", "notice": ABOVE})
         self.assertEqual((item["rank"], codes), (None, ["slope_above_not_checked"]))
 
     def test_a_row_that_says_nothing_is_not_checked(self):
@@ -158,7 +163,7 @@ class TheAnswerForThePage(unittest.TestCase):
     def test_the_other_states(self):
         for above, state, notice, no_rank in (
             (slope_above.NOT_KNOWN, "not_known", NOTICE, ["No rank"]),
-            (slope_above.YES, "known", "Slope above", []),
+            (slope_above.YES, "known", ABOVE, []),
             (slope_above.NO, "known", None, []),
         ):
             (row,) = classes(rules(CHECKED, slope_above=above))
@@ -193,10 +198,10 @@ class TheAnswerForThePage(unittest.TestCase):
     def test_the_caution_is_there_and_the_notice_is_gone(self):
         answer = rules(CHECKED, slope_above=slope_above.YES)
         land = answer["places"][0]["line"]["terrain"]
-        self.assertEqual(land["slope_above"], {"state": "known", "notice": "Slope above"})
+        self.assertEqual(land["slope_above"], {"state": "known", "notice": ABOVE})
         land["slope_above"]["notice"] = None
         (row,) = classes(answer)
-        self.assertEqual(row["slope_above"], {"state": "known", "notice": "Slope above"})
+        self.assertEqual(row["slope_above"], {"state": "known", "notice": ABOVE})
 
     def test_no_rank_stands_before_another_reason_too(self):
         (row,) = classes(rules(CHECKED, votes=False))
@@ -211,7 +216,7 @@ class TheAnswerForThePage(unittest.TestCase):
             {"state": None},
             {"state": "passed"},
             {"state": True},
-            {"notice": "Slope above"},
+            {"notice": ABOVE},
             "known",
             1,
         ):

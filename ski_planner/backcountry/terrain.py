@@ -49,6 +49,8 @@ class Terrain:
     runout_v3: bool | None = field(repr=False)
     # The answer of slope_above.slope_above for the cells of the place.
     slope_above: str = field(default=slope.NOT_KNOWN, repr=False)
+    # The limit that this answer was made with. With an other one, or with none, it is old.
+    slope_above_from_deg: float | None = field(default=None, repr=False)
     # If that rule has passed its check is not in here: slope_above.CHECK alone says it. So a
     # stored record can not turn the rule on, and one that brings such a field is refused.
 
@@ -132,7 +134,9 @@ def slope_above(terrain: Terrain) -> str:
         return slope.NOT_KNOWN
     if any(x is not None and x is not False for x in runouts):
         return slope.NOT_KNOWN
-    is_clear = terrain.slope_above in (slope.YES, slope.NO)
+    # An answer with an other limit is old: the ground between the two limits is not in it.
+    is_of_now = terrain.slope_above_from_deg == slope.LIMIT_DEG
+    is_clear = is_of_now and terrain.slope_above in (slope.YES, slope.NO)
     return terrain.slope_above if is_clear else slope.NOT_KNOWN
 
 

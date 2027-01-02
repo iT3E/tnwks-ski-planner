@@ -426,8 +426,8 @@ does not open stage 3 any more.
 Only the form of the workflow has this stage so far. It stops at once and is not green,
 until the rule and its count are on `main`.
 
-The rule will warn for a place when ground of 18 degrees or steeper stands above one of its
-cells, and the straight line from there down to the cell is 18 degrees or steeper. Before
+The rule will warn for a place when ground of 16 degrees or steeper stands above one of its
+cells, and the straight line from there down to the cell is 16 degrees or steeper. Before
 the rule is used, its warnings are compared with the cells that our own runs of both
 versions reach. The public map is not used. One missed cell keeps the rule off. Missing
 elevation is never "no slope above": it is not known.

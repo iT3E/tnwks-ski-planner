@@ -1,18 +1,22 @@
 """Is there a slope above a place that an avalanche can come down from? (Design Doc 0024,
-version 1.3, section 4.1.3, "The slope above a place".)
+version 1.6, section 4.1.3, "The slope above a place".)
 
 slope_above() is the whole rule: an elevation grid and the cells of a place in, and "yes",
 "no" or "not known" out. It has no state, reads no file, and needs the standard library only,
 so the app and tools/terrain_model use the same code.
 
-**The rule.** Ground of 18 degrees or steeper stands above a cell of the place, and the
-straight line from there down to the cell is 18 degrees or steeper. It looks at no ridge
-between them, and at no forest: it still warns. An avalanche that runs out flatter than 18
+**The rule.** Ground of 16 degrees or steeper stands above a cell of the place, and the
+straight line from there down to the cell is 16 degrees or steeper. It looks at no ridge
+between them, and at no forest: it still warns. An avalanche that runs out flatter than 16
 degrees is not seen.
 
-**How far up it looks.** A line of 18 degrees from a cell at height z meets no ground farther
-away than (HIGHEST_M - z) / tan(18 degrees), because no ground is higher than HIGHEST_M. That
-is 13.6 km for a cell at sea level, 10.5 km at 1,000 m and 7.4 km at 2,000 m. The rule has no
+**Why 16.** Until version 1.5 it was 18. Our elevation smooths away short steep parts, so ground of
+18 degrees can read as 16. The 16 was measured on cells of 10 m, and larger cells smooth more. Some
+steep parts are still not seen, and the page says so.
+
+**How far up it looks.** A line of 16 degrees from a cell at height z meets no ground farther
+away than (HIGHEST_M - z) / tan(16 degrees), because no ground is higher than HIGHEST_M. That
+is 15.4 km for a cell at sea level, 11.9 km at 1,000 m and 8.4 km at 2,000 m. The rule has no
 other limit, so it cuts off nothing. A grid that ends before that gives "not known", and not
 "no".
 """
@@ -33,9 +37,11 @@ CHECK = NOT_CHECKED
 # CHECK that is not PASSED, and for an answer with no state or with an unknown one.
 STATES = STATE_NOT_CHECKED, STATE_NOT_KNOWN, STATE_KNOWN = "not_checked", "not_known", "known"
 
-LIMIT_DEG = 18.0
-# A slope is rounded to one decimal before the code compares it (shared.steepness), so 17.95
-# counts as 18. The last factor is for the rounding of the computer, to the careful side.
+# For the ground and for the line. A stored answer says which limit it was made with, and one with
+# an other limit is old (terrain.slope_above).
+LIMIT_DEG = 16.0
+# A slope is rounded to one decimal before the code compares it (shared.steepness), so 15.95
+# counts as 16. The last factor is for the rounding of the computer, to the careful side.
 _RISE = math.tan(math.radians(LIMIT_DEG - 0.05)) * (1 - 1e-12)
 # No ground of Washington and Oregon is higher: Mount Rainier has 4,392 m.
 HIGHEST_M = 4400.0
@@ -119,7 +125,7 @@ class Ground:
         return steep, unclear
 
     def _is_steep(self, r: int, c: int, z: float) -> bool | None:
-        """18 degrees or more, by the larger of two ways. The slope of the plane through the 8
+        """16 degrees or more, by the larger of two ways. The slope of the plane through the 8
         cells around (Horn) makes a short step flat. The steepest line to one of them makes a
         slope flat that falls between two of them. None when a cell around has no height, and
         the others do not show that it is steep."""
@@ -148,7 +154,7 @@ class Ground:
         return self._heights[r][c] if is_here else math.nan
 
     def _meets(self, pyramid: list[list[array]], r: int, c: int, height: float) -> bool:
-        """Does a line of 18 degrees up from this cell meet one of the heights? It looks at
+        """Does a line of 16 degrees up from this cell meet one of the heights? It looks at
         the block first that reaches highest over the line, and leaves out only a block whose
         highest ground is under the line at its nearest cell."""
         top = len(pyramid) - 1

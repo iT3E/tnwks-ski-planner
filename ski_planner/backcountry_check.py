@@ -22,6 +22,11 @@ UNITS = {
     "steep_ground": "degrees",
     "slope_from_18": "degrees",
 }
+# The caution beside the class, with what it can not see. Written out here on purpose.
+SLOPE_ABOVE = (
+    "Slope above. Short steeper parts are not seen. "
+    "The real slope close by can be several degrees steeper."
+)
 OF_TERRAIN = {"steep_ground", "slope_from_18", "slope_above", "harder_terrain_near"}
 OF_SNOW = {"new_snow", "much_new_snow"}
 OF_A_CREDIT = (
@@ -172,8 +177,9 @@ def _of_terrain(item: Mapping, line: Mapping) -> Iterable[str]:
     # "Known" stands with no reason of the slope, and with the notice of its caution only.
     has_caution = any(c["code"] == "slope_above" for c in item["cautions"])
     has_reason = any(r["code"].startswith("slope_above") for r in item["reasons"])
-    notice = "Slope above" if has_caution else None
-    if is_known == has_reason or (is_known and slope["notice"] != notice):
+    notice = SLOPE_ABOVE if has_caution else None
+    has_own = is_known or has_caution
+    if is_known == has_reason or (has_own and slope["notice"] != notice):
         yield "slope_contradicts_itself"
 
 
