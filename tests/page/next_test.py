@@ -40,6 +40,7 @@ DESK = {"viewport": {"width": 1440, "height": 900}, "device_scale_factor": 1.5}
 NO_MAP = "2026-12-31"  # the pick of this day has no map yet
 DRAWN = "[data-map='3d']"
 SPOT_DRAWN = "[data-spot-map='3d']"
+MADE_UP = "Ground: Made up for this sample. It is no real mountain"
 TARGETS = """() => [...document.querySelectorAll('button, select, a, [role=radio], [role=slider]')]
   .filter((e) => e.offsetParent && !e.closest('p'))
   .map((e) => {
@@ -2667,7 +2668,7 @@ class NextPage(PageTest):
                 "Wind slab under the ridge",
                 "Sample guide page",
             ),
-            "3D": ("Our sketch", "Dashed line: way down", "1.4 times as tall"),
+            "3D": ("Our sketch", "Dashed line: way down", "1.4 times as tall", MADE_UP),
             "Avalanche": (
                 "The cautions",
                 "What this app cannot know",
@@ -3067,6 +3068,42 @@ class NextPage(PageTest):
         expect(page.get_by_text("The map did not load. Try again later.")).to_be_visible()
         self.inspect(page)
         self.clean(["503"])
+
+    def test_b15_no_ground_without_its_source(self):
+        def ground(sources):
+            def handle(route):
+                about = route.fetch().json()
+                about.pop("ground_sources")
+                route.fulfill(json=about | sources)
+
+            return lambda page: page.route("**/land/meadow.json", handle)
+
+        routes = {"role": "group", "name": "Routes on the map"}
+        for sources in ({}, {"ground_sources": []}, {"ground_sources": [{"title": " "}]}):
+            with self.subTest(sources=sources):
+                page = self.enter(before=ground(sources))
+                self.to_the_mountain(page)
+                why = "No 3D view: nobody named the source of this ground."
+                expect(page.get_by_text(why)).to_be_visible()
+                expect(page.locator("[data-spot-map] canvas")).to_have_count(0)
+                expect(page.get_by_role(**routes)).to_have_count(0)
+                self.inspect(page)
+                self.clean()
+
+        named = [
+            {"title": "Sample survey", "url": "https://example.org/survey"},
+            {"title": "Sample photos", "url": "http://example.org/photos"},
+        ]
+        page = self.enter(before=ground({"ground_sources": named}))
+        self.to_the_mountain(page)
+        page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
+        items = page.get_by_role("list", name="Sources of the ground").get_by_role("listitem")
+        expect(items).to_have_count(2)
+        expect(items.first.get_by_role("link")).to_have_attribute("href", named[0]["url"])
+        expect(items.last).to_have_text("Ground: Sample photos")
+        expect(items.last.get_by_role("link")).to_have_count(0)
+        self.inspect(page)
+        self.clean()
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import { areas, corridors, downPath, inside, liftPath, plant, routePath, runPath
 import {
   type About,
   decode,
+  groundSources,
   heightAt,
   isSketch,
   load,
@@ -54,6 +55,20 @@ test("the heights come back from the file", () => {
   assert.ok(Math.abs(heightAt(land, 0, 0) - 50) < 1e-3);
   assert.ok(heightAt(land, -100, 0) > heightAt(land, 100, 0));
   assert.throws(() => decode(about, new ArrayBuffer(8)));
+});
+
+test("ground with no named source is not for drawing", () => {
+  const named = { title: "Sample survey", url: "https://example.org/survey" };
+  const from = (ground_sources: unknown) => groundSources({ ...about, ground_sources } as About);
+  assert.deepEqual(from([named]), [named]);
+  assert.deepEqual(from([{ title: "Made up" }, named]), [{ title: "Made up" }, named]);
+  for (const bad of [undefined, null, [], {}, "Sample survey", [null], [{}], [{ title: " " }], [{ title: 3 }]])
+    assert.equal(from(bad), null, JSON.stringify(bad));
+  // One source with no title is enough, because part of the ground then has no source.
+  assert.equal(from([named, { url: named.url }]), null);
+  // The map of a resort has no such field, and is read as before.
+  assert.equal(groundSources(about), null);
+  assert.equal(land.about, about);
 });
 
 test("chairs go up, also when the map has the line from the top", () => {

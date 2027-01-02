@@ -1,0 +1,3 @@
+kind: Changed
+body: 'The 3D view of a backcountry spot shows the sources of its ground, and draws nothing when they are missing. The sample says that its ground is made up.'
+time: 2027-01-02T06:30:00.000000000Z

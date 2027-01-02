@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { addCanvas, MapButton, Ridge } from "@/components/mountain-view";
 import type { MapState } from "@/components/use-mountain";
 import { cn } from "@/lib/utils";
+import { groundSources } from "@/scene/pack";
 import { type Options, WebGLScene } from "@/scene/scene";
 
 export interface SpotMountainProps {
@@ -32,7 +33,9 @@ export default function SpotMountain({ label, map, chosen, onChoose, onDrawn, cl
   const [attempt, setAttempt] = useState(0);
   // A device that is too slow gets a text, until a person insists.
   const [mode, setMode] = useState<"auto" | "slow" | "insist">("auto");
-  const land = map.state === "ready" ? map.land : null;
+  // No source, no drawing. The check is here, so that no screen around the view can forget it.
+  const hasNoSource = map.state === "ready" && !groundSources(map.land.about);
+  const land = map.state === "ready" && !hasNoSource ? map.land : null;
   const choose = useRef(onChoose);
   choose.current = onChoose;
 
@@ -121,6 +124,7 @@ export default function SpotMountain({ label, map, chosen, onChoose, onDrawn, cl
       )}
       {map.state === "none" && <Message>We have no map of this spot yet.</Message>}
       {map.state === "failed" && <Message>The map did not load. Try again later.</Message>}
+      {hasNoSource && <Message>No 3D view: nobody named the source of this ground.</Message>}
       {land && drawn === "broken" && <Message>This browser cannot draw the 3D mountain.</Message>}
       {land && mode === "slow" && (
         <Message>

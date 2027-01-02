@@ -18,6 +18,12 @@ export interface Lift extends Shape {
   seats?: number;
 }
 
+/** Where the ground of a spot comes from. The address can be missing, the title can not. */
+export interface GroundSource {
+  title: string;
+  url?: string | null;
+}
+
 export interface About {
   schema: number;
   id: string;
@@ -29,6 +35,8 @@ export interface About {
   lifts: Lift[];
   /** Ways up a spot. A resort has none. */
   routes?: Route[];
+  /** The sources of the ground. A spot must have them, and a resort file has none. */
+  ground_sources?: GroundSource[] | null;
   map_date: string;
   /** Lines that the map calls backcountry. The page does not show them. */
   left_out?: number;
@@ -96,6 +104,15 @@ export interface Route extends Shape {
   sketch?: boolean | null;
 }
 /** A line that nobody vouches for is a sketch, also when the file says nothing. */
+/** The sources of the ground of a spot. Null when there is none or one has no title: then nobody
+ * can say where the ground comes from, and the page must not draw it. */
+export function groundSources(about: About): GroundSource[] | null {
+  const found: unknown = about.ground_sources;
+  if (!Array.isArray(found) || !found.length) return null;
+  const hasTitle = (s: Partial<GroundSource> | null) => typeof s?.title === "string" && s.title.trim() !== "";
+  return found.every(hasTitle) ? found : null;
+}
+
 export const isSketch = (route: Route) => route.sketch !== false;
 export const routeLabel = (route: Route) => (route.name ?? "") + (isSketch(route) ? " (our sketch)" : "");
 /** One color for each route. None of them is a color of the danger scale. */
