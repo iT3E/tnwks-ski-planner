@@ -19,6 +19,10 @@ from .places import Place
 log = logging.getLogger(__name__)
 
 KEY = "caution_votes"  # in places.json. place_page.py takes it out of the answer.
+# Only to choose the model whose known hours are kept. What counts is for the rules to say, and a
+# test compares these two numbers with theirs (Appendix B: 23 F with one decimal).
+COLD_BELOW_F = 23.05
+COLD_SNOW_CM_PER_MM = 1.5
 AT_LEAST = "at_least"  # in a vote with no snow, and never a part of the vote
 VALUES = ("snow_cm", "water_mm", "rain_mm", "wind_kmh", "coldest_c")
 # In a vote when its model has it, and only then. A vote is whole without it.
@@ -77,9 +81,11 @@ def part(hours: Hours, begin: datetime, end: datetime) -> Values | None:
 
 @dataclass(frozen=True)
 class Known:
-    """The sums of the hours that are known. The whole window has at least this much."""
+    """What fell in the hours that are known, so the whole window has this or more."""
 
-    snow_cm: float
+    snow_cm: float | None  # None when each known hour lacks its temperature
+    water_mm: float
+    coldest_c: float | None  # of these hours. None when one with water lacks its temperature
     missing_hours: int  # with no snow that we know
     last: datetime  # the last hour in it
 
@@ -87,15 +93,20 @@ class Known:
 def known(series: Series, begin: datetime, end: datetime, now: datetime) -> Known | None:
     """Only the hours that the run reaches, and only of a run that is new enough. So a run
     that ends before the window does counts up to its end, and the hours after it are
-    missing. None when no hour is known."""
+    missing. Where just the temperature is not there, the hour still gives its water. None
+    when the water is not there in any hour."""
     hours = snow.hours_of(begin, end)
     rows = [(at, *series.hours.get(at, (None, None))[:2]) for at in hours]
-    rows = [row for row in rows if None not in row and series.reaches(row[0], now)]
+    rows = [row for row in rows if row[1] is not None and series.reaches(row[0], now)]
     if not rows:
         return None
-    snows = [snow.snow_cm(water, at_c) for _, water, at_c in rows]
+    snows = [snow.snow_cm(water, at_c) for _, water, at_c in rows if at_c is not None]
+    degrees = [at_c for _, _, at_c in rows if at_c is not None]
+    has_all = all(at_c is not None for _, water, at_c in rows if water > 0)
     return Known(
-        snow_cm=sum(snows),
+        snow_cm=sum(snows) if snows else None,
+        water_mm=sum(water for _, water, _ in rows),
+        coldest_c=min(degrees) if degrees and has_all else None,
         missing_hours=len(hours) - len(snows),
         last=rows[-1][0],
     )
@@ -114,19 +125,27 @@ def _row(series: Series, end: datetime, values: Mapping[str, float | None]) -> d
 def at_least(
     found: Sequence[Series], center: str, begin: datetime, end: datetime, now: datetime
 ) -> dict | None:
-    """The known hours of the model of this center that has the most snow in them. It can only
-    add a caution for snow: it
-    is no vote, and the vote stays incomplete."""
+    """The known hours of the model of this center that can give the most snow for a caution,
+    and then of the wettest one. So warm rain of one model does not hide the cold water of
+    another. One model gives all sums. They can only add a caution for snow: this is no vote,
+    and the vote stays incomplete."""
+
+    def amounts(part: Known) -> tuple[float, float, float]:
+        may_be_cold = part.coldest_c is None or part.coldest_c * 9 / 5 + 32 < COLD_BELOW_F
+        snows = part.snow_cm or 0, part.water_mm * COLD_SNOW_CM_PER_MM if may_be_cold else 0
+        return max(snows), part.water_mm, part.snow_cm or 0
+
     most = None
     for series in found:
         if series.model.center != center or (part := known(series, begin, end, now)) is None:
             continue
-        if most is None or part.snow_cm > most[0].snow_cm:
+        if most is None or amounts(part) > amounts(most[0]):
             most = part, series
     if most is None:
         return None
     part, series = most
-    values = {"snow_cm": part.snow_cm}
+    names = ("snow_cm", "water_mm", "coldest_c")
+    values = {name: getattr(part, name) for name in names}
     return {**_row(series, part.last, values), "missing_hours": part.missing_hours}
 
 
@@ -226,9 +245,16 @@ def _vote(row: Mapping) -> dict | None:
 
 def _least(row: Mapping) -> dict | None:
     least = row.get(AT_LEAST)
-    if least is None or not least["snow_cm"] >= 0 or not least["missing_hours"] >= 0:
+    if least is None:
         return None
-    return {k: least[k] for k in ("run", "snow_cm", "missing_hours")}
+    # A file that an older version wrote has no water here.
+    sums = {"snow_cm": least["snow_cm"], "water_mm": least.get("water_mm")}
+    given = [value for value in sums.values() if value is not None]
+    if not given or not all(x >= 0 for x in (*given, least["missing_hours"])):
+        return None
+    # Without a temperature the rules take the water as cold.
+    more = {"missing_hours": least["missing_hours"], "coldest_c": least.get("coldest_c")}
+    return {"run": least["run"], **more, **sums}
 
 
 def read(data: Mapping, ski_day: date) -> dict[str, tuple[dict, ...]]:

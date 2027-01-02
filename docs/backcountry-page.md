@@ -81,7 +81,7 @@ and a `text`, and the page shows the text beside the number:
 | `code` | What is counted |
 | --- | --- |
 | `cold_water` | One forecast has an hour that is cold, so all water of all five counts as snow, also the rain. The number can be higher than each forecast |
-| `known_hours` | The snow in the known hours of one forecast. It is higher than all the rest |
+| `known_hours` | The snow in the known hours of one forecast, or their water as snow when it is cold. It is higher than all the rest |
 
 - It needs all five forecasts. With one missing, too old or not usable, `value` is null and the
   text says "not known". It is never 0 for that reason.
