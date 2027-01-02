@@ -9,18 +9,18 @@ import { type Kind, KINDS, LIMITS, type Town, type Wish } from "@/lib/flow";
 import { cn } from "@/lib/utils";
 import { dayNumber, longDay, spokenTimes, weekday } from "@/lib/words";
 
-/** A number stays on one line with its unit. A range takes two lines at most: "2 h 20" and "to 2 h 35". */
+/** A number stays on one line with its unit. A range takes two lines at most: "2 h 20 to" and "2 h 35". */
 export function Unbroken({ text }: { text: string }) {
   const [low = "", high] = text.split(" to ");
   const spoken = spokenTimes(text);
   return (
     <>
       <span data-unbroken aria-hidden={spoken === text ? undefined : "true"}>
-        <span className="whitespace-nowrap">{low}</span>
+        <span className="whitespace-nowrap">{high ? low + " to" : low}</span>
         {high && (
           <>
             {" "}
-            <span className="whitespace-nowrap">to {high}</span>
+            <span className="whitespace-nowrap">{high}</span>
           </>
         )}
       </span>

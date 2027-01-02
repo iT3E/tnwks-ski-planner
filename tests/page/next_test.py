@@ -2864,17 +2864,17 @@ class NextPage(PageTest):
             "Challenging terrain",
         ):
             expect(meadow.get_by_text(words)).to_be_visible()
-        # Both ends of the drive, in two lines at most and inside the column.
-        drive = meadow.locator("[data-unbroken]").first
-        lines = drive.evaluate(
-            "e => [...e.children].flatMap(c => [...c.getClientRects()].map(r => Math.round(r.top)))"
+        # Both ends of a drive or a climb, in two lines at most and inside the column.
+        cells = page.locator("[data-place] [data-unbroken]").evaluate_all(
+            """all => all.map((e) => {
+              const parts = [...e.children].map((c) => c.getBoundingClientRect());
+              const cell = e.parentElement.getBoundingClientRect();
+              return [e.textContent, new Set(parts.map((p) => Math.round(p.top))).size,
+                Math.max(...parts.map((p) => Math.max(p.right - cell.right, cell.left - p.left)))];
+            })"""
         )
-        self.assertLessEqual(len(set(lines)), 2, "the drive takes more than two lines")
-        wide = drive.evaluate(
-            "e => Math.max(...[...e.children].map(c => c.getBoundingClientRect().width))"
-            " - e.parentElement.getBoundingClientRect().width"
-        )
-        self.assertLessEqual(wide, 0.5, "the drive is wider than its column")
+        self.assertTrue([c for c in cells if " to " in c[0]], "no range in the list")
+        self.assertEqual([c for c in cells if c[1] > 2 or c[2] > 0.5], [])
         row = meadow.get_by_role(
             "button", name=re.compile("Drive: 2 hours 20 minutes to 2 hours 35 minutes")
         )
