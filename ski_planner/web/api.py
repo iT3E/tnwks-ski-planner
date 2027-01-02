@@ -272,7 +272,8 @@ def snow_by_elevation(
 def _number(value, low: float, high: float, code: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise BadRequest(code)
-    if not math.isfinite(value) or not low <= value <= high:
+    # No infinity and no NaN passes this, and a huge whole number is never made a float.
+    if not low <= value <= high:
         raise BadRequest(code)
     return value
 

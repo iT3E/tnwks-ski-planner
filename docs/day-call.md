@@ -30,6 +30,13 @@ fits.
 
 Rules 1, 2 and 6 come before the sum.
 
+In rule 1 the text says "High or Extreme" only when there is a published level. Else it is "A High may
+apply at the closest tour that fits. We cannot tell", and no field and no text names a level.
+
+A tour at a place with incomplete data also carries "A High may apply here too. We cannot tell." It
+stands there with a High in force and without one, so it gives nothing away. After a failed check it
+stays.
+
 ## The facts
 
 | Fact | Counts | For |
@@ -43,14 +50,20 @@ Rules 1, 2 and 6 come before the sum.
 
 - **New snow** is the 24 hours to 7 AM on both sides. Only forecasts that both sides have count, at
   least three, and the middle one is taken on each side.
-- **The drive** is the longest one of the group on both sides. The answer has the minutes of the
-  first start only.
+- **The drive** is the longest one of the group on both sides, and the sentence says so. A person sees
+  only the own minutes. So the fact has a number only where the first start has the longest drive,
+  and else the text "The longest drive is from another start". `drive_min` of `resort` and `tour` is
+  always the drive of the first start.
 - **Wind** is the strongest gust of the whole date of any forecast. The gusts at the resort are in
   the answer and count for nobody.
 - **Weekend or holiday** is the calendar. It says nothing about how many people come: the app has no
   source for that.
 - **Ticket cost** has no price. It knows only if the group has a pass for the resort.
 - A fact with a missing number counts for nobody, and the answer marks it.
+- **The age.** `read_at` has the time of both reads. When the forecasts of the tours are older than the
+  ones of the resorts, a warning says by how much. A time in the future gives no age, and a warning
+  says that it can not be right. After 24 hours there is no comparison, as on the
+  other pages.
 
 The group gives each fact a weight: `no` is 0, `matters` is 1 and `a_lot` is 2 times the number of the
 table. The danger cannot have `no`. The first four start with `matters`, the last two with `no`.
@@ -60,6 +73,12 @@ more a clear one.
 
 **The forecasts.** The same two places are compared again with the snow and the gusts of each
 forecast alone. The answer says how many of them give another call.
+
+## One file of cases for both sides
+
+The server and the page both look for the closest tour that fits. `web/src/lib/closest.cases.json` has
+invented places with the answer for each case. `tests/test_day_call.py` and
+`web/src/lib/closest.test.ts` read it. Put a change of the rule there first, and then in both.
 
 ## The address
 

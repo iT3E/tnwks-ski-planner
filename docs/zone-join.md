@@ -81,11 +81,11 @@ by more than `LIMIT_M`, the file is refused (`known_point_missed`).
 
 #### What the limit shows
 
-The 5 m are our own choice, with no source. They were fixed first, and then tried on public files of
-10 m with public survey marks. The first of these runs stayed open, because a mark stood on a building
-and not on the ground. So marks on built things were ruled out before the next run, and that one
-passed: the largest miss was 1.4 m of the 8 marks that the reader got, and 3.6 m of all 99 that fit
-the rule for the marks.
+The 5 m are our own choice, with no source. They were proposed after the misses of run 1, on another
+file, and fixed before runs 2 and 3, which tried them on public files of 10 m with public survey marks.
+Run 2 stayed open, because a mark stood on a building and not on the ground. So marks on built things
+were ruled out before run 3, and that one passed: the largest miss was 1.4 m of the 8 marks that the
+reader got, and 3.6 m of all 99 that fit the rule for the marks.
 
 **It finds a wrong or a shifted file**: an other place, an other unit, rows upside down, or a move of 5
 cells to one side.

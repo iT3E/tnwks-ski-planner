@@ -32,13 +32,13 @@ shows it yet. `examples/backcountry-sample-page.json` is a sample with invented 
 
 | Field | Meaning |
 | --- | --- |
-| `call` | `text`: the sentence above the lists. `credits` and `ours` stand beside it |
+| `call` | `text`: the sentence above the lists. `credits` and `ours` stand beside it. `sources`: only with "No call for this day", the center, zone, band, times and link of each High that may apply at a place with incomplete data. It has no level. Show the center with its link beside the sentence |
 | `ranked` | The places with a rank, in order. Two places can share a number: 1, 1, 3 |
 | `high_or_extreme` | Places with a published High or Extreme and a class. They come after the ranked ones and have no number |
 | `not_ranked` | All other places. **This list has no order.** It goes by the name, and each place has its `reasons` |
 | `list_missing` | Null, or the text that the list of places could not be read. Then the three lists are empty |
 | `late` | The text on the age of a level. It stands beside the link to the official forecast |
-| `failed_checks` | The names of failed checks, and never a value. After a failed check of the page no place has a rank, and `call` is always "No call for this day" |
+| `failed_checks` | The names of failed checks, and never a value. After a failed check of the page no place has a rank, and `call` is always "No call for this day". Each place has the reason `check_failed`, and a place with incomplete data keeps `place_incomplete` beside it |
 | `good_until` | The first end of a rating, a rank, a `new_snow` or the source of a High in the lists. Null: nothing in them ends |
 
 Each place is in exactly one list. It has:
