@@ -108,7 +108,7 @@ function HomeScreen(props: { areas: Area[]; day: Lists; wish: Wish; onArea(slug:
         {fit.length ? fit.length + (fit.length === 1 ? " area fits" : " areas fit") : "Nothing fits"}
       </RowHead>
       {!fit.length && (
-        <p className="pb-3 text-[17px] leading-snug">Try another day, a longer drive, or another kind of day. {SAMPLE}</p>
+        <p className="pb-3 text-[17px] leading-snug">Try another day, a longer drive, or another kind of day.</p>
       )}
       <ul>{fit.map(row)}</ul>
       {rest.length > 0 && (
@@ -293,7 +293,7 @@ export default function Backcountry(props: { address: Address; onGo(next: Addres
                 pins={area.picks.flatMap((p, i) => {
                   const point = pointOf(p.place);
                   const warning = warningOf(p.spot);
-                  const sign = String(i + 2);
+                  const sign = String(i + 1);
                   const label = [sign + ", " + p.place.name, p.text, warning].filter(Boolean).join(". ");
                   return point
                     ? [{ id: p.place.id, point, name: p.place.name, sign, label, isFit: p.routes.length > 0, hasWarning: !!warning }]

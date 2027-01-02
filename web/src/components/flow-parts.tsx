@@ -177,7 +177,7 @@ export function More(props: { count: number; isOpen: boolean; warning: string | 
       >
         {props.isOpen ? "Hide" : "Show"} {props.count} more that {props.count === 1 ? "doesn’t" : "don’t"} fit
       </button>
-      {props.isOpen && props.warning && (
+      {!props.isOpen && props.warning && (
         <p data-hidden-warning className="pb-2 text-[15px] leading-snug font-bold">
           {props.warning}
         </p>

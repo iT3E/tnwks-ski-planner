@@ -139,7 +139,7 @@ function Missing(props: { head: string; text?: string; links: { name: string; ur
 /** How far the box is below the upper edge of what scrolls: the column of a desk, or the window. */
 function below(box: Element | null): number {
   const column = box?.closest("[data-column]");
-  const edge = column && getComputedStyle(column).overflowY === "auto" ? 0 : 0;
+  const edge = column && getComputedStyle(column).overflowY === "auto" ? column.getBoundingClientRect().top : 0;
   return (box?.getBoundingClientRect().top ?? 0) - edge;
 }
 
