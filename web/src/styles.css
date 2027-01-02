@@ -1,6 +1,6 @@
 @import "tailwindcss";
+@import "@fontsource-variable/archivo/index.css";
 @import "@fontsource-variable/hanken-grotesk/index.css";
-@import "@fontsource-variable/national-park/index.css";
 
 /* The names are those of shadcn/ui, the look is ours: snow, ink and one blue. */
 :root {
@@ -35,7 +35,7 @@
 
 @theme inline {
   --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
-  --font-park: "National Park Variable", system-ui, sans-serif;
+  --font-screen: "Archivo Variable", system-ui, sans-serif;
   --color-blue-sky: var(--blue-sky);
   --color-navy: var(--navy);
   --color-chosen: var(--chosen);

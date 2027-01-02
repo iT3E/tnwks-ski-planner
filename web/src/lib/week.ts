@@ -24,20 +24,53 @@ const HOME = new Set<Call["reason"]>(["no_new_snow", "no_resort_in_limits", "no_
 export const removedBy = (call: Call | null | undefined, id: string) =>
   call?.ranking.find((r) => r.id === id)?.removed ?? null;
 
+export interface At {
+  /** All forecasts are too old, as this page or the server says. */
+  isTooOld: boolean;
+  now: number;
+  /** From this age on, a report says nothing about today. */
+  reportHours: number;
+}
+
+/** What is known of a place that may be closed. The server has the word. While it has given no
+ * answer, the report of the place has it. "old" is a report of closed lifts that is too old: it
+ * is not known if they are closed still. */
+export function shut(
+  row: Row | undefined,
+  call: Call | null | undefined,
+  id: string,
+  at: At,
+): "closed" | "old" | null {
+  if (call) return removedBy(call, id) === "closed" ? "closed" : null;
+  const report = row?.report;
+  if (report?.state !== "read" || report.fields.open_status !== "closed") return null;
+  const { time } = report.fields;
+  return time && at.now - Date.parse(time) <= at.reportHours * 3_600_000 ? "closed" : "old";
+}
+
+/** If the page or the server says that the forecasts are too old. One of them can have a wrong
+ * clock, so the word of one is enough. */
+export const tooOld = (data: Results, now: number, calls: Calls) =>
+  ageOf(data, now) === "too_old" ||
+  Object.values(calls).some((c) => c?.reason === "forecasts_too_old");
+
 /** One day: of the pick, or of the place that a person chose. */
 export function shownOn(
   day: { date: string; resorts: Row[] },
   call: Call | null | undefined,
   chosen: string | null,
-  isTooOld = false,
+  at: At,
 ): Shown {
   const { date } = day;
   const none = { date, id: chosen, inches: null };
-  if (isTooOld) return { ...none, state: "unknown" };
+  if (at.isTooOld) return { ...none, state: "unknown" };
+  const row = (id: string) => day.resorts.find((r) => r.id === id);
+  const inches = (id: string) => row(id)?.median_in ?? null;
+  const isShut = chosen ? shut(row(chosen), call, chosen, at) : null;
+  if (isShut === "closed") return { ...none, state: "closed" };
   if (call === undefined) return { ...none, state: "waits" };
-  const inches = (id: string) => day.resorts.find((r) => r.id === id)?.median_in ?? null;
+  if (isShut) return { ...none, state: "unknown" };
   if (chosen) {
-    if (removedBy(call, chosen) === "closed") return { ...none, state: "closed" };
     const snow = inches(chosen);
     return { date, id: chosen, inches: snow, state: known(snow) ? "place" : "unknown" };
   }
@@ -68,14 +101,17 @@ export function linesOf(
   resorts: Resort[],
   rows: Row[],
   call: Call | null | undefined,
+  at: At,
 ): Line[] {
   const lines = resorts.map((resort) => {
     const removed = removedBy(call, resort.id);
-    const isClosed = removed === "closed";
+    const row = rows.find((r) => r.id === resort.id);
+    const isShut = shut(row, call, resort.id, at);
+    const isClosed = isShut === "closed";
     return {
       id: resort.id,
       name: resort.name,
-      inches: isClosed ? null : (rows.find((r) => r.id === resort.id)?.median_in ?? null),
+      inches: isShut || at.isTooOld ? null : (row?.median_in ?? null),
       minutes: driveOf(call, resort.id),
       isClosed,
       isOut: removed !== null && !isClosed,
@@ -100,12 +136,17 @@ export function gapsOf(at: {
   since: number | null;
   shown: Shown;
   row: Row | undefined;
+  /** All places of the day. A day at home rests on each of them that is not out. */
+  rows: Row[];
   call: Call | null | undefined;
+  isTooOld: boolean;
 }): string | null {
   const { data, now, shown, row, call } = at;
   if (shown.state === "waits") return null;
   const age = ageOf(data, now);
   if (age === "too_old") return "The forecasts are too old. Read " + ago(data.run_at, now) + ".";
+  // By the clock of this device they are new, so their age is not known here.
+  if (at.isTooOld) return "The forecasts are too old.";
   const gaps: string[] = [];
   if (call === null) gaps.push("No answer from our server.");
   else if (call?.reason === "drives_not_known") gaps.push("No drive times now.");
@@ -118,6 +159,17 @@ export function gapsOf(at: {
     if (call && call.reason !== "drives_not_known" && driveOf(call, row.id) === null)
       gaps.push("No drive time.");
   }
+  if (shown.state === "home" && call) {
+    const why = (r: Row) => removedBy(call, r.id);
+    const left = at.rows.filter((r) => why(r) === null || why(r) === "drive_not_known");
+    const arrived = (r: Row) => r.votes_arrived / Object.keys(r.votes).length;
+    const least = left.toSorted((a, b) => arrived(a) - arrived(b))[0];
+    if (least && arrived(least) < 1)
+      gaps.push(least.votes_arrived + " of " + Object.keys(least.votes).length + " forecasts.");
+    if (left.some((r) => why(r) === "drive_not_known")) gaps.push("No drive time.");
+  }
+  // What is not known always has the mark. That tells it from a plain day at home.
+  if (shown.state === "unknown" && !gaps.length) gaps.push("No forecast for this day.");
   return gaps.length ? gaps.join(" ") : null;
 }
 

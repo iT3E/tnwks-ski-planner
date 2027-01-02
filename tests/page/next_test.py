@@ -190,6 +190,10 @@ SHEETS["next-moves"] = [
     "one-warned",
     "one-warned-below",
     "one-clock",
+    "one-390",
+    "one-390-open",
+    "one-360",
+    "one-360-open",
     "one-near",
     *SHEETS["next-moves"],
 ]
@@ -437,7 +441,7 @@ class NextPage(PageTest):
 
     def test_01_the_closed_screen_is_the_mountain_and_numbers(self):
         for size, name in ((PHONE, "one-closed"), (DESK, "desk-one-closed")):
-            page = self.one(size=size, query="?detail=high")
+            page = self.one(size=size)
             expect(self.days_of(page)).to_have_count(7)
             self.choose_day(page, SNOWY)
             expect(self.top(page)).to_have_accessible_name(
@@ -466,6 +470,38 @@ class NextPage(PageTest):
             credit = page.locator("[data-one-screen] p.text-center")
             for source in ("© OpenStreetMap contributors", "Terrain Tiles", "USGS", "Open-Meteo"):
                 expect(credit).to_contain_text(source)
+            self.clean()
+
+    def test_01b_each_name_fits_a_small_phone(self):
+        """No name, drive or number is cut or runs into another one."""
+        cut = """() => [...document.querySelectorAll("[data-one-screen] button span")]
+          .filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline")
+          .map((e) => e.innerText)"""
+        lines = """() => { const e = document.querySelector("[data-one-screen] h1 span span");
+          return Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)); }"""
+        fonts = "[...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family)"
+        for width in (390, 360):
+            size = PHONE | {"viewport": {"width": width, "height": 740}}
+            page = self.one(size=size, query="?detail=flat")
+            self.choose_day(page, SNOWY)
+            for resort in self.resorts():
+                with self.subTest(width=width, resort=resort["id"]):
+                    page.evaluate("(id) => { location.hash = '#place=' + id; }", resort["id"])
+                    expect(self.top(page)).to_have_accessible_name(
+                        re.compile("^" + re.escape(resort["name"]))
+                    )
+                    self.assertEqual(page.evaluate(cut), [])
+                    self.assertLessEqual(page.evaluate(lines), 2)
+            self.assertIn("Archivo Variable", " ".join(page.evaluate(fonts)))
+            page.evaluate("location.hash = '#place=summit-at-snoqualmie'")
+            expect(self.top(page)).to_have_accessible_name(re.compile("^Summit"))
+            self.fits(page, size)
+            self.shot(page, f"one-{width}")
+            self.top(page).click()
+            expect(self.places(page)).to_have_count(len(self.resorts()))
+            self.assertEqual(page.evaluate(cut), [])
+            self.fits(page, size)
+            self.shot(page, f"one-{width}-open")
             self.clean()
 
     def test_02_a_day_has_its_own_pick_and_mountain(self):
@@ -878,7 +914,10 @@ class NextPage(PageTest):
                 ground.wait_for(timeout=60_000)
                 self.shot(page, f"{kind}{ONE_MAP}{name}")
                 found[kind + name] = json.loads(ground.get_attribute("data-front"))
-                print("FRONT", kind + name, json.dumps(found[kind + name]), flush=True)
+                with self.subTest(kind + name):
+                    # The runs are in sight, and the mountain is no low strip.
+                    self.assertGreater(found[kind + name]["seen"], 0.8)
+                    self.assertGreater(found[kind + name]["fill"], 0.45)
             self.clean()
             self.close(page.context)
 
@@ -2936,14 +2975,20 @@ class NextPage(PageTest):
             ("out", ["0"] + ["ArrowRight"] * 5 + ["-"] * 4),
         ):
             page.evaluate(
-                """(keys) => {
-                  const map = [...document.querySelectorAll("[data-map] canvas")].at(-1);
+                """async (keys) => {
+                  const all = [...document.querySelectorAll("[data-map] canvas")];
+                  const [map, gl] = [all.at(-1), all[0].getContext("webgl2")];
                   for (const key of keys)
                     map.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+                  // With reduced motion the next frame is the last one. Reading a pixel waits
+                  // until it is drawn.
+                  for (let k = 0; k < 3; k++) {
+                    await new Promise(requestAnimationFrame);
+                    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+                  }
                 }""",
                 keys,
             )
-            page.wait_for_timeout(2500)
             # Only the map on the phone: the browser takes no sheet over 8192 pixels.
             phone = name.startswith("map-")
             clip = page.locator("[data-map]").bounding_box() if phone else None
@@ -2968,7 +3013,7 @@ class NextPage(PageTest):
               };
               const times = [];
               let last = await next();
-              for (let k = 0; k < 12; k++) {
+              for (let k = 0; k < 7; k++) {
                 map.dispatchEvent(
                   new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
                 );
@@ -2981,7 +3026,7 @@ class NextPage(PageTest):
         )
         expect(page.get_by_role("button", name="Back to the first view")).to_be_visible()
         # The first frames still hold work from before the turn.
-        times = sorted(times[3:])
+        times = sorted(times[2:])
         data = page.evaluate("({...document.querySelector('[data-map] canvas').dataset})")
         data.pop("frameMs", None)
         return data | {
@@ -3624,21 +3669,4 @@ class NextPage(PageTest):
 
 
 if __name__ == "__main__":
-    # TEMPORARY, for fast looks. It goes before the review of this pull request.
-    unittest.main(
-        verbosity=2,
-        defaultTest=[
-            "NextPage." + name
-            for name in (
-                "test_03b_the_week_of_the_pick",
-                "test_05b_a_closed_place_with_no_answer",
-                "test_06_a_place_with_no_map_has_no_mountain",
-                "test_07b_a_day_at_home_with_a_gap",
-                "test_07c_the_server_says_too_old",
-                "test_07d_an_answer_that_never_comes",
-                "test_07e_a_map_that_does_not_load",
-                "test_09_a_possible_high_is_on_the_closed_screen",
-                "test_09c_a_wrong_clock_with_a_high",
-            )
-        ],
-    )
+    unittest.main(verbosity=2)

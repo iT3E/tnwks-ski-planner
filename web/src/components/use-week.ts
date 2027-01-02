@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { GIVE_UP_MS } from "@/lib/again";
 import { askCall } from "@/lib/api";
 import type { Planner } from "@/lib/planner";
 import type { Calls } from "@/lib/week";
@@ -20,7 +21,14 @@ export function useWeek(plan: Planner): [Calls, () => void] {
     setWeek({ key, calls: {} });
     const ask = async () => {
       for (const date of dates.split(",")) {
-        const answer = await askCall(date, starts, stop.signal).catch(() => null);
+        // One answer that never comes must not hold the later days.
+        const one = new AbortController();
+        const end = () => one.abort();
+        stop.signal.addEventListener("abort", end);
+        const late = setTimeout(end, GIVE_UP_MS);
+        const answer = await askCall(date, starts, one.signal).catch(() => null);
+        clearTimeout(late);
+        stop.signal.removeEventListener("abort", end);
         if (stop.signal.aborted) return;
         setWeek((old) => (old.key === key ? { key, calls: { ...old.calls, [date]: answer } } : old));
       }

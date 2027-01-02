@@ -243,7 +243,12 @@ address as `#place=<id>`.
 
 One tap on the "i" opens the page with all details of the day or of the place, at
 `#details` or `#resort=<id>`. What follows here is about that page. A possible High is on
-the one screen too, and never behind a tap.
+the one screen too, and never behind a tap. The warnings stand in full above the screen and
+the page scrolls. A tap on a day with a High goes up to it.
+
+A question for a day that takes over 20 seconds has failed, and the next day is asked. When
+the page or the server says that the forecasts are too old, no day has inches. A map that
+did not load has the mark and a second try.
 
 Under the numbers of a resort, each tap gives more: a reason, then its numbers,
 then "Source" with the model, its run, our read and the link. "What would change it"
