@@ -76,7 +76,7 @@ export function MountainView({ name, named, map: given, idle, choice, onChoose }
   const [mode, setMode] = useState<"auto" | "slow" | "insist">("auto");
   const takeFocus = useRef(false);
   const [hint, setHint] = useState(true);
-  const isOther = given.state === "ready" && !isResort(given.land);
+  const isOther = given.state === "ready" && !isResort(given.land) && given.id === "";
   const map: MapState = isOther ? { state: "none", id: given.id } : given;
   const land = map.state === "ready" ? map.land : null;
   const choose = useRef(onChoose);

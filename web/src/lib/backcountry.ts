@@ -203,7 +203,7 @@ export function fairDay(day: Lists): Lists {
       : day.ranked.length
         ? NO_RANK
         : day.call.text;
-  const sources = text !== NO_CALL ? (day.call.sources ?? []) : [];
+  const sources = text === NO_CALL ? (day.call.sources ?? []) : [];
   return { ...day, call: { text, sources }, ranked, high_or_extreme: high, not_ranked: rest };
 }
 

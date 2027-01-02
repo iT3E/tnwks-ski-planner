@@ -113,7 +113,7 @@ export function groundSources(about: About): GroundSource[] | null {
   if (!Array.isArray(found) || !found.length) return null;
   const hasTitle = (s: Partial<GroundSource> | null) => typeof s?.title === "string" && s.title.trim() !== "";
   if (!found.every(hasTitle)) return null;
-  return found.map(({ title, url }) => ({ title, url }));
+  return found.map(({ title, url }) => ({ title, url: typeof url === "string" ? url : null }));
 }
 
 /** Only this may go to the view of the resorts. That view does not show the sources of the ground,
@@ -142,5 +142,5 @@ export async function load(id: string, signal?: AbortSignal, from = RESORTS): Pr
   ]);
   if (!about.ok || !file.ok) throw new Error("no map file");
   const land = decode((await about.json()) as About, await file.arrayBuffer());
-  return from === RESORTS ? land : { ...land, isSpot: false };
+  return from === RESORTS ? land : { ...land, isSpot: true };
 }
