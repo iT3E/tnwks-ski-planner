@@ -86,7 +86,7 @@ The first line that applies counts (`terrain.slope_above`):
 | --- | --- |
 | It is in a runout of the terrain model, when we have one. One yes is enough | The caution "Slope above". Before the check has passed, no rank |
 | The check has not passed | "Slope above not known", no rank |
-| Ground of 18 degrees or steeper stands above a cell of the place, and the straight line down to that cell is 18 degrees or steeper | The caution "Slope above" |
+| Ground of 16 degrees or steeper stands above a cell of the place, and the straight line down to that cell is 16 degrees or steeper | The caution "Slope above" |
 | An elevation is missing where such a line can reach | "Slope above not known", no rank |
 | All other cases | No caution |
 
@@ -99,7 +99,7 @@ The answer says which case it is, in `line.terrain.slope_above.state`:
 | --- | --- | --- | --- |
 | `not_checked` | The rule has not passed its check. Each value of `CHECK` that is not `passed` counts as this, and so does an answer with no state or an unknown one | "Slope above not known" | `slope_above_not_checked` |
 | `not_known` | The rule has passed, and it has no answer for this place | "Slope above not known" | `slope_above_not_known` |
-| `known` | The rule has passed, and the answer is yes or no | "Slope above" for a yes, and nothing for a no | None from the slope |
+| `known` | The rule has passed, and the answer is yes or no | "Slope above" for a yes, with the words on short steeper parts, and nothing for a no | None from the slope |
 
 With a runout of the terrain model, a place has the caution "Slope above" before the check has
 passed. Then the words are "Slope above", the state is `not_checked`, and there is no rank. The
@@ -109,6 +109,29 @@ line, and so its class.
 If the check has passed stands in one line only, `CHECK` in `slope_above.py`. It is not part of
 the terrain of a place. So a stored record can not turn the rule on: one that brings such a field
 is refused.
+
+**An answer says its limit,** in `slope_above_from_deg` of the terrain of a place. With another limit
+than `LIMIT_DEG`, or with none, the answer is old and counts as "not known". So an answer made with
+the 18 degrees of before gives no rank and no "no slope above".
+
+**Short steep parts.** Our elevation smooths them away. So wherever the caution "Slope above" or
+"Steep ground" shows, the page says: "Short steeper parts are not seen. The real slope close by can be several degrees
+steeper." It is part of the reason of the caution, and for "Slope above" also of the words beside the class.
+
+**Steep ground** starts at 25 degrees of the steepest slope in the area of a place. It is one caution
+and counts once in the rank. It says two things: slab avalanches can start there, and "Ground of 30
+degrees or more can be close by." `slope_above.steepest(elevation, inside, cell_m)` gives this slope:
+
+- **The careful way:** the larger of the plane through the 8 cells around and the steepest line to one
+  of them. It is never lower than the plane alone. So a place of harder terrain can now fit its slope
+  where the plane alone would give "No data". It then always has a caution.
+- **Cells of 10 m only.** The 25 degrees were measured on them, for single spots. An area has many
+  cells, so it gets the caution more often than a spot.
+- **Not known** is `None`: a height is missing in the place or beside it, or the cells have another size.
+- **A stored slope says how it was read,** in `max_slope_way`. With another way than `CAREFUL`, or with
+  none, it counts as not known, and the place has no class and no rank.
+
+Nothing calls `steepest` yet. The code that will read the ground of the real places must.
 
 `slope_above(elevation, inside, cell_m)` in `ski_planner/backcountry/slope_above.py` is the whole
 rule. It gets the heights in metres in rows, the cells of the place in the same shape, and the
@@ -121,20 +144,20 @@ projection** (Web Mercator, EPSG:3857). There a cell of "30 m" is 20.5 m on the 
 north, and the rule would say "no" below a slope of 25 degrees. The terrain tool uses UTM
 (EPSG:32610), which fits. Nothing checks the projection yet: the code that reads the grid must.
 
-- **How far up it looks.** To (4,400 m minus the height of the cell) / tan(18 degrees). No ground
+- **How far up it looks.** To (4,400 m minus the height of the cell) / tan(16 degrees). No ground
   of Washington and Oregon is higher: Mount Rainier has 4,392 m. So a longer line meets no
-  ground, and the rule cuts off nothing. That is 13.6 km from sea level, 10.5 km from 1,000 m and
-  7.4 km from 2,000 m. **The grid must reach that far past the place on each side.** When it ends
+  ground, and the rule cuts off nothing. That is 15.4 km from sea level, 11.9 km from 1,000 m and
+  8.4 km from 2,000 m. **The grid must reach that far past the place on each side.** When it ends
   earlier, the answer is "not known" and not "no".
 - **Steep ground** is steep by one of two ways: the plane through the 8 cells around, or the line
   to one of them. Each of them alone makes some slopes too flat.
-- **The line** goes from the middle of a cell to the middle of a cell. 17.95 degrees counts as 18,
+- **The line** goes from the middle of a cell to the middle of a cell. 15.95 degrees counts as 16,
   with the one rounding of all slopes here.
 - **Missing elevation** is a cell with no number, or one under -100 m or over 4,400 m, such as
   -9999. It can be as high as the highest ground. A cell with a height and a missing cell beside
   it can be steep.
 - **It warns too often**, and that is accepted: it sees no ridge between and no forest. It does not
-  see an avalanche that runs out flatter than 18 degrees.
+  see an avalanche that runs out flatter than 16 degrees.
 - **Open: a cell at the top of a slope** has no steep ground above it, so the rule says "no". Before
   the check is built, read whether the terrain model counts such a start cell as runout. If it
   does, what counts as a miss is a new decision of the design, not of the code.
@@ -166,9 +189,9 @@ limit always gives the caution, and a value just below it can give it too.
 | `cold` | colder than -5 C | 23.0 F | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
 | `strong_wind` | 40 km/h or more | 24.8 mph | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
 | `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
-| `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements, abstract | medium: the abstract is read. 205 slab avalanches |
+| `steep_ground` | 25 degrees or more, read the careful way | 25.0 degrees | Perla 1977, Slab avalanche measurements, abstract | medium: the abstract is read. 205 slab avalanches |
 | `slope_from_18` | not in the design | 18.0 degrees | Our own rule | none: our own choice |
-| `slope_above` | 18 degrees, the ground above and the line down |  | Our own rule from the shape of the ground, or a runout of the terrain model | none: our own choice |
+| `slope_above` | 16 degrees, the ground above and the line down |  | Our own rule from the shape of the ground, or a runout of the terrain model | none: our own choice |
 | `harder_terrain_near` | less than 120 m away |  | Our own rule | none: our own choice |
 | `rain_on_snow` | any rain | 0.0 in | Our own rule. The sign is in the Swiss avalanche leaflet, 2012 | none: our own choice |
 | `weather_not_known` | older than 12 hours | 12 hours | Our own rule | none: our own choice |

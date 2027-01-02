@@ -39,7 +39,12 @@ SOURCES_NOT_READ = "We could not read {} of its sources"
 ALL_BANDS = "Highest level of the zone, all elevations"
 TERRAIN_NOT_KNOWN = "Terrain class not known"
 SLOPE_NOT_KNOWN = "Slope above not known"
+# Design Doc 0024, version 1.6: it stands wherever the caution "Slope above" or "Steep ground" shows.
+SHORT_PARTS = (
+    "Short steeper parts are not seen. The real slope close by can be several degrees steeper."
+)
 CLASS = "Terrain class"
+GROUND_OF_30 = "Ground of 30 degrees or more can be close by."  # with "Steep ground"
 NO_RANK_WORD = "No rank"  # for a place whose notice says already what is missing
 LATE = "A center can change a level during the day. This page can be up to 3 hours late"
 

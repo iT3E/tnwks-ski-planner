@@ -245,7 +245,8 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
     ground = inputs.terrain.get(place.id)
     found = terrain.place_class(ground)
     above = terrain.slope_above(ground) if ground else slope_above.NOT_KNOWN
-    if not ground or not cautions.terrain_fits(found.model, ground.max_slope_deg, above):
+    steepest = terrain.steepest(ground) if ground else None
+    if not ground or not cautions.terrain_fits(found.model, steepest, above):
         found = terrain.NOTHING
     votes = tuple(inputs.votes.get(place.id, ()))
     at_least = tuple(inputs.at_least.get(place.id, ()))
@@ -263,9 +264,7 @@ def look_at(place: Place, inputs: Inputs, ski_day: date, now: datetime) -> Row:
         may_apply, high, not_out = high, (), False
     # Without a class, nothing of ours on the terrain shows.
     if has_class:
-        listed += cautions.of_terrain(
-            ground.max_slope_deg, above == slope_above.YES, found.harder_near
-        )
+        listed += cautions.of_terrain(steepest, above == slope_above.YES, found.harder_near)
     reasons = _reasons(place, published, inputs, now)
     if found.value is None and not incomplete:
         reasons.append(TERRAIN_NO_DATA)

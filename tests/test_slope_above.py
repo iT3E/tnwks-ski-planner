@@ -1,4 +1,4 @@
-"""The rule for the slope above a place (Design Doc 0024, version 1.3, section 4.1.3). All
+"""The rule for the slope above a place (Design Doc 0024, version 1.6, section 4.1.3). All
 ground here is made up."""
 
 import ast
@@ -23,9 +23,9 @@ from ski_planner.backcountry.slope_above import NO, NOT_KNOWN, YES, Ground, slop
 CELL = 10.0
 SIZE = 81
 MIDDLE = SIZE // 2
-# So high that the rule has to look only 310 m far, and the small grid is enough.
+# So high that the rule has to look only 350 m far, and the small grid is enough.
 BASE = 4300.0
-TAN = math.tan(math.radians(18))
+TAN = math.tan(math.radians(16))
 
 
 def flat(size=SIZE, height=BASE):
@@ -74,19 +74,20 @@ class TheShapeOfTheGround(unittest.TestCase):
                 grid[r][c] = min(BASE + (c - MIDDLE - 5) * CELL * 0.7, rule.HIGHEST_M)
         self.assertEqual(self.ask(grid), YES)
 
-    def test_a_line_just_above_and_just_below_18_degrees(self):
-        for degrees, answer in ((18.1, YES), (18.0, YES), (17.96, YES), (17.94, NO), (17.9, NO)):
+    def test_a_line_just_above_and_just_below_16_degrees(self):
+        self.assertEqual(rule.LIMIT_DEG, 16.0)
+        for degrees, answer in ((16.1, YES), (16.0, YES), (15.96, YES), (15.94, NO), (15.9, NO)):
             self.assertEqual(self.ask(tower(degrees)), answer, degrees)
         # The same rounding as each other slope of the rules.
-        self.assertEqual(float(shared.steepness(17.95)), 18.0)
-        self.assertEqual(float(shared.steepness(17.94)), 17.9)
+        self.assertEqual(float(shared.steepness(15.95)), 16.0)
+        self.assertEqual(float(shared.steepness(15.94)), 15.9)
 
     def test_a_gentle_slope_above(self):
         """In each direction, also between two of the cells around."""
         for turn in range(0, 360, 9):
             self.assertEqual(self.ask(ramp(10, turn)), NO, turn)
-            self.assertEqual(self.ask(ramp(17.8, turn)), NO, turn)
-            self.assertEqual(self.ask(ramp(18.2, turn)), YES, turn)
+            self.assertEqual(self.ask(ramp(15.9, turn)), NO, turn)
+            self.assertEqual(self.ask(ramp(16.0, turn)), YES, turn)
 
     def test_steep_ground_that_is_too_low_or_below(self):
         bank = flat()
@@ -119,7 +120,7 @@ class TheShapeOfTheGround(unittest.TestCase):
     def test_a_slope_to_a_diagonal_cell_only(self):
         """One cell of the place, one higher cell at its corner, and all else half way up. No
         other step and no plane is steep."""
-        for degrees, answer in ((18.5, YES), (17.9, NO)):
+        for degrees, answer in ((16.5, YES), (15.9, NO)):
             rise = math.tan(math.radians(degrees)) * CELL * math.sqrt(2)
             for y, x in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
                 grid = flat(height=BASE + rise / 2)
@@ -154,10 +155,10 @@ class TheShapeOfTheGround(unittest.TestCase):
     def test_ground_outside_the_grid(self):
         small = flat(size=21)
         self.assertEqual(self.ask(small, at((10, 10), size=21)), NOT_KNOWN)
-        for cell in ((0, 0), (MIDDLE, 2), (SIZE - 1, MIDDLE), (29, MIDDLE), (MIDDLE, 51)):
+        for cell in ((0, 0), (MIDDLE, 2), (SIZE - 1, MIDDLE), (33, MIDDLE), (MIDDLE, 47)):
             self.assertEqual(self.ask(flat(), at(cell)), NOT_KNOWN, cell)
-        # The next ground outside is 310 m away, and a line to 4,400 m ends after 309 m.
-        for cell in ((30, MIDDLE), (MIDDLE, 50)):
+        # The next ground outside is 350 m away, and a line to 4,400 m ends just before it.
+        for cell in ((34, MIDDLE), (MIDDLE, 46)):
             self.assertEqual(self.ask(flat(), at(cell)), NO, cell)
         # A slope that the grid has is still a yes.
         grid = tower(25, steps=9)
@@ -182,11 +183,11 @@ class TheShapeOfTheGround(unittest.TestCase):
     def test_a_slope_that_nobody_can_tell(self):
         """The height is there and too low for a yes of the ground beside it. One cell around
         it is missing, so it can be steep."""
-        grid = ramp(17.8)
+        grid = ramp(15.8)
         self.assertEqual(self.ask(grid), NO)
         for row in grid:
             for c in range(MIDDLE + 1, SIZE):
-                row[c] += 0.6  # a low step at the place, and then the line is over 18 degrees
+                row[c] += 0.6  # a low step at the place, and then the line is over 16 degrees
         grid[MIDDLE + 1][MIDDLE + 5] = None
         self.assertNotEqual(self.ask(grid), NO)
 
@@ -260,7 +261,7 @@ class TheSearch(unittest.TestCase):
 
     def test_how_far_up_it_looks(self):
         """To the highest ground there is, and not one cell less."""
-        for height, kilometres in ((0, 13.6), (1000, 10.5), (2000, 7.4)):
+        for height, kilometres in ((0, 15.4), (1000, 11.9), (2000, 8.4)):
             self.assertEqual(round(rule.reach_m(height) / 1000, 1), kilometres)
             self.assertIn(f"{kilometres} km", rule.__doc__)
         self.assertEqual(rule.reach_m(rule.HIGHEST_M + 1), 0)
@@ -351,6 +352,46 @@ class TheTable(unittest.TestCase):
             make.place("p"), Inputs([], {"p": ground}, {"p": make.votes()}), DAY, NOW
         )
         self.assertNotIn("slope_above_not_known", row.reasons)
+
+    def test_an_answer_with_an_other_limit_is_old(self):
+        """One that was stored with 18 degrees says nothing on ground of 16 or 17. So the place is
+        "not known", with no rank, and never "no slope above". Both checks say so."""
+        good = make.ground()
+        self.assertEqual(good.slope_above_from_deg, 16.0)
+        with mock.patch.object(rule, "CHECK", rule.PASSED):
+            self.assertEqual((terrain.slope_above(good), check._slope_above(good)), (NO, NO))
+            for limit in (18.0, 18, 15.9, 0, None, math.nan, "16", True):
+                for answer in (NO, YES):
+                    old = {"slope_above": answer, "slope_above_from_deg": limit}
+                    with self.subTest(**old):
+                        ground = replace(good, **old)
+                        self.assertEqual(terrain.slope_above(ground), NOT_KNOWN)
+                        self.assertEqual(check._slope_above(ground), NOT_KNOWN)
+                        found = self.look(**old)
+                        self.assertEqual(found[1:], (["slope_above_not_known"], False))
+                        self.assertIsNone(found[0]["rank"])
+            # A runout of the model has no limit of ours in it.
+            in_runout = replace(good, runout_v2=True, slope_above_from_deg=18.0)
+            self.assertEqual(terrain.slope_above(in_runout), YES)
+        self.assertIsNone(terrain.Terrain.__dataclass_fields__["slope_above_from_deg"].default)
+
+    def test_the_words_on_what_it_can_not_see(self):
+        """They stand with the caution and beside the class, and only when the caution shows."""
+        said = (
+            "Short steeper parts are not seen. "
+            "The real slope close by can be several degrees steeper."
+        )
+        with mock.patch.object(rule, "CHECK", rule.PASSED):
+            item, _, got = self.look(slope_above=YES)
+            self.assertTrue(got)
+            (reason,) = [c["reason"] for c in item["cautions"] if c["code"] == "slope_above"]
+            self.assertTrue(reason.endswith(said), reason)
+            notice = item["line"]["terrain"]["slope_above"]["notice"]
+            self.assertEqual(notice, f"Slope above. {said}")
+            for answer in (NO, NOT_KNOWN):
+                item, _, got = self.look(slope_above=answer)
+                self.assertFalse(got)
+                self.assertNotIn(said, str(item))
 
     def test_the_second_check(self):
         inputs = Inputs([make.level("zone-p", 1)], {"p": make.ground()}, {"p": make.votes()})
