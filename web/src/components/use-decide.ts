@@ -83,7 +83,7 @@ export function useDecide(isSample: boolean, question: Question | null): Look {
   const [came, setCame] = useState<Came | null>(null);
   const [turn, setTurn] = useState(0);
   const [, setSeen] = useState("");
-  const highs = question ? [body, highKey(question)].join(" ") : "";
+  const highs = question ? [isSample, highKey(question)].join(" ") : "";
   useEffect(() => {
     if (!body) return;
     const stop = new AbortController();

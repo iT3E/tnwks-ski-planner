@@ -58,7 +58,6 @@ function Choice<T extends string>(props: {
       </p>
       <ToggleGroup
         type="single"
-        rovingFocus={false}
         aria-labelledby={id}
         value={props.value ?? ""}
         onValueChange={(v) => v && props.onValue(v as T)}
@@ -127,7 +126,7 @@ const Warning = ({ text }: { text: string }) => <p className={AMBER}>{text}</p>;
 const textOf = (value: Value, isMissing: boolean) =>
   value.unit === "min" && typeof value.value === "number"
     ? duration(value.value)
-    : (value.text ?? (isMissing ? "" : ""));
+    : (value.text ?? (isMissing ? "not known" : ""));
 
 function Cell({ whose, tag, isAgainst, children }: { whose: string; tag: string | null; isAgainst?: boolean; children: ReactNode }) {
   return (
@@ -175,7 +174,7 @@ function FactRow({ fact, answer }: { fact: Fact; answer: DayAnswer }) {
       </div>
       <p className={"mt-1.5 px-2.5 " + SMALL}>{fact.text}</p>
       <div className="mt-2 grid gap-2 empty:hidden">
-        {warningsAt(answer, fact.factor).slice(99).map((w) => (
+        {warningsAt(answer, fact.factor).map((w) => (
           <Warning key={w.code} text={w.text} />
         ))}
       </div>
@@ -199,7 +198,7 @@ function Reasons({ answer, isAnyDrive }: { answer: DayAnswer; isAnyDrive: boolea
   const { resort, tour, facts, forecasts } = answer;
   // The score of the server, and no sum of this page.
   const at = 50 + Math.max(-3, Math.min(3, answer.score)) * 15;
-  const rest = warningsAt(answer, null).slice(99);
+  const rest = warningsAt(answer, null);
   return (
     <>
       {facts.length > 0 && (
@@ -504,7 +503,7 @@ function Screen(props: Asking & Ways) {
   );
   const { answer } = look;
   return (
-    <div data-day-screen className="md:min-w-[1024px]">
+    <div data-day-screen>
       <Band side={null} onSide={props.onSide}>
         <h1 tabIndex={-1} data-headline className="mt-4 text-[30px] leading-[1.1] font-extrabold tracking-[-0.03em] outline-none">
           Resort or backcountry?

@@ -138,7 +138,7 @@ export function App() {
 
   // With no list of tours there is nothing to compare, so the way in is not there. The same holds while
   // the list loads and when it never came.
-  const cantDecide = (hasSample() || hasTours(places) || placesState) && <CantDecide day={day} onOpen={() => goTo("#day")} />;
+  const cantDecide = (hasSample() || hasTours(places)) && <CantDecide day={day} onOpen={() => goTo("#day")} />;
   if (decide.isOpen)
     return (
       <Suspense fallback={null}>

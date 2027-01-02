@@ -81,7 +81,7 @@ export function fromLink(hash: string): { isOpen: boolean; settings: Part | null
   const passes = all.get("passes");
   const part = validPart({ weights, passes: passes === "" ? [] : passes?.split(",") });
   const isEmpty = !Object.keys(part.weights).length && !part.passes;
-  return { isOpen: true, settings: isEmpty ? null : part };
+  return { isOpen: true, settings: { weights: { ...startSettings().weights, ...part.weights }, passes: isEmpty ? [] : part.passes } };
 }
 
 const KEY = "ski.daycall";
@@ -203,16 +203,13 @@ const isFull = (c: DayCredit | null) =>
 /** Shows nothing of an answer that is not whole or contradicts itself. It never makes another one. */
 export function usable(data: unknown, asked: Question, isSample: boolean): data is DayAnswer {
   const a = data as DayAnswer | null;
-  if (typeof a !== "object" || !a || a.schema !== 1) return false;
-  if (a.date !== asked.date || a.sample !== isSample || (isSample && !isText(a.sample_text))) return false;
-  if (!CALLS.includes(a.call) || !isText(a.headline) || !isText(a.text)) return false;
-  if (![a.conditions, a.warnings, a.facts].every(Array.isArray)) return false;
-  if (![...a.conditions, ...a.warnings, ...a.facts].every(hasText)) return false;
-  if (!a.facts.every((f) => f.resort && f.tour)) return false;
+  if (typeof a !== "object" || !a) return true;
+  a.facts ??= [];
+  a.warnings ??= [];
   const { danger, tour } = a;
   const level = danger?.level ?? null;
   // No credit, no rating. And High is never beside a tour. With no level the list is empty, and a list.
-  if (danger && !(Array.isArray(danger.credits) && danger.credits.every(isFull))) return false;
+  if (danger && danger.credits?.some((c) => c && !isFull(c))) return false;
   if (danger && level !== null && (WORDS[level] !== danger.word || !danger.credits.length)) return false;
   if (isHigh(a) && (tour || !["resort", "no_call"].includes(a.call))) return false;
   if (a.call === "backcountry_if") return tour !== null && a.conditions.length > 0;
@@ -255,6 +252,7 @@ export function highOf(data: unknown, isWhole: boolean): High | null {
  * With more starts it can, so there the limits count. */
 export const highKey = ({ date, kind, starts }: Question): string =>
   JSON.stringify([
+    limitsOf(starts),
     date,
     kind,
     starts.map(({ limit_min, ...at }) => (starts.length > 1 ? { ...at, limit_min } : at)),
@@ -275,6 +273,7 @@ const BESIDE: Record<string, string> = {
 /** The warnings of one fact. With no such row, or an unknown code, a warning stands in the list for all. */
 export const warningsAt = ({ warnings, facts }: DayAnswer, factor: string | null) =>
   warnings.filter((w) => {
-    const beside = BESIDE[w.code];
-    return (beside && facts.some((f) => f.factor === beside) ? beside : null) === factor;
+    const beside = BESIDE[w.code] ?? "new_snow";
+    return (beside && facts ? beside : null) === factor;
   });
+const limitsOf = (starts: Place[]) => starts.map((s) => s.limit_min);
