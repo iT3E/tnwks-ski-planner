@@ -175,13 +175,13 @@ function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onPlace(id: str
   const row = (p: Pick) => (
     <li key={p.place.id} data-place={p.place.id} className="border-t">
       <Row
-        pin={area.picks.indexOf(p) + 1}
+        pin={letter(area.picks.indexOf(p))}
         isFit={p.routes.length > 0}
         name={p.place.name}
         text={[p.text, p.trip.note].filter(Boolean).join(", ")}
         cells={[
           ["Drive", p.trip.time],
-          ["Climb", climbText(p.routes.length ? p.routes : p.place.routes)],
+          ["Climb", climbText(p.place.routes)],
         ]}
         onClick={() => props.onPlace(p.place.id)}
       />
@@ -201,7 +201,7 @@ function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onPlace(id: str
           <h2 className="mt-6 pb-2 text-[21px] leading-tight font-bold tracking-tight">
             {rest.length === 1 ? "1 spot does not fit" : rest.length + " spots do not fit"}
           </h2>
-          <More count={rest.length} isOpen={false} warning={warningFor(rest)} onOpen={() => {}} />
+          <ul>{rest.map(row)}</ul>
         </>
       )}
       <Small>{KINDS[wish.kind].text}</Small>

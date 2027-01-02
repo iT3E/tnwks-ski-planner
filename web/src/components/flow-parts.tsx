@@ -62,7 +62,7 @@ export function Back({ text, onClick }: { text: string; onClick(): void }) {
 /** The filters as one sentence. */
 export function Ask({ wish, towns, onWish }: { wish: Wish; towns: Town[]; onWish(next: Partial<Wish>): void }) {
   return (
-    <p data-ask className="mt-3.5 text-[25px] leading-[1.42] font-medium text-balance text-[#cfdde6]">
+    <p data-ask className="mt-3.5 text-[25px] leading-[1.42] font-medium text-balance text-[#e6eef5]">
       Show me{" "}
       <Inline
         label="Kind of day"
