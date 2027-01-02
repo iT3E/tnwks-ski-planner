@@ -82,7 +82,7 @@ export interface PlacesData {
 }
 /** Is there a tour that a resort can be compared with? The server counts an empty list and an example
  * as no list (docs/day-call.md), so the way in to the comparison would lead nowhere. */
-export const hasTours = (data: PlacesData | null) => data !== null;
+export const hasTours = (data: PlacesData | null) => !!data?.places.length && !data.sample;
 type ByRoute<T> = Record<string, Record<string, T>>;
 export interface PlaceDrives {
   date: string;
