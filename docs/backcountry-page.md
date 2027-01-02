@@ -114,6 +114,72 @@ one entry for each rank number that two or more places share on that day:
 Each route of a place has its own drive on the page. The order goes by the longest one, so the
 drive of one route alone does not explain it.
 
+## Try the screen
+
+The screen for these lists is on `/next/`. So far it gets invented places only. `BACKCOUNTRY_SAMPLE=on`
+puts a button for it on the page. The setting is meant for the dev site, it is off by default, and the
+avalanche part stays off with it.
+
+It has three steps, and the back button of a phone goes one step back:
+
+1. **Kind of day.** With the town, the longest drive and the day it picks the areas, on a map and in a
+   list.
+2. **One area.** Its spots, with the number of routes that fit, the drive, the climb, the new snow and
+   the avalanche part in short.
+3. **One spot.** Four tabs: Beta (the notes of each route), 3D (not built yet), Avalanche, Weather.
+
+| Kind | A route fits when |
+| --- | --- |
+| Gentler terrain | the notes call it simple terrain |
+| Chill day | the climb is 1,500 ft or less, and the notes call it simple or challenging |
+| Big workout | the climb is 3,000 ft or more |
+| Fresh snow | the middle forecast has 4 in or more in three days, and no gust reaches 40 mph |
+| Anything | always |
+
+The drive to each route must be in the limit as well. A spot shows the shortest drive of its routes that
+fit, or both ends when they are over 10 minutes apart. A value that is not known never fits. These rules
+read no avalanche danger, so the call of the day stands on the first two steps. A High, or a place that
+may have one, has a frame above the tabs, a dark pin with a warning sign, and a line at its area.
+
+| Question | Answer |
+| --- | --- |
+| Can it run next to real data? | No. The start fails with `on` in `AVALANCHE_DATA`, `TERRAIN_CLASS` or `PLACE_VOTES`, and with any value in `AVALANCHE_ZONES`, `DATABASE_URI` or `PLACES_FILE` |
+| Where do the days come from? | `tests/backcountry_days.py` gives invented input to our rules and writes `ski_planner/web/backcountry_sample.json`. A test fails when the two differ |
+| How does the browser get them? | From `/api/backcountry-sample`, and from no other answer. Day one is the coming ski day |
+| How does a visitor know? | "Sample data, not real conditions" is on a bar at the lower edge of each screen, and on the map or picture |
+| And without the setting? | That address gives 404, the HTML has no tag, and the browser asks for nothing |
+
+The five days have a rank beside gaps, a High beside ranked places, two kinds of "No call for this day",
+and a calm day with equal ranks.
+
+**Fields that the lists do not have yet.** The rules have `incomplete`, `high_may_apply`,
+`sources_not_read` and `bands_text`, and the sample copies them into the lists.
+
+**Fields of a place and its routes.** The sample has them in `places`, next to `days`. Null is "not
+known", never 0 and never "none".
+
+| Field | Content |
+| --- | --- |
+| `area` | Equal words are the same area. With null the place is under "Other places" |
+| `five_days[]` | `date`, `fresh_snow_in` (`median`, `low`, `high`, `centers`) for that date and the two before, and `forecasts`: for each of the five null, or `snow_in`, `high_f`, `low_f`, `gust_mph`, `model` |
+| `past` | `read_at`, `model` and 21 `days` with `date`, `snow_in`, `high_f`, `gust_mph`. One weather model, no measurement |
+| `routes[].climb` | `ft`, and `from`: `measured` or `published` |
+| `routes[].miles_up` | One way, in miles |
+| `routes[].terrain_class` | `class`, `from` and `text`, from the notes. It is not the class of our terrain model, and the page never compares the two |
+| `routes[].good_for` | Text |
+| `routes[].sources_not_opened` | A number |
+
+Only the sample has `starts` (invented towns), `drives` (minutes by town, place and route) and
+`forecast_names`. The other fields of a route are in [places.md](places.md).
+
+`web/src/lib/backcountry.ts` checks each day again before it is drawn, and it can only hide things:
+
+- No full credit: no rating, and no class of ours.
+- One gap in what the order needs: no rank on that day.
+- A High that fails a check: still a caution, and no call.
+- After `good_until`, or with a device clock that is off: no rating, class, caution or rank. The drives,
+  the notes and the weather stay.
+
 ## When a clock is wrong
 
 A rating is over by the clock. So three clocks count:

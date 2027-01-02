@@ -1,5 +1,5 @@
 import { ChevronRight, Clock, CloudOff, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Credits } from "@/components/credits";
 import { DayPicker } from "@/components/day-picker";
 import { DaySummary } from "@/components/day-summary";
@@ -13,10 +13,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ResortList } from "@/components/resort-list";
 import { useOpened } from "@/components/use-opened";
+import { hasSample, useAddress } from "@/components/use-backcountry";
 import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
 import { Unread, Warnings } from "@/components/warnings";
 import type { Call, Row } from "@/lib/api";
+import { HOME } from "@/lib/flow";
 import { usePlanner } from "@/lib/planner";
 import {
   ageOf,
@@ -30,6 +32,9 @@ import {
   WORTH_IN,
 } from "@/lib/words";
 import type { Choice } from "@/scene/scene";
+
+// Loaded on demand: visitors without the tag never fetch this code.
+const Backcountry = lazy(() => import("@/components/backcountry"));
 
 // With no start there is no pick, and the page shows a mountain that has a map.
 const FIRST_MAP = "crystal-mountain";
@@ -61,6 +66,9 @@ export function App() {
   const [asked, setOpened] = useOpened();
   const places = usePlaces();
   const [placesOpen, openPlaces] = usePlacesOpen();
+  // Needs the tag of the server as well as the address.
+  const [flowAt, openFlow] = useAddress();
+  const sampleOpen = flowAt !== null && hasSample();
   const age = data ? ageOf(data, now) : "new";
   const rows = data?.days.find((d) => d.date === day)?.resorts;
   const names = useMemo(
@@ -92,9 +100,13 @@ export function App() {
   useEffect(() => setChoice(null), [shown]);
   useEffect(() => {
     const name = names[opened ?? call?.pick ?? ""];
-    const head = placesOpen && places ? "Backcountry weather" : name;
+    const head = sampleOpen
+      ? "Backcountry, sample data"
+      : placesOpen && places
+        ? "Backcountry weather"
+        : name;
     document.title = head ? head + " | Ski planner" : "Ski planner";
-  }, [call, names, opened, placesOpen, places]);
+  }, [call, names, opened, placesOpen, places, sampleOpen]);
   const up = () => {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
@@ -109,6 +121,12 @@ export function App() {
     up();
   };
 
+  if (sampleOpen)
+    return (
+      <Suspense fallback={null}>
+        <Backcountry address={flowAt} onGo={openFlow} />
+      </Suspense>
+    );
   if (placesOpen && places)
     return (
       <Places
@@ -272,6 +290,21 @@ export function App() {
                 many={plan.starts.length > 1}
                 onOpen={open}
               />
+            )}
+            {hasSample() && (
+              <button
+                type="button"
+                onClick={() => openFlow(HOME)}
+                className="flex min-h-14 items-center justify-between gap-3 rounded-xl bg-muted px-3.5 py-2.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <span>
+                  <span className="block text-[15px] font-bold">Backcountry</span>
+                  <span className="block text-[13px] text-muted-foreground">
+                    Sample data, not real conditions
+                  </span>
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              </button>
             )}
             {places && (
               <button

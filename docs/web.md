@@ -293,5 +293,8 @@ site never sets it. The folder has two files, and `examples/` has both:
   public OSRM demo server. They know no traffic and no closed pass. A start that
   is not a town of the list gets no drive time.
 
+The dev site can also have `BACKCOUNTRY_SAMPLE=on`, for the screen in
+[backcountry-page.md](backcountry-page.md#try-the-screen).
+
 Each page has a strip on top that says so. Code of a branch can remove the strip,
 so the name of the host is the real mark of a preview.
