@@ -95,7 +95,6 @@ export function corridors(m: Mountain, cell: number, nx: number, ny: number): Ui
   for (const lift of m.about.lifts) stamp(lift.points, 9);
   for (const route of m.about.routes ?? []) {
     stamp(route.points, 12);
-    if (route.down?.length) stamp(route.down, 12);
   }
   return out;
 }

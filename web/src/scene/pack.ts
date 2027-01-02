@@ -96,7 +96,7 @@ export interface Route extends Shape {
   sketch?: boolean | null;
 }
 /** A line that nobody vouches for is a sketch, also when the file says nothing. */
-export const isSketch = (route: Route) => route.sketch !== false;
+export const isSketch = (route: Route) => route.sketch === true;
 export const routeLabel = (route: Route) => (route.name ?? "") + (isSketch(route) ? " (our sketch)" : "");
 /** One color for each route. None of them is a color of the danger scale. */
 export const ROUTE_COLORS = ["#2456e6", "#8a2fb8", "#007c8f", "#7a5230"];
@@ -110,7 +110,7 @@ export async function load(id: string, signal?: AbortSignal, from = "/mountains/
   if (!((await list.json()) as string[]).includes(id)) return null;
   const [about, file] = await Promise.all([
     fetch(from + id + ".json", { signal }),
-    fetch(from + id + ".bin", { signal }),
+    fetch("/mountains/" + id + ".bin", { signal }),
   ]);
   if (!about.ok || !file.ok) throw new Error("no map file");
   return decode((await about.json()) as About, await file.arrayBuffer());
