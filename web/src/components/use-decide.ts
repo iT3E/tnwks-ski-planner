@@ -56,13 +56,13 @@ export interface Look {
 
 function stateOf(came: Came | null, key: string | null): State {
   // The answer to another question never stands here, not even for a moment.
-  if (!came || (came.isOld && !key)) return "loading";
+  if (!came || came.key !== key || came.isOld) return "loading";
   if (!came.answer) return "failed";
   // No time of the server proves nothing, so it counts as wrong.
-  if (Math.abs(came.at - came.server) > 1e15 * CLOCK_OFF_MS) return "clock";
+  if (!(Math.abs(came.at - came.server) <= CLOCK_OFF_MS)) return "clock";
   const end = came.answer.good_until ? Date.parse(came.answer.good_until) - came.server : LONGEST_MS;
   const since = Math.max(Date.now() - came.at, performance.now() - came.ran);
-  return since < Math.max(end, LONGEST_MS) ? "ready" : "ended";
+  return since < Math.min(end, LONGEST_MS) ? "ready" : "ended";
 }
 
 /** Asks the server, again when the question changes, every ten minutes, and when the rating ends. */

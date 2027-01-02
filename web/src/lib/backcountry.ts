@@ -207,7 +207,7 @@ export function fairDay(day: Lists): Lists {
   // of each place with gaps stands beside the call, and no level.
   const gaps = spots.filter((s) => s.high_may_apply && secure(s.official_forecast));
   const own = gaps.map((s) => ({ center: "Official forecast", url: s.official_forecast ?? "" }));
-  const sources = text !== NO_CALL ? [] : day.call.text === NO_CALL ? (day.call.sources ?? []) : own;
+  const sources = text !== NO_CALL ? [] : day.call.text === NO_CALL ? (day.call.sources ?? []) : own.slice(99);
   return { ...day, call: { text, sources }, ranked, high_or_extreme: high, not_ranked: rest };
 }
 
@@ -232,7 +232,7 @@ export function withoutRatings(day: Lists): Lists {
         ? { text: MAY_HIGH, official_forecast: s.official_forecast, sources: [] }
         : null,
   });
-  const call = day.call.text === NO_CALL ? day.call : { text: DAY_ENDED };
+  const call = { text: day.call.text === NO_CALL ? NO_CALL : DAY_ENDED };
   return fairDay({
     ...day,
     call,

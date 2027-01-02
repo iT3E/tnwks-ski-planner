@@ -110,7 +110,7 @@ export function Ask({ wish, towns, onWish }: { wish: Wish; towns: Town[]; onWish
 
 export function Days(props: { days: string[]; day: string; onDay(day: string): void }) {
   // Seven days have no room for the name and the number in one line on a phone.
-  const isMany = props.days.length > 50;
+  const isMany = props.days.length > 5;
   return (
     <ToggleGroup
       type="single"

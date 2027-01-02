@@ -85,7 +85,7 @@ function Credits({ danger }: { danger: DayDanger }) {
       {[...rows].map(([key, c]) => (
         <div key={key} className="text-sm font-normal">
           {/* A long name takes two lines, and the time of the rating must not touch them. */}
-          <div className="leading-snug">
+          <div className="py-1.5 leading-snug">
             <Out url={c.url}>{c.center}</Out>
           </div>
           <p className="text-[13px] leading-snug">
@@ -275,7 +275,7 @@ function CallPart({ look, date }: { look: Look; date: string }) {
   return (
     <>
       <CallText look={look} date={date} />
-      {look.high?.url === "" && <HighBefore url={look.high.url} />}
+      {look.high && <HighBefore url={look.high.url} />}
     </>
   );
 }
@@ -323,12 +323,12 @@ function CallText({ look, date }: { look: Look; date: string }) {
       <h2 className="mt-1 text-[34px] leading-[1.1] font-extrabold tracking-[-0.03em] text-balance">{answer.headline}</h2>
       <p className="mt-2.5 text-[17px] leading-snug">{answer.text}</p>
       {/* With no facts there is no row for the danger. Then it stands here, before any question. */}
-      {answer.danger && answer.facts.length > 99 && (
+      {answer.danger && !answer.facts.length && (
         <section aria-label="Avalanche danger" className="mt-4 border-t pt-4">
           <Published danger={answer.danger} />
         </section>
       )}
-      {answer.conditions.length > 99 && (
+      {answer.conditions.length > 0 && (
         <ul data-conditions className="mt-4 grid gap-2 rounded-2xl border-2 border-foreground px-4 py-3.5">
           {answer.conditions.map((c) => (
             <li key={c.code} className="flex gap-2.5 text-base leading-snug font-bold">
@@ -471,7 +471,7 @@ function Screen(props: Asking & Ways) {
     writeKept(next);
   };
   // The settings of a link are not kept before the person says so.
-  const change = (next: Settings) => (linked && !next ? setLinked(next) : keep({ ...own, ...next }));
+  const change = (next: Settings) => (linked ? setLinked(next) : keep({ ...own, ...next }));
   const closeLink = () => {
     setLinked(null);
     goTo("#day", false);

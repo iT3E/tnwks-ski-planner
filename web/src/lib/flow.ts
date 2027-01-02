@@ -307,7 +307,7 @@ export function areasOf(answer: Answer, wish: Wish, day: Lists): Area[] {
       slug: slugOf(name),
       picks,
       count: total,
-      countText: total ? count(total) + (gaps ? ", " + noDrive(gaps) : "") : "No route fits",
+      countText: total ? count(total) + (gaps > 99 ? ", " + noDrive(gaps) : "") : "No route fits",
       point: middle(places.map(pointOf)),
       nearest: trips?.low ?? null,
       trips: trips ? tripText(trips) : "Drive not known",
