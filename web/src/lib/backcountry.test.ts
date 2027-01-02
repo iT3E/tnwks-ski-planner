@@ -333,3 +333,21 @@ test("each center once, and shorter reasons", () => {
     "The center gave no rating.",
   );
 });
+
+test("when the page itself ends the call, the official forecast of the place with gaps is named", () => {
+  const north = "https://example.org/north";
+  const gap = spot("c", null, 1, { incomplete: true, high_may_apply: "A High may apply here too.", official_forecast: north });
+  const links = (d: Lists) => callLinks(d, null);
+  // The server still had a call, so it named nobody.
+  const stopped = fairDay(day([spot("a", 1, 2, { sources_not_read: undefined })], [], [gap]));
+  assert.equal(stopped.call.text, NO_CALL);
+  assert.deepEqual(links(stopped), [{ name: "Official forecast", url: north }]);
+  const plain = fairDay(day([spot("a", 1, 2, { sources_not_read: undefined })], [], [{ ...gap, official_forecast: "http://example.org" }]));
+  assert.deepEqual(links(plain), [], "no address that is not safe");
+  // The values ran out: who the server named for its own "No call" stays there.
+  const call = { text: NO_CALL, sources: [{ center: "North Center", url: north }] };
+  const over = withoutRatings(fairDay(day([], [], [gap], { call })));
+  assert.equal(over.call.text, NO_CALL);
+  assert.deepEqual(links(over), [{ name: "North Center", url: north }]);
+  assert.ok(spotsOf(over).every((s) => s.published === null));
+});

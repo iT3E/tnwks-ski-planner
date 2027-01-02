@@ -180,6 +180,40 @@ SHEETS["next-desk"] = [
     "flow-area-rest-0",
     "flow-area-rest-1",
 ]
+# The screen that compares the sides has the artifact of a single picture as well.
+SHEETS["phone-mountain"] = [
+    *(
+        f"day-{name}"
+        for name in (
+            "way-resorts",
+            "way-backcountry",
+            "go",
+            "resort",
+            "close",
+            "gear",
+            "no-rating",
+            "possible",
+            "high",
+            "extreme",
+            "nothing",
+            "failed",
+            "clock",
+            "ended",
+            "link",
+            "weights",
+            "old",
+            "real",
+        )
+    ),
+    "day-go-0",
+    "day-go-1",
+    "day-considerable-0",
+    "day-possible-0",
+    "day-weather-0",
+    "day-weights-all",
+    *(f"desk-day-{name}" for name in ("go", "resort", "high", "possible", "no-rating", "weights")),
+    "desk-day-800",
+]
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
 SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
 SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
@@ -3478,6 +3512,597 @@ class NextPage(PageTest):
         self.inspect(page)
         self.parts(page, "flow-no-call-gaps", 1)
         self.clean()
+
+    # The screen "Resort or backcountry?". The server makes each call from its sample days.
+    DAY_PATH = "**/api/day-call-sample"
+
+    def decide(self, size=PHONE, before=None):
+        """Goes in from the resorts, through the button."""
+        self.at = self.invented[0]
+        page = self.open(size=size, before=before)
+        page.locator("[data-cant-decide]").click()
+        self.expect_screen(page)
+        return page
+
+    @staticmethod
+    def expect_screen(page):
+        title = page.get_by_role("heading", level=1)
+        expect(title).to_have_text("Resort or backcountry?")
+        expect(title).to_be_focused()
+        expect(page.locator("[data-side]")).to_have_attribute("data-side", "none")
+
+    def ask(self, page, town, day, limit, kind, gear="Yes, everyone"):
+        page.get_by_label("Driving from").select_option(town)
+        page.get_by_label("Longest drive").select_option(str(limit))
+        page.get_by_label("Kind of day").select_option(kind)
+        self.ski_day(page, day)
+        if gear:
+            page.locator("[data-gear]").get_by_role("radio", name=gear).click()
+
+    @staticmethod
+    def call_is(page, call, headline=None):
+        part = page.locator("[data-day-call]")
+        expect(part).to_have_attribute("data-day-call", call)
+        if headline:
+            expect(part.get_by_role("heading")).to_have_text(headline)
+        return part
+
+    def weigh(self, page, factor, choice):
+        """Opens what matters when it is closed, and takes one choice."""
+        part = page.locator("[data-section=weights]")
+        head = part.get_by_role("button", name=re.compile("^What matters to your group"))
+        if head.get_attribute("aria-expanded") == "false":
+            head.click()
+        page.locator(f"[data-weight={factor}]").get_by_role(
+            "radio", name=choice, exact=True
+        ).click()
+
+    def look_at_day(self, page, width=390):
+        self.inspect(page, width)
+        text = page.inner_text("main")
+        self.assertNotRegex(text, r"(?i)winner|crowd")
+        self.assertEqual([f for f in page.evaluate(self.CONTRAST) if f[1] < 4.5], [])
+
+    @staticmethod
+    def day_edit(edit):
+        """Edits the answer of the server, and keeps the time of the server."""
+
+        def handle(route):
+            reply = route.fetch()
+            data, headers = reply.json(), {"Date": reply.headers["date"]}
+            edit(data, headers)
+            route.fulfill(json=data, headers=headers)
+
+        return lambda page: page.route(NextPage.DAY_PATH, handle)
+
+    def test_d1_the_way_in_from_both_sides_and_back(self):
+        self.at = self.invented[0]
+        page = self.open()
+        button = page.locator("[data-cant-decide]")
+        expect(button).to_contain_text(
+            re.compile(r"Can’t decide\? Resort or backcountry on \w+day$")
+        )
+        first = page.get_by_role("heading", level=1).inner_text()
+        self.shot(page, "day-way-resorts")
+        button.click()
+        self.expect_screen(page)
+        self.assertTrue(page.url.endswith("#day"))
+        expect(page.locator("[aria-current=page]")).to_have_count(0)
+        self.look_at_day(page)
+        page.go_back()
+        expect(page.get_by_role("heading", level=1)).to_have_text(first)
+        self.other_side(page)
+        expect(page.get_by_role("heading", level=1)).to_have_text("Backcountry")
+        self.shot(page, "day-way-backcountry")
+        self.inspect(page)
+        page.locator("[data-cant-decide]").click()
+        self.expect_screen(page)
+        page.go_back()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Backcountry")
+        page.locator("[data-cant-decide]").click()
+        self.expect_screen(page)
+        sides = page.get_by_role("navigation", name="Resorts or backcountry")
+        expect(sides.get_by_role("button")).to_have_count(2)
+        sides.get_by_role("button", name="Resorts").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text(first)
+        self.clean()
+
+    def test_d2_a_clear_call_for_each_side_and_a_close_one(self):
+        page = self.decide()
+        self.ask(page, "city", 0, 240, "gentler")
+        self.weigh(page, "drive", "Matters a lot")
+        part = self.call_is(page, "backcountry", "Backcountry day")
+        expect(part).to_contain_text("Read the official avalanche forecast before you go.")
+        # The rating has its word, its center, its time and its link.
+        danger = page.locator("[data-day-danger]")
+        expect(danger).to_contain_text("Moderate")
+        expect(danger).to_contain_text("published danger")
+        expect(danger).to_contain_text(re.compile(r"Valid \w{3} 6 PM to \w{3} 6 PM"))
+        link = danger.get_by_role("link", name="Sample Avalanche Center")
+        expect(link.first).to_have_attribute("href", "https://example.org/sample-forecast")
+        facts = page.locator("[data-fact]")
+        self.assertEqual(
+            facts.evaluate_all("all => all.map((f) => f.dataset.fact)"),
+            [
+                "new_snow",
+                "drive",
+                "wind",
+                "avalanche_danger",
+                "weekend_or_holiday",
+                "ticket_cost",
+            ],
+        )
+        expect(page.locator("[data-sides]")).to_contain_text("Your drive: 1 h 10")
+        expect(page.locator("[data-fitting]")).to_contain_text(
+            "The closest one is not the best one."
+        )
+        self.look_at_day(page)
+        page.get_by_role("button", name=re.compile("^What matters to your group")).click()
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "day-go")
+        self.parts(page, "day-go", 2)
+        # To the tour of the answer, and back to the same question.
+        page.get_by_role("button", name="See this tour").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Sample Hut")
+        page.go_back()
+        self.call_is(page, "backcountry", "Backcountry day")
+        self.ask(page, "town", 4, 180, "gentler")
+        self.call_is(page, "resort", "Resort day")
+        self.look_at_day(page)
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "day-resort")
+        self.weigh(page, "drive", "Matters")
+        self.ask(page, "city", 4, 180, "gentler")
+        self.call_is(page, "close", "Too close to call")
+        self.look_at_day(page)
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "day-close")
+        self.ask(page, "city", 0, 60, "gentler")
+        part = self.call_is(page, "no_call", "No comparison for this day")
+        expect(part).to_contain_text("No resort and no tour is in your drives.")
+        expect(page.locator("[data-scale], [data-sides], [data-fact]")).to_have_count(0)
+        self.look_at_day(page)
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "day-nothing")
+        self.clean()
+
+    def test_d3_high_has_no_tour(self):
+        page = self.decide()
+        for town, word, name in (("city", "High", "day-high"), ("town", "Extreme", "day-extreme")):
+            with self.subTest(word=word):
+                self.ask(page, town, 3, 240, "any")
+                part = self.call_is(page, "resort", "Resort day")
+                expect(part).to_contain_text("so the app offers no tour for this day")
+                danger = page.locator("[data-day-danger]")
+                expect(danger).to_contain_text(re.compile("^" + word))
+                expect(
+                    danger.get_by_role("link", name="Sample Avalanche Center").first
+                ).to_be_visible()
+                expect(page.locator("[data-sides]")).not_to_contain_text("tour")
+                expect(page.locator("[data-fitting], [data-scale]")).to_have_count(0)
+                expect(page.get_by_role("button", name="See this tour")).to_have_count(0)
+                self.look_at_day(page)
+                page.evaluate("scrollTo(0, 0)")
+                self.shot(page, name)
+        self.clean()
+
+    def test_d4_without_a_rating_it_is_never_a_go(self):
+        page = self.decide()
+        self.ask(page, "harbor", 1, 240, "any")
+        no_rating = "The app has no usable avalanche rating for this tour, so this is not a go."
+        for name in ("possible", "no-rating"):
+            with self.subTest(name=name):
+                if name == "possible":
+                    self.call_is(page, "close", "Too close to call")
+                    warning = page.locator("[data-fact=avalanche_danger]")
+                    expect(warning).to_contain_text("A High may apply here too. We cannot tell.")
+                else:
+                    self.ask(page, "town", 0, 180, "gentler")
+                    self.call_is(
+                        page, "backcountry_if", "Backcountry only if the avalanche danger allows it"
+                    )
+                page.evaluate("scrollTo(0, 0)")
+                # In sight with no tap and no scroll.
+                conditions = page.locator("[data-conditions]")
+                expect(conditions).to_contain_text(no_rating)
+                expect(conditions).to_be_in_viewport(ratio=1)
+                expect(page.locator("[data-day-call]")).to_contain_text(
+                    re.compile("only if the avalanche danger allows it")
+                )
+                # No level of our own, and the way to the official forecast.
+                expect(page.locator("[data-danger]")).to_have_count(0)
+                danger = page.locator("[data-day-danger]")
+                expect(danger.get_by_role("link", name="Official forecast")).to_be_visible()
+                expect(danger).not_to_contain_text("published danger")
+                self.look_at_day(page)
+                page.evaluate("scrollTo(0, 0)")
+                self.shot(page, "day-" + name)
+                if name == "possible":
+                    self.parts(page, "day-possible", 1)
+        self.clean()
+
+    def test_d5_considerable_has_its_warning(self):
+        page = self.decide()
+        self.ask(page, "town", 0, 240, "any")
+        self.call_is(page, "resort", "Resort day")
+        fact = page.locator("[data-fact=avalanche_danger]")
+        expect(fact.locator("[data-danger]")).to_have_attribute("data-danger", "3")
+        with page.expect_response(self.DAY_PATH) as reply:
+            page.reload()
+        said = [w["text"] for w in reply.value.json()["warnings"]]
+        self.assertTrue(said)
+        for text in said:
+            expect(page.locator("main")).to_contain_text(text)
+        self.ask(page, "town", 0, 240, "any")
+        self.look_at_day(page)
+        self.parts(page, "day-considerable", 1)
+        self.clean()
+
+    def test_d6_gear_is_asked_for_each_day_and_stays_on_the_phone(self):
+        asked = []
+
+        def before(page):
+            page.on(
+                "request",
+                lambda r: "day-call" in r.url and asked.append((r.url, json.loads(r.post_data))),
+            )
+
+        page = self.decide(before=before)
+        self.ask(page, "city", 0, 240, "gentler", gear=None)
+        need = "Backcountry only if everyone has avalanche gear and training"
+        self.call_is(page, "backcountry_if", need)
+        page.evaluate("scrollTo(0, 0)")
+        expect(page.locator("[data-conditions]")).to_be_in_viewport(ratio=1)
+        self.look_at_day(page)
+        self.shot(page, "day-gear")
+        self.assertIsNone(asked[-1][1]["group"]["gear_and_training"])
+        gear = page.locator("[data-gear]")
+        gear.get_by_role("radio", name="Yes, everyone").click()
+        self.call_is(page, "backcountry", "Backcountry day")
+        self.ski_day(page, 4)
+        expect(gear.locator("[role=radio][aria-checked=true]")).to_have_count(0)
+        expect(page.locator("[data-day-call]")).not_to_have_attribute(
+            "data-day-call", "backcountry"
+        )
+        self.ski_day(page, 0)
+        self.call_is(page, "backcountry", "Backcountry day")
+        gear.get_by_role("radio", name="No", exact=True).click()
+        part = self.call_is(page, "resort", "Resort day")
+        expect(part).to_contain_text("Someone in the group has no avalanche gear or no training")
+        expect(page.get_by_role("button", name="See this tour")).to_have_count(0)
+        self.look_at_day(page)
+        self.assertEqual({url for url, _ in asked}, {self.at + "/api/day-call-sample"})
+        self.clean()
+
+    def test_d7_settings_stay_on_the_phone_and_a_link_carries_them(self):
+        def before(page):
+            page.add_init_script(
+                "Object.defineProperty(navigator, 'clipboard', { value: {"
+                "writeText: async (t) => { if (window.noCopy) throw new Error(); window.copied = t; } } })"
+            )
+
+        page = self.decide(before=before)
+        counts = page.locator("[data-section=weights]")
+        expect(counts).to_contain_text("Counts: new snow, drive, wind, avalanche danger")
+        self.weigh(page, "new_snow", "Matters a lot")
+        self.weigh(page, "ticket_cost", "Matters")
+        expect(page.locator("[data-weight=avalanche_danger] [role=radio]")).to_have_count(2)
+        page.locator("[data-passes]").get_by_role("button", name="Sample Hill Resort").click()
+        page.locator("[data-gear]").get_by_role("radio", name="Yes, everyone").click()
+        self.look_at_day(page)
+        page.evaluate("document.querySelector('[data-section=weights]').scrollIntoView()")
+        self.shot(page, "day-weights")
+        page.set_viewport_size({"width": 390, "height": 1600})
+        page.evaluate("document.querySelector('[data-section=weights]').scrollIntoView()")
+        self.shot(page, "day-weights-all")
+        page.set_viewport_size(PHONE["viewport"])
+        page.get_by_role("button", name="Copy a link with these settings").click()
+        expect(page.get_by_text("Link copied.")).to_be_visible()
+        link = page.evaluate("copied")
+        weights = "new_snow=a_lot&drive=matters&wind=matters&avalanche_danger=matters"
+        rest = "&weekend_or_holiday=no&ticket_cost=matters&passes=sample-hill"
+        self.assertEqual(link, self.at + "/next/#day?" + weights + rest)
+        page.evaluate("window.noCopy = true")
+        self.weigh(page, "wind", "Matters a lot")
+        page.get_by_role("button", name="Copy a link with these settings").click()
+        now = link.replace("wind=matters", "wind=a_lot")
+        expect(page.get_by_label("The link")).to_have_value(now)
+        page.reload()
+        self.expect_screen(page)
+        expect(counts).to_contain_text(
+            "Counts: new snow (a lot), drive, wind (a lot), avalanche danger"
+        )
+        gear = page.locator("[data-gear]").get_by_role("radio", name="Yes, everyone")
+        expect(gear).to_have_attribute("aria-checked", "true")
+        kept = page.evaluate("localStorage.getItem('ski.daycall')")
+
+        # A link of somebody else. It changes nothing on this phone before a yes.
+        page.goto(self.at + "/next/#day?drive=a_lot&wind=no&passes=")
+        came = page.get_by_role("region", name="Settings of a link")
+        expect(came).to_be_visible()
+        expect(counts).to_contain_text("Counts: new snow, drive (a lot), avalanche danger")
+        self.weigh(page, "drive", "Matters")
+        self.look_at_day(page)
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "day-link")
+        self.assertEqual(page.evaluate("localStorage.getItem('ski.daycall')"), kept)
+        came.get_by_role("button", name="Use mine").click()
+        expect(came).to_have_count(0)
+        self.assertTrue(page.url.endswith("#day"))
+        expect(counts).to_contain_text(
+            "Counts: new snow (a lot), drive, wind (a lot), avalanche danger"
+        )
+        page.goto(self.at + "/next/#day?drive=a_lot&wind=no&passes=")
+        came.get_by_role("button", name="Keep these").click()
+        expect(came).to_have_count(0)
+        self.assertNotEqual(page.evaluate("localStorage.getItem('ski.daycall')"), kept)
+        expect(gear).to_have_attribute("aria-checked", "true")
+        page.reload()
+        expect(counts).to_contain_text("Counts: new snow, drive (a lot), avalanche danger")
+        self.clean()
+
+    def test_d8_missing_weather_and_old_data(self):
+        def no_weather(data, headers):
+            """As the server writes it when no forecast has the day."""
+            none = {"value": None, "unit": None, "text": None}
+            for fact in data["facts"]:
+                if fact["factor"] in ("new_snow", "wind"):
+                    fact |= {"side": None, "size": 0, "missing": True, "resort": none, "tour": none}
+                    fact["text"] = "Not known, so it counts for nobody."
+            data["tour"]["drive_min"] = None
+            data["tour"]["drive_not_known"] = 2
+
+        page = self.decide(before=self.day_edit(no_weather))
+        self.ask(page, "city", 4, 180, "gentler")
+        self.call_is(page, "close", "Too close to call")
+        for factor in ("new_snow", "wind"):
+            fact = page.locator(f"[data-fact={factor}]")
+            self.assertEqual(fact.inner_text().count("not known"), 2)
+            expect(fact).to_contain_text("Not known, so it counts for nobody.")
+            expect(fact).not_to_contain_text("Edge")
+        expect(page.locator("[data-sides]")).to_contain_text("Your drive: not known")
+        expect(page.locator("[data-fitting]")).to_contain_text(
+            "2 more with no known drive, so not compared"
+        )
+        self.look_at_day(page)
+        self.parts(page, "day-weather", 1)
+        self.clean()
+
+        older = "The forecasts of the tours are older than the ones of the resorts."
+        ages = "The time of a forecast is not right, so its age is not known."
+
+        def old(data, headers):
+            codes = {"tours_older": older, "time_not_right": ages}
+            data["warnings"] += [{"code": c, "text": t} for c, t in codes.items()]
+
+        page = self.decide(before=self.day_edit(old))
+        self.ask(page, "city", 4, 180, "gentler")
+        for text in (older, ages):
+            expect(page.locator("main")).to_contain_text(text)
+        self.assertNotRegex(page.inner_text("main"), r"\d+ (hours|minutes) (old|ago)")
+        self.look_at_day(page)
+        page.get_by_text(older).scroll_into_view_if_needed()
+        self.shot(page, "day-old")
+        self.clean()
+
+    def test_d9_no_answer_wrong_clock_and_an_ended_rating(self):
+        page = self.decide(before=lambda p: p.route(self.DAY_PATH, lambda r: r.fulfill(status=503)))
+        part = self.call_is(page, "failed", "No answer")
+        expect(page.locator("[data-danger], [data-sides], [data-fact]")).to_have_count(0)
+        self.look_at_day(page)
+        self.shot(page, "day-failed")
+        page.unroute(self.DAY_PATH)
+        part.get_by_role("button", name="Try again").click()
+        expect(part).not_to_have_attribute("data-day-call", "failed")
+        expect(part).not_to_have_attribute("data-day-call", "loading")
+        self.clean(["503"])
+
+        def nine_minutes_off(data, headers):
+            at = datetime.now(UTC) + timedelta(minutes=9)
+            headers["Date"] = at.strftime("%a, %d %b %Y %H:%M:%S GMT")
+
+        def no_time(data, headers):
+            del headers["Date"]
+
+        def ends_now(data, headers):
+            data["good_until"] = (datetime.now(UTC) + timedelta(seconds=4)).isoformat()
+
+        def broken(data, headers):
+            data["danger"]["credits"] = []
+
+        ended = ("ended", "This answer has ended", "day-ended")
+        clock = ("clock", "Check the clock of this device", "day-clock")
+        for edit, (state, headline, name) in (
+            (nine_minutes_off, clock),
+            (no_time, clock),
+            (ends_now, ended),
+            (broken, ("failed", "No answer", "day-failed")),
+        ):
+            with self.subTest(edit=edit.__name__):
+                page = self.decide(before=self.day_edit(edit))
+                self.ask(page, "city", 0, 240, "gentler")
+                self.call_is(page, state, headline)
+                expect(page.locator("[data-danger], [data-sides], [data-fact]")).to_have_count(0)
+                self.assertNotRegex(page.inner_text("main"), "Backcountry day|Moderate")
+                self.look_at_day(page)
+                page.evaluate("scrollTo(0, 0)")
+                self.shot(page, name)
+                self.clean()
+
+    def test_d10_no_old_answer_while_the_next_one_loads(self):
+        page = self.decide()
+        self.ask(page, "city", 0, 240, "gentler")
+        self.call_is(page, "backcountry", "Backcountry day")
+        held = []
+        page.route(self.DAY_PATH, held.append)
+        self.ski_day(page, 3)
+        self.call_is(page, "loading")
+        page.wait_for_timeout(300)
+        self.assertTrue(held)
+        self.assertNotIn("Backcountry day", page.inner_text("main"))
+        expect(page.locator("[data-danger], [data-fact]")).to_have_count(0)
+        page.unroute(self.DAY_PATH)
+        for route in held:
+            with contextlib.suppress(
+                Exception
+            ):  # a question that is given up has no route any more
+                route.continue_()
+        expect(page.locator("[data-day-call]")).not_to_have_attribute("data-day-call", "loading")
+        self.clean()
+
+    def test_d11_the_real_side(self):
+        page = self.open()
+        page.get_by_role("radio").first.wait_for()
+        expect(page.locator("[data-cant-decide]")).to_have_count(0)
+        self.clean()
+
+        asked, page_text = [], PLACES.read_text()
+
+        def before(page):
+            page.route("**/api/places", lambda r: r.fulfill(json=json.loads(page_text)))
+            page.on("request", lambda r: "day-call" in r.url and asked.append(r.post_data))
+
+        page = self.open(before=before)
+        page.locator("[data-cant-decide]").click()
+        self.expect_screen(page)
+        part = self.call_is(page, "no_call", "No comparison for this day")
+        expect(part).to_contain_text("This site has no list of tours.")
+        sent = json.loads(asked[-1])
+        self.assertEqual(set(sent), {"date", "starts", "kind", "weights", "group"})
+        self.assertEqual([set(s) for s in sent["starts"]], [{"lat", "lon", "limit_min"}])
+        expect(page.locator("[data-sample-bar]")).to_have_count(0)
+        self.assertEqual(page.evaluate(TARGETS), [])
+        self.shot(page, "day-real")
+        self.clean()
+
+        # An invented answer of a sample never stands on a real site.
+        def handle(route):
+            route.fulfill(
+                json={
+                    "schema": 1,
+                    "date": json.loads(route.request.post_data)["date"],
+                    "sample": self.is_sample,
+                    "sample_text": "Sample",
+                    "call": "resort",
+                    "reason": "compared",
+                    "score": -1,
+                    "headline": "Resort day",
+                    "text": "The resort has a small edge.",
+                    "conditions": [],
+                    "warnings": [],
+                    "facts": [],
+                    "danger": None,
+                    "resort": None,
+                    "forecasts": None,
+                    "good_until": None,
+                    "tour": {
+                        "place": "example",
+                        "name": "Example Place",
+                        "route_name": "Example Route",
+                        "drive_min": 70,
+                        "fitting": 1,
+                        "drive_not_known": 0,
+                    },
+                },
+                headers={"Date": datetime.now(UTC).strftime("%a, %d %b %Y %H:%M:%S GMT")},
+            )
+
+        for self.is_sample in (True, False):
+            page = self.open(
+                before=lambda p: (before(p), p.route("**/api/day-call", handle)) and None
+            )
+            page.locator("[data-cant-decide]").click()
+            if self.is_sample:
+                self.call_is(page, "failed", "No answer")
+                continue
+            self.call_is(page, "resort", "Resort day")
+            page.get_by_role("button", name="See the backcountry").click()
+            expect(page.locator("[data-side]")).to_have_attribute("data-side", "backcountry")
+            self.assertTrue(page.url.endswith("#places"))
+        self.clean()
+
+        page = self.open(starts=[], before=before)
+        page.locator("[data-cant-decide]").click()
+        self.expect_screen(page)
+        expect(page.get_by_role("heading", name="Say where you start")).to_be_visible()
+        self.clean()
+
+    def test_d12_desk_and_keyboard(self):
+        page = self.decide(size=DESK)
+        self.ask(page, "city", 0, 240, "gentler")
+        self.weigh(page, "drive", "Matters a lot")
+        self.call_is(page, "backcountry", "Backcountry day")
+        self.look_at_day(page, 1440)
+        self.shot(page, "desk-day-weights")
+        for name, question in {
+            "go": ("city", 0, 240, "gentler"),
+            "resort": ("town", 4, 180, "gentler"),
+            "high": ("city", 3, 240, "any"),
+            "possible": ("harbor", 1, 240, "any"),
+            "no-rating": ("town", 0, 180, "gentler"),
+        }.items():
+            self.ask(page, *question)
+            expect(page.locator("[data-day-call]")).not_to_have_attribute(
+                "data-day-call", "loading"
+            )
+            self.look_at_day(page, 1440)
+            page.evaluate("scrollTo(0, 0)")
+            self.shot(page, "desk-day-" + name)
+        gear = page.locator("[data-gear]").get_by_role("radio", name="Yes, everyone")
+        gear.focus()
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Space")
+        no = page.locator("[data-gear]").get_by_role("radio", name="No", exact=True)
+        expect(no).to_have_attribute("aria-checked", "true")
+        self.call_is(page, "resort", "Resort day")
+        self.clean()
+
+    def test_d13_between_a_phone_and_a_desk(self):
+        """The widths just under the one where the two columns start."""
+        for width in (800, 900, 1023):
+            with self.subTest(width=width):
+                page = self.enter(size={"viewport": {"width": width, "height": 900}})
+                self.inspect(page, width)
+                self.assertEqual(page.evaluate(self.PINS), [])
+                self.kind(page, "anything")
+                self.into(page, "Sample Crest")
+                self.inspect(page, width)
+                self.into(page, "Sample Meadow")
+                self.inspect(page, width)
+                page.goto(self.at + "/next/#day")
+                self.expect_screen(page)
+                self.ask(page, "city", 0, 240, "gentler")
+                self.call_is(page, "backcountry", "Backcountry day")
+                self.look_at_day(page, width)
+                if width == 800:
+                    page.evaluate("scrollTo(0, 0)")
+                    self.shot(page, "desk-day-800")
+                page.goto(self.at + "/next/")
+                page.get_by_role("radio").first.wait_for()
+                wide = page.evaluate("document.documentElement.scrollWidth")
+                self.assertLessEqual(wide, width)
+                self.clean()
+
+    def test_d14_no_words_on_lines_where_there_is_none(self):
+        def no_lines(page):
+            def handle(route):
+                route.fulfill(json=route.fetch().json() | {"routes": []})
+
+            page.route("**/land/meadow.json", handle)
+
+        for before, count in ((None, 1), (no_lines, 0)):
+            with self.subTest(count=count):
+                page = self.enter(before=before)
+                self.to_the_mountain(page)
+                note = page.locator("[data-ground-note]")
+                note.get_by_role("button", name="How to read this view").click()
+                expect(note).to_contain_text("Heights are drawn 1.4 times as tall")
+                expect(
+                    note.get_by_text("Solid line: way up. Dashed line: way down.")
+                ).to_have_count(count)
+                if not count:
+                    self.assertNotRegex(note.inner_text(), "(?i)dash|solid")
+                self.clean()
 
 
 if __name__ == "__main__":

@@ -271,6 +271,9 @@ forecast or no drive time is named under the chart, and never drawn at 0.
 To change a version, change `web/package.json` and let npm write the lock file, in
 the image that the Dockerfile names. Nobody writes the lock file by hand.
 
+A button in the band of both sides, "Can't decide?", opens a screen that compares a resort with a tour for a
+day. See [day-call.md](day-call.md#the-screen).
+
 ## The map of a resort
 
 `src/scene/` draws the mountain in WebGL 2, with no map library. The heights are on

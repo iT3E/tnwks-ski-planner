@@ -120,3 +120,40 @@ With `BACKCOUNTRY_SAMPLE=on` there is also `POST /api/day-call-sample`. It compa
 with invented resorts (`day_call_sample.py`), and each answer has `"sample": true` and a `sample_text`. A
 start is `{"town": "city", "limit_min": 240}`. Without the setting the address does not exist. The snow
 of the date stands for the 24 hours to 7 AM there.
+
+## The screen
+
+"Can't decide?" stands in the band of both sides, when the site has a list of places or the sample. It opens
+the address `#day` of `/next/` (`web/src/components/decide.tsx`). It is no third side: the switch on top has the two
+sides, and none of them is lit here. The browser asks the server and shows what comes back. It works out no
+call, no score and no winner.
+
+- The call, its text and each open condition come first, in the words of the server. A condition is in sight
+  with no tap.
+- The published danger has its word, its center, its valid time and its link. With no level there is the link
+  to the official forecast, and no level of our own.
+- Each warning stands beside its fact. With no such fact, or with a code that the page does not know, it
+  stands under the facts. So none gets lost.
+- A drive has the form of the other screens ("2 h 05"). Every other text stands there as it came. A value
+  that is null reads "not known" only when `missing` is true.
+- "Any drive" means up to 10 hours for this comparison. A route with no known drive is not compared. The
+  screen says how many there are, and the list of the backcountry side says "with no known drive".
+
+The page checks the whole answer before it shows a word of it (`usable` in `web/src/lib/decide.ts`). The rest is
+"No answer", for example: a rating with no credit, a tour beside High, a maybe with no condition, or a go
+without a rated tour, an end time and a yes on gear and training.
+
+| State | What the screen shows |
+| --- | --- |
+| The next question is on its way | No part of the answer before it |
+| The read failed, or the answer is not whole | "No answer" and a button |
+| The `Date` of the server and the clock of the device are over 5 minutes apart, or there is no `Date` | "Check the clock of this device" |
+| `good_until` has passed | "This answer has ended", and the page asks again |
+
+What matters to the group, the passes and the answer on gear and training stay in the browser
+(`ski.daycall` in the local storage). The answer on gear holds for one day. A link to share has the weights and
+the passes after the `#`, so no server gets them from the address. It never has the answer on gear, the start or the
+day. The settings of a link are kept only after "Keep these".
+
+`tests/test_decide_page.py` compares the names, the start weights and the invented resorts of the page with the
+ones of the server.

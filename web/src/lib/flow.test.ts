@@ -264,6 +264,8 @@ test("with a limit, a route whose drive is not known does not fit", () => {
   const empty = { ...answer, drives: {} };
   assert.ok(areasOf(empty, wish({ limit: 180 }), day).every((a) => a.count === 0));
   const all = areasOf(empty, wish({ limit: null }), day);
+  for (const { count, countText } of all.filter((a) => a.count))
+    assert.ok(countText.endsWith(", " + count + " with no known drive"), countText);
   assert.ok(all.every((a) => a.count > 0 && a.trips === "Drive not known"));
 });
 

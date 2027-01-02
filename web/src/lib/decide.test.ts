@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  choicesOf,
+  countsText,
+  type DayAnswer,
+  FACTORS,
+  fairKept,
+  fittingText,
+  fromLink,
+  gearFor,
+  type Question,
+  startSettings,
+  toLink,
+  type Tour,
+  usable,
+  warningsAt,
+} from "./decide.ts";
+
+const START = startSettings();
+const question = (ready: boolean | null = true): Question => ({
+  date: "2027-01-16",
+  starts: [{ town: "city", limit_min: 180 }],
+  kind: "gentler",
+  weights: START.weights,
+  group: { gear_and_training: ready, passes: null },
+});
+const credit = {
+  center: "Sample Avalanche Center",
+  url: "https://example.org/sample-forecast",
+  valid_from: "2027-01-16T02:00:00Z",
+  valid_to: "2027-01-17T02:00:00Z",
+};
+const danger = {
+  state: "ranked",
+  level: 2,
+  word: "Moderate",
+  credits: [credit],
+  official_forecast: credit.url,
+};
+const tour: Tour = {
+  place: "hut",
+  name: "Sample Hut",
+  route_name: "Hut road",
+  drive_min: 70,
+  fitting: 3,
+  drive_not_known: 0,
+};
+const value = { value: 1, unit: "in", text: "1 in" };
+const fact = (factor: string) => ({
+  factor,
+  label: factor,
+  weight: "matters" as const,
+  side: null,
+  size: 0,
+  missing: false,
+  resort: value,
+  tour: value,
+  text: "No side",
+});
+const go = (more: object = {}) => ({
+  schema: 1,
+  date: "2027-01-16",
+  sample: true,
+  sample_text: "Sample",
+  call: "backcountry",
+  reason: "compared",
+  score: 1,
+  headline: "Backcountry day",
+  text: "Read the forecast",
+  conditions: [],
+  warnings: [],
+  resort: null,
+  tour,
+  danger,
+  facts: [fact("new_snow"), fact("avalanche_danger")],
+  forecasts: null,
+  good_until: "2027-01-17T02:00:00Z",
+  ...more,
+});
+const isShown = (more: object, ready: boolean | null = true) => usable(go(more), question(ready), true);
+
+test("a go needs all of its proof", () => {
+  assert.ok(isShown({}));
+  assert.ok(!isShown({}, null), "nobody said that everyone has gear and training");
+  assert.ok(!isShown({}, false));
+  const faults = {
+    tour: { tour: null },
+    danger: { danger: null },
+    "no level": { danger: { ...danger, level: null, word: null } },
+    "another state": { danger: { ...danger, state: "possible_high" } },
+    "an open condition": { conditions: [{ code: "no_rating", text: "No rating" }] },
+    "no end": { good_until: null },
+    "a broken end": { good_until: "soon" },
+  };
+  for (const [name, more] of Object.entries(faults)) assert.ok(!isShown(more), name);
+});
+
+test("no credit, no rating, and a level has its own word", () => {
+  for (const call of ["backcountry", "resort", "close"]) {
+    for (const credits of [
+      [],
+      undefined,
+      [null],
+      [{ ...credit, center: " " }],
+      [{ ...credit, url: "http://example.org" }],
+      [{ ...credit, valid_to: credit.valid_from }],
+      [{ ...credit, valid_from: undefined }],
+      [credit, { ...credit, center: undefined }],
+    ])
+      assert.ok(!isShown({ call, danger: { ...danger, credits } }), call + JSON.stringify(credits));
+    assert.ok(!isShown({ call, danger: { ...danger, word: "Low" } }));
+    assert.ok(!isShown({ call, danger: { ...danger, level: 9, word: "Moderate" } }));
+  }
+});
+
+test("with High there is no tour", () => {
+  const high = { ...danger, state: "high", level: 4, word: "High" };
+  assert.ok(isShown({ call: "resort", reason: "high_danger", tour: null, danger: high }));
+  for (const call of ["backcountry", "backcountry_if", "close"])
+    assert.ok(!isShown({ call, tour: null, danger: high, conditions: [{ code: "x", text: "x" }] }), call);
+  assert.ok(!isShown({ call: "resort", danger: high }), "a tour beside High");
+  assert.ok(!isShown({ call: "resort", danger: { ...high, state: "ranked" } }), "the level alone");
+  assert.ok(!isShown({ call: "resort", danger: { ...danger, state: "high" } }), "the state alone");
+  assert.ok(!isShown({ call: "resort", reason: "high_danger" }), "the reason alone");
+});
+
+test("a maybe names its condition", () => {
+  const conditions = [{ code: "no_rating", text: "No rating" }];
+  assert.ok(isShown({ call: "backcountry_if", conditions, danger: null }));
+  assert.ok(!isShown({ call: "backcountry_if" }));
+  assert.ok(!isShown({ call: "backcountry_if", conditions: [{ code: "no_rating", text: " " }] }));
+  assert.ok(!isShown({ call: "backcountry_if", conditions, tour: null }));
+});
+
+test("an answer to another question or with a part missing is no answer", () => {
+  for (const more of [
+    { schema: 2 },
+    { date: "2027-01-17" },
+    { sample: false },
+    { sample_text: null },
+    { call: "go" },
+    { headline: "" },
+    { text: undefined },
+    { warnings: undefined },
+    { warnings: [{ code: "considerable" }] },
+    { facts: null },
+    { facts: [{ ...fact("wind"), text: null }] },
+    { facts: [{ ...fact("wind"), tour: undefined }] },
+  ])
+    assert.ok(!isShown({ call: "resort", ...more }), JSON.stringify(more));
+  for (const data of [null, undefined, "text", 1, []]) assert.ok(!usable(data, question(), true));
+  // A real site never shows an invented answer.
+  assert.ok(!usable(go({ call: "resort" }), question(), false));
+  assert.ok(usable(go({ call: "resort", sample: false, sample_text: null }), question(), false));
+});
+
+test("a link holds the weights and the passes, and nothing else", () => {
+  const made = { weights: { ...START.weights, new_snow: "a_lot" as const, drive: "no" as const }, passes: ["b", "a"] };
+  const link = toLink(made);
+  assert.ok(link.startsWith("#day?"), "all of it is after the #");
+  assert.deepEqual(fromLink(link), { isOpen: true, settings: made });
+  for (const passes of [null, []])
+    assert.deepEqual(fromLink(toLink({ ...START, passes })).settings, { ...START, passes });
+  const names = [...new URLSearchParams(link.slice(5)).keys()];
+  assert.deepEqual(names, [...FACTORS.map(([factor]) => factor), "passes"]);
+  const kept = { ...made, gear: { date: "2027-01-16", ready: true } };
+  assert.equal(toLink(kept), link, "the answer on gear and training stays on the phone");
+});
+
+test("a broken link or an old phone gets the start values", () => {
+  assert.deepEqual(fromLink("#day"), { isOpen: true, settings: null });
+  assert.deepEqual(fromLink("#day?x=1"), { isOpen: true, settings: null });
+  for (const hash of ["", "#", "#days", "#places", "#backcountry"]) assert.equal(fromLink(hash).isOpen, false);
+  const odd = fromLink("#day?new_snow=huge&drive=a_lot&avalanche_danger=no&passes=a,<b>,a,").settings;
+  assert.deepEqual(odd, { weights: { ...START.weights, drive: "a_lot" }, passes: ["a"] });
+  for (const text of [null, "", "{", "null", "[]", '{"weights":5,"passes":"a","gear":{"date":1,"ready":"yes"}}'])
+    assert.deepEqual(fairKept(text), { ...START, gear: null }, String(text));
+});
+
+test("the danger always counts, and the answer on gear holds for one day", () => {
+  assert.deepEqual(choicesOf("avalanche_danger").map(([weight]) => weight), ["matters", "a_lot"]);
+  assert.deepEqual(choicesOf("drive").map(([weight]) => weight), ["no", "matters", "a_lot"]);
+  const kept = fairKept('{"gear":{"date":"2027-01-16","ready":false}}');
+  assert.equal(gearFor(kept, "2027-01-16"), false);
+  assert.equal(gearFor(kept, "2027-01-17"), null);
+  assert.equal(countsText(START), "new snow, drive, wind, avalanche danger");
+  assert.equal(
+    countsText({ ...START, weights: { ...START.weights, drive: "a_lot", wind: "no" } }),
+    "new snow, drive (a lot), avalanche danger",
+  );
+});
+
+test("a route with no known drive is named and not compared", () => {
+  assert.equal(fittingText(tour), "The closest of 3 routes that fit");
+  assert.equal(fittingText({ ...tour, fitting: 1 }), "The only route that fits");
+  assert.equal(
+    fittingText({ ...tour, drive_not_known: 2 }),
+    "The closest of 3 routes that fit. 2 more with no known drive, so not compared",
+  );
+});
+
+test("no warning is lost, also with no fact beside it or with a new code", () => {
+  const warnings = ["snow_raises_danger", "considerable", "high_may_apply", "new_code"].map((code) => ({ code, text: code }));
+  const codes = (facts: string[], factor: string | null) =>
+    warningsAt(go({ warnings, facts: facts.map(fact) }) as unknown as DayAnswer, factor).map((w) => w.code);
+  const all = ["new_snow", "avalanche_danger"];
+  assert.deepEqual(codes(all, "new_snow"), ["snow_raises_danger"]);
+  assert.deepEqual(codes(all, "avalanche_danger"), ["considerable", "high_may_apply"]);
+  assert.deepEqual(codes(all, null), ["new_code"]);
+  assert.deepEqual(codes(["new_snow"], null), ["considerable", "high_may_apply", "new_code"]);
+  assert.equal(codes([], null).length, 4);
+});
