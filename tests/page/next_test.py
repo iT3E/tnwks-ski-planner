@@ -204,6 +204,7 @@ SHEETS["phone-mountain"] = [
             "extreme",
             "failed",
             "clock",
+            "clock-high",
             "ended",
             "link",
             "weights",
@@ -3619,6 +3620,14 @@ class NextPage(PageTest):
         expect(danger).to_contain_text("Moderate")
         expect(danger).to_contain_text("published danger")
         expect(danger).to_contain_text(re.compile(r"Valid \w{3} 6 PM to \w{3} 6 PM"))
+        # A long name in a narrow column takes two lines. The time stands below both.
+        touch = """(all) => all.filter((a) => {
+          const text = document.createRange();
+          text.selectNodeContents(a.firstChild);
+          return a.parentElement.nextElementSibling.getBoundingClientRect().top
+            < text.getBoundingClientRect().bottom;
+        }).length"""
+        self.assertEqual(page.locator("[data-day-danger] a").evaluate_all(touch), 0)
         link = danger.get_by_role("link", name="Sample Avalanche Center")
         expect(link.first).to_have_attribute("href", "https://example.org/sample-forecast")
         facts = page.locator("[data-fact]")
@@ -3669,6 +3678,11 @@ class NextPage(PageTest):
                 expect(part).to_contain_text("so the app offers no tour for this day")
                 danger = page.locator("[data-day-danger]")
                 expect(danger).to_contain_text(re.compile("^" + word))
+                # Before the question on gear, and in sight with no scroll.
+                page.evaluate("scrollTo(0, 0)")
+                expect(danger).to_be_in_viewport(ratio=1)
+                top = danger.bounding_box()["y"]
+                self.assertLess(top, page.locator("[data-gear]").bounding_box()["y"])
                 expect(
                     danger.get_by_role("link", name="Sample Avalanche Center").first
                 ).to_be_visible()
@@ -3843,6 +3857,9 @@ class NextPage(PageTest):
                 if fact["factor"] in ("new_snow", "wind"):
                     fact |= {"side": None, "size": 0, "missing": True, "resort": none, "tour": none}
                     fact["text"] = "Not known, so it counts for nobody."
+                if fact["factor"] == "drive":
+                    fact |= {"side": None, "size": 0, "missing": True, "tour": none}
+                    fact["text"] = "Not known, so it counts for nobody."
             data["tour"]["drive_min"] = None
             data["tour"]["drive_not_known"] = 2
 
@@ -3903,6 +3920,7 @@ class NextPage(PageTest):
 
         def broken(data, headers):
             data["danger"]["credits"] = []
+            data["schema"] = 2
 
         ended = ("ended", "This answer has ended", "day-ended")
         clock = ("clock", "Check the clock of this device", "day-clock")
@@ -3917,11 +3935,48 @@ class NextPage(PageTest):
                 self.ask(page, "city", 0, 240, "gentler")
                 self.call_is(page, state, headline)
                 expect(page.locator("[data-danger], [data-sides], [data-fact]")).to_have_count(0)
+                expect(page.locator("[data-high-before]")).to_have_count(0)
                 self.assertNotRegex(page.inner_text("main"), "Backcountry day|Moderate")
                 self.look_at_day(page)
                 page.evaluate("scrollTo(0, 0)")
                 self.shot(page, name)
+                # A High, or a place where one may apply, never goes away without a word.
+                for question in (("city", 3, 240, "any"), ("harbor", 1, 240, "any")):
+                    self.ask(page, *question)
+                    self.call_is(page, state, headline)
+                    self.high_before(page)
+                    expect(page.locator("[data-danger]")).to_have_count(0)
+                self.look_at_day(page)
+                page.evaluate("scrollTo(0, 0)")
+                if state == "clock":
+                    self.shot(page, "day-clock-high")
                 self.clean()
+
+    @staticmethod
+    def high_before(page):
+        high = page.locator("[data-high-before]")
+        expect(high).to_contain_text("The rating before was High, or may have been.")
+        link = high.get_by_role("link", name="Official forecast")
+        expect(link).to_have_attribute("href", "https://example.org/sample-forecast")
+
+    def test_d9b_a_failed_read_does_not_end_a_high(self):
+        page = self.decide(before=lambda p: p.clock.install())
+        self.ask(page, "city", 3, 240, "any")
+        self.call_is(page, "resort", "Resort day")
+        expect(page.locator("[data-high-before]")).to_have_count(0)
+        page.route(self.DAY_PATH, lambda route: route.fulfill(status=503))
+        page.clock.run_for(11 * 60_000)
+        part = self.call_is(page, "failed", "No answer")
+        self.high_before(page)
+        # Also while the next read is on its way, and after it fails too.
+        part.get_by_role("button", name="Try again").click()
+        self.call_is(page, "failed", "No answer")
+        self.high_before(page)
+        # It belongs to this question alone.
+        self.ski_day(page, 0)
+        self.call_is(page, "failed", "No answer")
+        expect(page.locator("[data-high-before]")).to_have_count(0)
+        self.clean(["503"])
 
     def test_d10_no_old_answer_while_the_next_one_loads(self):
         page = self.decide()
@@ -3962,6 +4017,10 @@ class NextPage(PageTest):
         part = self.call_is(page, "no_call", "No comparison for this day")
         expect(part).to_contain_text("This site has no list of tours.")
         expect(page.locator("[data-scale], [data-sides], [data-fact]")).to_have_count(0)
+        days = page.locator("[aria-label='Ski day'] [role=radio]")
+        self.assertGreater(days.count(), 5)
+        tight = "(all) => all.filter((e) => e.scrollWidth > e.clientWidth).length"
+        self.assertEqual(days.evaluate_all(tight), 0, "a day does not fit its button")
         sent = json.loads(asked[-1])
         self.assertEqual(set(sent), {"date", "starts", "kind", "weights", "group"})
         self.assertEqual([set(s) for s in sent["starts"]], [{"lat", "lon", "limit_min"}])

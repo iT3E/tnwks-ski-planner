@@ -32,6 +32,7 @@ import {
   warningsAt,
   writeKept,
 } from "@/lib/decide";
+import { MAY_HIGH } from "@/lib/backcountry";
 import { type Kind, KINDS, LIMITS, type Wish } from "@/lib/flow";
 import type { Planner } from "@/lib/planner";
 import { cn } from "@/lib/utils";
@@ -83,7 +84,10 @@ function Credits({ danger }: { danger: DayDanger }) {
     <>
       {[...rows].map(([key, c]) => (
         <div key={key} className="text-sm font-normal">
-          <Out url={c.url}>{c.center}</Out>
+          {/* A long name takes two lines, and the time of the rating must not touch them. */}
+          <div className="py-1.5 leading-snug">
+            <Out url={c.url}>{c.center}</Out>
+          </div>
           <p className="text-[13px] leading-snug">
             Valid {hour(c.valid_from)} to {hour(c.valid_to)}
           </p>
@@ -189,7 +193,7 @@ const Compared = (props: { head: string; name: string; text?: string; minutes: n
 
 /** What the call stands on. */
 function Reasons({ answer, isAnyDrive }: { answer: DayAnswer; isAnyDrive: boolean }) {
-  const { resort, tour, danger, facts, forecasts } = answer;
+  const { resort, tour, facts, forecasts } = answer;
   // The score of the server, and no sum of this page.
   const at = 50 + Math.max(-3, Math.min(3, answer.score)) * 15;
   const rest = warningsAt(answer, null);
@@ -208,11 +212,6 @@ function Reasons({ answer, isAnyDrive }: { answer: DayAnswer; isAnyDrive: boolea
             <span>Backcountry</span>
           </p>
         </div>
-      )}
-      {danger && !facts.length && (
-        <section aria-label="Avalanche danger" className="mt-6 border-t pt-4">
-          <Published danger={danger} />
-        </section>
       )}
       {(resort || tour) && (
         <div data-sides className="mt-6 grid grid-cols-2 gap-3 pb-4">
@@ -263,8 +262,24 @@ const Box = ({ icon, head, text, children }: { icon: ReactNode; head: string; te
   </div>
 );
 
+/** An answer that may not show any more never takes a High with it without a word. */
+const HighBefore = ({ url }: { url: string | null }) => (
+  <div data-high-before className={cn(AMBER, "mt-4")}>
+    <p>{MAY_HIGH}.</p>
+    <Out url={url}>Official forecast</Out>
+  </div>
+);
+
 /** The call in the words of the server, with each open condition. Or why there is none. */
 function CallPart({ look, date }: { look: Look; date: string }) {
+  return (
+    <>
+      <CallText look={look} date={date} />
+      {look.high && <HighBefore url={look.high.url} />}
+    </>
+  );
+}
+function CallText({ look, date }: { look: Look; date: string }) {
   const { state, answer } = look;
   if (state === "loading")
     return (
@@ -307,6 +322,12 @@ function CallPart({ look, date }: { look: Look; date: string }) {
       <p className="text-[17px] text-muted-foreground">For {longDay(date)}</p>
       <h2 className="mt-1 text-[34px] leading-[1.1] font-extrabold tracking-[-0.03em] text-balance">{answer.headline}</h2>
       <p className="mt-2.5 text-[17px] leading-snug">{answer.text}</p>
+      {/* With no facts there is no row for the danger. Then it stands here, before any question. */}
+      {answer.danger && !answer.facts.length && (
+        <section aria-label="Avalanche danger" className="mt-4 border-t pt-4">
+          <Published danger={answer.danger} />
+        </section>
+      )}
       {answer.conditions.length > 0 && (
         <ul data-conditions className="mt-4 grid gap-2 rounded-2xl border-2 border-foreground px-4 py-3.5">
           {answer.conditions.map((c) => (
@@ -479,7 +500,7 @@ function Screen(props: Asking & Ways) {
         {props.ask}
         {date && <Days days={props.days} day={date} onDay={props.onDay} />}
       </Band>
-      <main className="max-w-180 px-5 pt-6 pb-24 lg:px-7">
+      <main className="max-w-180 px-5 pt-6 pb-24 lg:max-w-300 lg:px-7">
         {linked && (
           <section aria-label="Settings of a link" className="mb-5 rounded-2xl bg-muted px-4 py-3.5">
             <p className="text-base leading-snug font-semibold">
@@ -502,52 +523,58 @@ function Screen(props: Asking & Ways) {
           </section>
         )}
         {props.instead ?? (
-          <>
-            <section data-day-call={answer?.call ?? look.state} aria-label="Resort or backcountry" aria-live="polite">
-              {date && <CallPart look={look} date={date} />}
-            </section>
-            {date && (
-              <section data-gear className="mt-5 rounded-2xl bg-muted px-4 py-3.5">
-                <Choice
-                  label="Does everyone who comes have avalanche gear and training?"
-                  value={ready === null ? null : ready ? "yes" : "no"}
-                  options={[
-                    ["yes", "Yes, everyone"],
-                    ["no", "No"],
-                  ]}
-                  onValue={(v) => keep({ ...own, gear: { date, ready: v === "yes" } })}
-                />
-                <p className={"mt-2 " + SMALL}>For this day only. We ask again for each other day.</p>
+          <div className="lg:grid lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-12">
+            <div>
+              <section data-day-call={answer?.call ?? look.state} aria-label="Resort or backcountry" aria-live="polite">
+                {date && <CallPart look={look} date={date} />}
               </section>
-            )}
-            {answer && <Reasons answer={answer} isAnyDrive={props.starts.some((s) => s.limit_min >= ANY_DRIVE_MIN)} />}
-            <div className="mt-5 grid auto-cols-fr grid-flow-col gap-2.5">
-              <Button onClick={() => props.onSide("resorts")} className="h-auto min-h-13.5 rounded-[0.875rem] bg-blue text-base font-bold text-white hover:bg-blue/90">
-                See resorts
-              </Button>
-              {answer?.tour && (
-                <Button
-                  onClick={() => (isSample ? goTo("#backcountry/place/" + answer.tour?.place) : props.onSide("backcountry"))}
-                  className="h-auto min-h-13.5 rounded-[0.875rem] bg-[var(--ink)] text-base font-bold text-white hover:bg-[var(--ink)]/90"
-                >
-                  {isSample ? "See this tour" : "See the backcountry"}
-                </Button>
+              {date && (
+                <section data-gear className="mt-5 rounded-2xl bg-muted px-4 py-3.5">
+                  <Choice
+                    label="Does everyone who comes have avalanche gear and training?"
+                    value={ready === null ? null : ready ? "yes" : "no"}
+                    options={[
+                      ["yes", "Yes, everyone"],
+                      ["no", "No"],
+                    ]}
+                    onValue={(v) => keep({ ...own, gear: { date, ready: v === "yes" } })}
+                  />
+                  <p className={"mt-2 " + SMALL}>For this day only. We ask again for each other day.</p>
+                </section>
               )}
             </div>
-            <p data-ask className="mt-6 mb-5 text-[19px] leading-snug">
-              For a tour, I want{" "}
-              <Inline
-                isOnWhite
-                label="Kind of day"
-                value={kind}
-                options={Object.entries(KINDS).map(([id, one]) => [id, one.say])}
-                onValue={(next) => props.onKind(next as Kind)}
-              />
-            </p>
-            <Section id="weights" name="What matters to your group" answer={"Counts: " + countsText(settings)} isOpen={isOpen} onOpen={setOpen}>
-              <Weights settings={settings} resorts={props.resorts} onSettings={change} />
-            </Section>
-          </>
+            <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:-mt-5">
+              {answer && <Reasons answer={answer} isAnyDrive={props.starts.some((s) => s.limit_min >= ANY_DRIVE_MIN)} />}
+            </div>
+            <div>
+              <div className="mt-5 grid auto-cols-fr grid-flow-col gap-2.5">
+                <Button onClick={() => props.onSide("resorts")} className="h-auto min-h-13.5 rounded-[0.875rem] bg-blue text-base font-bold text-white hover:bg-blue/90">
+                  See resorts
+                </Button>
+                {answer?.tour && (
+                  <Button
+                    onClick={() => (isSample ? goTo("#backcountry/place/" + answer.tour?.place) : props.onSide("backcountry"))}
+                    className="h-auto min-h-13.5 rounded-[0.875rem] bg-[var(--ink)] text-base font-bold text-white hover:bg-[var(--ink)]/90"
+                  >
+                    {isSample ? "See this tour" : "See the backcountry"}
+                  </Button>
+                )}
+              </div>
+              <p data-ask className="mt-6 mb-5 text-[19px] leading-snug">
+                For a tour, I want{" "}
+                <Inline
+                  isOnWhite
+                  label="Kind of day"
+                  value={kind}
+                  options={Object.entries(KINDS).map(([id, one]) => [id, one.say])}
+                  onValue={(next) => props.onKind(next as Kind)}
+                />
+              </p>
+              <Section id="weights" name="What matters to your group" answer={"Counts: " + countsText(settings)} isOpen={isOpen} onOpen={setOpen}>
+                <Weights settings={settings} resorts={props.resorts} onSettings={change} />
+              </Section>
+            </div>
+          </div>
         )}
       </main>
       {isSample && <SampleBar />}

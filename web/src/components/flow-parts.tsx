@@ -109,6 +109,8 @@ export function Ask({ wish, towns, onWish }: { wish: Wish; towns: Town[]; onWish
 }
 
 export function Days(props: { days: string[]; day: string; onDay(day: string): void }) {
+  // Seven days have no room for the name and the number in one line on a phone.
+  const isMany = props.days.length > 5;
   return (
     <ToggleGroup
       type="single"
@@ -118,8 +120,15 @@ export function Days(props: { days: string[]; day: string; onDay(day: string): v
       className={DAYS}
     >
       {props.days.map((d) => (
-        <ToggleGroupItem key={d} value={d} aria-label={longDay(d)} className={DAY}>
-          {weekday(d)} {dayNumber(d)}
+        <ToggleGroupItem key={d} value={d} aria-label={longDay(d)} className={cn(DAY, isMany && "flex-col gap-0")}>
+          {isMany ? (
+            <>
+              <span>{weekday(d)}</span>
+              <span>{dayNumber(d)}</span>
+            </>
+          ) : (
+            weekday(d) + " " + dayNumber(d)
+          )}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

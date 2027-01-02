@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GIVE_UP_MS, READ_AGAIN_MS } from "@/lib/again";
-import { type DayAnswer, fromLink, type Question, usable } from "@/lib/decide";
+import { type DayAnswer, fromLink, highOf, type Question, usable } from "@/lib/decide";
 import { CLOCK_OFF_MS } from "@/lib/device-clock";
 
 const SAMPLE_PATH = "/api/day-call-sample";
@@ -36,6 +36,10 @@ interface Came {
   key: string;
   /** Null when the read failed or the answer is not whole. */
   answer: DayAnswer | null;
+  /** The last answer to this question was High, or may have been. A failed read does not end that. */
+  high: { url: string | null } | null;
+  /** A person asked again, and the next answer is not here yet. */
+  isOld?: boolean;
   /** The time of this device, its counter that no clock change moves, and the time of the server. */
   at: number;
   ran: number;
@@ -45,12 +49,14 @@ type State = "loading" | "failed" | "clock" | "ended" | "ready";
 export interface Look {
   state: State;
   answer: DayAnswer | null;
+  /** With no answer to show: the one before was High, or may have been. */
+  high: { url: string | null } | null;
   retry(): void;
 }
 
 function stateOf(came: Came | null, key: string | null): State {
   // The answer to another question never stands here, not even for a moment.
-  if (!came || came.key !== key) return "loading";
+  if (!came || came.key !== key || came.isOld) return "loading";
   if (!came.answer) return "failed";
   // No time of the server proves nothing, so it counts as wrong.
   if (!(Math.abs(came.at - came.server) <= CLOCK_OFF_MS)) return "clock";
@@ -70,8 +76,14 @@ export function useDecide(isSample: boolean, question: Question | null): Look {
     const stop = new AbortController();
     const late = setTimeout(() => stop.abort(), GIVE_UP_MS);
     let isGone = false;
-    const end = (answer: DayAnswer | null, server: number) =>
-      isGone || setCame({ key: body, answer, at: Date.now(), ran: performance.now(), server });
+    const end = (answer: DayAnswer | null, server: number, data?: unknown) => {
+      if (isGone) return;
+      const came = { key: body, answer, at: Date.now(), ran: performance.now(), server };
+      setCame((old) => {
+        const before = !answer && old?.key === body ? old.high : null;
+        return { ...came, high: highOf(data) ?? before };
+      });
+    };
     const read = async () => {
       const headers = { "Content-Type": "application/json" };
       const path = isSample ? SAMPLE_PATH : "/api/day-call";
@@ -79,7 +91,7 @@ export function useDecide(isSample: boolean, question: Question | null): Look {
       if (!reply.ok) throw new Error("no answer");
       const data: unknown = await reply.json();
       const isWhole = usable(data, JSON.parse(body) as Question, isSample);
-      end(isWhole ? data : null, Date.parse(reply.headers.get("Date") ?? ""));
+      end(isWhole ? data : null, Date.parse(reply.headers.get("Date") ?? ""), data);
     };
     read()
       .catch(() => end(null, Number.NaN))
@@ -102,9 +114,10 @@ export function useDecide(isSample: boolean, question: Question | null): Look {
     return () => clearInterval(every);
   }, [came, body, turn]);
   const retry = useCallback(() => {
-    setCame(null);
+    setCame((old) => old && { ...old, isOld: true });
     setTurn((n) => n + 1);
   }, []);
   const state = stateOf(came, body);
-  return { state, answer: state === "ready" ? (came?.answer ?? null) : null, retry };
+  const answer = state === "ready" ? (came?.answer ?? null) : null;
+  return { state, answer, high: !answer && came?.key === body ? came.high : null, retry };
 }

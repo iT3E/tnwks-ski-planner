@@ -204,8 +204,7 @@ export function usable(data: unknown, asked: Question, isSample: boolean): data 
   // No credit, no rating. And High is never beside a tour.
   if (danger && level !== null && (WORDS[level] !== danger.word || !danger.credits?.length)) return false;
   if (danger && level !== null && !danger.credits.every(isFull)) return false;
-  const isHigh = (level ?? 0) >= 4 || danger?.state === "high" || a.reason === "high_danger";
-  if (isHigh && (tour || !["resort", "no_call"].includes(a.call))) return false;
+  if (isHigh(a) && (tour || !["resort", "no_call"].includes(a.call))) return false;
   if (a.call === "backcountry_if") return tour !== null && a.conditions.length > 0;
   if (a.call !== "backcountry") return true;
   // The one answer that is a go needs all of its proof.
@@ -217,6 +216,20 @@ export function usable(data: unknown, asked: Question, isSample: boolean): data 
     asked.group.gear_and_training === true &&
     !Number.isNaN(Date.parse(a.good_until ?? ""))
   );
+}
+
+const isHigh = (a: DayAnswer) =>
+  (a.danger?.level ?? 0) >= 4 || a.danger?.state === "high" || a.reason === "high_danger";
+
+/** When an answer may not show any more, or is not whole: was its rating High, or may it have been?
+ * Gives the address of the official forecast, or null inside when the answer has none. */
+export function highOf(data: unknown): { url: string | null } | null {
+  const a = data as DayAnswer | null;
+  if (typeof a !== "object" || !a) return null;
+  const mayApply = Array.isArray(a.warnings) && a.warnings.some((w) => w?.code === "high_may_apply");
+  if (!mayApply && !isHigh(a)) return null;
+  const url = a.danger?.official_forecast;
+  return { url: secure(url) ? url : null };
 }
 
 /** One form for a route with no known drive, here and in the list of the backcountry side. */

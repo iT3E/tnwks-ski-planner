@@ -108,7 +108,7 @@ const NOT_PLACED = part(
 const NOT_COUNTED = "We cannot say how many of its sources we read";
 const ENDED = part("ended", "This rating has ended, or we could not check its time");
 const DAY_ENDED = "The ratings of this day have ended, or we could not check their time";
-const MAY_HIGH = "The rating before was High, or may have been. Read the official forecast";
+export const MAY_HIGH = "The rating before was High, or may have been. Read the official forecast";
 
 export const spotsOf = (day: Lists): Spot[] => [
   ...day.ranked,

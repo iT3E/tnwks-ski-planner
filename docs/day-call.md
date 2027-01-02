@@ -150,6 +150,9 @@ without a rated tour, an end time and a yes on gear and training.
 | The `Date` of the server and the clock of the device are over 5 minutes apart, or there is no `Date` | "Check the clock of this device" |
 | `good_until` has passed | "This answer has ended", and the page asks again |
 
+When an answer may not show any more and its rating was High, or a High could apply there, the screen says so
+with the link to the official forecast and no level. A failed read does not end that.
+
 What matters to the group, the passes and the answer on gear and training stay in the browser
 (`ski.daycall` in the local storage). The answer on gear holds for one day. A link to share has the weights and
 the passes after the `#`, so no server gets them from the address. It never has the answer on gear, the start or the

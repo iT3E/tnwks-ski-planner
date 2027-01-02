@@ -9,6 +9,7 @@ import {
   fittingText,
   fromLink,
   gearFor,
+  highOf,
   type Question,
   startSettings,
   toLink,
@@ -123,6 +124,24 @@ test("with High there is no tour", () => {
   assert.ok(!isShown({ call: "resort", danger: { ...high, state: "ranked" } }), "the level alone");
   assert.ok(!isShown({ call: "resort", danger: { ...danger, state: "high" } }), "the state alone");
   assert.ok(!isShown({ call: "resort", reason: "high_danger" }), "the reason alone");
+});
+
+test("a High that may not show any more is still known, and nothing else is one", () => {
+  const url = credit.url;
+  const high = { ...danger, state: "high", level: 4, word: "High" };
+  for (const more of [
+    { danger: high },
+    { danger: { ...high, credits: [] } }, // not whole, so it never shows
+    { danger: { ...danger, level: 5 } },
+    { danger: { ...danger, state: "high", level: null } },
+    { reason: "high_danger" },
+    { warnings: [{ code: "high_may_apply", text: "A High may apply here too." }] },
+  ])
+    assert.deepEqual(highOf(go(more)), { url }, JSON.stringify(more));
+  assert.deepEqual(highOf({ reason: "high_danger" }), { url: null });
+  assert.deepEqual(highOf(go({ danger: { ...high, official_forecast: "http://example.org" } })), { url: null });
+  for (const data of [go(), go({ danger: null, warnings: null }), go({ warnings: [null] }), null, undefined, "High", 4])
+    assert.equal(highOf(data), null);
 });
 
 test("a maybe names its condition", () => {
