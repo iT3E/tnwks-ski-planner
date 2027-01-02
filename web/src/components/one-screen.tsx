@@ -18,10 +18,9 @@ import {
   shownOn,
   spoken,
   tall,
-  tooOld,
   whole,
 } from "@/lib/week";
-import { hasTop, known, longDay, ratingsMissing, weekday } from "@/lib/words";
+import { ageOf, hasTop, known, longDay, ratingsMissing, weekday } from "@/lib/words";
 import type { Choice } from "@/scene/scene";
 
 const FOCUS = "outline-none focus-visible:ring-3 focus-visible:ring-white";
@@ -54,9 +53,8 @@ export function OneScreen(props: {
   const list = useId();
 
   const hasStart = plan.starts.length > 0;
-  const isTooOld = data !== null && tooOld(data, now, calls);
-  const at = { isTooOld, now, reportHours: data?.report_old_after_hours ?? 0 };
-  const week = (data?.days ?? []).map((d) => shownOn(d, calls[d.date], chosen, at));
+  const isTooOld = data !== null && ageOf(data, now) === "too_old";
+  const week = (data?.days ?? []).map((d) => shownOn(d, calls[d.date], chosen, isTooOld));
   const shown = week.find((d) => d.date === day) ?? null;
   const rows = data?.days.find((d) => d.date === day)?.resorts ?? [];
   const call = day ? calls[day] : undefined;
@@ -65,42 +63,29 @@ export function OneScreen(props: {
   const minutes = driveOf(call, id);
   const gaps =
     data && shown && hasStart
-      ? gapsOf({ data, now, since: plan.since, shown, row: rows.find((r) => r.id === id), rows, call, isTooOld })
+      ? gapsOf({ data, now, since: plan.since, shown, row: rows.find((r) => r.id === id), call })
       : null;
-  const hasDrive = Object.values(call?.drives[0]?.minutes ?? {}).some(known);
 
   // While the answer is on its way there is no mountain of another place.
   const waits = !data || (hasStart && shown?.state === "waits");
   // A day at home has a mountain and no name. With no answer there is no mountain.
   const other = !hasStart || shown?.state === "home" ? props.fallback : null;
-  const [mapTry, setMapTry] = useState(0);
-  const map = useMountain(waits ? null : (id ?? other), undefined, mapTry);
-  const noMap = map.state === "failed";
-  const marks = [gaps, noMap && "The map did not load."].filter(Boolean).join(" ");
+  const map = useMountain(waits ? null : (id ?? other));
   const about = map.state === "ready" ? map.land.about : null;
   useEffect(() => setChoice(null), [map.id]);
   useEffect(() => {
     if (!isOpen) return;
-    const close = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      // What had the focus in the list is gone.
-      top.current?.focus({ preventScroll: true });
-    };
+    const close = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     addEventListener("keydown", close);
     return () => removeEventListener("keydown", close);
   }, [isOpen]);
 
   const choose = (next: string) => {
     setOpen(false);
-    props.onChoose(next);
+    props.onChoose(next === call?.pick ? null : next);
     top.current?.focus({ preventScroll: true });
   };
-  const isAsking = plan.failed || call === null || call?.reason === "drives_not_known";
   const retry = () => {
-    if (noMap) setMapTry((n) => n + 1);
-    // A fault of the map alone is no reason to read the forecasts again.
-    if (noMap && !isAsking) return;
     plan.retry();
     again();
   };
@@ -111,11 +96,10 @@ export function OneScreen(props: {
   return (
     <main
       data-one-screen
-      className={cn("flex flex-col bg-blue-sky font-park text-white", isWarned ? "min-h-full" : "h-full min-h-[30rem] overflow-hidden")}
+      className="flex h-full min-h-[30rem] flex-col overflow-hidden bg-blue-sky font-park text-white"
     >
-      {/* Empty while the avalanche part is off. A possible High is never behind a tap, and never
-          in a box that cuts it: the page scrolls, and the whole screen is under the warnings. */}
-      <div className={cn("shrink-0", isWarned && "bg-background p-4 font-sans text-foreground")}>
+      {/* Empty while the avalanche part is off. A possible High is never behind a tap. */}
+      <div className={cn("shrink-0", isWarned && "max-h-[45%] overflow-y-auto bg-background p-4 font-sans text-foreground")}>
         <Warnings
           days={rated}
           names={props.spots}
@@ -127,10 +111,7 @@ export function OneScreen(props: {
           data={data}
         />
       </div>
-      <div className={cn("flex flex-col", isWarned ? "h-dvh min-h-[30rem] shrink-0" : "min-h-0 flex-1")}>
       <section aria-label="Where to ski" className="relative flex min-h-0 flex-1 flex-col">
-        {/* Under the open list nothing of it can take the focus. */}
-        <div inert={isOpen} className="contents">
         <MountainView
           bare={FRONT}
           name={names[id ?? other ?? ""] ?? null}
@@ -140,7 +121,6 @@ export function OneScreen(props: {
           choice={choice}
           onChoose={setChoice}
         />
-        </div>
         {isOpen && <div aria-hidden="true" className="absolute inset-0 z-10 bg-navy/95" />}
         <div className="pointer-events-none relative z-20 mx-auto flex w-full max-w-6xl items-start px-5 pt-[max(1.25rem,env(safe-area-inset-top))] lg:px-10 lg:pt-8">
           {chosen && (
@@ -150,7 +130,6 @@ export function OneScreen(props: {
               onClick={() => {
                 setOpen(false);
                 props.onChoose(null);
-                top.current?.focus({ preventScroll: true });
               }}
               className={cn("pointer-events-auto -mt-1 -ml-3 grid size-11 shrink-0 place-items-center rounded-full", FOCUS)}
             >
@@ -187,9 +166,9 @@ export function OneScreen(props: {
             </p>
           )}
         </div>
-        {!isOpen && marks && <Gaps key={marks} text={marks} onRetry={isAsking || noMap ? retry : undefined} />}
+        {!isOpen && gaps && <Gaps key={gaps} text={gaps} onRetry={call === null || call?.reason === "drives_not_known" ? retry : undefined} />}
         {isOpen && data && (
-          <Places id={list} lines={linesOf(data.resorts, rows, call, at)} shown={id} isTooOld={isTooOld} onChoose={choose} />
+          <Places id={list} lines={linesOf(data.resorts, rows, call)} shown={id} isTooOld={isTooOld} onChoose={choose} />
         )}
         {!isOpen && data && hasStart && !waits && (
           <button
@@ -217,11 +196,6 @@ export function OneScreen(props: {
           </div>
         )}
         <p className="pt-1 text-center text-[11px] leading-snug text-pale">
-          {!about && hasDrive && (
-            <>
-              Drive <Out to="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</Out>.{" "}
-            </>
-          )}
           {about && (
             <>
               Map <Out to="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</Out>
@@ -232,7 +206,6 @@ export function OneScreen(props: {
           )}
           Weather <Out to="https://open-meteo.com/">Open-Meteo</Out>, changed.
         </p>
-      </div>
       </div>
     </main>
   );
@@ -267,7 +240,7 @@ function Top(props: { shown: Shown; name: string | null; minutes: number | null;
       aria-hidden="true"
       className={cn("grid grid-cols-[minmax(0,1fr)_auto] gap-x-3", !props.isOpen && "over-snow")}
     >
-      <span className={cn("leading-[1.1] font-bold lg:text-[2.6rem]", title.length > 17 ? "text-[1.3rem]" : title.length > 12 ? "text-[1.5rem]" : "text-[1.9rem]")}>
+      <span className={cn("leading-[1.1] font-bold lg:text-[2.6rem]", title.length > 17 ? "text-[1.3rem]" : title.length > 13 ? "text-[1.5rem]" : "text-[1.9rem]")}>
         {title}
       </span>
       <span className="pt-1 text-right text-xl font-bold whitespace-nowrap lg:text-2xl">

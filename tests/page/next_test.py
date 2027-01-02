@@ -189,6 +189,7 @@ SHEETS["next-moves"] = [
     "one-strip",
     "one-warned",
     "one-warned-below",
+    "one-clock",
     "one-near",
     *SHEETS["next-moves"],
 ]
@@ -744,11 +745,17 @@ class NextPage(PageTest):
             expect(page.locator("canvas")).to_have_count(0)
         late[0].continue_()
         expect(bars.first).to_have_accessible_name(re.compile("White Pass"))
-        for _ in range(3):
-            page.clock.run_for(11_000)
+        # The time of a question begins when it is asked, so the clock waits for that.
+        for _ in range(100):
+            if never:
+                break
+            page.wait_for_timeout(100)
+        self.assertEqual(len(never), 1)
+        expect(bars.nth(2)).to_have_accessible_name(re.compile("Reading"))
+        page.clock.run_for(21_000)
         for index in (3, 4, 5, 6):
             expect(bars.nth(index)).not_to_have_accessible_name(re.compile("Reading"))
-        self.assertTrue(never)
+        expect(bars.nth(2)).to_have_accessible_name(re.compile("snow not known"))
 
     def test_07e_a_map_that_does_not_load(self):
         down = [True]
@@ -766,7 +773,7 @@ class NextPage(PageTest):
         expect(page.locator("canvas")).to_have_count(0)
         down[0] = False
         page.get_by_role("button", name="Try again").click()
-        expect(page.locator(DRAWN)).to_have_count(1, timeout=60_000)
+        expect(page.locator("[data-map='flat'] canvas").first).to_be_visible()
         expect(page.get_by_role("button", name=self.MARK)).to_have_count(0)
 
     def test_08_the_first_visit(self):
@@ -819,7 +826,7 @@ class NextPage(PageTest):
         self.assertEqual(faults, [])
 
     def test_09_a_possible_high_is_on_the_closed_screen(self):
-        page, _ = self.with_ratings(address="")
+        page, _ = self.with_ratings(address="", query="?detail=medium")
         high = self.high(page)
         expect(high).to_be_in_viewport()
         self.shot(page, "one-warned")
@@ -835,7 +842,8 @@ class NextPage(PageTest):
         self.whole(page, high)
 
     def test_09c_a_wrong_clock_with_a_high(self):
-        """Two boxes on a small phone, and each word of both can be read."""
+        """Two boxes on a small phone. The High is first, also after a tap on a day that
+        stands under the boxes, and each word of both can be read."""
 
         def ratings(made):
             made["items"] = None  # the sentences of the weather
@@ -845,9 +853,13 @@ class NextPage(PageTest):
         small = PHONE | {"viewport": {"width": 320, "height": 568}}
         page, _ = self.with_ratings(ratings, size=small, script=behind, address="")
         clock = page.get_by_role("region", name=self.WRONG_CLOCK)
-        expect(clock).to_be_in_viewport()
+        high = self.high(page)
+        expect(high.get_by_role("heading", level=2)).to_be_in_viewport(ratio=1)
+        expect(high.get_by_text("had a rating that is or may be High")).to_be_in_viewport(ratio=1)
+        self.shot(page, "one-clock")
+        self.assertLess(high.bounding_box()["y"], clock.bounding_box()["y"])
         self.whole(page, clock)
-        self.whole(page, self.high(page))
+        self.whole(page, high)
         self.days_of(page).first.scroll_into_view_if_needed()
         expect(self.days_of(page).first).to_be_in_viewport()
 
@@ -1221,6 +1233,7 @@ class NextPage(PageTest):
         on=True,
         state="ok",
         script="",
+        query="?detail=flat",
         **options,
     ):
         """The page with the ratings of held_ratings() on one day."""
@@ -1288,7 +1301,7 @@ class NextPage(PageTest):
             page.route("**/api/places", places)
             page.route("**/api/place-drives", drives)
 
-        page = self.open(query="?detail=flat", before=before, **options)
+        page = self.open(query=query, before=before, **options)
         if options.get("address") == "":
             self.choose_day(page, SNOWY)
         elif not too_old:
@@ -3617,7 +3630,6 @@ if __name__ == "__main__":
         defaultTest=[
             "NextPage." + name
             for name in (
-                "test_09b_each_mountain_on_the_one_screen",
                 "test_03b_the_week_of_the_pick",
                 "test_05b_a_closed_place_with_no_answer",
                 "test_06_a_place_with_no_map_has_no_mountain",

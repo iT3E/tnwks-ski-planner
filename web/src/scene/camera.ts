@@ -7,10 +7,6 @@ const HALF_ANGLE = 0.262;
 const K = 1 / Math.tan(HALF_ANGLE);
 /** From low to high: the first one that fills the room wins. */
 const FRONT = [0.34, 0.4, 0.46, 0.52, 0.58, 0.64, 0.7, 0.76, 0.82];
-/** The turns from the direction of the lifts, in degrees, that the first view may take. */
-const TURNS = [-15, 15, -30, 30, -45, 45, -60, 60];
-/** The part of the runs that may be past the left or the right edge. */
-const RUNS_PAST = 0.03;
 
 export interface View {
   /** 0 looks to the west, and it grows against the clock. */
@@ -147,19 +143,6 @@ export class Camera {
     return null;
   }
 
-  /** The top of the land between two columns of the picture, in CSS pixels. */
-  skyline(left: number, right: number): number {
-    const { half_x, half_y } = this.land.about;
-    let top = this.height;
-    for (let i = -40; i <= 40; i++)
-      for (let j = -40; j <= 40; j++) {
-        const [x, y] = [(i / 41) * half_x, (j / 41) * half_y];
-        const [px, py, far] = this.project(x, y, heightAt(this.land, x, y));
-        if (far > this.near && px >= left && px <= right) top = Math.min(top, py);
-      }
-    return top;
-  }
-
   /** If no land is between the eye and a place. */
   sees(x: number, y: number, h: number): boolean {
     const dx = this.eye[0] * 1000 - x;
@@ -219,123 +202,47 @@ export function fit(
   return high;
 }
 
-type Point = [number, number, number];
-export interface Front {
-  pitch: number;
-  far: number;
-  x: number;
-  y: number;
-}
-
-/** A few of the points, or all when there are not many. */
-function some(points: Point[], most: number): Point[] {
-  const step = Math.max(1, Math.ceil(points.length / most));
-  return points.filter((_, k) => k % step === 0);
-}
-
 /** The whole front, from as low as it still fills the room, with its foot on the lower edge. So
- * the sky stays free above. It sets the shift of the camera. Of the runs, a few in a hundred
- * points may be past a side, or one long road would make the mountain small. */
+ * the sky stays free above. It sets the shift of the camera. */
 export function front(
   camera: Camera,
   view: View,
-  places: Point[],
+  places: [number, number, number][],
   width: number,
   height: number,
   room: { side: number; top: number; bottom: number },
-  runs: Point[] = [],
-): Front {
+): { pitch: number; far: number } {
   const free = height - room.top - room.bottom;
-  let { x, y } = view;
   const look = (pitch: number, far: number) => {
     camera.shift = 0;
-    camera.look({ yaw: view.yaw, pitch, far, x, y }, width, height);
+    camera.look({ ...view, pitch, far }, width, height);
     const all = places.map((p) => camera.project(...p));
-    const more = runs.map((p) => camera.project(...p));
-    const sides = more.map((p) => p[0]).sort((a, b) => a - b);
-    const past = Math.floor(sides.length * RUNS_PAST);
-    const inner = sides.length ? [sides[past], sides[sides.length - 1 - past]] : [];
-    const xs = [...all.map((p) => p[0]), ...inner];
-    const both = [...all, ...more];
-    const ys = both.map((p) => p[1]);
+    const [xs, ys] = [all.map((p) => p[0]), all.map((p) => p[1])];
     return {
       left: Math.min(...xs),
       right: Math.max(...xs),
       top: Math.min(...ys),
       bottom: Math.max(...ys),
-      near: Math.min(...both.map((p) => p[2])),
+      near: Math.min(...all.map((p) => p[2])),
     };
   };
-  const nearest = (pitch: number) => {
+  let best = { pitch: FRONT[0], far: 40 };
+  for (const pitch of FRONT) {
     let low = 1;
     let high = 40;
-    for (let k = 0; k < 16; k++) {
+    for (let k = 0; k < 24; k++) {
       const far = (low + high) / 2;
       const b = look(pitch, far);
       const isIn = b.near > 0.1 && b.left >= room.side && b.right <= width - room.side;
       if (isIn && b.bottom - b.top <= free) high = far;
       else low = far;
     }
-    return high;
-  };
-  let best = { pitch: FRONT[0], far: 40 };
-  for (const pitch of FRONT) {
-    // The near side of the land looks wider, so the middle on the map is not the one here.
-    const b = look(pitch, nearest(pitch));
-    const aside = ((b.left + b.right - width) * nearest(pitch) * 1000) / (K * width);
-    x -= Math.sin(view.yaw) * aside;
-    y += Math.cos(view.yaw) * aside;
-    best = { pitch, far: nearest(pitch) };
-    const c = look(pitch, best.far);
-    if (c.bottom - c.top >= free * 0.88) break;
+    best = { pitch, far: high };
+    const b = look(pitch, high);
+    if (b.bottom - b.top >= free * 0.88) break;
   }
   const foot = look(best.pitch, best.far).bottom;
   camera.shift = ((foot - (height - room.bottom)) * 2) / height;
-  camera.look({ yaw: view.yaw, ...best, x, y }, width, height);
-  return { ...best, x, y };
-}
-
-/**
- * The side to begin with. The eye looks up the lifts. It turns only when that is clearly better:
- * when land hides runs, or when a wide row of hills would be a low strip in a high picture.
- */
-export function face(
-  camera: Camera,
-  view: View,
-  lifts: Point[],
-  runs: Point[],
-  width: number,
-  height: number,
-  room: { side: number; top: number; bottom: number },
-): { view: View; turn: number; seen: number; fill: number } {
-  const [lines, points] = [some(lifts, 90), some(runs, 220)];
-  const all = [...lines, ...points];
-  const measure = (turn: number, top: number) => {
-    const yaw = view.yaw + (turn * Math.PI) / 180;
-    const at = front(camera, { ...view, yaw }, lines, width, height, { ...room, top }, points);
-    const on = all.map((p) => camera.project(...p));
-    const isSeen = (p: Point, k: number) =>
-      on[k][0] >= 0 && on[k][0] <= width && on[k][1] <= height && camera.sees(...p);
-    const seen = all.filter(isSeen).length / Math.max(1, all.length);
-    const fill = (height - room.bottom - Math.min(...on.map((p) => p[1]))) / (height - top - room.bottom);
-    const worth = seen * Math.sqrt(Math.min(1, fill / 0.6) * Math.cos((turn * Math.PI) / 180));
-    return { view: { yaw, ...at }, turn, seen, fill, worth };
-  };
-  let best = measure(0, room.top);
-  for (const turn of TURNS) {
-    const other = measure(turn, room.top);
-    if (other.worth > best.worth * 1.04) best = other;
-  }
-  // Land behind the lifts can be higher than they are. It stays under the big number.
-  let { top } = room;
-  const skyline = (under: number, right: number) => {
-    measure(best.turn, under);
-    return camera.skyline(0, right);
-  };
-  for (let k = 0; k < 3; k++) {
-    const over = room.top - skyline(top, width * (width > 700 ? 0.36 : 0.62));
-    if (over < 8 || top > height * 0.55) break;
-    top += over;
-  }
-  return measure(best.turn, top);
+  camera.look({ ...view, ...best }, width, height);
+  return best;
 }

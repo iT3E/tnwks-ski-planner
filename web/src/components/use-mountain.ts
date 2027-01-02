@@ -8,8 +8,8 @@ export type MapState =
 const kept = new Map<string, Mountain>();
 
 /** The map of a resort, or of a spot when "from" has its folder. "none" says that we have no
- * map data for it. Another "turn" is another try after a fault. */
-export function useMountain(id: string | null, from?: string, turn = 0): MapState {
+ * map data for it. */
+export function useMountain(id: string | null, from?: string): MapState {
   const [map, setMap] = useState<MapState>({ state: "loading", id });
   useEffect(() => {
     if (!id) return;
@@ -32,6 +32,6 @@ export function useMountain(id: string | null, from?: string, turn = 0): MapStat
       },
     );
     return () => stop.abort();
-  }, [id, from, turn]);
+  }, [id, from]);
   return map.id === id ? map : { state: "loading", id };
 }
