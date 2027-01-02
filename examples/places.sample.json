@@ -18,6 +18,7 @@
    "lat": 48.8464,
    "lon": -121.6919,
    "height_ft": 5100,
+   "area": null,
    "forecast_height_ft": 5085,
    "routes": [
     {
@@ -34,6 +35,10 @@
      "season": null,
      "steepest": null,
      "turn_around": null,
+     "good_for": null,
+     "climb": null,
+     "miles_up": null,
+     "terrain_class": null,
      "sources_disagree": [],
      "source_confidence": "low",
      "sources": [
@@ -44,7 +49,8 @@
        "published": null,
        "opened": true
       }
-     ]
+     ],
+     "sources_not_opened": 0
     }
    ],
    "avalanche_center": {"name": "Northwest Avalanche Center", "url": "https://nwac.us/avalanche-forecast/"},
@@ -396,6 +402,90 @@
      }
     }
    ],
+   "five_days": [
+    {
+     "date": "2026-12-31",
+     "fresh_snow_in": {"median": 16.5, "low": 9.4, "high": 23.6, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 3.9, "high_f": 32, "low_f": 22, "gust_mph": 41, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 4.9, "high_f": 32, "low_f": 22, "gust_mph": 42, "model": "ncep_rrfs_conus"},
+      "canada": {"snow_in": 6.8, "high_f": 33, "low_f": 23, "gust_mph": 45, "model": "gem_hrdps_continental"},
+      "dwd": {"snow_in": 8.8, "high_f": 34, "low_f": 24, "gust_mph": 47, "model": "icon_global"},
+      "ukmo": {"snow_in": 9.7, "high_f": 34, "low_f": 24, "gust_mph": 48, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-01",
+     "fresh_snow_in": {"median": 11.3, "low": 5.7, "high": 14.2, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 1.8, "high_f": 30, "low_f": 25, "gust_mph": 34, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 2.2, "high_f": 30, "low_f": 25, "gust_mph": 35, "model": "ncep_rrfs_conus"},
+      "canada": {"snow_in": 3.5, "high_f": 31, "low_f": 26, "gust_mph": 39, "model": "gem_global"},
+      "dwd": {"snow_in": 4.0, "high_f": 31, "low_f": 27, "gust_mph": 40, "model": "icon_global"},
+      "ukmo": {"snow_in": 4.4, "high_f": 32, "low_f": 27, "gust_mph": 41, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-02",
+     "fresh_snow_in": {"median": 11.6, "low": 5.8, "high": 14.5, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 0.1, "high_f": 32, "low_f": 25, "gust_mph": 16, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 0.2, "high_f": 33, "low_f": 26, "gust_mph": 19, "model": "gfs_global"},
+      "canada": {"snow_in": 0.2, "high_f": 33, "low_f": 26, "gust_mph": 21, "model": "gem_global"},
+      "dwd": {"snow_in": 0.3, "high_f": 34, "low_f": 27, "gust_mph": 22, "model": "icon_global"},
+      "ukmo": {"snow_in": 0.3, "high_f": 34, "low_f": 27, "gust_mph": 24, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-03",
+     "fresh_snow_in": {"median": 14.9, "low": 7.4, "high": 18.6, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 5.6, "high_f": 30, "low_f": 22, "gust_mph": 41, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 8.3, "high_f": 30, "low_f": 23, "gust_mph": 43, "model": "gfs_global"},
+      "canada": {"snow_in": 11.1, "high_f": 31, "low_f": 24, "gust_mph": 46, "model": "gem_global"},
+      "dwd": {"snow_in": 12.5, "high_f": 31, "low_f": 24, "gust_mph": 47, "model": "icon_global"},
+      "ukmo": {"snow_in": 13.9, "high_f": 32, "low_f": 24, "gust_mph": 48, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-04",
+     "fresh_snow_in": {"median": 11.3, "low": 5.7, "high": 14.2, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 0.0, "high_f": 32, "low_f": 25, "gust_mph": 11, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 0.0, "high_f": 33, "low_f": 26, "gust_mph": 14, "model": "gfs_global"},
+      "canada": {"snow_in": 0.0, "high_f": 33, "low_f": 26, "gust_mph": 16, "model": "gem_global"},
+      "dwd": {"snow_in": 0.0, "high_f": 34, "low_f": 27, "gust_mph": 17, "model": "icon_global"},
+      "ukmo": {"snow_in": 0.0, "high_f": 34, "low_f": 27, "gust_mph": 19, "model": "ukmo_global_deterministic_10km"}
+     }
+    }
+   ],
+   "past": {
+    "read_at": "2026-12-30T21:37:00Z",
+    "model": "ecmwf_ifs",
+    "days": [
+     {"date": "2026-12-09", "snow_in": 1.8, "high_f": 30, "gust_mph": 34},
+     {"date": "2026-12-10", "snow_in": 0.1, "high_f": 32, "gust_mph": 16},
+     {"date": "2026-12-11", "snow_in": 5.6, "high_f": 30, "gust_mph": 41},
+     {"date": "2026-12-12", "snow_in": 0.0, "high_f": 32, "gust_mph": 11},
+     {"date": "2026-12-13", "snow_in": 3.9, "high_f": 32, "gust_mph": 41},
+     {"date": "2026-12-14", "snow_in": 1.8, "high_f": 30, "gust_mph": 34},
+     {"date": "2026-12-15", "snow_in": 0.1, "high_f": 32, "gust_mph": 16},
+     {"date": "2026-12-16", "snow_in": 5.6, "high_f": 30, "gust_mph": 41},
+     {"date": "2026-12-17", "snow_in": 0.0, "high_f": 32, "gust_mph": 11},
+     {"date": "2026-12-18", "snow_in": 3.9, "high_f": 32, "gust_mph": 41},
+     {"date": "2026-12-19", "snow_in": 1.8, "high_f": 30, "gust_mph": 34},
+     {"date": "2026-12-20", "snow_in": 0.1, "high_f": 32, "gust_mph": 16},
+     {"date": "2026-12-21", "snow_in": 5.6, "high_f": 30, "gust_mph": 41},
+     {"date": "2026-12-22", "snow_in": 0.0, "high_f": 32, "gust_mph": 11},
+     {"date": "2026-12-23", "snow_in": 3.9, "high_f": 32, "gust_mph": 41},
+     {"date": "2026-12-24", "snow_in": 1.8, "high_f": 30, "gust_mph": 34},
+     {"date": "2026-12-25", "snow_in": 0.1, "high_f": 32, "gust_mph": 16},
+     {"date": "2026-12-26", "snow_in": 5.6, "high_f": 30, "gust_mph": 41},
+     {"date": "2026-12-27", "snow_in": 0.0, "high_f": 32, "gust_mph": 11},
+     {"date": "2026-12-28", "snow_in": 3.9, "high_f": 32, "gust_mph": 41},
+     {"date": "2026-12-29", "snow_in": 1.8, "high_f": 30, "gust_mph": 34}
+    ]
+   },
    "hourly": {
     "from": "2026-12-30T21:00:00Z",
     "hours": 72,
@@ -413,6 +503,7 @@
    "lat": 46.1914,
    "lon": -122.1956,
    "height_ft": 8363,
+   "area": null,
    "forecast_height_ft": 8366,
    "routes": [
     {
@@ -441,6 +532,10 @@
      "season": null,
      "steepest": null,
      "turn_around": null,
+     "good_for": null,
+     "climb": null,
+     "miles_up": null,
+     "terrain_class": null,
      "sources_disagree": [],
      "source_confidence": "low",
      "sources": [
@@ -458,7 +553,8 @@
        "published": null,
        "opened": true
       }
-     ]
+     ],
+     "sources_not_opened": 0
     },
     {
      "id": "worm-flows",
@@ -477,6 +573,10 @@
      "season": "Example: December to May",
      "steepest": null,
      "turn_around": "Example: turn around at the last trees",
+     "good_for": null,
+     "climb": null,
+     "miles_up": null,
+     "terrain_class": null,
      "sources_disagree": ["Example: one page gives 10 miles, another 12"],
      "source_confidence": "medium",
      "sources": [
@@ -487,7 +587,8 @@
        "published": null,
        "opened": true
       }
-     ]
+     ],
+     "sources_not_opened": 0
     }
    ],
    "avalanche_center": {"name": "Northwest Avalanche Center", "url": "https://nwac.us/avalanche-forecast/"},
@@ -839,6 +940,90 @@
      }
     }
    ],
+   "five_days": [
+    {
+     "date": "2026-12-31",
+     "fresh_snow_in": {"median": 18.9, "low": 11.8, "high": 26.0, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 4.9, "high_f": 31, "low_f": 21, "gust_mph": 42, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 5.8, "high_f": 31, "low_f": 22, "gust_mph": 43, "model": "ncep_rrfs_conus"},
+      "canada": {"snow_in": 7.8, "high_f": 32, "low_f": 22, "gust_mph": 45, "model": "gem_hrdps_continental"},
+      "dwd": {"snow_in": 9.7, "high_f": 33, "low_f": 23, "gust_mph": 48, "model": "icon_global"},
+      "ukmo": {"snow_in": 10.7, "high_f": 33, "low_f": 23, "gust_mph": 49, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-01",
+     "fresh_snow_in": {"median": 12.8, "low": 7.1, "high": 15.6, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 2.2, "high_f": 29, "low_f": 24, "gust_mph": 34, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 2.7, "high_f": 29, "low_f": 24, "gust_mph": 35, "model": "ncep_rrfs_conus"},
+      "canada": {"snow_in": 4.0, "high_f": 30, "low_f": 25, "gust_mph": 39, "model": "gem_global"},
+      "dwd": {"snow_in": 4.4, "high_f": 30, "low_f": 26, "gust_mph": 40, "model": "icon_global"},
+      "ukmo": {"snow_in": 4.9, "high_f": 31, "low_f": 26, "gust_mph": 42, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-02",
+     "fresh_snow_in": {"median": 13.0, "low": 7.2, "high": 15.9, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 0.1, "high_f": 31, "low_f": 24, "gust_mph": 17, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 0.2, "high_f": 32, "low_f": 25, "gust_mph": 19, "model": "gfs_global"},
+      "canada": {"snow_in": 0.3, "high_f": 33, "low_f": 25, "gust_mph": 22, "model": "gem_global"},
+      "dwd": {"snow_in": 0.3, "high_f": 33, "low_f": 26, "gust_mph": 23, "model": "icon_global"},
+      "ukmo": {"snow_in": 0.3, "high_f": 33, "low_f": 26, "gust_mph": 24, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-03",
+     "fresh_snow_in": {"median": 16.7, "low": 9.3, "high": 20.5, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 6.9, "high_f": 29, "low_f": 21, "gust_mph": 42, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 9.7, "high_f": 29, "low_f": 22, "gust_mph": 44, "model": "gfs_global"},
+      "canada": {"snow_in": 12.5, "high_f": 30, "low_f": 23, "gust_mph": 47, "model": "gem_global"},
+      "dwd": {"snow_in": 13.9, "high_f": 30, "low_f": 23, "gust_mph": 48, "model": "icon_global"},
+      "ukmo": {"snow_in": 15.3, "high_f": 31, "low_f": 23, "gust_mph": 49, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-04",
+     "fresh_snow_in": {"median": 12.8, "low": 7.1, "high": 15.6, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 0.0, "high_f": 31, "low_f": 24, "gust_mph": 12, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 0.0, "high_f": 32, "low_f": 25, "gust_mph": 14, "model": "gfs_global"},
+      "canada": {"snow_in": 0.0, "high_f": 33, "low_f": 25, "gust_mph": 17, "model": "gem_global"},
+      "dwd": {"snow_in": 0.0, "high_f": 33, "low_f": 26, "gust_mph": 18, "model": "icon_global"},
+      "ukmo": {"snow_in": 0.0, "high_f": 33, "low_f": 26, "gust_mph": 19, "model": "ukmo_global_deterministic_10km"}
+     }
+    }
+   ],
+   "past": {
+    "read_at": "2026-12-30T21:37:00Z",
+    "model": "ecmwf_ifs",
+    "days": [
+     {"date": "2026-12-09", "snow_in": 2.2, "high_f": 29, "gust_mph": 34},
+     {"date": "2026-12-10", "snow_in": 0.1, "high_f": 31, "gust_mph": 17},
+     {"date": "2026-12-11", "snow_in": 6.9, "high_f": 29, "gust_mph": 42},
+     {"date": "2026-12-12", "snow_in": 0.0, "high_f": 31, "gust_mph": 12},
+     {"date": "2026-12-13", "snow_in": 4.9, "high_f": 31, "gust_mph": 42},
+     {"date": "2026-12-14", "snow_in": 2.2, "high_f": 29, "gust_mph": 34},
+     {"date": "2026-12-15", "snow_in": 0.1, "high_f": 31, "gust_mph": 17},
+     {"date": "2026-12-16", "snow_in": 6.9, "high_f": 29, "gust_mph": 42},
+     {"date": "2026-12-17", "snow_in": 0.0, "high_f": 31, "gust_mph": 12},
+     {"date": "2026-12-18", "snow_in": 4.9, "high_f": 31, "gust_mph": 42},
+     {"date": "2026-12-19", "snow_in": 2.2, "high_f": 29, "gust_mph": 34},
+     {"date": "2026-12-20", "snow_in": 0.1, "high_f": 31, "gust_mph": 17},
+     {"date": "2026-12-21", "snow_in": 6.9, "high_f": 29, "gust_mph": 42},
+     {"date": "2026-12-22", "snow_in": 0.0, "high_f": 31, "gust_mph": 12},
+     {"date": "2026-12-23", "snow_in": 4.9, "high_f": 31, "gust_mph": 42},
+     {"date": "2026-12-24", "snow_in": 2.2, "high_f": 29, "gust_mph": 34},
+     {"date": "2026-12-25", "snow_in": 0.1, "high_f": 31, "gust_mph": 17},
+     {"date": "2026-12-26", "snow_in": 6.9, "high_f": 29, "gust_mph": 42},
+     {"date": "2026-12-27", "snow_in": 0.0, "high_f": 31, "gust_mph": 12},
+     {"date": "2026-12-28", "snow_in": 4.9, "high_f": 31, "gust_mph": 42},
+     {"date": "2026-12-29", "snow_in": 2.2, "high_f": 29, "gust_mph": 34}
+    ]
+   },
    "hourly": {
     "from": "2026-12-30T21:00:00Z",
     "hours": 72,
@@ -856,6 +1041,7 @@
    "lat": 44.0052,
    "lon": -121.6426,
    "height_ft": 7779,
+   "area": null,
    "forecast_height_ft": 7710,
    "routes": [
     {
@@ -872,6 +1058,10 @@
      "season": null,
      "steepest": null,
      "turn_around": null,
+     "good_for": null,
+     "climb": null,
+     "miles_up": null,
+     "terrain_class": null,
      "sources_disagree": [],
      "source_confidence": "low",
      "sources": [
@@ -882,7 +1072,8 @@
        "published": null,
        "opened": true
       }
-     ]
+     ],
+     "sources_not_opened": 0
     }
    ],
    "avalanche_center": {"name": "Central Oregon Avalanche Center", "url": "https://coavalanche.org/"},
@@ -1239,6 +1430,90 @@
      }
     }
    ],
+   "five_days": [
+    {
+     "date": "2026-12-31",
+     "fresh_snow_in": {"median": 21.3, "low": 14.2, "high": 28.3, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 5.8, "high_f": 30, "low_f": 20, "gust_mph": 42, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 6.8, "high_f": 31, "low_f": 21, "gust_mph": 43, "model": "ncep_rrfs_conus"},
+      "canada": {"snow_in": 8.8, "high_f": 31, "low_f": 21, "gust_mph": 46, "model": "gem_hrdps_continental"},
+      "dwd": {"snow_in": 10.7, "high_f": 32, "low_f": 22, "gust_mph": 48, "model": "icon_global"},
+      "ukmo": {"snow_in": 11.7, "high_f": 32, "low_f": 22, "gust_mph": 50, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-01",
+     "fresh_snow_in": {"median": 14.2, "low": 8.5, "high": 17.0, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 2.7, "high_f": 28, "low_f": 23, "gust_mph": 35, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 3.1, "high_f": 28, "low_f": 23, "gust_mph": 36, "model": "ncep_rrfs_conus"},
+      "canada": {"snow_in": 4.4, "high_f": 29, "low_f": 24, "gust_mph": 40, "model": "gem_global"},
+      "dwd": {"snow_in": 4.9, "high_f": 30, "low_f": 25, "gust_mph": 41, "model": "icon_global"},
+      "ukmo": {"snow_in": 5.3, "high_f": 30, "low_f": 25, "gust_mph": 42, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-02",
+     "fresh_snow_in": {"median": 14.5, "low": 8.7, "high": 17.4, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 0.2, "high_f": 30, "low_f": 23, "gust_mph": 17, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 0.2, "high_f": 31, "low_f": 24, "gust_mph": 20, "model": "gfs_global"},
+      "canada": {"snow_in": 0.3, "high_f": 32, "low_f": 24, "gust_mph": 22, "model": "gem_global"},
+      "dwd": {"snow_in": 0.3, "high_f": 32, "low_f": 25, "gust_mph": 24, "model": "icon_global"},
+      "ukmo": {"snow_in": 0.4, "high_f": 32, "low_f": 25, "gust_mph": 25, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-03",
+     "fresh_snow_in": {"median": 18.6, "low": 11.2, "high": 22.3, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 8.3, "high_f": 28, "low_f": 20, "gust_mph": 42, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 11.1, "high_f": 29, "low_f": 21, "gust_mph": 45, "model": "gfs_global"},
+      "canada": {"snow_in": 13.9, "high_f": 29, "low_f": 22, "gust_mph": 47, "model": "gem_global"},
+      "dwd": {"snow_in": 15.3, "high_f": 30, "low_f": 22, "gust_mph": 48, "model": "icon_global"},
+      "ukmo": {"snow_in": 16.7, "high_f": 30, "low_f": 22, "gust_mph": 50, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-04",
+     "fresh_snow_in": {"median": 14.2, "low": 8.5, "high": 17.0, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 0.0, "high_f": 30, "low_f": 23, "gust_mph": 12, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 0.0, "high_f": 31, "low_f": 24, "gust_mph": 15, "model": "gfs_global"},
+      "canada": {"snow_in": 0.0, "high_f": 32, "low_f": 24, "gust_mph": 17, "model": "gem_global"},
+      "dwd": {"snow_in": 0.0, "high_f": 32, "low_f": 25, "gust_mph": 19, "model": "icon_global"},
+      "ukmo": {"snow_in": 0.0, "high_f": 32, "low_f": 25, "gust_mph": 20, "model": "ukmo_global_deterministic_10km"}
+     }
+    }
+   ],
+   "past": {
+    "read_at": "2026-12-30T21:37:00Z",
+    "model": "ecmwf_ifs",
+    "days": [
+     {"date": "2026-12-09", "snow_in": 2.7, "high_f": 28, "gust_mph": 35},
+     {"date": "2026-12-10", "snow_in": 0.2, "high_f": 30, "gust_mph": 17},
+     {"date": "2026-12-11", "snow_in": 8.3, "high_f": 28, "gust_mph": 42},
+     {"date": "2026-12-12", "snow_in": 0.0, "high_f": 30, "gust_mph": 12},
+     {"date": "2026-12-13", "snow_in": 5.8, "high_f": 30, "gust_mph": 42},
+     {"date": "2026-12-14", "snow_in": 2.7, "high_f": 28, "gust_mph": 35},
+     {"date": "2026-12-15", "snow_in": 0.2, "high_f": 30, "gust_mph": 17},
+     {"date": "2026-12-16", "snow_in": 8.3, "high_f": 28, "gust_mph": 42},
+     {"date": "2026-12-17", "snow_in": 0.0, "high_f": 30, "gust_mph": 12},
+     {"date": "2026-12-18", "snow_in": 5.8, "high_f": 30, "gust_mph": 42},
+     {"date": "2026-12-19", "snow_in": 2.7, "high_f": 28, "gust_mph": 35},
+     {"date": "2026-12-20", "snow_in": 0.2, "high_f": 30, "gust_mph": 17},
+     {"date": "2026-12-21", "snow_in": 8.3, "high_f": 28, "gust_mph": 42},
+     {"date": "2026-12-22", "snow_in": 0.0, "high_f": 30, "gust_mph": 12},
+     {"date": "2026-12-23", "snow_in": 5.8, "high_f": 30, "gust_mph": 42},
+     {"date": "2026-12-24", "snow_in": 2.7, "high_f": 28, "gust_mph": 35},
+     {"date": "2026-12-25", "snow_in": 0.2, "high_f": 30, "gust_mph": 17},
+     {"date": "2026-12-26", "snow_in": 8.3, "high_f": 28, "gust_mph": 42},
+     {"date": "2026-12-27", "snow_in": 0.0, "high_f": 30, "gust_mph": 12},
+     {"date": "2026-12-28", "snow_in": 5.8, "high_f": 30, "gust_mph": 42},
+     {"date": "2026-12-29", "snow_in": 2.7, "high_f": 28, "gust_mph": 35}
+    ]
+   },
    "hourly": {
     "from": "2026-12-30T21:00:00Z",
     "hours": 72,
@@ -1256,6 +1531,7 @@
    "lat": 42.8311,
    "lon": -122.2233,
    "height_ft": 7709,
+   "area": null,
    "forecast_height_ft": 7710,
    "routes": [
     {
@@ -1277,6 +1553,10 @@
      "season": null,
      "steepest": null,
      "turn_around": null,
+     "good_for": null,
+     "climb": null,
+     "miles_up": null,
+     "terrain_class": null,
      "sources_disagree": [],
      "source_confidence": "low",
      "sources": [
@@ -1287,7 +1567,8 @@
        "published": null,
        "opened": false
       }
-     ]
+     ],
+     "sources_not_opened": 1
     }
    ],
    "avalanche_center": null,
@@ -1644,6 +1925,90 @@
      }
     }
    ],
+   "five_days": [
+    {
+     "date": "2026-12-31",
+     "fresh_snow_in": {"median": 23.6, "low": 16.5, "high": 30.7, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 6.8, "high_f": 29, "low_f": 19, "gust_mph": 43, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 7.8, "high_f": 30, "low_f": 20, "gust_mph": 44, "model": "ncep_rrfs_conus"},
+      "canada": {"snow_in": 9.7, "high_f": 30, "low_f": 20, "gust_mph": 47, "model": "gem_hrdps_continental"},
+      "dwd": {"snow_in": 11.7, "high_f": 31, "low_f": 21, "gust_mph": 49, "model": "icon_global"},
+      "ukmo": {"snow_in": 12.7, "high_f": 31, "low_f": 22, "gust_mph": 50, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-01",
+     "fresh_snow_in": {"median": 15.6, "low": 9.9, "high": 18.4, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 3.1, "high_f": 27, "low_f": 22, "gust_mph": 35, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 3.5, "high_f": 27, "low_f": 22, "gust_mph": 37, "model": "ncep_rrfs_conus"},
+      "canada": {"snow_in": 4.9, "high_f": 28, "low_f": 24, "gust_mph": 40, "model": "gem_global"},
+      "dwd": {"snow_in": 5.3, "high_f": 29, "low_f": 24, "gust_mph": 42, "model": "icon_global"},
+      "ukmo": {"snow_in": 5.8, "high_f": 29, "low_f": 24, "gust_mph": 43, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-02",
+     "fresh_snow_in": {"median": 15.9, "low": 10.1, "high": 18.8, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 0.2, "high_f": 29, "low_f": 22, "gust_mph": 18, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 0.3, "high_f": 30, "low_f": 23, "gust_mph": 21, "model": "gfs_global"},
+      "canada": {"snow_in": 0.3, "high_f": 31, "low_f": 24, "gust_mph": 23, "model": "gem_global"},
+      "dwd": {"snow_in": 0.4, "high_f": 31, "low_f": 24, "gust_mph": 24, "model": "icon_global"},
+      "ukmo": {"snow_in": 0.4, "high_f": 31, "low_f": 24, "gust_mph": 25, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-03",
+     "fresh_snow_in": {"median": 20.5, "low": 13.0, "high": 24.2, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 9.7, "high_f": 27, "low_f": 19, "gust_mph": 43, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 12.5, "high_f": 28, "low_f": 20, "gust_mph": 45, "model": "gfs_global"},
+      "canada": {"snow_in": 15.3, "high_f": 28, "low_f": 21, "gust_mph": 48, "model": "gem_global"},
+      "dwd": {"snow_in": 16.7, "high_f": 29, "low_f": 21, "gust_mph": 49, "model": "icon_global"},
+      "ukmo": {"snow_in": 18.0, "high_f": 29, "low_f": 22, "gust_mph": 50, "model": "ukmo_global_deterministic_10km"}
+     }
+    },
+    {
+     "date": "2027-01-04",
+     "fresh_snow_in": {"median": 15.6, "low": 9.9, "high": 18.4, "centers": 5},
+     "forecasts": {
+      "ecmwf": {"snow_in": 0.0, "high_f": 29, "low_f": 22, "gust_mph": 13, "model": "ecmwf_ifs"},
+      "noaa": {"snow_in": 0.0, "high_f": 30, "low_f": 23, "gust_mph": 16, "model": "gfs_global"},
+      "canada": {"snow_in": 0.0, "high_f": 31, "low_f": 24, "gust_mph": 18, "model": "gem_global"},
+      "dwd": {"snow_in": 0.0, "high_f": 31, "low_f": 24, "gust_mph": 19, "model": "icon_global"},
+      "ukmo": {"snow_in": 0.0, "high_f": 31, "low_f": 24, "gust_mph": 21, "model": "ukmo_global_deterministic_10km"}
+     }
+    }
+   ],
+   "past": {
+    "read_at": "2026-12-30T21:37:00Z",
+    "model": "ecmwf_ifs",
+    "days": [
+     {"date": "2026-12-09", "snow_in": 3.1, "high_f": 27, "gust_mph": 35},
+     {"date": "2026-12-10", "snow_in": 0.2, "high_f": 29, "gust_mph": 18},
+     {"date": "2026-12-11", "snow_in": 9.7, "high_f": 27, "gust_mph": 43},
+     {"date": "2026-12-12", "snow_in": 0.0, "high_f": 29, "gust_mph": 13},
+     {"date": "2026-12-13", "snow_in": 6.8, "high_f": 29, "gust_mph": 43},
+     {"date": "2026-12-14", "snow_in": 3.1, "high_f": 27, "gust_mph": 35},
+     {"date": "2026-12-15", "snow_in": 0.2, "high_f": 29, "gust_mph": 18},
+     {"date": "2026-12-16", "snow_in": 9.7, "high_f": 27, "gust_mph": 43},
+     {"date": "2026-12-17", "snow_in": 0.0, "high_f": 29, "gust_mph": 13},
+     {"date": "2026-12-18", "snow_in": 6.8, "high_f": 29, "gust_mph": 43},
+     {"date": "2026-12-19", "snow_in": 3.1, "high_f": 27, "gust_mph": 35},
+     {"date": "2026-12-20", "snow_in": 0.2, "high_f": 29, "gust_mph": 18},
+     {"date": "2026-12-21", "snow_in": 9.7, "high_f": 27, "gust_mph": 43},
+     {"date": "2026-12-22", "snow_in": 0.0, "high_f": 29, "gust_mph": 13},
+     {"date": "2026-12-23", "snow_in": 6.8, "high_f": 29, "gust_mph": 43},
+     {"date": "2026-12-24", "snow_in": 3.1, "high_f": 27, "gust_mph": 35},
+     {"date": "2026-12-25", "snow_in": 0.2, "high_f": 29, "gust_mph": 18},
+     {"date": "2026-12-26", "snow_in": 9.7, "high_f": 27, "gust_mph": 43},
+     {"date": "2026-12-27", "snow_in": 0.0, "high_f": 29, "gust_mph": 13},
+     {"date": "2026-12-28", "snow_in": 6.8, "high_f": 29, "gust_mph": 43},
+     {"date": "2026-12-29", "snow_in": 3.1, "high_f": 27, "gust_mph": 35}
+    ]
+   },
    "hourly": {
     "from": "2026-12-30T21:00:00Z",
     "hours": 72,

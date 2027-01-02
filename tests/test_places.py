@@ -19,6 +19,7 @@ from ski_planner import (
     config,
     open_meteo,
     place_page,
+    place_past,
     place_weather,
     places,
     poc,
@@ -102,6 +103,9 @@ class List(unittest.TestCase):
             ("center", ["nwac"], "unknown_center"),
             ("station", "1; x", "wrong_station"),
             ("routes", [], "wrong_number_of_routes"),
+            ("area", "", "wrong_area"),
+            ("area", "x" * 81, "wrong_area"),
+            ("area", ["Secret"], "wrong_area"),
             ("danger", "secret", "wrong_fields"),
         ):
             with self.subTest(name, value=value):
@@ -140,6 +144,18 @@ class List(unittest.TestCase):
             ("distance", 12, "wrong_distance"),
             ("season", "x" * 401, "wrong_season"),
             ("sources_disagree", "Secret", "wrong_sources_disagree"),
+            ("climb_measured_ft", 0, "wrong_climb_measured_ft"),
+            ("climb_measured_ft", True, "wrong_climb_measured_ft"),
+            ("climb_measured_ft", 2950.5, "wrong_climb_measured_ft"),
+            ("climb_published_ft", "2950", "wrong_climb_published_ft"),
+            ("climb_published_ft", 14_501, "wrong_climb_published_ft"),
+            ("miles_up", 0, "wrong_miles_up"),
+            ("miles_up", 51, "wrong_miles_up"),
+            ("good_for", 3, "wrong_good_for"),
+            ("terrain_class", "simple", "wrong_terrain_class"),
+            ("terrain_class", {"class": "simple"}, "wrong_terrain_class"),
+            ("terrain_class", {"class": "easy", "from": "published"}, "wrong_terrain_class"),
+            ("terrain_class", {"class": "simple", "from": "me"}, "wrong_terrain_class"),
             ("ates_class", "secret", "wrong_route_fields"),
             ("rank", 1, "wrong_route_fields"),
         ):
@@ -256,17 +272,20 @@ class Requests(unittest.TestCase):
     def test_the_calls_stay_far_below_the_limit(self):
         """Open-Meteo counts each place, and more than 10 values or 14 days as
         more calls. It permits 600 a minute and 10,000 a day."""
-        self.assertLessEqual(len(place_weather.HOURLY), 10)
+        self.assertEqual(len(place_weather.HOURLY), 11)
         days = place_weather.FORECAST_DAYS + place_weather.PAST_DAYS
         voting = [m for m in open_meteo.MODELS if m.center in rules.CENTERS]
-        a_read = len(voting) * (places.MAX_PLACES * max(1, days / 14) + 1)
+        weight = len(place_weather.HOURLY) / 10 * max(1, days / 14)
+        a_read = len(voting) * (places.MAX_PLACES * weight + 1)
+        past = places.MAX_PLACES * (place_past.PAST_DAYS + 1) / 14  # one time a day
         reads = timedelta(days=1) / place_weather.MIN_INTERVAL
         # Each model for each resort, NBM and its days for the score too.
         resorts = 170
         # The pause puts the two reads in different minutes.
         self.assertGreater(place_weather.PAUSE, timedelta(minutes=1))
-        self.assertLess(max(a_read, resorts), 500)
-        self.assertLess(a_read * reads + resorts * (timedelta(days=1) / config.MIN_INTERVAL), 8000)
+        self.assertLess(max(a_read, past, resorts), 510)
+        a_day = a_read * reads + past + resorts * (timedelta(days=1) / config.MIN_INTERVAL)
+        self.assertLess(a_day, 8300)
 
 
 class Weather(unittest.TestCase):
@@ -432,7 +451,9 @@ class WeatherOnly(unittest.TestCase):
             for found in place["routes"]:
                 want = next(r for r in given[place["id"]]["routes"] if r["id"] == found["id"])
                 lists = {key: [] for key in ("aspects", "hazards", "sources_disagree")}
-                want = {**lists, **dict.fromkeys(places.DETAILS), **want}
+                flow = dict.fromkeys(("climb", "miles_up", "terrain_class"))
+                flow["sources_not_opened"] = sum(not s.get("opened", True) for s in want["sources"])
+                want = {**lists, **dict.fromkeys(places.DETAILS), **flow, **want}
                 want["elevation_bands"] = [
                     {"low_ft": None, "high_ft": None, **b} for b in want.get("elevation_bands", [])
                 ]
@@ -454,7 +475,9 @@ class WeatherOnly(unittest.TestCase):
         for name, data in self.files.items():
             keys = {s for s in strings(data) if re.fullmatch(r"[a-z_0-9]+", s)}
             with self.subTest(name):
-                self.assertEqual([k for k in keys if banned.search(k)], [])
+                # The class of the terrain is a fact of the list, with who gave it.
+                found = [k for k in keys - {"terrain_class"} if banned.search(k)]
+                self.assertEqual(found, [])
 
     def test_no_word_sounds_safe(self):
         banned = re.compile(
@@ -504,7 +527,8 @@ class Step(unittest.TestCase):
         self.assertEqual(self.update(at=NOW + timedelta(hours=1)), "kept")
         self.assertEqual(self.fetcher.urls, [])
         # It waits before a read only, not on each run.
-        self.assertEqual(self.waits, [place_weather.PAUSE.total_seconds()])
+        # The past days have a minute of their own.
+        self.assertEqual(self.waits, [place_weather.PAUSE.total_seconds()] * 2)
         self.assertEqual(self.update(at=NOW + timedelta(hours=3)), "written")
         self.list.write_text(listing({**ONE, "name": "B Place"}), encoding="utf-8")
         self.assertEqual(self.update(at=NOW + timedelta(hours=4)), "written")

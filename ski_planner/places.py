@@ -34,7 +34,12 @@ HEIGHT_FT = (0, 14_500)
 ASPECTS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 BANDS = ("below_treeline", "near_treeline", "above_treeline")
 CONFIDENCE = ("low", "medium", "high")
-DETAILS = ("distance", "gain", "high_point", "season", "steepest", "turn_around")
+DETAILS = ("distance", "gain", "high_point", "season", "steepest", "turn_around", "good_for")
+CLIMB_FT = (1, 14_500)
+MILES = (0.1, 50)
+TERRAIN = ("simple", "challenging", "complex")
+# Who gave a route its class: a source, or we from the words of the sources.
+TERRAIN_FROM = ("published", "our_reading")
 
 # Section 4.2: a request for the weather carries a point rounded to about 1 km.
 POINT_DECIMALS = 2
@@ -116,6 +121,14 @@ class Source:
 
 
 @dataclass(frozen=True)
+class TerrainClass:
+    """Of the list. The slope map of the app is another thing and never goes in here."""
+
+    name: str  # one of TERRAIN
+    from_: str  # one of TERRAIN_FROM
+
+
+@dataclass(frozen=True)
 class Route:
     id: str
     name: str
@@ -133,7 +146,12 @@ class Route:
     season: str | None = None
     steepest: str | None = None
     turn_around: str | None = None
+    good_for: str | None = None
     sources_disagree: tuple[str, ...] = ()
+    climb_measured_ft: int | None = None  # on our line of the route
+    climb_published_ft: int | None = None
+    miles_up: float | None = None  # one way, on our line
+    terrain_class: TerrainClass | None = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +174,7 @@ class Place:
     routes: tuple[Route, ...]
     station: Station | None = None
     forecast: str = PUBLISHED
+    area: str | None = None  # a name for a group of places. No code knows the names
 
     @property
     def height_m(self) -> float:
@@ -324,16 +343,33 @@ def _source(data) -> Source:
     return Source(title, url, _date(data["read_on"], code), published, opened)
 
 
+def _terrain_class(data) -> TerrainClass:
+    code = "wrong_terrain_class"
+    _keys(data, {"class", "from"}, set(), code)
+    return TerrainClass(
+        _one_of(data["class"], TERRAIN, code), _one_of(data["from"], TERRAIN_FROM, code)
+    )
+
+
+def _climb(value, code: str) -> int:
+    found = _number(value, CLIMB_FT, code)
+    if found != int(found):
+        raise PlaceError(code)
+    return int(found)
+
+
 def _route(data) -> Route:
     needed = {"id", "name", "trailhead", "source_confidence", "sources"}
     optional = {"winter_access", "elevation_bands", "aspects", "hazards", "sources_disagree"}
-    optional |= set(DETAILS)
+    optional |= {*DETAILS, "climb_measured_ft", "climb_published_ft", "miles_up", "terrain_class"}
     _keys(data, needed, optional, "wrong_route_fields")
     route_id, head = _id(data["id"]), data["trailhead"]
     trailhead = None if head is None else _stop(head, "wrong_trailhead")
     disagree = _list(data.get("sources_disagree", []), "wrong_sources_disagree")
     bands = _list(data.get("elevation_bands", []), "wrong_elevation_band")
     aspects = _list(data.get("aspects", []), "wrong_aspect")
+    climbs = ("climb_measured_ft", "climb_published_ft")
+    miles, terrain = data.get("miles_up"), data.get("terrain_class")
     found = Route(
         id=route_id,
         name=_text(data["name"], "wrong_name"),
@@ -348,6 +384,9 @@ def _route(data) -> Route:
         ),
         **{k: None if data.get(k) is None else _note(data[k], "wrong_" + k) for k in DETAILS},
         sources_disagree=tuple(_note(v, "wrong_sources_disagree") for v in disagree),
+        **{k: None if data.get(k) is None else _climb(data[k], "wrong_" + k) for k in climbs},
+        miles_up=None if miles is None else float(_number(miles, MILES, "wrong_miles_up")),
+        terrain_class=None if terrain is None else _terrain_class(terrain),
     )
     if len({b.band for b in found.elevation_bands}) != len(found.elevation_bands):
         raise PlaceError("wrong_elevation_band")
@@ -358,8 +397,8 @@ def _route(data) -> Route:
 
 def _place(data) -> Place:
     needed = {"id", "name", "lat", "lon", "height_ft", "center", "routes"}
-    _keys(data, needed, {"station"}, "wrong_fields")
-    station, rows = data.get("station"), data["routes"]
+    _keys(data, needed, {"station", "area"}, "wrong_fields")
+    station, rows, area = data.get("station"), data["routes"], data.get("area")
     if station is not None and not (isinstance(station, str) and _STATION.fullmatch(station)):
         raise PlaceError("wrong_station")
     center = _one_of(data["center"], (*AVALANCHE_CENTERS, NONE, NOT_KNOWN), "unknown_center")
@@ -375,6 +414,7 @@ def _place(data) -> Place:
         routes=_each(rows, _route, "route"),
         station=None if station is None else Station(station, "SNOTEL " + station.split(":")[0]),
         forecast=PUBLISHED if center in AVALANCHE_CENTERS else center,
+        area=None if area is None else _text(area, "wrong_area"),
     )
 
 
