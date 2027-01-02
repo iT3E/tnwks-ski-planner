@@ -187,6 +187,8 @@ def _page_row(resort: Mapping, row: Mapping) -> dict:
         "median_in": None if middle is None else float(middle),
         "temp_f": units.fahrenheit(row["temp_c"]),
         "wind_mph": units.mph(row["wind_kmh"]),
+        # A file from before this field has none.
+        "gusts_mph": {c: units.mph((row.get("gusts_kmh") or {}).get(c)) for c in rules.CENTERS},
         "snow_line_ft": units.feet(row["snow_line_m"], SNOW_LINE_STEP_FT),
         "snow_by_elevation": snow_by_elevation(resort, middle, row["temp_c"]),
         "station": _in_inches(row["station"]),

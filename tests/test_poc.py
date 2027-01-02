@@ -130,6 +130,7 @@ class Poc(unittest.TestCase):
                 "median_cm": 9.0,
                 "temp_c": -5.5,
                 "wind_kmh": 20.0,
+                "gusts_kmh": dict.fromkeys(votes),  # this world has no gusts
                 "snow_line_m": 700,
                 "station": {
                     "cm": 15.24,

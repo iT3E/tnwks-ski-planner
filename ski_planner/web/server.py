@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from .. import place_page
 from ..register import Closure
 from ..router import Router
-from . import api, backcountry_sample, sample_land
+from . import api, backcountry_sample, day_call_page, sample_land
 
 log = logging.getLogger("ski_planner.web")
 
@@ -46,7 +46,7 @@ TYPES = {
 PACKED = {".html", ".css", ".js", ".mjs", ".json", ".svg", ".txt", ".bin"}
 # The build gives these files a name with a checksum, so they never change.
 LASTING = "/next/assets/"
-QUESTIONS = ("/api/call", "/api/place-drives")
+QUESTIONS = ("/api/call", "/api/place-drives", day_call_page.PATH)
 TILE = re.compile(r"/tiles/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png", re.ASCII)
 
 HEADERS = {
@@ -223,8 +223,13 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200, "image/png", body, "public, max-age=2592000, immutable")
             return "/tiles"
-        self._json(405 if path in QUESTIONS else 404, {"error": "not_found"})
+        self._json(405 if self._is_question(path) else 404, {"error": "not_found"})
         return "unknown"
+
+    def _is_question(self, path: str) -> bool:
+        """The sample has an address only where the sample is on."""
+        is_sample = path == day_call_page.SAMPLE_PATH and self.server.sample is not None
+        return path in QUESTIONS or is_sample
 
     def _places(self) -> dict:
         if self.server.places is None:
@@ -249,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
         return next((d.get("backcountry") for d in days if d["date"] == day.isoformat()), None)
 
     def _post(self, path: str) -> str:
-        if path not in QUESTIONS:
+        if not self._is_question(path):
             self.close_connection = True
             self._json(404, {"error": "not_found"})
             return "unknown"
@@ -271,19 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(503, {"error": "busy"})
             return path
         try:
-            day, starts = api.parse_call(body)
-            if path == "/api/place-drives":
-                answer = self._place_drives(day, starts)
-            else:
-                answer = api.make_call(
-                    self.server.results.get(),
-                    day,
-                    starts,
-                    self.server.router,
-                    self.server.closures,
-                    self.server.now(),
-                )
-            self._json(200, answer)
+            self._json(200, self._answer_to(path, body))
         except api.BadRequest as e:
             self._json(400, {"error": str(e)})
         except api.NoResults as e:
@@ -291,6 +284,39 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.server.calls.release()
         return path
+
+    def _answer_to(self, path: str, body: bytes) -> dict:
+        if path == day_call_page.SAMPLE_PATH:
+            question = day_call_page.parse(body, is_sample=True)
+            return day_call_page.make_sample(question, self.server.sample.get(), self.server.now())
+        if path == day_call_page.PATH:
+            return self._day_call(day_call_page.parse(body))
+        day, starts = api.parse_call(body)
+        if path == "/api/place-drives":
+            return self._place_drives(day, starts)
+        return api.make_call(
+            self.server.results.get(),
+            day,
+            starts,
+            self.server.router,
+            self.server.closures,
+            self.server.now(),
+        )
+
+    def _day_call(self, question: day_call_page.Question) -> dict:
+        try:
+            places = self._places()
+        except api.NoResults:
+            places = None
+        return day_call_page.make(
+            question,
+            self.server.results.get(),
+            places,
+            self._backcountry(question.day),
+            self.server.router,
+            self.server.closures,
+            self.server.now(),
+        )
 
     def _json(self, status: int, data: dict) -> None:
         body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()

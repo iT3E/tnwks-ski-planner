@@ -12,6 +12,7 @@ router for the drives, and lets `rules.py` make the call. It writes no file.
 | `POST /api/call` | The call for `{"date": "2027-01-05", "starts": [{"lat": 47.04, "lon": -122.9, "limit_min": 240}]}` |
 | `GET /api/places` | The backcountry places of [places.md](places.md), or `{"places": null}` when no list is set |
 | `POST /api/place-drives` | The drives to the trailheads, for the same question as `/api/call` |
+| `POST /api/day-call` | Resort or backcountry for a day, with the facts of both sides. See [day-call.md](day-call.md) |
 | `GET /next/` | The new page. See "The new page" |
 | `GET /mountains/...` | `index.json` with the resorts that have a map, and two files for each. See "The map of a resort" |
 | `GET /vendor/...`, `GET /tiles/z/x/y.png` | The map library, the fonts and the elevation tiles |
@@ -146,6 +147,7 @@ Each row of a resort on a day:
 | `median_in` | The median of these votes. The call has the same number |
 | `temp_f` | Mean air temperature of the 24 hours at the middle height |
 | `wind_mph` | Strongest wind of one hour |
+| `gusts_mph` | For each forecast: the strongest gust of the date, midnight to midnight, or null |
 | `snow_line_ft` | Our estimate of the snow line, to 100 ft |
 | `snow_by_elevation` | A list of `[height in ft, new snow in inches]`, from low to high, or `null`. See "Snow by height" |
 | `station` | `snow_in`: new snow at the station in the last 24 complete hours, from the measured water. `time` and `url` say when and where. It is of the past, and the same for each day |
