@@ -468,7 +468,7 @@ def _route(route: Route) -> dict:
         "hazards": list(route.hazards),
         **{k: getattr(route, k) for k in places.DETAILS},
         "climb": _climb(route),
-        "miles_up": route.miles_up,
+        "miles_up": None if route.miles_up is None else round(route.miles_up, 1),
         "terrain_class": _terrain_class(route.terrain_class),
         "sources_disagree": list(route.sources_disagree),
         "source_confidence": route.source_confidence,

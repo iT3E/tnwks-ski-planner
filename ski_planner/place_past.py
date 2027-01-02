@@ -18,6 +18,8 @@ log = logging.getLogger(__name__)
 DAYS = 21
 # In the evening it is the next date in UTC already, so one more.
 PAST_DAYS = DAYS + 1
+# After a failed read. A read of all places is about 100 calls at the weather service.
+RETRY = timedelta(hours=1)
 HOURLY = ("precipitation", "temperature_2m", "wind_gusts_10m")
 # It had each hour of 22 days on 2027-01-01, also the gusts. The short models have holes.
 MODEL = next(m for m in open_meteo.MODELS if m.name == "ecmwf_ifs")
@@ -97,11 +99,15 @@ class Past:
     def __init__(self):
         self.rows: dict[Point, dict] = {}
         self._read_on: dict[Point, date] = {}
+        self._failed_at: datetime | None = None
 
     def wanted(self, listed: Sequence[Place], now: datetime) -> list[Point]:
-        """The points with no answer of today."""
-        today = skiday.local_date(now)
-        return [p for p in dict.fromkeys(x.asked for x in listed) if self._read_on.get(p) != today]
+        """The points with no answer of today. None of them for an hour after a failed read."""
+        if self._failed_at is not None and now - self._failed_at < RETRY:
+            return []
+        today, points = skiday.local_date(now), dict.fromkeys(x.asked for x in listed)
+        # A point that left the list and came back has a date, and no row.
+        return [p for p in points if p not in self.rows or self._read_on.get(p) != today]
 
     def update(self, fetcher, listed: Sequence[Place], now: datetime) -> None:
         """After a failed read the rows of an earlier day stay. They have their dates."""
@@ -110,10 +116,12 @@ class Past:
         wanted = self.wanted(listed, now)
         if not wanted:
             return
+        self._failed_at = now  # until the answer is there, so a fault of any kind counts
         try:
             found = read(fetcher, wanted, now)
         except SourceError as e:
             log.warning("places, the past days: %s", e)
             return
+        self._failed_at = None
         self.rows |= found
         self._read_on |= dict.fromkeys(found, skiday.local_date(now))

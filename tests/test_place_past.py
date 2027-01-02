@@ -94,7 +94,11 @@ class Read(unittest.TestCase):
 
     def test_a_missing_hour_gives_null_and_never_a_smaller_number(self):
         day = place_past.dates(NOW)[5]
-        for name, field in (("precipitation", "snow_in"), ("wind_gusts_10m", "gust_mph")):
+        for name, fields in (
+            ("precipitation", ["snow_in"]),
+            ("temperature_2m", ["snow_in", "high_f"]),  # the snow needs the temperature too
+            ("wind_gusts_10m", ["gust_mph"]),
+        ):
 
             def change(place, hour, row, name=name):
                 return {**CALM, name: None} if hour == noon(day) else CALM
@@ -102,7 +106,7 @@ class Read(unittest.TestCase):
             with self.subTest(name):
                 days = self.days(change)["days"]
                 holes = [(d["date"], k) for d in days for k, v in d.items() if v is None]
-                self.assertEqual(holes, [(day.isoformat(), field)])
+                self.assertEqual(holes, [(day.isoformat(), field) for field in fields])
 
     def test_gusts_in_another_unit_are_not_known(self):
         def answers(url):
@@ -165,6 +169,37 @@ class Kept(unittest.TestCase):
         self.update(parsed(TWO))
         self.assertEqual(list(self.past.rows), [parsed(TWO)[0].asked])
 
+    def test_a_place_that_comes_back_on_the_same_day_is_asked_for_again(self):
+        both = parsed(ONE, TWO)
+        self.update(both)
+        # The row goes at the next read, and here a third place is the reason for one.
+        self.update(parsed(TWO, {**TWO, "id": "c-place", "name": "C Place", "lat": 46.0}))
+        self.assertNotIn(both[0].asked, self.past.rows)
+        self.assertEqual(self.update(both, NOW + timedelta(minutes=5)), [1])
+        self.assertIn(both[0].asked, self.past.rows)
+
+    def test_an_hour_goes_by_between_a_failed_read_and_the_next(self):
+        def fails(url):
+            raise error
+
+        listed, at = parsed(ONE), NOW
+        for error in (SourceError("http_500"), RuntimeError("a fault")):
+            with self.subTest(type(error).__name__):
+                self.past = place_past.Past()
+                if isinstance(error, SourceError):
+                    with self.assertLogs(level=logging.WARNING):
+                        self.assertEqual(self.update(listed, at, fails), [1])
+                else:
+                    with self.assertRaises(RuntimeError):
+                        self.update(listed, at, fails)
+                early = at + timedelta(minutes=59)
+                self.assertEqual(self.past.wanted(listed, early), [])
+                self.assertEqual(self.update(listed, early), [])
+                self.assertEqual(self.update(listed, at + timedelta(hours=1)), [1])
+                # A good read stops the wait: a new place is asked for at once.
+                more = parsed(ONE, TWO)
+                self.assertEqual(self.update(more, at + timedelta(minutes=61)), [1])
+
     def test_a_failed_read_keeps_the_old_days_and_tries_again(self):
         def fails(url):
             raise SourceError("http_500")
@@ -176,7 +211,7 @@ class Kept(unittest.TestCase):
             self.assertEqual(self.update(listed, later, fails), [1])
         self.assertEqual(self.past.rows, before)
         self.assertNotIn("Place", "".join(logs.output))
-        self.assertEqual(self.update(listed, later), [1])
+        self.assertEqual(self.update(listed, later + timedelta(hours=3)), [1])
 
 
 FLOW = {
@@ -225,6 +260,12 @@ class Answer(unittest.TestCase):
             with self.subTest(given):
                 found = parsed(route(**given))[0]
                 self.assertEqual(place_weather._route(found.routes[0])["climb"], want)
+
+    def test_the_miles_have_one_decimal(self):
+        for given, want in ((2.3456, 2.3), (0.1, 0.1), (3, 3.0), (None, None)):
+            with self.subTest(given):
+                found = parsed(route(miles_up=given))[0]
+                self.assertEqual(place_weather._route(found.routes[0])["miles_up"], want)
 
     def test_the_sources_that_nobody_opened_are_counted(self):
         source = ONE["routes"][0]["sources"][0]

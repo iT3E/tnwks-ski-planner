@@ -84,13 +84,14 @@ the database too ([stored-results.md](stored-results.md)).
   10,000 a day for non-commercial use. Sixty places, the most that the list can
   hold, are about 500 calls. The resorts need 170 more, so the app waits 61
   seconds before it reads the places. With a read each 6 hours, both are about
-  2,700 calls a day. With `INTERVAL_MINUTES` at its lowest, they are
-  about 8,100: the places are read each 3 hours at most.
+  2,800 calls a day. With `INTERVAL_MINUTES` at its lowest, they are
+  about 8,200: the places are read each 3 hours at most.
 - **The past 21 days: one more request a day**, for all places together, from one
   model. It counts as about 100 calls for 60 places. It waits another 61 seconds, so it
   has a minute of its own. A place that is new in the list is asked for alone. After
-  a failed read the older days stay, and the next read tries again. They are in memory:
-  a start of the collector asks again.
+  a failed read the older days stay, and a later read of the places tries again, one
+  hour after the failed one at the earliest. Each try counts as about 100 calls too. The
+  days are in memory: a start of the collector asks again.
 - **A rounded point.** A request carries the point with two decimals, about 1 km,
   and the height to 50 m. It carries no name. The exact point stays in the file.
 - **The votes** are those of the resorts: the same models, the same order in a
@@ -115,7 +116,7 @@ off until `PLACE_VOTES` has the exact word `on`.
   the weather of the places. For 60 places, the most that the list can hold, a read
   is 500 calls and 7 small files with the time of a run, with the votes and without
   them. The resorts need up to 170 more, in an earlier minute. With a read each 6
-  hours, both are about 2,700 calls a day, of 10,000.
+  hours, both are about 2,800 calls a day, of 10,000.
 - **The resorts come first.** Their read ends before the places wait their 61
   seconds. A fault in one place costs only the votes of that place, and any other
   fault only the votes. The log has the number of places and the kind of the fault.
@@ -181,7 +182,7 @@ route have another form than in the list:
 | Field of a route | Meaning |
 | --- | --- |
 | `climb` | `ft` and `from`: `measured` when the list has it, else `published`. `null`: not known |
-| `miles_up` | Miles one way, or `null` |
+| `miles_up` | Miles one way with one decimal, or `null` |
 | `terrain_class` | `class`, `from` and `text`. The page shows `text` as it is. `null`: not known |
 | `sources_not_opened` | How many `sources` have `opened` false |
 
