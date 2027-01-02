@@ -47,13 +47,14 @@ type State = "loading" | "failed" | "clock" | "ended" | "ready";
 export interface Look {
   state: State;
   answer: DayAnswer | null;
-  /** With no answer to show: the last one for this day, start and kind was High, or may have been. */
-  high: Pick<High, "danger" | "url"> | null;
+  /** With no answer to show: the last one for this day, start and kind was High, or may have been.
+   * Or only one with other drive limits was. */
+  high: (Pick<High, "danger" | "url"> & { isOther: boolean }) | null;
   retry(): void;
 }
 
 type Kept = High & Pick<Came, "at" | "ran" | "server">;
-/** What is known of a High for one question. Only a rating that may show replaces it. */
+/** What is known of the rating for one question. Only a rating that may show replaces a High. */
 interface Highs {
   /** The same day, starts and kind, with any drive limits. */
   anyLimit: string;
@@ -61,6 +62,8 @@ interface Highs {
   named?: Kept;
   /** One that names no level: it may have been High, or the clock was wrong. */
   bare?: Kept;
+  /** The last answer, when it had a rating that may show. */
+  rated?: Came;
 }
 /** They stay when the person goes to another screen of the page and comes back. Nothing of it is stored. */
 const HIGHS = new Map<string, Highs>();
@@ -71,24 +74,31 @@ const isOver = (h: Kept) => h.end !== null && h.server + since(h) >= h.end;
 
 function highNow(key: string, anyLimit: string, state: State): Look["high"] {
   if (state === "ready") return null;
-  const own = HIGHS.get(key)?.named;
+  const own = HIGHS.get(key);
   // The time of the answer is over, or nobody can tell: no level, and the official forecast.
   const isUnsure = state === "ended" || state === "clock";
-  if (own && !isUnsure && !isOver(own)) return own;
+  if (own?.named && !isUnsure && !isOver(own.named)) return { ...own.named, isOther: false };
+  const left = (all: Highs[], isOther: boolean): Look["high"] => {
+    const highs = all
+      .flatMap(({ bare, named }) => [bare, named])
+      .filter((h) => h && (!isOver(h) || (isUnsure && h === own?.named)));
+    return highs.length ? { danger: null, url: highs.find((h) => h?.url)?.url ?? null, isOther } : null;
+  };
+  // This question first, and only with its own link: the one of another tour can be of another center.
+  const mine = own && left([own], false);
+  if (mine) return mine;
+  // A rating for this question is here, so the load of the next one is no reason for a warning.
+  if (state === "loading" && own?.rated && stateOf(own.rated, own.rated.key) === "ready") return null;
   // With other limits another tour can be the closest, so a High from there names no level here.
-  const left = [...HIGHS.values()]
-    .filter((h) => h.anyLimit === anyLimit)
-    .flatMap(({ bare, named }) => [bare, named])
-    .filter((h) => h && (!isOver(h) || (isUnsure && h === own)));
-  return left.length ? { danger: null, url: left.find((h) => h?.url)?.url ?? null } : null;
+  return left([...HIGHS.values()].filter((h) => h !== own && h.anyLimit === anyLimit), true);
 }
 
 /** An answer with no rating, or with one that may not show, does not end a High from before. */
 function remember(key: string, anyLimit: string, came: Came, high: High | null) {
   const isRated = (came.answer?.danger?.level ?? null) !== null && stateOf(came, came.key) === "ready";
-  const now: Highs = isRated ? { anyLimit } : { ...HIGHS.get(key), anyLimit };
+  const now: Highs = isRated ? { anyLimit, rated: came } : { ...HIGHS.get(key), anyLimit, rated: undefined };
   if (high) now[high.danger && !isClockOff(came) ? "named" : "bare"] = { ...came, ...high };
-  if (now.named || now.bare) HIGHS.set(key, now);
+  if (now.named || now.bare || now.rated) HIGHS.set(key, now);
   else HIGHS.delete(key);
 }
 
@@ -145,7 +155,7 @@ export function useDecide(isSample: boolean, question: Question | null): Look {
       const state = stateOf(came, body);
       // Draws again when the state changes, and when the time of a High is over.
       const high = highNow(highs, anyLimit, state);
-      setSeen(state + (high ? (high.danger ? " high" : " no level") : ""));
+      setSeen([state, high && (high.danger ? "high" : "no level"), high?.isOther].join(" "));
       const wait = state === "ready" ? READ_AGAIN_MS : SOON_MS;
       if (body && !document.hidden && Math.abs(Date.now() - tried) >= wait) setTurn((n) => n + 1);
     };

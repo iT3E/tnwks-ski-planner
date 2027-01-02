@@ -314,6 +314,17 @@ Response.prototype.json = async function () {
 """
 
 
+# Invented answers for the screen that compares the sides.
+HIGH_DAY = {"level": 4, "word": "High", "call": "resort", "reason": "high_danger"}
+MODERATE_DAY = {
+    "level": 2,
+    "word": "Moderate",
+    "call": "resort",
+    "reason": "compared",
+    "headline": "Resort day, rated Moderate",
+}
+
+
 class NextPage(PageTest):
     @classmethod
     def setUpClass(cls):
@@ -3991,11 +4002,14 @@ class NextPage(PageTest):
                 self.clean()
 
     @staticmethod
-    def high_before(page):
+    def high_before(page, is_other=False, url="https://example.org/sample-forecast"):
         high = page.locator("[data-high-before]")
-        expect(high).to_contain_text("The rating before was High, or may have been.")
+        before = "With other drive limits the rating was" if is_other else "The rating before was"
+        expect(high).to_contain_text(
+            before + " High, or may have been. Read the official forecast."
+        )
         link = high.get_by_role("link", name="Official forecast")
-        expect(link).to_have_attribute("href", "https://example.org/sample-forecast")
+        expect(link).to_have_attribute("href", url)
 
     def kept_high(self, page):
         """The last rating with its level, center, link and time, and no call."""
@@ -4108,72 +4122,83 @@ class NextPage(PageTest):
         self.look_at_day(page)
         self.clean()
 
-    def test_d9f_with_more_starts_another_limit_does_not_hide_a_high(self):
-        """The level belongs to the closest tour, and other limits can make that another tour."""
-        listed = json.loads(PLACES.read_text())
-        del listed["sample"]
+    @staticmethod
+    def made_up(day, level, word, url="https://example.org/sample-forecast", **more):
+        """An invented answer of the real side, with the rating of an invented center."""
         now = datetime.now(UTC)
         night = now.replace(hour=2, minute=0, second=0, microsecond=0)
-        url = "https://example.org/sample-forecast"
         credit = {
             "center": "Sample Avalanche Center",
             "zone": "Sample Hut Zone",
             "band": "near_treeline",
-            "rating": "High",
-            "danger": 4,
+            "rating": word,
+            "danger": level,
             "issued_at": night.isoformat(),
             "valid_from": night.isoformat(),
             "valid_to": (night + timedelta(days=2)).isoformat(),
             "read_at": night.isoformat(),
             "url": url,
         }
+        return {
+            "schema": 1,
+            "date": day,
+            "sample": False,
+            "sample_text": None,
+            "score": 0,
+            "headline": "Resort day",
+            "text": "An invented answer.",
+            "conditions": [],
+            "warnings": [],
+            "facts": [],
+            "danger": {
+                "state": "high" if level >= 4 else "ranked",
+                "level": level,
+                "word": word,
+                "credits": [credit],
+                "official_forecast": url,
+            },
+            "resort": None,
+            "tour": None,
+            "forecasts": None,
+            "good_until": (now + timedelta(minutes=20)).isoformat(),
+        } | more
 
-        def high(route):
-            route.fulfill(
-                json={
-                    "schema": 1,
-                    "date": json.loads(route.request.post_data)["date"],
-                    "sample": False,
-                    "sample_text": None,
-                    "call": "resort",
-                    "reason": "high_danger",
-                    "score": 0,
-                    "headline": "Resort day",
-                    "text": "The avalanche danger is High for the closest tour.",
-                    "conditions": [],
-                    "warnings": [],
-                    "facts": [],
-                    "danger": {
-                        "state": "high",
-                        "level": 4,
-                        "word": "High",
-                        "credits": [credit],
-                        "official_forecast": url,
-                    },
-                    "resort": None,
-                    "tour": None,
-                    "forecasts": None,
-                    "good_until": (now + timedelta(minutes=20)).isoformat(),
-                },
-                headers={"Date": datetime.now(UTC).strftime("%a, %d %b %Y %H:%M:%S GMT")},
-            )
+    def two_starts(self, given):
+        """The sample has one start, so this is the real side. "given" has for each limit of the
+        second start an answer, or a list that holds the question. With nothing the read fails."""
+        listed = json.loads(PLACES.read_text())
+        del listed["sample"]
+
+        def handle(route):
+            asked = json.loads(route.request.post_data)
+            made = given.get(asked["starts"][1]["limit_min"])
+            if isinstance(made, list):
+                made.append(route)
+            elif made is None:
+                route.fulfill(status=503)
+            else:
+                date = datetime.now(UTC).strftime("%a, %d %b %Y %H:%M:%S GMT")
+                route.fulfill(json=self.made_up(asked["date"], **made), headers={"Date": date})
 
         def before(page):
-            page.clock.install()
             page.route("**/api/places", lambda r: r.fulfill(json=listed))
-            page.route("**/api/day-call", high)
+            page.route("**/api/day-call", handle)
 
         page = self.open(starts=STARTS, before=before)
         page.locator("[data-cant-decide]").click()
         self.expect_screen(page)
         self.call_is(page, "resort", "Resort day")
-        page.unroute("**/api/day-call")
-        page.route("**/api/day-call", lambda r: r.fulfill(status=503))
-        limit = page.get_by_label("Longest drive, start 2")
+        return page, page.get_by_label("Longest drive, start 2")
+
+    def test_d9f_with_more_starts_another_limit_does_not_hide_a_high(self):
+        """The level belongs to the closest tour, and other limits can make that another tour."""
+        given = {240: HIGH_DAY}
+        page, limit = self.two_starts(given)
+        given.clear()
         words = page.locator("[data-high-before]")
         limit.select_option("180")
         self.call_is(page, "failed", "No answer")
-        self.high_before(page)
+        self.high_before(page, is_other=True)
         # Not the level, its center or its time: they can be about another tour.
         expect(page.locator("[data-danger], [data-day-danger]")).to_have_count(0)
         self.assertEqual(page.evaluate(TARGETS), [], "too small for a finger")
@@ -4188,15 +4213,74 @@ class NextPage(PageTest):
         self.call_is(page, "failed", "No answer")
         expect(words).to_have_count(0)
         kind.select_option(was)
-        self.high_before(page)
+        self.high_before(page, is_other=True)
         limit.select_option("240")
         self.kept_high(page)
         limit.select_option("180")
-        self.high_before(page)
+        self.high_before(page, is_other=True)
         # Never for other starts.
         page.get_by_label("Driving from, start 2").select_option(index=1)
         self.call_is(page, "failed", "No answer")
         expect(words).to_have_count(0)
+        self.clean(["503"])
+
+    def test_d9h_a_lower_rating_here_and_a_high_with_other_limits(self):
+        given = {240: HIGH_DAY, 180: MODERATE_DAY}
+        page, limit = self.two_starts(given)
+        limit.select_option("180")
+        self.call_is(page, "resort", MODERATE_DAY["headline"])
+        given.clear()
+        self.weigh(page, "new_snow", "Matters a lot")
+        self.call_is(page, "failed", "No answer")
+        # The rating before was Moderate here, so the words say where the High was.
+        self.high_before(page, is_other=True)
+        expect(page.locator("[data-danger], [data-day-danger]")).to_have_count(0)
+        limit.select_option("240")
+        self.kept_high(page)
+        self.clean(["503"])
+
+    def test_d9i_a_load_is_no_warning_where_a_rating_is_here(self):
+        given = {240: HIGH_DAY, 180: MODERATE_DAY}
+        page, limit = self.two_starts(given)
+        words = page.locator("[data-high-before]")
+        limit.select_option("180")
+        self.call_is(page, "resort", MODERATE_DAY["headline"])
+        given[180] = held = []
+        self.weigh(page, "new_snow", "Matters a lot")
+        self.call_is(page, "loading")
+        page.wait_for_timeout(300)
+        self.assertEqual(len(held), 1)
+        expect(words).to_have_count(0)
+        held.pop().fulfill(status=503)
+        self.call_is(page, "failed", "No answer")
+        self.high_before(page, is_other=True)
+        # After a failed read the next load does not take the words away.
+        page.get_by_role("button", name="Try again").click()
+        self.call_is(page, "loading")
+        self.high_before(page, is_other=True)
+        # And with no rating for these limits yet, they stand from the start.
+        given[300] = later = []
+        limit.select_option("300")
+        self.call_is(page, "loading")
+        page.wait_for_timeout(300)
+        self.assertEqual(len(later), 1)
+        self.high_before(page, is_other=True)
+        later.pop().fulfill(status=503)
+        self.call_is(page, "failed", "No answer")
+        self.clean(["503"])
+
+    def test_d9j_the_words_link_the_forecast_of_their_own_question(self):
+        """The closest tour with other limits can be one of another center."""
+        other = "https://example.org/other-forecast"
+        may = [{"code": "high_may_apply", "text": "A High may apply here too. We cannot tell."}]
+        given = {240: HIGH_DAY, 180: MODERATE_DAY | {"url": other, "warnings": may}}
+        page, limit = self.two_starts(given)
+        limit.select_option("180")
+        self.call_is(page, "resort", MODERATE_DAY["headline"])
+        given.clear()
+        self.weigh(page, "new_snow", "Matters a lot")
+        self.call_is(page, "failed", "No answer")
+        self.high_before(page, url=other)
         self.clean(["503"])
 
     def test_d9g_an_answer_with_no_rating_does_not_end_a_high(self):

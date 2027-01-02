@@ -160,10 +160,15 @@ or an answer with a rating that may show. An answer that knows no rating, for ex
 or the forecasts are too old, shows as it comes and does not end it.
 
 With one start its drive limit does not matter for this. With more starts another limit can make another tour the
-closest. So after a change of a limit the warning names no level: it says that the rating before was High, or may
-have been, and gives the link to the official forecast. This holds as long as a High for any limits of the same
-day, starts and kind has time left, also when the last answer for these limits had a lower rating. The words are
-the same when the time of an answer is over, when the clock is wrong, or when the answer is not whole.
+closest. So a High that is known only with other limits names no level. The page says that with other drive limits
+the rating was High, or may have been, and gives the link to the official forecast. This holds as long as a High for
+any limits of the same day, starts and kind has time left, also when the last answer for these limits had a lower
+rating. That lower rating keeps the words away while the next answer loads, and they come when the read fails.
+
+When the time of an answer is over, when the clock is wrong, or when the answer is not whole, the page says that the
+rating before was High, or may have been. It gives the link of the forecast for that answer, never the one of an
+answer for other limits. A High with no level has no end of its own: `good_until` can be the end of another rating.
+So these words stay until an answer with a rating comes for the same limits.
 
 What matters to the group, the passes and the answer on gear and training stay in the browser
 (`ski.daycall` in the local storage). The answer on gear holds for one day. A link to share has the weights and

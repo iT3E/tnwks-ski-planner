@@ -34,7 +34,7 @@ import {
   withPart,
   writeKept,
 } from "@/lib/decide";
-import { MAY_HIGH } from "@/lib/backcountry";
+import { MAY_HIGH, MAY_HIGH_OTHER } from "@/lib/backcountry";
 import { type Kind, KINDS, LIMITS, type Wish } from "@/lib/flow";
 import type { Planner } from "@/lib/planner";
 import { cn } from "@/lib/utils";
@@ -274,7 +274,7 @@ const HighBefore = ({ high }: { high: NonNullable<Look["high"]> }) => (
       </>
     ) : (
       <>
-        <p>{MAY_HIGH}.</p>
+        <p>{high.isOther ? MAY_HIGH_OTHER : MAY_HIGH}.</p>
         <Out url={high.url}>Official forecast</Out>
       </>
     )}
