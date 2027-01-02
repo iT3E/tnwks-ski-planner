@@ -181,7 +181,7 @@ export function DayCall({ day }: { day: Lists }) {
         {stop && <p className="mt-1 font-bold">{stop}</p>}
         <p className="mt-1">{text}</p>
         {top && <Source spot={top} />}
-        {links.filter((l) => l.name === "").map((l) => (
+        {links.map((l) => (
           <div key={l.url} className="text-sm">
             <Out url={l.url}>{l.name}</Out>
           </div>
