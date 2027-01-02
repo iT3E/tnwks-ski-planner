@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { inspect } from "node:util";
 import {
   choicesOf,
   countsText,
@@ -152,22 +153,27 @@ test("a maybe names its condition", () => {
   assert.ok(!isShown({ call: "backcountry_if", conditions, tour: null }));
 });
 
-test("an answer to another question or with a part missing is no answer", () => {
-  for (const more of [
-    { schema: 2 },
-    { date: "2027-01-17" },
-    { sample: false },
-    { sample_text: null },
-    { call: "go" },
-    { headline: "" },
-    { text: undefined },
-    { warnings: undefined },
-    { warnings: [{ code: "considerable" }] },
-    { facts: null },
-    { facts: [{ ...fact("wind"), text: null }] },
-    { facts: [{ ...fact("wind"), tour: undefined }] },
-  ])
-    assert.ok(!isShown({ call: "resort", ...more }), JSON.stringify(more));
+for (const more of [
+  { schema: 2 },
+  { date: "2027-01-17" },
+  { sample: false },
+  { sample_text: null },
+  { call: "go" },
+  { headline: "" },
+  { text: undefined },
+  { warnings: undefined },
+  { warnings: [{ code: "considerable" }] },
+  { facts: null },
+  { facts: [{ ...fact("wind"), text: null }] },
+  { facts: [{ ...fact("wind"), resort: undefined }] },
+  { facts: [{ ...fact("wind"), tour: undefined }] },
+])
+  test("no answer to this question, or a part is missing: " + inspect(more, { depth: 4 }), () => {
+    assert.ok(isShown({ call: "resort" }));
+    assert.ok(!isShown({ call: "resort", ...more }));
+  });
+
+test("what is no answer at all, and a sample on a real site", () => {
   for (const data of [null, undefined, "text", 1, []]) assert.ok(!usable(data, question(), true));
   // A real site never shows an invented answer.
   assert.ok(!usable(go({ call: "resort" }), question(), false));

@@ -241,8 +241,8 @@ function Reasons({ answer, isAnyDrive }: { answer: DayAnswer; isAnyDrive: boolea
         {forecasts?.text && <p className="text-base leading-snug">{forecasts.text}</p>}
         {tour && (
           <p data-fitting className={SMALL}>
-            {fittingText(tour)}.{isAnyDrive && " Any drive means up to 10 hours here."} The closest one is not the best
-            one.
+            {fittingText(tour)}.{isAnyDrive && " Any drive means up to 10 hours here."}
+            {tour.fitting > 1 && " Closest does not always mean best."}
           </p>
         )}
         {answer.sample && (

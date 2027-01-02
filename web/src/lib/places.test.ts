@@ -14,6 +14,7 @@ import {
   tempText,
   weatherRows,
   yearlyText,
+  hasTours,
 } from "./places.ts";
 
 const s = (median: number, low: number, high: number) => ({ median, low, high, centers: 5 });
@@ -61,4 +62,12 @@ test("each place of the sample has a text for each line", () => {
       assert.doesNotMatch(tempText(day.outside) + freezingText(day.outside), /NaN|undefined|null/);
     }
   }
+});
+
+test("no list, an empty list and an example have no tours to compare", () => {
+  const list = { places: [{}] } as unknown as Parameters<typeof hasTours>[0];
+  assert.equal(hasTours(list), true);
+  assert.equal(hasTours(null), false);
+  assert.equal(hasTours({ ...list, places: [] } as never), false);
+  assert.equal(hasTours({ ...list, sample: "Sample data" } as never), false);
 });

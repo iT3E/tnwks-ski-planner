@@ -123,10 +123,13 @@ of the date stands for the 24 hours to 7 AM there.
 
 ## The screen
 
-"Can't decide?" stands in the band of both sides, when the site has a list of places or the sample. It opens
+"Can't decide?" stands in the band of both sides, when the site has a list of tours or the sample. It opens
 the address `#day` of `/next/` (`web/src/components/decide.tsx`). It is no third side: the switch on top has the two
 sides, and none of them is lit here. The browser asks the server and shows what comes back. It works out no
 call, no score and no winner.
+
+The button is not there with no list, an empty list, an example file, while the list loads, or when it never
+came. Somebody who comes by a link still gets the answer that there is nothing to compare.
 
 - The call, its text and each open condition come first, in the words of the server. A condition is in sight
   with no tap.

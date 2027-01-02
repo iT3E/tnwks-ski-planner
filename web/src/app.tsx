@@ -20,6 +20,7 @@ import { goTo, useDayOpen } from "@/components/use-decide";
 import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
 import { Unread, Warnings } from "@/components/warnings";
+import { hasTours } from "@/lib/places";
 import type { Call, Row } from "@/lib/api";
 import { HOME, type Wish } from "@/lib/flow";
 import { usePlanner } from "@/lib/planner";
@@ -135,8 +136,9 @@ export function App() {
     return placesOpen ? openPlaces(false) : open(null);
   };
 
-  // With no list of places there is nothing to compare, so the way in is not there.
-  const cantDecide = (hasSample() || places !== null) && <CantDecide day={day} onOpen={() => goTo("#day")} />;
+  // With no list of tours there is nothing to compare, so the way in is not there. The same holds while
+  // the list loads and when it never came.
+  const cantDecide = (hasSample() || hasTours(places)) && <CantDecide day={day} onOpen={() => goTo("#day")} />;
   if (decide.isOpen)
     return (
       <Suspense fallback={null}>

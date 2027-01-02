@@ -212,7 +212,20 @@ SHEETS["phone-mountain"] = [
             "real",
         )
     ),
-    *(f"desk-day-{name}" for name in ("go", "resort", "high", "possible", "no-rating", "weights")),
+    *(
+        f"desk-day-{name}"
+        for name in (
+            "go",
+            "resort",
+            "close",
+            "considerable",
+            "high",
+            "possible",
+            "no-rating",
+            "failed",
+            "weights",
+        )
+    ),
     "desk-day-800",
 ]
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
@@ -3644,7 +3657,7 @@ class NextPage(PageTest):
         )
         expect(page.locator("[data-sides]")).to_contain_text("Your drive: 1 h 10")
         expect(page.locator("[data-fitting]")).to_contain_text(
-            "The closest one is not the best one."
+            "Closest does not always mean best."
         )
         self.look_at_day(page)
         page.get_by_role("button", name=re.compile("^What matters to your group")).click()
@@ -3735,6 +3748,7 @@ class NextPage(PageTest):
         self.call_is(page, "resort", "Resort day")
         fact = page.locator("[data-fact=avalanche_danger]")
         expect(fact.locator("[data-danger]")).to_have_attribute("data-danger", "3")
+        expect(fact).to_contain_text("Against it")
         with page.expect_response(self.DAY_PATH) as reply:
             page.reload()
         said = [w["text"] for w in reply.value.json()["warnings"]]
@@ -3849,17 +3863,17 @@ class NextPage(PageTest):
         expect(counts).to_contain_text("Counts: new snow, drive (a lot), avalanche danger")
         self.clean()
 
-    def test_d8_missing_weather_and_old_data(self):
+    def test_d8_missing_weather(self):
         def no_weather(data, headers):
             """As the server writes it when no forecast has the day."""
             none = {"value": None, "unit": None, "text": None}
             for fact in data["facts"]:
                 if fact["factor"] in ("new_snow", "wind"):
                     fact |= {"side": None, "size": 0, "missing": True, "resort": none, "tour": none}
-                    fact["text"] = "Not known, so it counts for nobody."
+                    fact["text"] = "Not known for this day."
                 if fact["factor"] == "drive":
                     fact |= {"side": None, "size": 0, "missing": True, "tour": none}
-                    fact["text"] = "Not known, so it counts for nobody."
+                    fact["text"] = "Not known for this day."
             data["tour"]["drive_min"] = None
             data["tour"]["drive_not_known"] = 2
 
@@ -3869,7 +3883,7 @@ class NextPage(PageTest):
         for factor in ("new_snow", "wind"):
             fact = page.locator(f"[data-fact={factor}]")
             self.assertEqual(fact.inner_text().count("not known"), 2)
-            expect(fact).to_contain_text("Not known, so it counts for nobody.")
+            expect(fact).to_contain_text("Not known for this day.")
             expect(fact).not_to_contain_text("Edge")
         expect(page.locator("[data-sides]")).to_contain_text("Your drive: not known")
         expect(page.locator("[data-fitting]")).to_contain_text(
@@ -3879,6 +3893,7 @@ class NextPage(PageTest):
         self.parts(page, "day-weather", 1)
         self.clean()
 
+    def test_d8b_old_data_has_its_warnings(self):
         older = "The forecasts of the tours are older than the ones of the resorts."
         ages = "The time of a forecast is not right, so its age is not known."
 
@@ -3999,22 +4014,58 @@ class NextPage(PageTest):
         expect(page.locator("[data-day-call]")).not_to_have_attribute("data-day-call", "loading")
         self.clean()
 
-    def test_d11_no_way_in_without_a_list_of_places(self):
-        page = self.open()
-        page.get_by_role("radio").first.wait_for()
-        page.wait_for_timeout(500)
-        expect(page.locator("[data-cant-decide]")).to_have_count(0)
-        self.clean()
+    def test_d11_no_way_in_without_a_list_of_tours(self):
+        example = json.loads(PLACES.read_text())
+        real = {name: value for name, value in example.items() if name != "sample"}
+        none = {"places": None, "reason": "no_places"}
+        for state, answer, ways in (
+            ("a list", real, 1),
+            ("no list", none, 0),
+            ("an empty list", real | {"places": []}, 0),
+            ("an example", example, 0),
+            ("a failed read", None, 0),
+            ("it loads", "later", 0),
+        ):
+            with self.subTest(state=state):
+                asked = []
+
+                def places(route, answer=answer, asked=asked):
+                    asked.append(route)
+                    if answer is None:
+                        route.fulfill(status=503)
+                    elif answer != "later":
+                        route.fulfill(json=answer)
+
+                page = self.open(before=lambda p, h=places: p.route("**/api/places", h))
+                page.get_by_role("radio").first.wait_for()
+                page.wait_for_timeout(500)
+                self.assertTrue(asked)
+                way = page.locator("[data-cant-decide]")
+                expect(way).to_have_count(ways)
+                self.other_side(page)
+                expect(page.locator("[data-side]")).to_have_attribute("data-side", "backcountry")
+                expect(way).to_have_count(ways)
+                if answer == "later":
+                    for route in asked:
+                        route.fulfill(json=none)
+                    page.wait_for_timeout(300)
+                    expect(way).to_have_count(0)
+                self.clean(["503"] if answer is None else ())
 
     def test_d11b_the_real_side(self):
-        asked, page_text = [], PLACES.read_text()
+        asked, listed = [], json.loads(PLACES.read_text())
+        del listed["sample"]
 
         def before(page):
-            page.route("**/api/places", lambda r: r.fulfill(json=json.loads(page_text)))
-            page.on("request", lambda r: "day-call" in r.url and asked.append(r.post_data))
+            page.route("**/api/places", lambda r: r.fulfill(json=listed))
 
-        page = self.open(before=before)
-        page.locator("[data-cant-decide]").click()
+        # With a link somebody can still come to a site with no list. The answer says so.
+        page = self.open(
+            query="?detail=medium#day",
+            before=lambda p: p.on(
+                "request", lambda r: "day-call" in r.url and asked.append(r.post_data)
+            ),
+        )
         self.expect_screen(page)
         part = self.call_is(page, "no_call", "No comparison for this day")
         expect(part).to_contain_text("This site has no list of tours.")
@@ -4090,19 +4141,25 @@ class NextPage(PageTest):
         self.call_is(page, "backcountry", "Backcountry day")
         self.look_at_day(page, 1440)
         self.shot(page, "desk-day-weights")
-        for name, question in {
-            "go": ("city", 0, 240, "gentler"),
-            "resort": ("town", 4, 180, "gentler"),
-            "high": ("city", 3, 240, "any"),
-            "possible": ("harbor", 1, 240, "any"),
-            "no-rating": ("town", 0, 180, "gentler"),
-        }.items():
+        self.weigh(page, "drive", "Matters")
+        for name, call, *question in (
+            ("go", "backcountry", "city", 0, 240, "gentler"),
+            ("resort", "resort", "town", 4, 180, "gentler"),
+            ("close", "close", "city", 4, 180, "gentler"),
+            ("considerable", "resort", "town", 0, 240, "any"),
+            ("high", "resort", "city", 3, 240, "any"),
+            ("possible", "close", "harbor", 1, 240, "any"),
+            ("no-rating", "backcountry_if", "town", 0, 180, "gentler"),
+        ):
             self.ask(page, *question)
-            expect(page.locator("[data-day-call]")).not_to_have_attribute(
-                "data-day-call", "loading"
-            )
+            self.call_is(page, call)
             self.look_at_day(page, 1440)
             page.evaluate("scrollTo(0, 0)")
+            if name == "considerable":
+                fact = page.locator("[data-fact=avalanche_danger]")
+                expect(fact).to_contain_text("Considerable")
+                fact.evaluate("(e) => e.scrollIntoView({ block: 'end' })")
+                page.mouse.wheel(0, 60)  # above the label of the sample
             self.shot(page, "desk-day-" + name)
         gear = page.locator("[data-gear]").get_by_role("radio", name="Yes, everyone")
         gear.focus()
@@ -4112,7 +4169,13 @@ class NextPage(PageTest):
         page.keyboard.press("Space")
         expect(no).to_have_attribute("aria-checked", "true")
         self.call_is(page, "resort", "Resort day")
-        self.clean()
+        page.route(self.DAY_PATH, lambda route: route.fulfill(status=503))
+        self.ski_day(page, 1)
+        self.call_is(page, "failed", "No answer")
+        self.look_at_day(page, 1440)
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "desk-day-failed")
+        self.clean(["503"])
 
     def test_d13_between_a_phone_and_a_desk(self):
         """The widths just under the one where the two columns start."""
