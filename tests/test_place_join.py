@@ -6,6 +6,7 @@ import inspect
 import random
 import unittest
 from dataclasses import fields, replace
+from datetime import date
 from itertools import permutations
 from pathlib import Path
 from unittest import mock
@@ -27,11 +28,13 @@ from ski_planner.places import (
     Place,
     PlaceError,
     Route,
+    Source,
 )
 from ski_planner.zone_join import ABOVE, BELOW, NEAR_TREELINE, Ground, Near, ZoneMap
 
 ONE, TWO, THREE, FOUR, FIVE = (digit * 64 for digit in "12345")
 STATED = "the fingerprint of its route"  # inputs() puts the right one in its place
+PAGE = "https://example.invalid/page"
 OUTLINES = ZoneMap([sample.A, sample.B])
 WEST = sample.leg((100, 200), (200, 300))  # in zone a
 EAST = sample.leg((700, 200), (800, 300))  # in zone b
@@ -41,7 +44,7 @@ LOW_B = Touch("b", BELOW, ("sample-center",))
 
 
 def route(way):
-    return Route(way, "Made up", None, "low", ())
+    return Route(way, "Made up", None, "low", (Source("Made up", PAGE, date(2026, 12, 1)),))
 
 
 def place(name, *ways, center="sample-center", forecast=PUBLISHED):
@@ -51,7 +54,8 @@ def place(name, *ways, center="sample-center", forecast=PUBLISHED):
 
 
 def drawn(area=WEST, of="p1", **more):
-    return Drawn(of, area, **{"not_covered": (), "drawn_for": STATED} | more)
+    whole = {"not_covered": (), "drawn_for": STATED, "sources_read": {PAGE: True}}
+    return Drawn(of, area, **whole | more)
 
 
 def right(way):
@@ -74,9 +78,7 @@ def inputs(places, areas, **more):
     """The same elevation for each route, if nothing else is given."""
     made = {
         "places": places,
-        "places_version": ONE,
         "areas": areas if isinstance(areas, Areas) else Areas(stated(areas)),
-        "areas_version": TWO,
         "outlines": OUTLINES,
         "outlines_version": THREE,
         "limits_version": FIVE,
@@ -94,7 +96,7 @@ def joined(made, near=sample.CLOSE, centers=("sample-center",)):
 
 def versions(**more):
     made = Versions(
-        *(ONE, TWO, THREE, FIVE, ("sample-center",), (FOUR,)), sample.CLOSE, None, 5, 3, 1
+        *(mock.ANY, THREE, FIVE, ("sample-center",), (FOUR,)), sample.CLOSE, None, 5, 3, 3
     )
     return replace(made, **more)
 
@@ -222,9 +224,9 @@ class OneIsNotKnown(Case):
         self.assertEqual(found["p2"].touches, (LOW_B,))
 
     def test_near_is_not_decided(self):
-        """What the code does today: it knows no place."""
-        found = join_places(inputs([place("p1", "r1")], {"r1": drawn()}))[0]
-        self.assertEqual(found.routes[0].fault, "near_not_decided")
+        """No more place counts as incomplete because of it."""
+        found = joined(inputs([place("p1", "r1")], {"r1": drawn()}), near=None)[0]
+        self.assertEqual((found.routes[0].fault, found.is_incomplete), ("near_not_decided", False))
         self.assertEqual((found.touches, found.is_known), ((), False))
 
     def test_a_broken_outline_is_for_all(self):
@@ -256,12 +258,26 @@ class TheListAndTheFile(Case):
     def test_an_area_of_a_place_that_the_list_does_not_know(self):
         """Nobody can say of which place it is, so it is of each one."""
         places = [place("p1", "r1"), place("p2", "r2")]
+        ids = {"p1", "p2"}
         good = {"r1": drawn(), "r2": drawn(of="p2")}
+        self.assertTrue(all(x.is_known for x in self.ask(places, good).values()))
+        self.assertEqual(place_join.areas_of_nobody(ids, Areas(good)), 0)
         for strays in ({"r9": drawn(of="p9")}, {"r8": drawn(of="p8"), "r9": drawn(None, "p9")}):
             found = self.ask(places, good | strays)
             self.assertEqual([x.faults for x in found.values()], [("area_of_nobody",)] * 2)
-            self.assertEqual([x.areas_of_nobody for x in found.values()], [len(strays)] * 2)
-        self.assertEqual(self.ask(places, good)["p1"].areas_of_nobody, 0)
+            self.assertFalse(any(x.is_known or x.is_incomplete for x in found.values()))
+            number = place_join.areas_of_nobody(ids, Areas(good | strays))
+            self.assertEqual(number, len(strays))
+        # A wrong ID of the route alone is an other fault, and it has its own name.
+        self.assertEqual(place_join.areas_of_nobody(ids, Areas(good | {"r9": drawn()})), 0)
+
+    def test_a_route_that_the_list_lost_and_a_wrong_place(self):
+        """Two mistakes at one time. Without the fault of all, p1 looks known with one way less."""
+        places = [place("p1", "r1"), place("p2", "r2")]
+        areas = {"r1": drawn(), "r-lost": drawn(EAST, "p-1"), "r2": drawn(of="p2")}
+        for found in self.ask(places, areas).values():
+            self.assertEqual((found.faults, found.touches), (("area_of_nobody",), ()))
+            self.assertEqual((found.is_known, found.is_incomplete), (False, False))
 
     def test_an_unknown_area_of_a_place_beside_one_of_nobody(self):
         """The first one is for its place only. The other one is still for each place."""
@@ -270,13 +286,24 @@ class TheListAndTheFile(Case):
         found = self.ask(places, areas)
         self.assertEqual(found["p1"].faults, ("area_not_in_the_list", "area_of_nobody"))
         self.assertEqual(found["p2"].faults, ("area_of_nobody",))
-        self.assertEqual([x.areas_of_nobody for x in found.values()], [1, 1])
+
+    def test_a_wrong_id_in_the_file_of_the_areas(self):
+        places = [place("p1", "r1"), place("p2", "r2")]
+        nobody = ("area_of_nobody",)
+        for areas, own, route, others in (
+            ({"r1": drawn(of="p-1")}, nobody, "area_of_an_other_place", nobody),
+            ({"r-1": drawn()}, ("area_not_in_the_list",), "area_missing", ()),
+            ({"r-1": drawn(of="p-1")}, nobody, "area_missing", nobody),
+        ):
+            found = self.ask(places, areas | {"r2": drawn(of="p2")})
+            self.assertEqual((found["p1"].faults, found["p1"].routes[0].fault), (own, route))
+            self.assertEqual((found["p2"].faults, found["p2"].is_known), (others, not others))
 
     def test_an_id_counts_only_letter_by_letter(self):
         """No space and no capital is overlooked, in the ID of a place or of a route."""
         for bad in ("p1 ", " p1", "P1", "p1\n"):
             found = self.faults([place("p1", "r1")], {"r1": drawn(of=bad)})
-            self.assertEqual(found, ((), ("area_of_an_other_place",)), bad)
+            self.assertEqual(found, (("area_of_nobody",), ("area_of_an_other_place",)), bad)
         for bad in ("r1 ", " r1", "R1", "r1\n"):
             found = self.faults([place("p1", "r1")], {bad: drawn()})
             self.assertEqual(found, (("area_not_in_the_list",), ("area_missing",)), bad)
@@ -290,7 +317,7 @@ class TheListAndTheFile(Case):
         self.assertTrue(found["p3"].is_known)
         found = self.ask(places, good | {"r1": drawn(of="p9")})
         self.assertEqual(found["p1"].routes[0].fault, "area_of_an_other_place")
-        self.assertTrue(found["p2"].is_known and found["p3"].is_known)
+        self.assertEqual({x.faults for x in found.values()}, {("area_of_nobody",)})
 
     def test_the_same_route_twice(self):
         twice = "route_twice_in_the_list"
@@ -396,13 +423,157 @@ class TheCenters(Case):
             self.assertEqual(self.faults(places, {"r1": drawn()}), ((), (None, "area_missing")))
 
 
+def sourced(way, *urls):
+    return replace(route(way), sources=tuple(Source("x", u, date(2026, 12, 1)) for u in urls))
+
+
+class TheSources(Case):
+    """Section 4.1.3: a place can be known although we could not read each source, if it says how
+    many. With no number it is incomplete."""
+
+    X, Y, Z = (f"https://example.invalid/{x}" for x in "xyz")
+
+    def found(self, routes, said):
+        listed = replace(place("p1"), routes=tuple(routes))
+        areas = {
+            r.id: drawn(sources_read=s, drawn_for=fingerprint(listed, r))
+            for r, s in zip(routes, said, strict=True)
+        }
+        return self.ask([listed], areas)["p1"]
+
+    def test_the_number(self):
+        one = sourced("r1", self.X, self.Y, self.Z)
+        for read, number in (((1, 1, 1), 0), ((1, 0, 1), 1), ((0, 0, 1), 2)):
+            said = dict(zip((self.X, self.Y, self.Z), map(bool, read), strict=True))
+            found = self.found([one], [said])
+            self.assertEqual((found.is_known, found.sources_not_read), (True, number))
+
+    def test_a_source_of_two_routes_counts_one_time(self):
+        routes = sourced("r1", self.X, self.Y), sourced("r2", self.Y, self.Z)
+        said = {self.X: True, self.Y: False}, {self.Y: False, self.Z: True}
+        self.assertEqual(self.found(routes, said).sources_not_read, 1)
+        # Read for one route and not for the other: it is not read.
+        said = {self.X: True, self.Y: True}, {self.Y: False, self.Z: True}
+        self.assertEqual(self.found(routes, said).sources_not_read, 1)
+        said = {self.X: False, self.Y: True}, {self.Y: False, self.Z: True}
+        self.assertEqual(self.found(routes, said).sources_not_read, 2)
+
+    def test_no_number(self):
+        """Also when the list has a new source, or one less than the file."""
+        one = sourced("r1", self.X, self.Y)
+        for said in (None, {}, {self.X: True}, {self.X: True, self.Y: True, self.Z: True}):
+            found = self.found([one], [said])
+            self.assertEqual(found.routes[0].fault, "sources_not_read_not_known", said)
+            self.assertEqual((found.sources_not_read, found.is_incomplete), (None, True))
+        two = self.found([one, sourced("r2", self.Z)], [{self.X: True, self.Y: False}, None])
+        self.assertEqual((two.touches, two.sources_not_read, two.is_incomplete), ((), None, True))
+
+    def test_nothing_was_read(self):
+        """The sources that we read must cover the way, and here there is none."""
+        for routes, said in (([sourced("r1", self.X)], [{self.X: False}]), ([sourced("r1")], [{}])):
+            found = self.found(routes, said)
+            self.assertEqual(found.routes[0].fault, "no_source_of_the_route_read")
+            self.assertTrue(found.is_incomplete)
+
+
+class Incomplete(Case):
+    """Only an area that is not drawn in full makes a place incomplete. Each other reason still
+    stops the call for all places (section 4.1.3)."""
+
+    def found(self, *ways, areas=(), listed=(), **more):
+        places = [place("p1", *ways, **dict(listed)), place("p2", "r9")]
+        found = self.ask(places, {"r9": drawn(of="p2"), **dict(areas)}, **more)
+        self.assertFalse(found["p1"].is_known)
+        return found["p1"].is_incomplete
+
+    def test_an_area_that_is_not_drawn_in_full(self):
+        for bad in (
+            None,
+            drawn(None, fault="area_missing"),
+            drawn(None, fault="area_broken"),
+            drawn(zone_join.Area([])),
+            drawn(not_covered=None),
+            drawn(not_covered=(NotCovered("A made up way"),)),
+            drawn(drawn_for=None),
+            drawn(drawn_for=ONE),
+            drawn(sources_read=None),
+        ):
+            areas = {} if bad is None else {"r1": bad}
+            self.assertTrue(self.found("r1", areas=areas), bad)
+            self.assertTrue(self.found("r1", "r2", areas={**areas, "r2": drawn()}), bad)
+
+    def test_each_other_reason(self):
+        """Alone, and beside a route with no area."""
+        other = {"r1": drawn()}
+        only_b = {"outlines": ZoneMap([sample.B])}
+        for area, fault in (
+            (WEST, "outside_the_outlines"),
+            (sample.leg((400, 200), (600, 300)), "partly_outside_the_outlines"),
+        ):
+            places, areas = [place("p1", "r1", "r2")], {"r1": drawn(area)}
+            self.assertEqual(self.ask(places, areas, **only_b)["p1"].routes[0].fault, fault)
+            self.assertFalse(self.found("r1", areas=areas, **only_b), fault)
+            self.assertFalse(self.found("r1", "r2", areas=areas, **only_b), fault)
+        for name, areas, more in (
+            ("no height", other, {"elevation": {}}),
+            ("a broken height", other, {"elevation": {"r1": height(fault="known_point_missed")}}),
+            ("a broken outline", other, {"outlines": ZoneMap([None, sample.A])}),
+            ("an area of an other place", {"r1": drawn(of="p2")}, {}),
+            ("an area that the list lacks", {**other, "r7": drawn()}, {}),
+            ("no version", other, {"outlines_version": None}),
+            ("a center with no outline", other, {"centers": ("sample-center", "other-center")}),
+            ("the other center", other, {"listed": {"center": "other-center"}}),
+            ("the list says none", other, {"listed": {"center": None, "forecast": NONE}}),
+            ("the list says not known", other, {"listed": {"center": None, "forecast": NOT_KNOWN}}),
+        ):
+            self.assertFalse(self.found("r1", areas=areas, **more), name)
+            if name != "the other center":  # nobody can say that before all areas are there
+                self.assertFalse(self.found("r1", "r2", areas=areas, **more), name)
+        self.assertFalse(self.found(), "no route")
+        self.assertFalse(self.found("r1", "r1"), "a route two times")
+
+    def test_two_faults_on_one_route(self):
+        """A gap in the drawing must not hide a fault that stops the call for all places."""
+        gaps = {
+            "way_of_the_route_missing": {"not_covered": (NotCovered("A made up way"),)},
+            "area_not_for_this_form_of_the_route": {"drawn_for": ONE},
+            "sources_not_read_not_known": {"sources_read": None},
+        }
+        faults = (
+            ("elevation_missing", {"elevation": {}}),
+            ("limit_not_decided", {"elevation": {"r1": height(None, fault="limit_not_decided")}}),
+            ("outside_the_outlines", {"outlines": ZoneMap([sample.B])}),
+            ("near_not_decided", {"near": None}),
+        )
+        for gap, change in gaps.items():
+            areas, places = {"r1": drawn(**change)}, [place("p1", "r1")]
+            found = self.ask(places, areas)["p1"]
+            self.assertEqual((found.routes[0].fault, found.is_incomplete), (gap, True))
+            self.assertEqual(found.touches, ())
+            for fault, more in faults:
+                found = self.ask(places, areas, **more)["p1"]
+                said = (found.routes[0].fault, found.is_incomplete, found.touches)
+                self.assertEqual(said, (fault, False, ()), gap)
+
+    def test_a_fault_of_the_file_is_no_gap_in_one_area(self):
+        for bad in (Areas(fault="area_broken"), None, Areas({"r1": None})):
+            found = joined(replace(inputs([place("p1", "r1")], {}), areas=bad))[0]
+            self.assertEqual((found.is_known, found.is_incomplete), (False, False))
+            self.assertIsNone(found.sources_not_read)
+
+    def test_a_known_place_is_not_incomplete(self):
+        found = self.ask([place("p1", "r1")], {"r1": drawn()})["p1"]
+        self.assertEqual((found.is_known, found.is_incomplete), (True, False))
+
+
 class TheHeightsOfTheBands(Case):
     args = ([place("p1", "r1")], {"r1": drawn()})
     bare = ZoneMap([replace(z, limits=None) for z in (sample.A, sample.B)])
 
     def test_no_heights_say_so(self):
         found = self.ask(*self.args, outlines=self.bare, limits_version="no_limits")["p1"]
-        self.assertEqual((found.faults, found.routes[0].fault), ((), "band_limits_missing"))
+        self.assertEqual((found.faults, found.routes[0].fault), ((), None))
+        self.assertEqual(found.touches, tuple(replace(LOW_A, band=band) for band in BANDS))
         self.assertEqual(found.versions, versions(limits="no_limits"))
 
     def test_a_version_that_says_something_else(self):
@@ -481,20 +652,18 @@ class TheVersions(Case):
     def test_each_input_is_in_the_answer(self):
         """One change of an input, and the answer is not the one of now."""
         args = [place("p1", "r1")], {"r1": drawn()}
-        new = "6" * 64
+        new = "7" * 64
         now = self.ask(*args)["p1"].versions
         self.assertEqual(now, versions())
         others = [
             self.ask(*args, **{f"{name}_version": new})["p1"].versions
-            for name in ("places", "areas", "outlines", "limits")
+            for name in ("outlines", "limits")
         ]
         others.append(self.ask(*args, elevation={"r1": height(version=new)})["p1"].versions)
         others.append(self.ask(*args, near=Near(2e-6, 1e-6))["p1"].versions)
         self.assertEqual(
             others,
             [
-                replace(now, places=new),
-                replace(now, areas=new),
                 replace(now, outlines=new),
                 replace(now, limits=new),
                 replace(now, elevation=(new,)),
@@ -510,12 +679,65 @@ class TheVersions(Case):
             (elevation_file, "LIMIT_M", 1.0, {"limit_m": 1.0}),
             (elevation_file, "SHIFT_CELLS", 4, {"shift_cells": 4}),
             (elevation_file, "LEAST_POINTS", 4, {"least_points": 4}),
-            (place_join, "RULE", 2, {"rule": 2}),
+            (place_join, "RULE", 4, {"rule": 4}),
         ):
             with mock.patch.object(module, name, value):
                 found = self.ask(*args)["p1"].versions
             self.assertEqual(found, versions(**want))
             self.assertNotEqual(found, versions())
+
+    def test_the_areas_of_one_place(self):
+        """A change at one place, and a new place, change the version of no other place."""
+        places = [place("p1", "r1"), place("p2", "r2")]
+        good = {"r1": drawn(), "r2": drawn(of="p2")}
+
+        def of(places=places, areas=good):
+            return {k: x.versions.areas for k, x in self.ask(places, areas).items()}
+
+        now = of()
+        self.assertNotEqual(now["p1"], now["p2"])
+        self.assertEqual(
+            of([*places, place("p3", "r3")], good | {"r3": drawn(of="p3")}),
+            now | of([place("p3", "r3")], {"r3": drawn(of="p3")}),
+        )
+        # An area of nobody is a fault of each place, so an answer from before it must not stay. A
+        # second one changes nothing more.
+        stray = of(areas=good | {"r9": drawn(of="p9")})
+        self.assertNotEqual(stray["p1"], now["p1"])
+        self.assertNotEqual(stray["p2"], now["p2"])
+        self.assertEqual(of(areas=good | {"r8": drawn(of="p8"), "r9": drawn(of="p9")}), stray)
+        for change in (
+            {"r1": drawn(EAST)},
+            {"r1": drawn(not_covered=(NotCovered("Made up.", False),))},
+            {"r1": drawn(sources_read={PAGE: False})},
+            {"r1": drawn(text_was_cut=True)},
+            {"r1": Drawn("p1", fault="area_broken")},
+            {"r1": drawn(of="p2")},  # the area of its route is now of an other place
+            {"r9": drawn()},
+        ):
+            new = of(areas=good | change)
+            self.assertNotEqual(new["p1"], now["p1"], change)
+            if change.get("r1", drawn()).place_id != "p2":
+                self.assertEqual(new["p2"], now["p2"], change)
+        # Each of these stops the call for all places, and a route with no area does not. So an
+        # answer "incomplete" must not stay.
+        none = of(areas={"r2": drawn(of="p2")})
+        other_place = of(areas={"r1": drawn(of="p2"), "r2": drawn(of="p2")})
+        self.assertNotEqual(other_place["p1"], none["p1"])
+        self.assertNotEqual(of(areas=Areas(fault="area_broken"))["p1"], of(areas={})["p1"])
+        # The same ID of a route at an other place is a fault of both.
+        new = of([*places, place("p3", "r1")])
+        self.assertNotEqual(new["p1"], now["p1"])
+        self.assertEqual(new["p2"], now["p2"])
+
+    def test_an_answer_for_some_places_only(self):
+        """It is the same as in the answer for all, with the neighbours in view."""
+        places = [place("p1", "r1"), place("p2", "r2"), place("p3", "r1")]
+        made = inputs(places, {"r1": drawn(), "r2": drawn(of="p2")})
+        every = joined(made)
+        self.assertEqual(every[0].routes[0].fault, "route_twice_in_the_list")
+        for only, want in ((("p1",), every[:1]), (("p3", "p2"), every[1:]), ((), ())):
+            self.assertEqual(joined(replace(made, only=only)), want)
 
     def test_an_answer_that_is_not_known_has_them_too(self):
         found = self.ask([place("p1", "r1", "r2")], {"r1": drawn()})["p1"]
@@ -525,7 +747,7 @@ class TheVersions(Case):
         args = [place("p1", "r1")], {"r1": drawn()}
         missing = (("version_missing",), (None,))
         for bad in (None, "", "latest", "1", 7, ONE[:-1], ONE + "\n", "A" * 64):
-            for name in ("places", "areas", "outlines", "limits"):
+            for name in ("outlines", "limits"):
                 self.assertEqual(self.faults(*args, **{f"{name}_version": bad}), missing, bad)
             elevation = {"r1": height(version=bad)}
             self.assertEqual(self.faults(*args, elevation=elevation), missing, bad)
@@ -570,12 +792,14 @@ class TheTexts(Case):
 
 
 FILES = {
-    "area_file.py": "ebbf3b69c574b0181fc0daac2ad048401d6e92606cd3d1df4a43c301330b559f",
+    "area_file.py": "561d37b55ed0ae971ea395ada1f7e8bf15d1549ff5555b61932a28d216615578",
+    "elevation_list.py": "f0660d46613e60464d4f54bf417a196f2116ee48e72540540cc115277a54854a",
     "elevation_file.py": "8034f3c997067627805331f4de737159b5c94a4b2a10d7e4a3a9d5b9aee3191c",
-    "place_join.py": "e19e101868e612ea24ea6df474e8301b20f2c531ccdff42a32791121900d0756",
+    "place_join.py": "96d5d0e65611b6a4cb8f8fd554fa9d9e7f2fda9d47b5f9e3ff02aac180f74347",
     "units.py": "abc27f11d904be3adc2a73026d21190148eefc9215f3684cdc0f94b2bb41c789",
     "utm.py": "9065bdc00f0201a70b497851666b2d98dd5f06bd83b91d6ae3f89dc74fcb38d0",
-    "zone_join.py": "af19f2ef485f37b07f29d66114e583506e37e7be90c326bdf363b0f3d5f68bb7",
+    "zone_outlines.py": "aee5a542cce6274f37ceb7911e8bb3613a902f13bd39be01d363d694af32769b",
+    "zone_join.py": "5dcddf53b8eebf669403f823dd0681f6a946baeb647f41d1886efd00038f5a6a",
 }
 
 
@@ -587,7 +811,7 @@ class TheVersionOfTheRule(unittest.TestCase):
         folder = Path(place_join.__file__).parent
         found = {x: hashlib.sha256((folder / x).read_bytes()).hexdigest() for x in FILES}
         bands = ("below_treeline", "near_treeline", "above_treeline")
-        self.assertEqual((place_join.RULE, found, BANDS), (1, FILES, bands))
+        self.assertEqual((place_join.RULE, found, BANDS), (3, FILES, bands))
 
 
 class ItIsOff(unittest.TestCase):
@@ -595,7 +819,15 @@ class ItIsOff(unittest.TestCase):
         self.assertEqual(list(inspect.signature(join_places).parameters), ["inputs"])
 
     def test_it_has_no_way_out(self):
-        allowed = {"re", "collections", "collections.abc", "dataclasses", "ski_planner"}
+        allowed = {
+            "hashlib",
+            "json",
+            "re",
+            "collections",
+            "collections.abc",
+            "dataclasses",
+            "ski_planner",
+        }
         allowed |= {f"ski_planner.{x}" for x in ("area_file", "elevation_file", "places")}
         allowed.add("ski_planner.zone_join")
         for node in ast.walk(ast.parse(Path(place_join.__file__).read_text())):

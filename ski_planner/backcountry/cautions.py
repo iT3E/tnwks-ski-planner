@@ -107,6 +107,9 @@ class Vote:
     rain_mm: float | None = field(repr=False)
     wind_kmh: float | None = field(repr=False)  # highest hourly average at 10 m
     coldest_c: float | None = field(repr=False)
+    # The highest hour at the height of the place. Not each model has it, so the vote is complete
+    # without it. Then the wind at 10 m counts alone.
+    wind_at_height_kmh: float | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -122,6 +125,8 @@ class KnownSnow:
     snow_cm: float | None = field(repr=False)
     missing_hours: int | None
     water_mm: float | None = field(default=None, repr=False)
+    # Of the hours with this water. None: one of them has no temperature.
+    coldest_c: float | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -188,6 +193,12 @@ def _values(vote: Vote) -> tuple[float | None, ...]:
     )
 
 
+def _wind_kmh(vote: Vote) -> float | None:
+    """The higher one of the wind at 10 m and the wind at the height of the place (Appendix B)."""
+    found = [_amount(vote.wind_kmh), _amount(vote.wind_at_height_kmh)]
+    return max((x for x in found if x is not None), default=None)
+
+
 def fits(vote: Vote) -> bool:
     """The snow, the rain and the water of one vote can be true together."""
     snow, _, water, rain, *_ = _values(vote)
@@ -239,10 +250,21 @@ def _snows_cm(values: Iterable[Sequence[float | None]], cold: bool) -> list[floa
     return found
 
 
-def _parts_in(at_least: Iterable[KnownSnow], cold: bool) -> list[Decimal]:
-    """The same for the known hours of each center that has a gap."""
-    rows = [(_amount(x.snow_cm), None, _amount(x.water_mm)) for x in at_least]
-    return [snow_in(cm) for cm in _snows_cm(rows, cold)]
+def _parts_in(at_least: Iterable[KnownSnow], values: Iterable | None = None) -> list[Decimal]:
+    """The same for the known hours of each center that has a gap. With the values of the votes
+    their water counts too, when it may be cold. Without them it is the plain snow."""
+    found = []
+    for part in at_least:
+        row = (_amount(part.snow_cm), None, _amount(part.water_mm))
+        found += _snows_cm([row], values is not None and _may_be_cold(part, values))
+    return [snow_in(cm) for cm in found]
+
+
+def _may_be_cold(part: KnownSnow, values: Iterable[Sequence[float | None]]) -> bool:
+    """Water is snow at 23 F or colder (Appendix B). One cold hour is enough, here or in any vote,
+    as for a whole vote. Water with no known temperature may be cold."""
+    own = _temperature(part.coldest_c)
+    return own is None or _fahrenheit(own) <= NUMBERS["cold"].limit or _is_cold(values)
 
 
 def _is_cold(values: Iterable[Sequence[float | None]]) -> bool:
@@ -268,7 +290,7 @@ def new_snow(
     of_snow = max(snow_in(cm) for cm in _snows_cm(values, False))
     cold = _is_cold(values)
     number = max(snow_in(cm) for cm in _snows_cm(values, cold))
-    if (part := max(_parts_in(at_least, cold), default=number)) > number:
+    if (part := max(_parts_in(at_least, values), default=number)) > number:
         return part, KNOWN_HOURS
     return number, COLD_WATER if number > of_snow else None
 
@@ -280,14 +302,14 @@ def of_weather(
     known" comes from the votes alone."""
     known = weather_known(votes, ski_day, now)
     values = [_values(vote) for vote in votes]
-    winds = [_mph(v[4]) for v in values if v[4] is not None]
+    winds = [_mph(kmh) for vote in votes if (kmh := _wind_kmh(vote)) is not None]
     rains = [v[3] for v in values if v[3]]
     # A missing value is cold.
     cold = not known or _is_cold(values)
     snows_cm = _snows_cm(values, cold)
     snows = [snow_in(cm) for cm in snows_cm]
     some_snow = not known or any(cm > 0 for cm in snows_cm)
-    parts_in = _parts_in(at_least, cold)
+    parts_in = _parts_in(at_least, values)
 
     def meet(numbers: list[Decimal], code: str) -> int:
         return sum(1 for number in numbers if number >= NUMBERS[code].limit)
@@ -298,9 +320,14 @@ def of_weather(
             return
         most = max(snows + parts_in)
         if most > max(snows, default=Decimal(-1)):
-            reason += ". It is at least this much: some hours of this forecast are missing"
-            if most > max(_parts_in(at_least, False), default=Decimal(-1)):
-                reason += ". Its water is counted as snow, because it may be cold"
+            if most > max(_parts_in(at_least), default=Decimal(-1)):
+                reason += (
+                    ". Some hours of this forecast are missing. The water of its other hours is "
+                    "counted as snow, because it may be cold. That can include rain, so the real "
+                    "number can be lower or higher"
+                )
+            else:
+                reason += ". It is at least this much: some hours of this forecast are missing"
         found.append(_make(code, name, reason, most, meet(snows, code)))
 
     found: list[Caution] = []

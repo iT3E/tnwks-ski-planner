@@ -198,6 +198,47 @@ class Votes(unittest.TestCase):
         self.assertEqual({(v.wind_kmh, v.coldest_c) for v in found}, {(40, -5)})
         self.assertIn("strong_wind", codes(found))
 
+    def test_the_wind_at_the_height_of_the_place(self):
+        """The higher of the two counts. With none at the height, the wind at 10 m counts alone."""
+        up = [f"wind_speed_{p}hPa" for p in place_weather.LEVELS]
+        calm = {"wind_speed_10m": 5, **dict.fromkeys(up, 5)}
+        for values, most, count in (
+            (calm, 5, False),
+            ({**calm, **dict.fromkeys(up, 45)}, 45, True),
+            ({**calm, "wind_speed_10m": 45}, 45, True),
+            ({**calm, **dict.fromkeys(up)}, 5, False),
+            ({**calm, **dict.fromkeys(up), "wind_speed_10m": 45}, 45, True),
+        ):
+            found = votes(source(always(**values)))
+            self.assertEqual("strong_wind" in codes(found), count, values)
+            self.assertEqual(max(v.wind_at_height_kmh or v.wind_kmh for v in found) >= most, True)
+            # A vote is complete without it.
+            self.assertNotIn("weather_not_known", codes(found))
+            # One model of the sample never has it.
+            number = sum(v.wind_at_height_kmh is not None for v in found)
+            self.assertEqual(number, 0 if values[up[0]] is None else 4)
+
+    def test_an_hour_with_no_wind_at_the_height_takes_nothing_from_the_others(self):
+        begin, _ = cautions.window(DAY)
+        at = int((begin.astimezone(UTC) - sample.FIRST) / timedelta(hours=1)) + 9
+        up = [f"wind_speed_{p}hPa" for p in place_weather.LEVELS]
+
+        def change(place, hour, row):
+            wind = {at: 60, at + 1: None}.get(hour, 5)
+            return {**row, "wind_speed_10m": 5, **dict.fromkeys(up, wind)}
+
+        found = votes(source(change))
+        self.assertEqual({v.wind_at_height_kmh for v in found}, {60, None})
+        self.assertIn("strong_wind", codes(found))
+
+    def test_a_file_of_the_version_before_has_no_such_wind(self):
+        made = stored()
+        for row in made["caution_votes"]["days"][DAY.isoformat()]["places"]["place-0"].values():
+            row.pop("wind_at_height_kmh", None)
+        found = as_votes(place_votes.read(made, DAY)["place-0"])
+        self.assertEqual({v.wind_at_height_kmh for v in found}, {None})
+        self.assertNotIn("weather_not_known", codes(found))
+
     def test_the_hours_are_right_when_the_clock_changes(self):
         for day, hours in ((date(2027, 3, 14), 81), (date(2027, 11, 7), 83), (DAY, 82)):
             begin, end = place_votes.window(day)
@@ -374,16 +415,50 @@ class AtLeast(unittest.TestCase):
             self.assertEqual(part["missing_hours"], len(missing))
             self.assertIsNone(row["dwd"]["snow_cm"])
 
-    def test_the_wettest_model_of_a_center_is_taken(self):
+    def test_the_model_that_can_give_the_most_snow_is_taken(self):
         (snowy,) = [s for s in self.ends_early(30)["place-0"] if s.model.center == "dwd"]
         warm = {at: (2, 8, *rest) for at, (_, _, *rest) in snowy.hours.items()}
         frozen = {at: (1, -9, *rest) for at, (_, _, *rest) in snowy.hours.items()}
         slush = {at: (1, 8, *rest) for at, (_, _, *rest) in snowy.hours.items()}
-        for one, other, expected in ((warm, frozen, (104, 0)), (slush, frozen, (52, 52))):
+        for one, other, expected in (
+            (warm, frozen, (52, 52)),
+            (slush, frozen, (52, 52)),
+            (warm, slush, (104, 0)),
+        ):
             series = [replace(snowy, hours=one), replace(snowy, hours=other)]
             for order in (series, series[::-1]):
                 least = self.least_of({"place-0": order})
                 self.assertEqual((least["water_mm"], least["snow_cm"]), expected)
+
+    def test_the_coldest_hour_is_one_with_water(self):
+        (one,) = [s for s in self.ends_early(30)["place-0"] if s.model.center == "dwd"]
+        first = min(one.hours)
+        last = max(at for at in one.hours if one.reaches(at, NOW))
+
+        def coldest(change):
+            rows = {at: (1, 3, *rest) for at, (_, _, *rest) in one.hours.items()}
+            for at in rows:
+                rows[at] = (*change(at), *rows[at][2:])
+            return self.least_of({"place-0": [replace(one, hours=rows)]})["coldest_c"]
+
+        begin = place_votes.window(DAY)[0] + 3 * timedelta(hours=1)
+        self.assertLess(first, begin)
+        self.assertLess(begin, last)
+        for odd, expected in (
+            ((1, 3), 3),
+            ((1, -7), -7),
+            ((None, -7), 3),  # its water is not in the sum
+            ((1, None), None),
+            ((0, None), 3),  # no water, so its temperature says nothing
+        ):
+            self.assertEqual(
+                coldest(lambda at, odd=odd: odd if at == begin else (1, 3)), expected, odd
+            )
+
+    def test_the_choice_has_the_numbers_of_the_rules(self):
+        self.assertEqual(place_votes.COLD_SNOW_CM_PER_MM, cautions.COLD_SNOW_CM_PER_MM)
+        limit = cautions.NUMBERS["cold"].limit
+        self.assertEqual(place_votes.COLD_BELOW_F, float(limit) + 0.05)
 
     def test_a_stored_row_without_water(self):
         data = stored(source(self.gaps(precipitation={5}), "icon_global"))

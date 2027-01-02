@@ -7,7 +7,8 @@ request. The collector calls `update`, and all others read the copy.
 
 import logging
 import os
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
@@ -156,6 +157,31 @@ def _still_possible(
     return found
 
 
+@dataclass(frozen=True)
+class OtherMaps:
+    """The maps of the other centers, for the outlines of their zones only. Each one is one more
+    request in a read, so it has the same limit as the map of our center. read gets all maps by
+    center, or none, and gives the hash of the outlines or None."""
+
+    centers: tuple[Center, ...]
+    read: Callable[[Mapping[str, object]], str | None]
+
+
+def _outlines(fetcher, maps: OtherMaps, layer: object, center: Center) -> str | None:
+    """One map that is missing makes all of it not known. So with no map of our center there is
+    no other request."""
+    found = {}
+    if layer is not None:
+        found[center.id] = layer
+        for other in maps.centers:
+            try:
+                found[other.id] = _get(fetcher, f"{BASE}/products/map-layer/{other.feed_id}")
+            except SourceError as error:
+                log.warning("forecast: the map of an other center: %s", error)
+                break
+    return maps.read(found)
+
+
 def _is_due(copy: Mapping | None, now: datetime) -> bool:
     try:
         since = age_of((copy or {})["tried_at"], now)
@@ -172,6 +198,7 @@ def update(
     now: datetime,
     keep: timedelta = timedelta(hours=KEEP_HOURS),
     center: Center = NWAC,
+    maps: OtherMaps | None = None,
 ) -> dict | None:
     """The new copy. `wanted` has the names of the zones that our places touch.
 
@@ -200,6 +227,7 @@ def update(
             "possible_high": _still_possible(copy, None, (), {}, now),
             "zones_on_map": (copy or {}).get("zones_on_map", []) if wanted else [],
             "faults": (copy or {}).get("faults", {}) if wanted else {},
+            **({"outlines": (copy or {}).get("outlines")} if maps and wanted else {}),
         }
 
     readings, faults, words = [], {}, {}
@@ -282,6 +310,7 @@ def update(
     before = (copy or {}).get("faults") or {}
     if again := sum(name in before for name in faults):
         log.warning("forecast: %d zones could not be read in two updates in a row", again)
+    more = {} if maps is None else {"outlines": _outlines(fetcher, maps, layer, center)}
     return {
         "schema": SCHEMA,
         "tried_at": now.isoformat(),
@@ -294,4 +323,5 @@ def update(
             if name in wanted and NO_RATING < level < HIGH
         ],
         "faults": faults,
+        **more,
     }

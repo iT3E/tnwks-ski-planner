@@ -1,16 +1,21 @@
 """The zones and bands that a place touches, from the areas of all its routes.
 
-It is off: no code calls it, and while zone_join.NEAR is not decided no place is known. It
-sends no request and opens no file. docs/zone-join.md has the rules and what is open.
+It is off: nothing calls it but place_zones.py, and nothing calls that one. It sends no request
+and opens no file. docs/zone-join.md has the rules and what is open.
 
 It starts from the list of places and never from the file of the areas, so that a route
 with no area is seen. A place is known only when each of its routes is. If not, it has no
-zone and no band at all, and each route has its reason."""
+zone and no band at all, and each route has its reason.
 
+A place that is not known can be incomplete (section 4.1.3): all that is wrong is that an area is
+not drawn in full. Only such a place does not stop the call for the others."""
+
+import hashlib
+import json
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
 
 from ski_planner import elevation_file, zone_join
 from ski_planner.area_file import BROKEN, MISSING, Areas, Drawn, NotCovered, fingerprint
@@ -18,21 +23,26 @@ from ski_planner.elevation_file import Loaded
 from ski_planner.places import AVALANCHE_CENTERS, BANDS, NONE, Place, PlaceError, Route
 from ski_planner.zone_join import Ground, Near, Zone, ZoneMap
 
-# The version of the rule: of this module, zone_join.py, area_file.py, elevation_file.py, utm.py,
-# units.py, and BANDS of places.py. It goes up when one of them can give an other answer for the
-# same input. A test has the hash of each, and fails until somebody has decided that.
-RULE = 1
+# The version of the rule: of this module, zone_join.py, zone_outlines.py, area_file.py,
+# elevation_file.py, elevation_list.py, utm.py, units.py, and BANDS of places.py. It goes up when
+# one of them can give an other answer for the same input. A test has the hash of each, and fails
+# until somebody has decided that.
+RULE = 3
 
 # The faults of a route, beside those of zone_join and of the readers.
 ROUTE_TWICE = "route_twice_in_the_list"
 OTHER_PLACE = "area_of_an_other_place"  # the file has the area under an other place
 CHANGED = "area_not_for_this_form_of_the_route"  # or the area does not say for which one
 WAY_MISSING = "way_of_the_route_missing"  # the area says so, or does not say that it is whole
+NO_NUMBER = "sources_not_read_not_known"  # how many sources of the route nobody read
+NO_SOURCE = "no_source_of_the_route_read"  # so nothing that we read can cover the way
+# Section 4.1.3: these say that the area is not drawn in full, and nothing else.
+INCOMPLETE = frozenset({MISSING, BROKEN, CHANGED, WAY_MISSING, NO_NUMBER, NO_SOURCE})
 # The faults of a place.
 PLACE_TWICE = "place_twice_in_the_list"
 NO_ROUTE = "place_without_a_route"
 NOT_LISTED = "area_not_in_the_list"
-OF_NOBODY = "area_of_nobody"  # the list has neither its place nor its route
+OF_NOBODY = "area_of_nobody"  # the list does not have its place
 NO_OUTLINE = "center_with_no_outline"
 OTHER_CENTER = "center_of_the_list_not_touched"
 LIST_SAYS_NONE = "center_touched_and_the_list_says_none"
@@ -62,22 +72,21 @@ class Inputs:
     """Each input with its version, the SHA-256 of what was read."""
 
     places: Sequence[Place] = field(repr=False)
-    places_version: str
     areas: Areas = field(repr=False)
-    areas_version: str
     outlines: ZoneMap = field(repr=False)
     outlines_version: str
     limits_version: str  # of the heights of the bands, or NO_LIMITS
     elevation: Mapping[str, Elevation] = field(repr=False)  # by the ID of the route
+    # The places that get an answer, or None for all. The others still count as neighbours.
+    only: Collection[str] | None = None
 
 
 @dataclass(frozen=True)
 class Versions:
-    """What an answer rests on. An answer with other versions than those of now is old, and
-    nobody may use it."""
+    """What the answer of one place rests on. An answer with other versions than those of now is
+    old, and nobody may use it. The form of the place in the list is beside it (place_zones.py)."""
 
-    places: str
-    areas: str
+    areas: str  # of this place, and if the file has an area of nobody (areas_version)
     outlines: str
     limits: str
     centers: tuple[str, ...]  # that must have an outline
@@ -120,8 +129,11 @@ class PlaceJoined:
     touches: tuple[Touch, ...]
     faults: tuple[str, ...]  # of the place as a whole
     routes: tuple[RouteJoined, ...]
-    areas_of_nobody: int  # in the whole file, so the same number at each place
     versions: Versions
+    # The listed sources of the place that nobody read in full, each one time. None: not known.
+    sources_not_read: int | None = None
+    # Not known, and only because an area is not drawn in full.
+    is_incomplete: bool = False
 
     @property
     def is_known(self) -> bool:
@@ -139,8 +151,8 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
     # An area that the list does not know: a route of this place can be lost in the list.
     strays = [(d.place_id, way) for way, d in drawn.items() if (d.place_id, way) not in listed]
     stray_places = {place_id for place_id, _ in strays}
-    # If the list has neither the place nor the route, it can be of each place.
-    of_nobody = sum(p not in place_ids and way not in route_ids for p, way in strays)
+    # With no place for it in the list, it can be the lost route of each place.
+    has_strays = areas_of_nobody(place_ids, inputs.areas) > 0
     zones = _zones(inputs.outlines)
     # All that we know, and no choice of the caller. Where the zones of two centers lie over each
     # other, nothing else shows that one of them is missing.
@@ -157,22 +169,21 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
         if drawn[way].place_id != place.id:
             return OTHER_PLACE, ()
         if drawn[way].fault:
-            return drawn[way].fault, ()
-        if drawn[way].drawn_for != fingerprint(place, listed):
-            return CHANGED, ()
-        if not drawn[way].has_all_ways:
-            return WAY_MISSING, ()
+            return drawn[way].fault, ()  # no area, so there is nothing to join
+        gap = _gap(place, listed, drawn[way])
         height = _elevation(inputs, way)
         if height is None or height.loaded.fault:
             return height.loaded.fault if height else zone_join.ELEVATION_MISSING, ()
         found = zone_join.join(drawn[way].area, inputs.outlines, height.loaded.ground)
-        return found.fault, found.touched
+        # A gap is the milder fault: it stops no other place. So it must not hide the other one.
+        return found.fault or gap, found.touched
 
     def one(place: Place) -> PlaceJoined:
         heights = [h for r in place.routes if (h := _elevation(inputs, r.id))]
         versions = Versions(
-            inputs.places_version,
-            inputs.areas_version,
+            areas_version(
+                inputs.areas, place.id, [r.id for r in place.routes], route_ids, has_strays
+            ),
             inputs.outlines_version,
             inputs.limits_version,
             centers,
@@ -183,14 +194,14 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
             elevation_file.LEAST_POINTS,
             RULE,
         )
-        stated = [versions.places, versions.areas, versions.outlines]
+        stated = [versions.outlines]
         if versions.limits != NO_LIMITS:
             stated.append(versions.limits)
         faults = {
             PLACE_TWICE: place_ids[place.id] > 1,
             NO_ROUTE: not place.routes,
             NOT_LISTED: place.id in stray_places,
-            OF_NOBODY: of_nobody > 0,
+            OF_NOBODY: has_strays,
             NO_OUTLINE: not has_all_centers,
             TWO_UTM_ZONES: _differ([g.utm_zone for h in heights if (g := _ground(h))]),
             TWO_ELEVATIONS: len(versions.elevation) > 1,
@@ -202,6 +213,13 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
         if is_good and (wrong := _wrong_center(place, [t for *_, ts in found for t in ts])):
             # Before all routes are known nobody can say it.
             is_good, faults[wrong] = False, True
+        # With a fault of the file nobody knows which areas it has. With no center in the list,
+        # a drawn area alone would not make the place known.
+        is_incomplete = (
+            not (is_good or file_fault or any(faults.values()))
+            and place.center is not None
+            and all(fault is None or fault in INCOMPLETE for _, fault, _ in found)
+        )
         return PlaceJoined(
             place.id,
             _together([t for *_, touched in found for t in touched]) if is_good else (),
@@ -211,12 +229,68 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
                 for way, fault, _ in found
                 for of_way in [own.get((place.id, way), Drawn(place.id))]
             ),
-            of_nobody,
             versions,
+            _not_read(place, {} if file_fault else drawn),
+            is_incomplete,
         )
 
     own = {(d.place_id, way): d for way, d in drawn.items()}
-    return tuple(one(place) for place in places)
+    return tuple(one(p) for p in places if inputs.only is None or p.id in inputs.only)
+
+
+def areas_of_nobody(place_ids: Collection[str], areas: Areas) -> int:
+    """How many areas name a place that the list does not have. The place has left the list, or an
+    ID is wrong. Nobody can say which, and a route can be lost in the list too. So one of them makes
+    each place "not known"."""
+    drawn, _ = _drawn(areas)
+    return sum(d.place_id not in place_ids for d in drawn.values())
+
+
+def areas_version(
+    areas: Areas, place: str, ways: Sequence[str], counts: Mapping[str, int], has_strays: bool
+) -> str:
+    """A SHA-256 of all that the file says about this place and its routes, and of nothing about
+    the others. counts says how many places have each route: an ID that is there two times is a
+    fault of both. has_strays says if the file has an area of nobody, which is a fault of all."""
+    drawn, fault = _drawn(areas)
+    own = {
+        "fault": fault,
+        "areas": {way: asdict(x) for way, x in drawn.items() if x.place_id == place or way in ways},
+        "twice": sorted(way for way in ways if counts[way] > 1),
+        "has_strays": has_strays,
+    }
+    return hashlib.sha256(json.dumps(own, sort_keys=True).encode()).hexdigest()
+
+
+def _gap(place: Place, listed: Route, drawn: Drawn) -> str | None:
+    """Why an area that is there is not drawn in full, or None."""
+    if drawn.drawn_for != fingerprint(place, listed):
+        return CHANGED
+    return _fault_of_sources(drawn, listed) if drawn.has_all_ways else WAY_MISSING
+
+
+def _has_each_source(drawn: Drawn, listed: Route) -> bool:
+    """The file speaks of the sources that the list has now, and of no other."""
+    return drawn.sources_read is not None and set(drawn.sources_read) == {
+        s.url for s in listed.sources
+    }
+
+
+def _fault_of_sources(drawn: Drawn, listed: Route) -> str | None:
+    if not _has_each_source(drawn, listed):
+        return NO_NUMBER
+    return None if any(drawn.sources_read.values()) else NO_SOURCE
+
+
+def _not_read(place: Place, drawn: Mapping[str, Drawn]) -> int | None:
+    """Two routes can list the same source. It counts one time, and one "not read" is enough."""
+    found = set()
+    for r in place.routes:
+        own = drawn.get(r.id)
+        if own is None or own.place_id != place.id or not _has_each_source(own, r):
+            return None
+        found |= {url for url, is_read in own.sources_read.items() if not is_read}
+    return len(found)
 
 
 def _wrong_center(place: Place, touched: Sequence[zone_join.Touched]) -> str | None:

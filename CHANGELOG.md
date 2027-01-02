@@ -3,6 +3,30 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.39.0 - 2027-01-02
+
+### Added
+
+* A first look at the backcountry screen on the new page: choose a kind of day, an area and a spot, with its notes, avalanche part and weather. All places are invented. A setting for the dev site turns it on, and nobody else sees it.
+
+## v0.38.0 - 2027-01-02
+
+### Added
+
+* The collector can find the zones and elevation bands of each backcountry place, one place after the other, when its drawing, its elevation file or the map has changed. A new place or route changes only its own answer. It is off and needs new settings, and the page does not change
+
+## v0.37.0 - 2027-01-02
+
+### Added
+
+* The list of backcountry places can give each place an area and each route a climb, miles, a terrain class with its origin and what it is good for. The answer has them, five whole days of each forecast, the fresh snow over three days and the past 21 days. All of it is off without a list, and the page does not change
+
+## v0.36.0 - 2027-01-01
+
+### Added
+
+* The rules for backcountry places take the decisions of version 1.5 of the design. A place whose area is not drawn in full no longer takes the rank from the others, a High at a place without our class puts only that place last, all elevation bands of a zone count, and the higher of two winds counts. A new table for the zones of each place is there and empty. All of it is off, and the page does not change
+
 ## v0.35.1 - 2027-01-01
 
 ### Fixed

@@ -4,9 +4,9 @@
 avalanche centers and with the elevation. It gives each zone and elevation band that the area
 touches.
 
-**It is off.** No code calls it, and it sends no request. `NEAR` is `None`, because the Design Doc
-has no number for it, and without it each answer is "not known". The tests use made-up outlines,
-areas and heights. No real outline or place is in this repository.
+**It is off.** Only [the table](#the-table) uses it, and nothing fills that table before
+[its settings](#who-fills-it) are there. `NEAR` is the 10,000 ft of section 4.1.3 of the Design Doc, and it has no height. The
+tests use made-up outlines, areas and heights. No real outline or place is in this repository.
 
 ```python
 zones = ZoneMap([Zone("sample-center", "Example Zone", parts, Limits(5000, 6000, FEET))])
@@ -24,15 +24,16 @@ found.fault    # None, or why it is not known
 | `Zone` | The center, the name, and the parts as in a GeoJSON MultiPolygon: the outer ring, and then the holes. The last point of a ring is its first one |
 | `Limits` | For one zone: below `low` is below treeline, over `high` is above treeline, and between them is near treeline. The unit is required, `FEET` or `METRES`, as the source states it. The module changes it to metres, in one place |
 | `Ground` | Heights in metres on a UTM grid (WGS 84), rows from north to south. The terrain tool uses the same kind of grid. It must reach one cell past the area, and it must be larger than the distance of `Near` |
-| `Near` | A distance and a height in metres, each over 0. So close to an edge counts as both sides |
+| `Near` | A distance in metres, and a height or none, each over 0. So close to an edge counts as both sides. With no height, all bands of a zone count |
 
 Lists, tuples and arrays of the standard library are good for each list. An input of a wrong kind
 gives "not known", with the fault of that input.
 
 ## The files
 
-Two readers turn files into this input. They are off too: no code calls them. They open one file,
-send no request and need the standard library only. No real file is in this repository.
+Two readers turn files into this input. Only the code that [fills the table](#who-fills-it) calls
+them, so they are off too. They open one file, send no request and need the standard library only.
+No real file is in this repository.
 
 ### Elevation
 
@@ -104,11 +105,12 @@ Only that area is broken. The others stay good. An entry of `no_corridor` gives 
 with an other `schema`, without one of its lists, or with an area that has no ID or the ID of an other
 one gives no area at all.
 
-Each record of an area also needs the first two of these, and can have the third:
+Each record of an area also needs the first three of these, and can have the last one:
 
 ```json
 {
   "drawn_for": "the fingerprint of the route, 64 hex digits",
+  "sources_read": {"https://example.org/a": true, "https://example.org/b": false},
   "not_covered": [{"text": "What the area does not cover.", "way_missing": false}],
   "text_was_cut": false
 }
@@ -120,6 +122,11 @@ Each record of an area also needs the first two of these, and can have the third
   code guesses it from the text. A text with no mark, or with an other value, name or field beside
   it, counts as a missing way. So does a record with no list, or with an entry that has no text. An
   empty list says that nothing is missing.
+- **`sources_read`** has each source that the list has for this route, by its address, and no other
+  one. `true` is for a source that somebody read in full. One that was read in part is `false`. With
+  a source too many or too few, with no such field or with a value that is no `true` or `false`, the
+  number is not known, and the place is incomplete. So a new source in the list is seen. With no
+  source at `true`, nothing that we read can cover the way, and that is a fault of the route too.
 - **`drawn_for`** is the fingerprint of the route that the area was drawn for, letter by letter.
   `area_file.fingerprint(place, route)` makes it from what the list says on the way, its goal and the
   ground on it or beside it:
@@ -132,8 +139,9 @@ Each record of an area also needs the first two of these, and can have the third
   a change of one route touches no other area. A change of the place touches the areas of all its
   routes. The list has no line of a route, so code can not compare the two shapes.
 - These fields do not count: the ID of the place, which the join compares by itself, the center, if
-  there is a forecast, the snow station, the sources and how good they are, the season, and the time
-  when a road is closed. A test fails for a new field of the list until somebody has decided on it.
+  there is a forecast, the snow station, the sources and how good they are, the season, the time
+  when a road is closed, the `area` that groups the places, `good_for`, `climb_measured_ft`,
+  `climb_published_ft`, `miles_up` and `terrain_class`. A test fails for a new field of the list until somebody has decided on it.
 - **Make the fingerprints from the list as it was when the area was drawn.** One from the list of
   today also says "drawn for this form" where the route changed after the drawing. If the old list
   is not there, a person must look at each route.
@@ -145,15 +153,16 @@ The reader carries the texts as they are, also beside a broken area.
 
 ## A place with several areas
 
-`ski_planner/place_join.py` joins all areas of each place. It is off too: no code calls it.
+`ski_planner/place_join.py` joins all areas of each place. It is off too: see [the table](#the-table).
 
 ```python
 found = join_places(Inputs(places, ..., areas, ..., zones, ..., elevation))
 found[0].touches   # Touch(zone, band, centers), or nothing when the place is not known
 found[0].faults    # the faults of the place as a whole
 found[0].routes    # for each route its fault or None, and its texts with their marks, and text_was_cut
-found[0].areas_of_nobody  # how many areas the list can not place
 found[0].versions  # what the answer rests on
+found[0].sources_not_read  # how many listed sources nobody read in full, or None
+found[0].is_incomplete     # only a drawing is missing, and nothing else is wrong
 ```
 
 It starts from the routes in the list of places, and never from the file of the areas. Each area is
@@ -168,6 +177,8 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | `area_of_an_other_place` | The file has the area under an other place |
 | `area_not_for_this_form_of_the_route` | The fingerprint in the file is not the one of the route in the list, or there is none |
 | `way_of_the_route_missing` | A mark of its texts says so, or not each text has a good mark |
+| `sources_not_read_not_known` | The file does not say for each source of the route if somebody read it |
+| `no_source_of_the_route_read` | Nobody read a source of the route in full |
 | `route_twice_in_the_list` | Two routes of the list have this ID, also in two places. Each of them has the fault |
 | `elevation_missing` | There is no elevation for the route |
 | all others | The fault of the reader of the elevation, or of the join of this one area |
@@ -177,7 +188,7 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | `place_twice_in_the_list` | Two places have this ID |
 | `place_without_a_route` | There is no area to ask for |
 | `area_not_in_the_list` | The file has a route of this place that the list does not know |
-| `area_of_nobody` | The file has an area, and the list knows neither its place nor its route. Nobody can say where it belongs, so each place has this fault. `areas_of_nobody` is their number |
+| `area_of_nobody` | The file has an area of a place that is not in the list. Nobody can say if that place has left the list, or if an ID is wrong and a route is lost. So each place has this fault. `areas_of_nobody(...)` gives their number |
 | `center_with_no_outline` | One of the centers of `places.AVALANCHE_CENTERS` has no zone in the outlines. Each place has this fault |
 | `center_of_the_list_not_touched` | The areas do not touch the center that the list names |
 | `center_touched_and_the_list_says_none` | The list says `none`, and the areas touch a zone. The list is wrong |
@@ -186,6 +197,20 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | `two_elevation_versions` | The elevation of its routes has two versions. Two parts of one file are good |
 | `version_missing` | An input has no version, or one that is no SHA-256 |
 | `limits_version_does_not_fit` | It says `no_limits` and a zone has heights of the bands, or it is a SHA-256 and no zone has any |
+
+**A place with incomplete data** (section 4.1.3). `is_incomplete` is true when each fault of the
+routes is one of these: `area_missing`, `area_broken`, `way_of_the_route_missing`,
+`area_not_for_this_form_of_the_route`, `sources_not_read_not_known` and
+`no_source_of_the_route_read`. The place shows "A High may apply here too. We cannot tell.", and it
+does not stop the ranks of the other places. **Each other fault keeps the old rule:** a High then
+stops the call for all places. So a place is not incomplete when one more thing is wrong: a fault of
+the place, the whole file of the areas broken, an area outside the outlines, no elevation, or no
+center in the list. Such a fault would stay with a good drawing too.
+
+**The sources that nobody read.** `sources_not_read` counts each source of the place one time, also
+when two routes list it. When one route says "read" and the other one "not read", it counts as not
+read. A place can be known with a number over 0, and the page then shows "We could not read N of
+its sources". With no number the place is incomplete.
 
 **The centers.** The outlines must have a zone of each center in `places.AVALANCHE_CENTERS`, with the
 same IDs. The caller can not ask for fewer. Where the zones of two centers lie over each other, the
@@ -196,8 +221,10 @@ say which centers it touches.
 Two centers are no fault. All zones of both count. When they have a zone with the same name, it is
 one `Touch` with both centers in the bands that both have there, so that both must have a level.
 
-**The versions.** Each answer has the version of the list, the areas, the outlines, the heights of the
-bands and the elevation, the centers that must have an outline,
+**The versions.** They are those of each place, and not of a whole file: the SHA-256 of its own areas,
+of the entry of its elevation file, and of the outlines. So a new place, or a new route, makes only
+that place "not known" until its new answer is there. A change of the outlines is for all places.
+An answer also has the version of the heights of the bands, the centers that must have an outline,
 the value of `NEAR`, and `RULE`, the version of the rule in the code. It also has the three numbers
 of the check with known points: `LIMIT_M`, `SHIFT_CELLS` and `LEAST_POINTS`. When that check gets
 stricter, an answer from a file that it would now refuse is old. An answer with other versions
@@ -208,9 +235,131 @@ about the file, because they change what the reader gives. The heights of the ba
 text `no_limits`, and never empty.
 
 `RULE` goes up when one of these can give an other answer for the same input: `place_join.py`,
-`zone_join.py`, `area_file.py`, `elevation_file.py`, `utm.py`, `units.py`, and `BANDS` of `places.py`. A
-test has the hash of each of them. After a change it fails, until somebody has decided if `RULE` goes
-up and has put in the new hash.
+`zone_join.py`, `area_file.py`, `elevation_file.py`, `elevation_list.py`, `zone_outlines.py`,
+`utm.py`, `units.py`, and `BANDS` of `places.py`. A test has the hash of each of them. After a change
+it fails, until somebody has decided if `RULE` goes up and has put in the new hash.
+
+## The table
+
+`ski_planner/place_zones.py` keeps the answer for each place in the table `place_zones`, from the
+migration `0007_place_zones.sql`. **It is empty while [the settings](#who-fills-it) are not there.**
+The limit for the known points of the elevation (`LIMIT_M`) has no number either, so with the code
+of today no place can be known.
+
+| Column | What |
+| --- | --- |
+| `place_id` | One row for each place of the list |
+| `state` | `known`, `incomplete` or `not_known` |
+| `touches` | The zone, the band and the centers, when the place is known. Else an empty list |
+| `sources_not_read` | The number, or null. A place that is known always has it |
+| `faults` | Why it is not known: the faults of the place, and of each route |
+| `listed` | A SHA-256 of the place as the list gives it. The climb, `miles_up`, `terrain_class` and `good_for` of a route are not in it, because they change no ground. Each other field of a route is |
+| `versions` | What the answer rests on |
+| `stored_at` | The time of the write |
+
+- **The write.** The new row of a place takes the position of its old one in one step. It touches no
+  row of an other place. The outlines are never stored.
+- **The delete.** Each turn of the forecast loop, also with the part off, deletes what nobody may
+  keep: all rows when the avalanche part is off or a setting is missing, the row of each place that left
+  the list, and each row whose place, areas or elevation file are not those of now. When the list can
+  not be read, the rows stay. The backups keep a deleted row for up to 30 days.
+- **The read.** The page reads the table together with the copy of the forecast, in one wait. It
+  takes a row only for the same form of the place, and only from the same `RULE`, `NEAR`, centers
+  and numbers for the elevation as in its own code. An old, odd or missing row is "not known", and a
+  High then stops the call for all places.
+- **The ground of now.** For each answer the page reads the file of the areas and the list of the
+  elevation files again. It uses a row only when both are the same for this place. So it sees a change
+  at once, with no restart, and also when the collector does not run. The outlines are too large for
+  that: the copy of the forecast has their SHA-256, from the same read as the levels. With no hash
+  there, no row counts.
+
+### Who fills it
+
+`ski_planner/zone_caller.py`, in the collector, after each turn of the forecast loop. It looks for
+each place whose row does not fit the files and the outlines of now, and runs the join for those
+places only. It needs all of these settings. With one of them missing nothing runs: no file is
+opened, no process starts and no request goes out.
+
+| Setting | Who | What |
+| --- | --- | --- |
+| `AVALANCHE_DATA`, `DATABASE_URI` and `PLACES_FILE` | Both | As in [backcountry-page.md](backcountry-page.md) |
+| `AREAS_FILE` | Both | The path of the file of [the areas](#areas) |
+| `ELEVATION_LIST` | Both | The path of the list of the elevation files. The files are in the same folder. The page reads the list only |
+| `AVALANCHE_MAP_ZONES` | Collector | Each zone that the maps must have, as `center/name` with `;` between them. The centers are the IDs of `places.AVALANCHE_CENTERS` |
+
+**The outlines** come from the maps of all centers in `AVALANCHE_CENTERS`, in the same read as the
+levels. Each center has its own limit of 8 reads a day. When a map is missing, can not be read, or
+does not have exactly the zones of the setting, there are no outlines, and each place is "not known"
+until the next good read. It is never "no center". With the same outlines after that, the old rows
+count again and no join runs. The outlines are in the memory of the collector only. So after a restart
+the join waits for the next read, up to 3 hours.
+
+**One process for each place** (`ski_planner/zone_run.py`), with 900 MiB of memory at most, a low
+priority and no address of the database. The weather and the forecast go on beside it. An area of 10 km (6 miles) on a side with cells of
+10 m took 24 seconds and 633 MB. **So the container of the collector needs 900 MiB more than it has for
+itself.** With less, Kubernetes can end all of the container and not this process alone. After 30
+minutes it must end. A place that fails is tried 3 times, one time in each turn, and then one time a
+day. It holds up no other place. The log has the number of places and the kind of the fault, and
+never an ID or a name.
+
+**The list of the elevation files:**
+
+```json
+{"schema": 1, "files": [{
+  "file": "tile-1.tif", "sha256": "...", "box": [-150.6, 30.2, -150.2, 30.6],
+  "known": [{"lon": -150.5, "lat": 30.3, "height_m": 1200.0, "datum": "WGS84"}],
+  "stated": {"height_unit": "m", "datum": "WGS84"}
+}]}
+```
+
+The numbers are made up, and the place is far out in the ocean. `box` is the west, south, east
+and north edge of the good cells in degrees. `known` are the known points, and `stated` is what the
+source says and the file does not. All routes of a place use the same file: the first one of the
+list that has all of its ground, also the ground that is near.
+
+**A new or a changed place.** No restart and no switch is necessary. Do it in this order:
+
+1. When no elevation file has its ground, put the new file into the folder. After that, put its entry
+   **at the end of the list.** At the front, it can become the file of an old place, which then needs
+   a new answer.
+2. Put the place or the route into the list of the places. **Always the list first and then the
+   area.**
+3. **For a new place, wait until the page shows it.** The page takes its places from the last read of
+   the weather, so this can take about 6 hours. In that time each other place keeps its answer.
+4. Put its area into the file of the areas, with the new fingerprint. Without an area the place is
+   incomplete.
+
+**When somebody does not wait:** the page reads the file of the areas at once, and its own list does
+not have the new place yet. An area of a place that is not in the list makes each place "not known",
+and then a High stops the call for all places. It ends by itself at the next read of the weather, or
+when somebody takes the area out again.
+
+After step 4 the next turn of the collector finds the area, at most one hour later. Each other place
+keeps its answer. Until the new answer is there, this place is "not known", and then the old rule is
+there: a High stops the call for all places.
+
+A new route of a place that the page shows needs no wait, because its area belongs to a place that
+both lists have. Only this place is "not known", from the next turn of the collector or from the new
+area on, until the page has the next read of the weather and the collector has the new answer. The
+same holds for an other change of a place in the list.
+
+A place in a new zone needs the name of the zone in `AVALANCHE_ZONES`, or it has no level. That is a
+setting, so it needs a restart. The log says how many such zones there are.
+
+**Never write a new elevation file over an old one.** The page and the collector look at the list
+only, so the old answer would stay. Give it a new name and change the entry. When somebody must do it
+with the same name, turn the avalanche part off before that and on again after it.
+
+**A place that leaves the list.** Its areas leave the file too: first take them out of the file, and
+then the place out of the list. No wait is necessary between the two, and each other place keeps its
+answer. The page still has the place until the next read of the weather, about 6 hours at most. In
+that time it is "not known", and a High stops the call for all places. A wait does not change that.
+
+**In the other order, or with an area that stays,** the file has an area of a place that is not in the
+list. That makes each place "not known" from the next turn of the collector on. The reason: with a
+wrong ID, a route can be lost in the list, and nobody can see of which place. The log says how many
+such areas there are, without an ID. When the last one is gone, each place needs a new answer, one
+after the other.
 
 ## The rules
 
@@ -218,6 +367,9 @@ up and has put in the new hash.
   one cell larger, and never smaller.
 - An area that touches an edge, or is not farther from it than `Near`, belongs to both zones. The
   same holds for the two bands at a limit.
+- **All bands of a zone count** while the zone has no published heights, or while `Near` has no
+  height, as today. So a High in one band counts for low ground of that zone too. The two rules
+  below and the one on the height count only after that.
 - A band counts only for the zone where that ground is. High ground in one zone gives no high band
   to the other one.
 - The ground between the middles of two cells counts too, as a smooth surface.
@@ -234,7 +386,7 @@ up and has put in the new hash.
 
 | Fault | When |
 | --- | --- |
-| `near_not_decided` | There is no `Near`, or one of its two values is not a number over 0 |
+| `near_not_decided` | There is no `Near`, or its distance or its height is no number over 0. No height is no fault |
 | `near_wider_than_the_grid` | The distance of `Near` is wider than the whole grid. The place needs a larger grid |
 | `outline_broken` | Lines of one part cross or touch, a ring is open, a hole is outside its ring or in another hole, a value is no longitude or latitude, a name is missing, a zone is of a wrong kind, or an outline close to the place goes more than 45 degrees from the middle of the grid. **One broken outline makes the map not known for each place**, because nobody can say where that zone is |
 | `area_broken` | A line or a slope of the area has no good form, or there is no leg. With the legs lost, an answer for a slope alone would look complete |
@@ -242,7 +394,7 @@ up and has put in the new hash.
 | `outside_the_outlines` | All of the area is in no outline, and near to none |
 | `partly_outside_the_outlines` | The area touches a zone or is near to one, and a piece of it, or ground near it, is in no outline |
 | `elevation_missing` | The area goes past the grid, a cell of the area or one beside it has no height, or a height under -100 m or over 4,400 m |
-| `band_limits_missing` | A zone that the area touches has no limits, limits with no unit or an unknown one, or wrong ones |
+| `band_limits_missing` | A zone that the area touches has limits with no unit or an unknown one, or wrong ones. No limits at all are no fault: all bands count |
 
 The calculation has a precision of 1 cm. A gap between two outlines that is wider than about 2 cm
 always makes the place "not known". A narrower gap can do that too: one of 1 cm did in a trial. That
@@ -268,16 +420,18 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
 
 ## Open
 
-1. **The distance and the height for "near".** The Design Doc has none. `NEAR` waits for them. It is
-   a constant in the module and no argument, so no caller can use a value of its own.
-2. **The heights of the bands for each zone.** The Design Doc has none. The bands in the list of
+1. **The height for "near", and the outer edge.** The Design Doc has the distance from the border of
+   two zones, and `NEAR` has it. It has no number for the height, and it does not say how far from the
+   outer edge of all zones a place must be. There the code takes the same 10,000 ft, and a place that
+   is closer is "not known". Then a High stops the call for all places. `NEAR` is a constant in the
+   module and no argument, so no caller can use a value of its own.
+2. **The heights of the bands for each zone.** The Design Doc has none, so all bands count. The bands in the list of
    the places are written by hand, and such a list is never proven. The reader of the heights takes
    the unit from the source. `Limits` has two numbers, so it can not hold a gap or an overlap
    between the published ranges. What to do with such ranges is open.
-3. **Real outlines.** Nothing reads them yet. **Before the hook, their reader must refuse a layer with
-   zones missing.** The join sees only that a center has no zone at all. When one zone of a center is
-   missing and a zone of an other center lies over the same ground, the join can not see it, and the
-   answer looks complete. Neighbours whose common border does not fit, also
+3. **Real outlines.** Nobody has looked at the real maps: if the two other centers give outlines there,
+   and if the IDs of `MAPS` in `backcountry/feed.py` are right. The join sees only that a center has no
+   zone at all, so `AVALANCHE_MAP_ZONES` must name each zone of the maps. Neighbours whose common border does not fit, also
    by 1 or 2 cm, or a ring that touches itself, would make places "not known". Only the first real
    outlines can show if that happens.
 4. **The elevation** of each place. The reader was never tried on a real file.
@@ -288,9 +442,8 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
    - The common elevation of 10 m is a grid in degrees. A person must first change it to UTM.
    - WGS 84 and NAD83(2011) move against each other by about 2 cm a year. The change is the one
      of 2010, so it is some tenths of a metre off now.
-5. **The hook.** `ratings_page.rule_places` must turn each `Touch` of `place_join` into one of the
-   rules, and set `bands_proven` only when the place is known. It must refuse an answer with old
-   versions. Nothing stores an answer yet.
+5. **The levels of the other centers.** The maps of all centers are read for the outlines. The levels
+   come from one center only, so a place that touches a zone of an other one has no level.
 6. **What the Design Doc does not say** for a place with several areas: two UTM zones, two versions
    of the elevation, an ID that is there two times, and a place with no route. Each is "not known"
    here. One grid for all routes of a place closes the first two.

@@ -43,9 +43,11 @@ HOUR = timedelta(hours=1)
 SHIFT = DAY - (hours.DAY - timedelta(days=1))
 SNOW = {"new_snow", "much_new_snow"}
 AT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
-# 1 mm of water in each hour at -3 C is 82 cm of snow in the 82 hours.
-WET = {"precipitation": 1, "temperature_2m": -3}
+# 1 mm of water in each hour at -6 C is 82 cm of snow in the 82 hours, and 123 cm as cold water.
+WET = {"precipitation": 1, "temperature_2m": -6}
+RAIN = {"precipitation": 0.4, "temperature_2m": 6}
 CALM = {"precipitation": 0, "temperature_2m": -3, "wind_speed_10m": 5}
+CALM |= {f"wind_speed_{p}hPa": 5 for p in place_weather.LEVELS}
 
 
 def calm(index, hour, row):
@@ -212,7 +214,7 @@ class FiveVotes(Case):
                 self.assertFalse(codes & before)
                 self.assertEqual([self.caution(c)["votes"] for c in codes], [1] * len(codes))
                 self.assertEqual((found["p"][0], found["q"][0]), (2, 1))
-        self.votes = collected(only_p(**WET), "icon_global")
+        self.votes = collected(only_p(**{**WET, "temperature_2m": -3}), "icon_global")
         self.look()
         self.assertEqual(self.caution("new_snow")["value"], 32.3)  # 82 cm
 
@@ -296,8 +298,7 @@ class AGap(Case):
         for code in SNOW:
             row = self.caution(code)
             self.assertEqual((row["value"], row["votes"]), (47.8, 0))  # 81 mm, each 1.5 cm
-            self.assertIn("at least this much", row["reason"])
-            self.assertIn("Its water is counted as snow", row["reason"])
+            self.assertIn("its other hours is counted as snow", row["reason"])
         # It adds the two cautions for snow, and all else is the same.
         before = self.without()
         self.assertEqual(found["p"][1] - before["p"][1], SNOW)
@@ -398,6 +399,58 @@ class AGap(Case):
                 found = self.look()
                 self.assertEqual(SNOW & found["p"][1], codes, (water, snow))
                 self.assert_only_p_is_not_known(found)
+
+    def test_warm_rain_is_no_new_snow(self):
+        """82 hours, one with no water, and the others with rain at 43 F."""
+        self.votes = collected(gap(**RAIN), "icon_global")
+        least = self.row("dwd")["at_least"]
+        self.assertEqual((least["snow_cm"], least["coldest_c"]), (0, 6))
+        self.assertGreater(least["water_mm"], 30)
+        found = self.look()
+        self.assertEqual(SNOW & found["p"][1], set())
+        self.assert_only_p_is_not_known(found)
+
+    def test_water_counts_at_23_f_or_colder_or_with_no_temperature(self):
+        self.votes = collected(gap(**RAIN), "icon_global")
+        for coldest, counts in (
+            (-5, True),
+            (-4.98, True),
+            (-4.96, False),
+            (None, True),
+            (99, True),
+        ):
+            self.row("dwd")["at_least"]["coldest_c"] = coldest
+            found = self.look()
+            self.assertEqual(SNOW & found["p"][1], SNOW if counts else set(), coldest)
+            self.assert_only_p_is_not_known(found)
+        del self.row("dwd")["at_least"]["coldest_c"]
+        self.assertEqual(SNOW & self.look()["p"][1], SNOW)
+
+    def test_snow_above_23_f_counts_without_its_water(self):
+        self.votes = collected(gap(**{**WET, "temperature_2m": -3}), "icon_global")
+        self.look()
+        for code in SNOW:
+            row = self.caution(code)
+            self.assertEqual(row["value"], 31.9)  # 81 cm
+            self.assertIn("at least this much", row["reason"])
+            self.assertNotIn("water", row["reason"])
+
+    def test_one_cold_forecast_is_enough(self):
+        self.votes = collected(gap(**RAIN), "icon_global")
+        for coldest, codes in ((-4.96, set()), (-4.98, SNOW)):
+            self.row("noaa")["coldest_c"] = coldest
+            self.assertEqual(SNOW & self.look()["p"][1], codes, coldest)
+
+    def test_a_number_made_of_water_is_not_at_least_this_much(self):
+        self.votes = collected(gap(**RAIN), "icon_global")
+        self.row("dwd")["at_least"]["coldest_c"] = -5
+        self.look()
+        for code in SNOW:
+            row = self.caution(code)
+            self.assertEqual(row["value"], 19.1)
+            self.assertNotIn("at least", row["reason"])
+            self.assertIn("can include rain", row["reason"])
+            self.assertIn("lower or higher", row["reason"])
 
     def test_plain_snow_that_is_more_than_the_water_gives(self):
         self.row("dwd")["at_least"].update(snow_cm=50.0, water_mm=30.0)
@@ -603,7 +656,7 @@ class ThePage(Case):
         made = weather_of({}, place_votes.read_at_least({place_votes.KEY: self.votes}, DAY))
         self.assertEqual(made["votes"], {})
         hidden = {x.name for x in fields(cautions.KnownSnow) if not x.repr}
-        self.assertEqual(hidden, {"snow_cm", "water_mm"})
+        self.assertEqual(hidden, {"snow_cm", "water_mm", "coldest_c"})
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ from unittest import mock
 
 from ski_planner import utm, zone_join
 from ski_planner.backcountry import shared
+from ski_planner.places import BANDS
 from ski_planner.zone_join import (
     ABOVE,
     BELOW,
@@ -481,7 +482,6 @@ class TheBands(Case):
 
     def test_limits_that_are_missing_or_wrong(self):
         for limits in (
-            None,
             Limits(1800, 1500, METRES),
             Limits(None, 1500, METRES),
             Limits(1500, math.nan, METRES),
@@ -490,8 +490,28 @@ class TheBands(Case):
             Limits(5000, 14500, FEET),
         ):
             self.assertEqual(self.bands(1000.0, limits=limits), "band_limits_missing")
+            # Also while no height decides a band: a source that nobody can read is a fault.
+            found = self.ask(self.HERE(), [replace(A, limits=limits)], near=Near(TINY))
+            self.assertEqual(found, "band_limits_missing")
         # Only the zones that the area touches need them.
         self.assertEqual(self.zones(self.HERE(), (A, replace(B, limits=None))), "a")
+
+    def test_with_no_heights_all_bands_count(self):
+        """No published heights, or no number for near them: no height of the ground takes a band
+        away, and no zone is left out."""
+        every = {(name, band) for name in "ab" for band in BANDS}
+        both = leg((300, 300), (700, 400))
+        for zones, near in (
+            ([replace(z, limits=None) for z in (A, B)], CLOSE),
+            ([replace(z, limits=None) for z in (A, B)], Near(TINY)),
+            ([A, B], Near(TINY)),
+        ):
+            for height in (-50.0, 1000.0, 1600.0, 4000.0):
+                found = self.ask(both, zones, ground(height), near)
+                self.assertEqual(found, every, (near, height))
+        # One with heights, and one without.
+        found = self.ask(both, [A, replace(B, limits=None)])
+        self.assertEqual(found, {("a", BELOW), *(("b", band) for band in BANDS)})
 
     def test_limits_in_feet(self):
         """3,000 and 4,000 ft are 914 and 1,219 m. As metres they are good limits too, and
@@ -696,6 +716,8 @@ class AWrongKind(Case):
 
     def test_limits(self):
         for bad in (*self.KINDS, (1500, 1800), {"low": 1500, "high": 1800, "unit": "m"}):
+            if bad is None:  # no published heights
+                continue
             zones = ZoneMap([replace(A, limits=bad)])
             self.assertEqual(self.good(zones=zones), "band_limits_missing", bad)
             # 7 and 1.5 are numbers, and here they are good for the low limit only.
@@ -972,15 +994,44 @@ class TheGridOfTheMap(unittest.TestCase):
                 self.assertAlmostEqual(one, most, 4)
 
 
+class TheDistanceOfTheDesign(Case):
+    """Section 4.1.3: 10,000 ft from the border between two zones. The cells have 24 m, and the
+    border is at 4,800 m, so the ground ends 3,024 m or 3,072 m from it."""
+
+    west, east = (
+        zone("a", box(-9000, -9000, 4800, 15000)),
+        zone("b", box(4800, -9000, 19000, 15000)),
+    )
+    close, far = (leg((x, 2900), (x, 3100), side=1) for x in (73.5 * 24, 71.5 * 24))
+
+    def found(self, area, *zones):
+        return self.ask(area, zones, ground(size=250, cell=24.0), zone_join.NEAR)
+
+    def test_the_number(self):
+        self.assertAlmostEqual(zone_join.NEAR.distance_m, 3048, 6)
+        self.assertIsNone(zone_join.NEAR.height_m)
+
+    def test_at_the_border_both_zones_count_with_all_bands(self):
+        west, east = ({(name, band) for band in BANDS} for name in "ab")
+        self.assertEqual(self.found(self.close, self.west, self.east), west | east)
+        self.assertEqual(self.found(self.far, self.west, self.east), west)
+
+    def test_at_the_outer_edge_it_is_not_known(self):
+        self.assertEqual(self.found(self.close, self.west), "partly_outside_the_outlines")
+        self.assertEqual(self.found(self.far, self.west), {("a", band) for band in BANDS})
+        self.assertEqual(self.found(self.close, self.east), "partly_outside_the_outlines")
+        self.assertEqual(self.found(self.far, self.east), "outside_the_outlines")
+
+
 class ItIsOff(Case):
     def test_near_is_not_decided(self):
-        self.assertIsNone(zone_join.NEAR)
         area = leg((100, 200), (300, 700))
-        found = zone_join.join(area, ZoneMap([A, B]), ground())
-        self.assertEqual((found.touched, found.fault), ((), "near_not_decided"))
+        self.assertEqual(self.ask(area, near=None), "near_not_decided")
         self.assertEqual(self.ask(area, near=Near(TINY, TINY)), {("a", BELOW)})
         for bad in (0, 0.0, -0.0, -1, -TINY, math.nan, math.inf, -math.inf, None, "1", True):
-            for near in (Near(bad, TINY), Near(TINY, bad), Near(bad, bad)):
+            nears = [Near(bad, TINY), Near(bad, bad), Near(bad)]
+            nears += [] if bad is None else [Near(TINY, bad)]  # with no height, see TheBands
+            for near in nears:
                 self.assertEqual(self.ask(area, near=near), "near_not_decided", near)
 
     def test_no_caller_gives_a_near(self):
@@ -988,11 +1039,20 @@ class ItIsOff(Case):
         self.assertEqual(names, ["area", "zones", "ground"])
 
     def test_nobody_calls_it(self):
-        """The two loaders and place_join use it. Only place_join uses a loader, and nobody
-        uses place_join."""
+        """Each module that uses one of the four, and no more. test_place_zones.py shows who fills
+        the table, and test_zone_caller.py that nothing of it runs while the part is off."""
         package = Path(zone_join.__file__).parent
-        loaders = {"area_file.py", "elevation_file.py"}
-        places = package / "place_join.py"
+        may = {
+            "area_file.py": {"zone_join"},
+            "elevation_file.py": {"zone_join"},
+            "zone_outlines.py": {"zone_join"},
+            "place_join.py": {"zone_join", "area_file", "elevation_file"},
+            "elevation_list.py": {"zone_join", "area_file", "elevation_file", "place_join"},
+            "place_zones.py": {"zone_join", "elevation_file", "place_join"},
+            "zone_inputs.py": {"area_file", "place_join"},
+            "zone_run.py": {"place_join"},
+            "zone_caller.py": {"place_join"},
+        }
         for path in sorted(package.rglob("*.py")):
             names = set()
             for node in ast.walk(ast.parse(path.read_text())):
@@ -1000,12 +1060,10 @@ class ItIsOff(Case):
                     names |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
                 elif isinstance(node, ast.Import):
                     names |= {a.name for a in node.names}
-            off = {"ski_planner.place_join"}
-            if path != places:
-                off |= {"ski_planner.area_file", "ski_planner.elevation_file"}
-                if path.parent != package or path.name not in loaders:
-                    off.add("ski_planner.zone_join")
-            self.assertFalse(names & off, path.name)
+            four = {"zone_join", "area_file", "elevation_file", "place_join"}
+            used = {x for x in four if f"ski_planner.{x}" in names}
+            used |= {x for x in four if x in names or f"None.{x}" in names}  # from . import x
+            self.assertLessEqual(used, may.get(path.name, set()), path.name)
 
     def test_the_fault_of_one_input(self):
         good = leg((100, 200), (300, 700))

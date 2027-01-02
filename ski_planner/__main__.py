@@ -35,7 +35,7 @@ from . import (
 )
 from .fetch import Fetcher, Once
 from .router import Router
-from .web import api, preview, server, stored
+from .web import api, backcountry_sample, preview, server, stored
 
 log = logging.getLogger("ski_planner")
 
@@ -211,6 +211,8 @@ def listed_places(source: server.Places) -> Mapping:
 
 def make_server(settings: config.Config, address: tuple[str, int]) -> server.Server:
     places, samples = register.load(), settings.preview_dir
+    # None, unless somebody asks for invented days.
+    sample = backcountry_sample.SampleDays() if settings.backcountry_sample else None
     if samples:
         # The preview has no database, so with the avalanche part on it says "missing".
         ratings = summary.Ratings(settings.avalanche)
@@ -221,6 +223,7 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
             places.closures,
             settings.assets_dir,
             mark=preview.mark,
+            sample=sample,
         )
     listed = (
         stored_places(settings.database_uri)
@@ -233,6 +236,7 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
         settings.database_uri,
         lambda: listed_places(listed),
         has_votes=settings.place_votes,
+        zone_files=(settings.areas_file, settings.elevation_list),
     )
     return server.Server(
         address,
@@ -243,6 +247,7 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
         places.closures,
         settings.assets_dir,
         places=listed,
+        sample=sample,
     )
 
 

@@ -229,7 +229,8 @@ class OnlyAddCaution(unittest.TestCase):
             self.assertGreaterEqual(after.line.danger, before.line.danger)
             # With no class the place has no rank, and that is never better.
             if after.line.terrain_class is None:
-                self.assertEqual((after.where, after.rank), (place.NOT_RANKED, None))
+                behind = place.AT_THE_END if after.line.danger >= 4 else place.NOT_RANKED
+                self.assertEqual((after.where, after.rank), (behind, None))
             else:
                 self.assertIsNotNone(before.line.terrain_class)
                 self.assertGreaterEqual(after.line.terrain_class, before.line.terrain_class)
@@ -1177,11 +1178,11 @@ class HighWithNoPlace(unittest.TestCase):
     def test_a_high_with_no_terrain_data(self):
         inputs = two_places([make.level("zone-p", 4)], terrain={"q": make.ground()})
         found = page(P_AND_Q, inputs)
-        self.assertEqual(found["call"]["text"], "No call for this day")
-        self.assertEqual({x["rank"] for x in found["places"]}, {None})
+        self.assertEqual(found["call"]["text"], words.RANKED)
         items = {x["id"]: x for x in found["places"]}
+        self.assertEqual((items["p"]["where"], items["p"]["rank"]), (place.AT_THE_END, None))
         self.assertEqual(items["p"]["reasons"][0]["code"], "terrain_no_data")
-        self.assertEqual(items["q"]["reasons"][0]["code"], "rank_held_back")
+        self.assertEqual((items["q"]["reasons"], items["q"]["rank"]), ([], 1))
         # The line shows it, so no text says that the app can not place it.
         self.assertEqual(items["p"]["line"]["published"]["word"], "High")
         self.assertIsNone(items["p"]["not_placed"])
@@ -1269,11 +1270,20 @@ class ZonesAreProven(unittest.TestCase):
         self.assertEqual({x["rank"] for x in found["places"]}, {None})
 
     def test_no_code_says_that_a_list_is_proven(self):
-        """Only the calculation from the zone map may do it, and it is not here."""
+        """Only the calculation from the zone map may do it, and the table has its answers. The
+        same for the other two that loosen something."""
+        found = []
         for path in sorted(PACKAGE.parent.rglob("*.py")):
             for node in ast.walk(ast.parse(path.read_text())):
                 if isinstance(node, ast.keyword):
-                    self.assertNotEqual(node.arg, "bands_proven", path.name)
+                    found.append((path.name, node.arg))
+        for name in ("bands_proven", "incomplete"):
+            self.assertEqual([x for x in found if x[1] == name], [("place_zones.py", name)])
+        both = [("place_zones.py", "sources_not_read")] * 2
+        said = ("place_zones.py", "view.py")  # view.py gives the words of it to the summary
+        self.assertEqual(
+            [x for x in found if x[1] == "sources_not_read" and x[0] in said[:1]], both
+        )
 
 
 class Contradictions(unittest.TestCase):
@@ -1889,7 +1899,8 @@ class AgesAreTrueHours(unittest.TestCase):
         lost = view.view(ON, [make.place("p")], lambda: None, DAY, NOW)
         self.assertEqual(lost["failed_checks"], ["inputs_not_loaded"])
         once = simple_inputs(levels=iter([make.level("zone-p", 1), make.level("zone-q", 4)]))
-        self.assertEqual(page(P_AND_Q, once)["call"]["text"], "No call for this day")
+        last = page(P_AND_Q, once)["places"][-1]  # the High was not lost
+        self.assertEqual((last["id"], last["line"]["published"]["danger"]), ("q", 4))
 
 
 class OneRoundingAndOneVoteRule(unittest.TestCase):

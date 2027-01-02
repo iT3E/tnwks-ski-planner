@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from ski_planner.backcountry import shared, slope_above
-from ski_planner.backcountry.place import Inputs, Row
+from ski_planner.backcountry.place import Inputs, Place, Row
 from ski_planner.backcountry.shared import age, steepness, utc
 from ski_planner.backcountry.terrain import Terrain
 from ski_planner.skiday import MOUNTAIN_TIME
@@ -40,8 +40,33 @@ def _have_names(*names: object) -> bool:
     return all(isinstance(name, str) and bool(name.strip()) for name in names)
 
 
+def _is_proven(place: Place) -> bool:
+    """The zones and bands are proven, and the number of sources that nobody read is there."""
+    number = place.sources_not_read
+    has_number = isinstance(number, int) and not isinstance(number, bool) and number >= 0
+    return place.bands_proven is True and has_number
+
+
+def _is_incomplete(place: Place) -> bool:
+    """It names its center and no zone, and the join says that only a drawing is missing."""
+    is_bare = not place.touches and place.bands_proven is False
+    return is_bare and place.forecast == "published" and place.incomplete is True
+
+
+def _has_no_center(place: Place, now: datetime) -> bool:
+    """No center has a forecast here, with a source that was read since the last 1 October."""
+    proof = place.no_center_proof
+    if place.forecast != "none" or place.touches or proof is None:
+        return False
+    today = now.astimezone(MOUNTAIN_TIME).date()
+    start = date(today.year - (today.month < 10), 10, 1)
+    is_new = type(proof.read_on) is date and start <= proof.read_on <= today
+    has_source = isinstance(proof.source, str) and proof.source.lower().startswith("https://")
+    return is_new and has_source and proof.outside_all_zones is True
+
+
 def _danger_is_the_published_one(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> bool:
-    if row.place.bands_proven is not True:
+    if not _is_proven(row.place):
         return False
     seen = []
     # Without the readings that are over, or that start when the day is over.
@@ -152,6 +177,11 @@ def _numbers(votes: Sequence, name: str) -> list[float]:
     return [x for x in values if type(x) in (int, float) and math.isfinite(x)]
 
 
+def _winds(votes: Sequence) -> list[float]:
+    """At 10 m, and at the height of the place where a vote has it."""
+    return _numbers(votes, "wind_kmh") + _numbers(votes, "wind_at_height_kmh")
+
+
 def _weather_is_complete(votes: Sequence, ski_day: date, now: datetime) -> bool:
     hours = (_at(ski_day - timedelta(days=3), 7), _at(ski_day, 17))
     names = ("snow_cm", "corrected_snow_cm", "water_mm", "rain_mm", "wind_kmh", "coldest_c")
@@ -189,19 +219,24 @@ def _snow_of_votes(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> li
     return snow
 
 
-def _known_snow(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[float]:
-    """Of the hours that a vote with a gap still has. The votes say if their water is snow."""
+def _known_snow(row: Row, inputs: Inputs) -> list[float]:
+    """Of the hours that a vote with a gap still has. Their water is snow when one of them, or
+    any vote, is at 23 F or less, and when a temperature is missing or can not be true."""
+    votes = inputs.votes.get(row.place.id, ())
+    of_votes = _numbers(votes, "coldest_c")
     parts = inputs.at_least.get(row.place.id, ())
     snow = _numbers(parts, "snow_cm")
-    if _water_is_snow(inputs.votes.get(row.place.id, ()), ski_day, now):
-        snow += [1.5 * x for x in _numbers(parts, "water_mm")]
+    for part in parts:
+        own = [x for x in _numbers((part,), "coldest_c") if -90 <= x <= 60]
+        if not own or min(own + of_votes) * 9 / 5 + 32 < 23.05:
+            snow += [1.5 * x for x in _numbers((part,), "water_mm")]
     return snow
 
 
 def _snow_is_too_low(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> bool:
     """A caution for snow with a lower number than a vote or the known hours give. Half of
     the last decimal is the rounding."""
-    snow = _snow_of_votes(row, inputs, ski_day, now) + _known_snow(row, inputs, ski_day, now)
+    snow = _snow_of_votes(row, inputs, ski_day, now) + _known_snow(row, inputs)
     most = max(snow, default=0)
     shown = [c.value for c in row.cautions if c.code in ("new_snow", "much_new_snow")]
     return any(x is None or float(x) < most / 2.54 - 0.051 for x in shown)
@@ -213,8 +248,8 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
     complete = _weather_is_complete(votes, ski_day, now)
     most_snow = max(_snow_of_votes(row, inputs, ski_day, now), default=0)
     # The snow of the known hours is no vote, so it is not in "complete" or in the wind.
-    with_parts = max(most_snow, *_known_snow(row, inputs, ski_day, now), 0)
-    most_wind = max(_numbers(votes, "wind_kmh"), default=0)
+    with_parts = max(most_snow, *_known_snow(row, inputs), 0)
+    most_wind = max(_winds(votes), default=0)
     needed = {
         "new_snow": with_parts >= 10,
         "much_new_snow": with_parts >= 30,
@@ -257,9 +292,9 @@ def _cautions_are_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) 
     """A value that is not the highest one of the votes in US units, or a wrong unit, limit
     or source. Half of the last decimal is the rounding."""
     votes = inputs.votes.get(row.place.id, ())
-    wind = max(_numbers(votes, "wind_kmh"), default=0) / 1.609344
+    wind = max(_winds(votes), default=0) / 1.609344
     rain = max(_numbers(votes, "rain_mm"), default=0) / 25.4
-    snow = _snow_of_votes(row, inputs, ski_day, now) + _known_snow(row, inputs, ski_day, now)
+    snow = _snow_of_votes(row, inputs, ski_day, now) + _known_snow(row, inputs)
     for caution in row.cautions:
         unit, limit, source = CAUTIONS[caution.code]
         shown = None if caution.limit is None else float(caution.limit)
@@ -299,7 +334,7 @@ def _new_snow_is_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) -
     if "weather_not_known" in codes or not _weather_is_complete(votes, ski_day, now):
         return True
     of_snow = max([*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")])
-    of_known = _known_snow(row, inputs, ski_day, now)
+    of_known = _known_snow(row, inputs)
     most = {None: of_snow, "known_hours": max(of_known, default=0)}
     if _is_cold(votes):
         most["cold_water"] = 1.5 * max(_numbers(votes, "water_mm"))
@@ -317,6 +352,10 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
     if "place_unreadable" in row.reasons and is_bare:
         return []
     found = []
+    if row.place.incomplete is True and (row.line is not None or row.rank is not None):
+        found.append("level_at_an_incomplete_place")
+    if ("place_incomplete" in row.reasons) != _is_incomplete(row.place):
+        found.append("incomplete_is_wrong")
     if _new_snow_is_wrong(row, inputs, ski_day, now):
         found.append("new_snow_is_wrong")
     if _missing_cautions(row, inputs, ski_day, now):
@@ -366,7 +405,10 @@ def _touched(row: Row) -> tuple[set[tuple], list[tuple]]:
 
 
 def _shows_a_high(row: Row) -> bool:
-    """In any way: by its line, or by the warning of a High that has no place. Only here."""
+    """In any way: by its line, or by the warning of a High that has no place. Only here. The
+    words that a High may apply count for an incomplete place alone: they stop no rank."""
+    if row.high_may_apply and _is_incomplete(row.place):
+        return True
     return bool(row.high_not_placed) or (row.line is not None and row.line.danger >= 4)
 
 
@@ -376,7 +418,8 @@ def _unseen_highs(
     """The places whose row shows no High, each with the Highs that can be theirs: one in a zone
     and band of the place, or one under a new name. A new name can be there when a center has no
     reading of a zone that the place touches, and a High in a zone that no place of ours has from
-    it. Only a High with clear times counts here."""
+    it. A place whose zones are not proven can have each High of its centers, and with no center
+    that we know, each one. Only a High with clear times counts here."""
     read, highs = set(), []
     for x in inputs.levels:
         try:
@@ -401,13 +444,12 @@ def _unseen_highs(
         unread = {center for center, _ in pairs - read}
         mine = [x for x in highs if (x.zone, x.band) in bands]
         mine += [x for x in new_names if x.center in unread and x not in mine]
+        if not (bands and _is_proven(row.place)) and not _has_no_center(row.place, now):
+            centers = {center for center, _ in pairs}
+            mine = [x for x in highs if not centers or x.center in centers or x in mine]
         if mine:
             found[row.place.id] = tuple(mine)
     return found
-
-
-def _is_high_with_no_class(row: Row) -> bool:
-    return row.line is not None and row.line.terrain_class is None and row.line.danger >= 4
 
 
 def faults(rows: Sequence[Row], inputs: Inputs, ski_day: date, now: datetime) -> Faults:
@@ -425,7 +467,7 @@ def faults(rows: Sequence[Row], inputs: Inputs, ski_day: date, now: datetime) ->
         places[place_id] = (*places.get(place_id, ()), "high_is_not_seen")
     whole = set()
     ranked = [row for row in rows if row.rank is not None and row.line is not None]
-    if ranked and any(row.high_not_placed or _is_high_with_no_class(row) for row in rows):
+    if ranked and any(row.high_not_placed for row in rows):
         whole.add("rank_beside_a_high_that_has_no_place")
     for a in ranked:
         for b in ranked:

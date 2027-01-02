@@ -34,6 +34,9 @@ NO_CENTER = (
     "No level and no rank: no center publishes a forecast for this place. "
     "This does not mean that the danger is less"
 )
+HIGH_MAY_APPLY = "A High may apply here too. We cannot tell."  # at an incomplete place
+SOURCES_NOT_READ = "We could not read {} of its sources"
+ALL_BANDS = "Highest level of the zone, all elevations"
 TERRAIN_NOT_KNOWN = "Terrain class not known"
 SLOPE_NOT_KNOWN = "Slope above not known"
 CLASS = "Terrain class"
@@ -67,6 +70,7 @@ REASONS = {
         "The official danger level is missing: the name of a zone or elevation band is not known"
     ),
     "level_without_credit": "The official danger level is missing: the credit of the center is missing",
+    "place_incomplete": "No level and no rank: the area of this place is not drawn in full",
     "terrain_no_data": TERRAIN_NOT_KNOWN,
     "slope_above_not_known": SLOPE_NOT_KNOWN,
     "slope_above_not_checked": (

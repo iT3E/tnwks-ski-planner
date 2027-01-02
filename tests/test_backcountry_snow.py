@@ -58,9 +58,10 @@ def caution_values(item):
     return [c["value"] for c in item["cautions"] if c["code"] in SNOW]
 
 
-def part_snow(cm, hours=5, water=None):
+def part_snow(cm, hours=5, water=None, coldest=None):
     vote = make.votes()[0]
-    return KnownSnow(vote.center, DAY, window(DAY), vote.run, vote.read_at, cm, hours, water)
+    run, read_at = vote.run, vote.read_at
+    return KnownSnow(vote.center, DAY, window(DAY), run, read_at, cm, hours, water, coldest)
 
 
 class TheNumber(Quiet):
@@ -139,8 +140,11 @@ class WhatIsCountedInIt(Quiet):
     def test_water_of_the_known_hours_is_the_same_on_the_line_and_in_the_caution(self):
         mild = snow_of(1, 3, 8, 2, 0)
         cold = snow_of(1, 3, 8, 2, 0, coldest_c=-12.0)
-        part = [part_snow(5.0, water=20.0)]
+        part = [part_snow(5.0, water=20.0, coldest=-3.0)]
         self.assertEqual(self.counted(mild, part), (3.1, None))
+        for coldest in (-5.0, None):
+            own = [part_snow(5.0, water=20.0, coldest=coldest)]
+            self.assertEqual(self.counted(mild, own), (11.8, "known_hours"))
         self.assertEqual(self.counted(cold, part), (11.8, "known_hours"))
         self.assertEqual(caution_values(item_of(cold, part)), [11.8, 11.8])
 

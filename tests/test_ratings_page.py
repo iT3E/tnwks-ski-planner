@@ -13,6 +13,7 @@ import unittest
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 import backcountry_sample as make
@@ -63,7 +64,7 @@ NOT_BOTH = (
 )
 
 
-def proven(data):
+def proven(data, zones=None):
     """The places as they will be when the zones of their area are known."""
     return [
         Place(
@@ -71,6 +72,7 @@ def proven(data):
             tuple(Touch("zone-" + p["id"], band, (SAMPLE.id,)) for band in BANDS),
             LINK,
             bands_proven=True,
+            sources_not_read=0,
         )
         for p in data["places"]
     ]
@@ -418,13 +420,69 @@ class RealPlacesAreNotProven(Case):
             *LISTED["places"],
             {"id": "r", "avalanche_center": None, "avalanche_forecast": "none"},
         ]
-        found = ratings_page.rule_places({"places": rows})
+        found = ratings_page.rule_places({"places": rows}, {})
         self.assertEqual([p.id for p in found], ["p", "q", "r"])
         self.assertEqual([p.link for p in found], [LINK, LINK, None])
         self.assertEqual([p.forecast for p in found], ["published", "published", "none"])
         for place in found:
             self.assertEqual((place.touches, place.bands_proven), ((), False))
             self.assertIsNone(place.no_center_proof)  # so "none" alone changes no rule
+
+
+class TheStoredZones(Case):
+    """The page takes the zones of a place from the table of the join (place_zones.py)."""
+
+    outlines = "3" * 64
+    ground_now: ClassVar = {"areas": "2" * 64, "elevation": ["6" * 64]}
+
+    def rules(self, zones, now=NOW):
+        made = ratings_page.RatingsPage(
+            *(ON, lambda: LISTED, lambda at: {**self.read(at), "outlines": self.outlines}),
+            ground=ground,
+            zones=zones,
+            ground_now=lambda places: {p["id"]: self.ground_now for p in places},
+        )
+        # The places of this file have a few fields only. Another test compares the form.
+        with mock.patch.object(ratings_page.place_zones, "_is_of_now", return_value=True):
+            return {p["id"]: p for p in made.answer(DAY, now)["places"]}
+
+    def row(self, name, state="known"):
+        touches = [{"zone": "zone-" + name, "band": b, "centers": [SAMPLE.id]} for b in BANDS]
+        versions = {"outlines": "3" * 64, **TheStoredZones.ground_now}
+        known = {"state": state, "sources_not_read": 2, "touches": touches, "versions": versions}
+        return known if state == "known" else {**known, "touches": []}
+
+    def test_a_known_place_and_an_incomplete_one(self):
+        self.store({"p": 1, "q": 4}, product(1, 1, 1, 1), product(2, 4, 4, 4))
+        rows = {"p": self.row("p"), "q": self.row("q", "incomplete")}
+        found = self.rules(lambda: rows)
+        self.assertEqual((found["p"]["rank"], found["q"]["rank"]), (1, None))
+        self.assertEqual(found["p"]["sources_not_read"]["count"], 2)
+        self.assertTrue(found["q"]["incomplete"])
+        for zones in (dict, lambda: {"p": rows["p"]}):  # the High can be of a place with no row
+            self.assertEqual({p["rank"] for p in self.rules(zones).values()}, {None})
+
+    def test_other_outlines_or_an_other_ground(self):
+        """The page sees it by itself, and then no answer counts."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        rows = {"p": self.row("p"), "q": self.row("q")}
+        self.assertEqual({p["rank"] for p in self.rules(lambda: rows).values()}, {1})
+        for name, value in (
+            ("outlines", "9" * 64),
+            ("outlines", None),
+            ("ground_now", {**self.ground_now, "areas": "9" * 64}),
+            ("ground_now", {**self.ground_now, "elevation": []}),
+        ):
+            with mock.patch.object(TheStoredZones, name, value):
+                found = self.rules(lambda: rows)
+            self.assertEqual({(p["line"], p["rank"]) for p in found.values()}, {(None, None)})
+
+    def test_a_table_that_cannot_be_read(self):
+        """A fault of one of the two is a fault of both: no level, and a High is possible."""
+        self.store({"p": 1, "q": 1}, product(1, 1, 1, 1), LOW_Q)
+        found = self.rules(mock.Mock(side_effect=OSError("db.example")))
+        self.assertEqual({(p["line"], p["rank"]) for p in found.values()}, {(None, None)})
+        self.assertTrue(all(p["not_placed"] for p in found.values()))
 
 
 class AFaultOfTheDatabase(Case):

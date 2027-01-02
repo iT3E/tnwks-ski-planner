@@ -18,7 +18,9 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
-from . import center_feed, forecast_store, open_meteo
+from ski_planner.backcountry.feed import MAPS
+
+from . import center_feed, forecast_store, open_meteo, place_zones, places, zone_caller
 from .config import Config
 from .fetch import Fetcher, SourceError, Stamp
 
@@ -144,7 +146,37 @@ def ask_time(settings: Config) -> dict | None:
     return check
 
 
-def turn(settings: Config, check: dict | None = None) -> None:
+def tidy_zones(settings: Config) -> None:
+    """The names of the zones of a place go with the avalanche part, with the place, and when its
+    ground changes."""
+
+    def wanted() -> dict[str, dict] | None:
+        if not settings.joins_zones:
+            return {}
+        try:
+            return zone_caller.wanted(settings, places.load(settings.places_file))
+        except (OSError, ValueError, places.PlaceError) as e:  # its text can name a place
+            log.warning("forecast: the list of places could not be read: %s", type(e).__name__)
+            return None
+
+    with connect(settings.database_uri) as db:
+        place_zones.tidy(settings.avalanche, db, wanted)
+
+
+def turn(
+    settings: Config,
+    check: dict | None = None,
+    saw: Callable[[Mapping[str, object]], str | None] | None = None,
+) -> None:
+    """Each of the two deletes what is its own, also when the other one fails. saw gets the maps
+    of this read, when the join of the zones is on."""
+    try:
+        _turn(settings, check, saw)
+    finally:
+        tidy_zones(settings)
+
+
+def _turn(settings: Config, check: dict | None, saw: Callable | None) -> None:
     setting = settings.avalanche
     with open_rows(settings) as rows:
         if rows is None:
@@ -156,7 +188,9 @@ def turn(settings: Config, check: dict | None = None) -> None:
         fetcher = InTime(make_fetcher(settings))
         keep = center_feed.keep_time()
         zones = settings.avalanche_zones
-        forecast_store.tick(setting, rows, fetcher, zones, clock, keep, CENTER, check)
+        others = tuple(c for c in MAPS if c.id != CENTER.id)
+        more = [center_feed.OtherMaps(others, saw)] if saw and settings.joins_zones else []
+        forecast_store.tick(setting, rows, fetcher, zones, clock, keep, CENTER, check, *more)
 
 
 class Loop:
@@ -169,6 +203,7 @@ class Loop:
         self._settings, self._stop, self._log_stop = settings, stop, log_stop
         self._check: dict | None = None
         self._is_new = threading.Event()  # a check that no turn has stored
+        self._zones = zone_caller.Caller(settings, stop, connect, CENTER.id)
         self._thread = threading.Thread(target=self.run, name="forecast", daemon=True)
 
     def start(self) -> "Loop":
@@ -218,7 +253,8 @@ class Loop:
     def _one_turn(self) -> bool:
         self._is_new.clear()
         try:
-            turn(self._settings, self._check)
+            turn(self._settings, self._check, self._zones.saw)
+            self._zones.after_turn(clock)
         except forecast_store.Busy:
             log.info("forecast: another collector is at work")
         except Exception as e:  # noqa: BLE001  a fault here must not end the loop
@@ -232,11 +268,14 @@ class Loop:
         each zone has answered again, so it gets a moment to end."""
         waited = timedelta()
         is_once = self._settings.interval is None and not self._stop.is_set()
-        while self._thread.is_alive():
+        while self._thread.is_alive() or self._zones.is_busy:
             is_once = is_once and not self._stop.is_set()
             if waited >= (ONCE_WAIT if is_once else STOP_WAIT):
+                self._zones.end()
                 return
-            self._thread.join(1)
+            # The one that still works. To wait for a thread that has ended takes no time.
+            (self._thread if self._thread.is_alive() else self._zones).join(1)
             waited += timedelta(seconds=1)
         if is_once and self._is_new.is_set():
             self._one_turn()  # the weather was not read yet in the first one
+        self._zones.end()

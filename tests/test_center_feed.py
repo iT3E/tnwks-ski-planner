@@ -352,7 +352,9 @@ class Update(unittest.TestCase):
 class ToThePage(unittest.TestCase):
     def page(self, copy, now=NOW):
         touches = tuple(Touch("zone-p", band, (SAMPLE.id,)) for band in shared.BANDS)
-        place = Place("p", touches, "https://example.org/sample", bands_proven=True)
+        place = Place(
+            "p", touches, "https://example.org/sample", bands_proven=True, sources_not_read=0
+        )
         inputs = Inputs(
             feed.levels(at_page(copy, now), DAY),
             {"p": make.ground()},
@@ -382,6 +384,7 @@ class ToThePage(unittest.TestCase):
                 tuple(Touch("zone-" + n, band, (SAMPLE.id,)) for band in shared.BANDS),
                 "https://example.org/sample",
                 bands_proven=True,
+                sources_not_read=0,
             )
             for n in "pq"
         ]
@@ -404,6 +407,7 @@ class ToThePage(unittest.TestCase):
             tuple(Touch("zone-p", band, (SAMPLE.id,)) for band in shared.BANDS),
             "https://example.org/sample",
             bands_proven=True,
+            sources_not_read=0,
         )
         ground, votes = {"p": make.ground()}, {"p": make.votes(read_at=later)}
         inputs = Inputs(feed.levels(at_page(copy, later), DAY), ground, votes)
@@ -508,6 +512,7 @@ class NoAnswerLosesAHigh(unittest.TestCase):
                 tuple(Touch("zone-" + n, band, (SAMPLE.id,)) for band in shared.BANDS),
                 "https://example.org/sample",
                 bands_proven=True,
+                sources_not_read=0,
             )
             for n in "pq"
         ]
@@ -1612,6 +1617,7 @@ class RandomAnswers(unittest.TestCase):
                 tuple(Touch("zone-" + n, band, (SAMPLE.id,)) for band in touched[n]),
                 "https://example.org/sample",
                 bands_proven=True,
+                sources_not_read=0,
             )
             for n in "pq"
         ]

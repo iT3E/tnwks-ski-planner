@@ -15,9 +15,10 @@ from ski_planner.backcountry import place as places_
 from ski_planner.backcountry.cautions import Caution, KnownSnow, Vote
 from ski_planner.backcountry.danger import Level
 from ski_planner.backcountry.place import Inputs, Place, Row
-from ski_planner.backcountry.shared import utc
+from ski_planner.backcountry.shared import BANDS, utc
 
 SCHEMA = 1
+Touch = danger.Touch  # for place_zones.py: no other module reaches past this one
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,10 @@ def _json(rows: Sequence[Row], ski_day: date, now: datetime, failed: list[str]) 
             behind += row.line.published.used if row.line else ()
     behind = list(dict.fromkeys(behind))
     not_placed = _unique(x for row in rows for x in _shown(row, now))
+    if text == words.NO_CALL_TODAY:  # the same for a High at an incomplete place
+        may_apply = (x for row in rows for x in row.high_may_apply)
+        not_placed = _unique([*not_placed, *(x for x in may_apply if danger.may_be_shown(x, now))])
+        not_placed = [x for x in not_placed if x not in behind]
     ends = [x.valid_to for x in not_placed]
     if behind:
         ends += [_until(row) for row in rows if row.line]
@@ -234,6 +239,9 @@ def _place(row: Row, ski_day: date, now: datetime) -> dict:
         "rank": row.rank,
         "line": _line(row, ski_day) if line else None,
         "not_placed": _not_placed(row, now),
+        "incomplete": places_.is_incomplete(row.place),
+        "high_may_apply": words.HIGH_MAY_APPLY if places_.is_incomplete(row.place) else None,
+        "sources_not_read": _sources_not_read(row.place),
         "reasons": [{"code": code, "text": words.REASONS[code]} for code in row.reasons],
         "cautions": [_caution(c) for c in row.cautions],
         "new_snow": _new_snow(row),
@@ -242,6 +250,21 @@ def _place(row: Row, ski_day: date, now: datetime) -> dict:
         "no_caution": words.NO_CAUTION if is_known and not row.cautions else None,
         "notes": list(words.PLACE_NOTES),
     }
+
+
+def _sources_not_read(place: Place) -> dict:
+    """The number, and the line for a place that counts as complete although it is over 0."""
+    number = place.sources_not_read
+    has_text = places_.is_proven(place) and type(number) is int and number > 0
+    return {"count": number, "text": words.SOURCES_NOT_READ.format(number) if has_text else None}
+
+
+def _bands_text(place: Place) -> str | None:
+    """Only when all bands of each zone counted."""
+    zones = {(t.zone, t.centers) for t in place.touches}
+    every = {(*zone, band) for zone in zones for band in BANDS}
+    found = {(t.zone, t.centers, t.band) for t in place.touches}
+    return words.ALL_BANDS if zones and found == every else None
 
 
 def _line(row: Row, ski_day: date) -> dict:
@@ -264,6 +287,7 @@ def _line(row: Row, ski_day: date) -> dict:
         "published": {
             "danger": line.danger,
             "word": danger.WORDS[line.danger],
+            "bands_text": _bands_text(row.place),
             "valid_from": _time(published.valid_from),
             "valid_to": _time(published.valid_to),
             "credits": [_credit(x) for x in published.used],
@@ -377,6 +401,7 @@ SLOPE_KNOWN = slope_above.STATE_KNOWN
 # The codes of a reason.
 TERRAIN_NO_DATA = places_.TERRAIN_NO_DATA
 SLOPE_NOT_CHECKED = places_.SLOPE_NOT_CHECKED
+PLACE_INCOMPLETE = places_.PLACE_INCOMPLETE
 CHECK_FAILED = places_.CHECK_FAILED
 RANK_HELD_BACK = places_.RANK_HELD_BACK
 RANK_CHECK_FAILED = places_.RANK_CHECK_FAILED
@@ -399,6 +424,13 @@ class Result:
     # Our class, with all that must stand beside it. None when it is missing. Not in the text
     # of the object either.
     terrain: Mapping | None = field(default=None, repr=False)
+    # For an incomplete place: the words that a High may apply there.
+    high_may_apply: str | None = None
+    # Beside the danger: the words on the sources that nobody read, and on the bands.
+    sources_not_read: str | None = None
+    bands_text: str | None = None
+    # The call of this day is "No call for this day".
+    no_call: bool = field(default=False, repr=False)
 
     @property
     def is_high(self) -> bool:
@@ -439,6 +471,10 @@ def result_of(answer: Mapping | None, place_id: str | None, day: date, now: date
         _class_of(line.get("terrain"), place.get("reasons") or (), place.get("cautions") or ())
         if until
         else None,
+        high_may_apply=place.get("high_may_apply") if is_for_day else None,
+        sources_not_read=(place.get("sources_not_read") or {}).get("text") if until else None,
+        bands_text=published.get("bands_text"),
+        no_call=is_for_day and (answer.get("call") or {}).get("text") == words.NO_CALL_TODAY,
     )
 
 

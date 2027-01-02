@@ -357,6 +357,7 @@ def needed(
             }
     except BAD_ITEM:
         pass
+    outlines = copy.get("outlines")
     marks = copy.get("ended")
     marks = _ended([*(marks if isinstance(marks, list) else ()), *over], found["readings"], now)
     if marks:
@@ -366,6 +367,8 @@ def needed(
     kept = {"schema": center_feed.SCHEMA, "tried_at": tried_at, **found, "faults": faults}
     if marks:
         kept["ended"] = marks
+    if tried_at and isinstance(outlines, str):  # it is from that read, and ends with it
+        kept["outlines"] = outlines
     return Kept(kept, max(ends), too_old)
 
 
@@ -426,6 +429,7 @@ def _of_row(
         possible = [*possible] if isinstance(possible, list) else []
         data |= {"possible_high": [*possible, *lost(center, since, zones)]}
         data["tried_at"] = since.isoformat()
+        data.pop("outlines", None)  # the answer that was lost can have had others
     kept = needed(data, now, keep, center, zones)
     if row.delete_after >= now:
         return kept
@@ -481,6 +485,7 @@ def tick(
     keep: timedelta = KEEP,
     center: Center = NWAC,
     check: Mapping | None = None,
+    maps: center_feed.OtherMaps | None = None,
 ) -> dict | None:
     """One turn of the collector: delete what is over, read the center when it is
     time, and store the result. The old parts go before the request, so they also
@@ -499,7 +504,7 @@ def tick(
         rows.clear()
         return None
     with rows.locked():
-        return _turn(setting, rows, fetcher, wanted, clock(), keep, center, check)
+        return _turn(setting, rows, fetcher, wanted, clock(), keep, center, check, maps)
 
 
 def _turn(
@@ -511,6 +516,7 @@ def _turn(
     keep: timedelta,
     center: Center,
     check: Mapping | None,
+    maps: center_feed.OtherMaps | None,
 ) -> dict | None:
     row = rows.read()
     stored = _checked(row and row.data)
@@ -554,7 +560,7 @@ def _turn(
         row = rows.put(row, Row(data, end, now))
 
     copy = center_feed.update(
-        setting, _OpensFirst(fetcher, begin), kept.copy, wanted, now, keep, center
+        setting, _OpensFirst(fetcher, begin), kept.copy, wanted, now, keep, center, maps
     )
     # The reader does not know the marks. One stays only for a zone that we want.
     marks = [x for x in (kept.copy or {}).get("ended", ()) if x["zone"] in wanted]
@@ -594,6 +600,14 @@ def for_page(
 def has_table(db) -> bool:
     found = db.execute("SELECT to_regclass('forecast_copy') IS NOT NULL AS found").fetchone()
     return found["found"]
+
+
+def outlines_of(db, center_id: str) -> str | None:
+    """The hash of the outlines in the copy, as it is stored now."""
+    row = db.execute(
+        "SELECT data->>'outlines' AS outlines FROM forecast_copy WHERE center = %s", (center_id,)
+    ).fetchone()
+    return row and row["outlines"]
 
 
 class PostgresRows:
