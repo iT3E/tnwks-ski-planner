@@ -189,6 +189,7 @@ function ViewTab({ pick, land }: { pick: Pick; land: string }) {
   const { place } = pick;
   const map = useMountain(place.id, land);
   const [chosen, setChosen] = useState<string | null>((pick.routes[0] ?? place.routes[0])?.id ?? null);
+  const [isDrawn, setDrawn] = useState(false);
   const box = "h-[min(60svh,26rem)] min-h-80 rounded-2xl";
   return (
     <Suspense fallback={<div className={"sky " + box} />}>
@@ -197,9 +198,10 @@ function ViewTab({ pick, land }: { pick: Pick; land: string }) {
         map={map}
         chosen={chosen}
         onChoose={setChosen}
+        onDrawn={setDrawn}
         className={box}
       />
-      {map.state === "ready" && (
+      {isDrawn && map.state === "ready" && (
         <RouteLines routes={map.land.about.routes ?? []} chosen={chosen} onChoose={setChosen} />
       )}
     </Suspense>

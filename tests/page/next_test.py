@@ -3006,6 +3006,8 @@ class NextPage(PageTest):
         page = self.enter(query="")
         self.to_the_mountain(page)
         expect(page.get_by_text("3D is slow on this device.")).to_be_visible(timeout=60_000)
+        lines = page.get_by_role("group", name="Routes on the map")
+        expect(lines).to_have_count(0)
         self.inspect(page)
         self.shot(page, "flow-3d-slow")
         page.get_by_role("button", name="Open the 3D mountain").click()
@@ -3013,6 +3015,7 @@ class NextPage(PageTest):
         self.assertEqual(
             page.evaluate("document.activeElement.getAttribute('role')"), "application"
         )
+        expect(lines).to_be_visible()
         self.clean(["CONTEXT_LOST"])
 
         no_chip = """const real = HTMLCanvasElement.prototype.getContext;
@@ -3022,6 +3025,7 @@ class NextPage(PageTest):
         page = self.enter(before=lambda p: p.add_init_script(no_chip))
         self.to_the_mountain(page)
         expect(page.get_by_text("This browser cannot draw the 3D mountain.")).to_be_visible()
+        expect(page.get_by_role("group", name="Routes on the map")).to_have_count(0)
         expect(page.get_by_role("button", name="Zoom in")).to_have_count(0)
         self.inspect(page)
         self.shot(page, "flow-3d-none")

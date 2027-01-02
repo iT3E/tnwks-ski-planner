@@ -13,6 +13,8 @@ export interface SpotMountainProps {
   chosen: string | null;
   /** A tap on a line gives its ID, and a tap beside all lines gives null. */
   onChoose(route: string | null): void;
+  /** True when the mountain is there to see. A list of its lines makes no sense before. */
+  onDrawn?(isDrawn: boolean): void;
   /** The size comes from here. The view fills whatever box it gets. */
   className?: string;
 }
@@ -21,7 +23,7 @@ export interface SpotMountainProps {
  * The mountain of one spot with its routes, to turn and to zoom. It draws in the same way as the
  * map of a resort (src/scene) and knows nothing about the screen around it. Loaded on demand.
  */
-export default function SpotMountain({ label, map, chosen, onChoose, className }: SpotMountainProps) {
+export default function SpotMountain({ label, map, chosen, onChoose, onDrawn, className }: SpotMountainProps) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<WebGLScene | null>(null);
   const help = useId();
@@ -85,6 +87,7 @@ export default function SpotMountain({ label, map, chosen, onChoose, className }
   }, [land, label, attempt, mode, help]);
 
   const isReady = drawn === "3d" && mode !== "slow";
+  useEffect(() => onDrawn?.(isReady), [isReady, onDrawn]);
   useEffect(() => {
     const index = land?.about.routes?.findIndex((r) => r.id === chosen) ?? -1;
     if (isReady) scene.current?.choose(index < 0 ? null : { kind: "route", index });

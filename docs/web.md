@@ -280,9 +280,9 @@ resort with no files there has no map, and the page says so.
 draws with `src/scene/`, like the map of a resort. The page loads it, and the ground, only when somebody
 opens the 3D tab.
 
-It is one component for any box. The size comes from `className`, and the rest from four values: a
-label, the map, the ID of the route that stands out, and a function that gets the ID of a route that
-somebody taps. It knows nothing about the screen around it.
+It is one component for any box. The size comes from `className`, and the rest from five values: a
+label, the map, the ID of the route that stands out, a function that gets the ID of a route that
+somebody taps, and one that hears when the mountain is drawn. It knows nothing about the screen around it.
 
 One finger to the side turns the mountain, two fingers zoom, and one finger up or down scrolls the page.
 The wheel zooms after a click on the view, or with Ctrl. The keys are those of the resort map. A browser

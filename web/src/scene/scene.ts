@@ -51,7 +51,7 @@ export const LEVEL_COLORS: Record<Level, string> = {
   hard: "#141e2c",
   expert: "#141e2c",
 };
-const WIDTHS = [2.4, 2.4, 2, 1.7, 2, 0.9, 3, 2.6, 2.2, 1.8];
+const WIDTHS = [2.4, 2.4, 2, 1.7, 2, 0.9, 3, 2.6, 3.8, 3.4];
 const LIFT_KIND = 4;
 const TOWER_KIND = 5;
 const ROUTE_KIND = 6; // the way down is one more, and a sketch two more

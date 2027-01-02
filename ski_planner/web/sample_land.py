@@ -96,7 +96,7 @@ def length(line: list[Point]) -> float:
 
 def way_down(up: list[Point], side: int) -> list[Point]:
     """Back to the start beside the way up, farthest from it in the middle."""
-    far = 0.07 * length(up) * side
+    far = 0.12 * length(up) * side
     last = len(up) - 1
     out = []
     for k in range(last, -1, -1):
