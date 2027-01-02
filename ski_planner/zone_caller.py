@@ -129,11 +129,11 @@ class Caller:
     def _tell_strays(self, listed: Sequence[places.Place]) -> None:
         """When the number changes, and not in each turn."""
         areas = zone_inputs.load(self._settings.areas_file, None).areas
-        number = place_join.areas_of_nobody(listed, areas)
+        number = place_join.areas_of_nobody({p.id for p in listed}, areas)
         if number and number != self._strays:
             log.warning(
-                "zone join: %d of the drawn areas belong to no place of the list. They are not "
-                "used. When their place has left the list, take them out of the file too",
+                "zone join: %d of the drawn areas name a place that is not in the list. So no "
+                "place is known. Put the place into the list, or take its areas out of the file",
                 number,
             )
         self._strays = number

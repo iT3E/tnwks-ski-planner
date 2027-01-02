@@ -2,7 +2,8 @@
 (docs/zone-join.md). The collector and the page ask the same code.
 
 A new place, or a new route of one place, changes nothing at the others. So each place has its own
-hash, and there is none for a whole file.
+hash, and there is none for a whole file. Only an area of a place that the list does not have
+changes the hash of each place, because then no place is known.
 """
 
 import hashlib
@@ -38,11 +39,12 @@ def load(areas: Path | None, tiles: Path | None) -> Files:
 def of_places(files: Files, listed: Sequence[tuple[str, Sequence[str]]]) -> dict[str, dict]:
     """listed has the ID of each place and the IDs of its routes."""
     counts = Counter(way for _, ways in listed for way in ways)
+    has_strays = place_join.areas_of_nobody({place for place, _ in listed}, files.areas) > 0
 
     def one(place: str, ways: Sequence[str]) -> dict:
         tile = elevation_list.tile_of(files.areas, place, ways, files.tiles)
         return {
-            "areas": place_join.areas_version(files.areas, place, ways, counts),
+            "areas": place_join.areas_version(files.areas, place, ways, counts, has_strays),
             "elevation": [tile.version] if tile else [],
         }
 

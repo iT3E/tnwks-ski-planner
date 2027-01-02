@@ -159,7 +159,6 @@ found = join_places(Inputs(places, ..., areas, ..., zones, ..., elevation))
 found[0].touches   # Touch(zone, band, centers), or nothing when the place is not known
 found[0].faults    # the faults of the place as a whole
 found[0].routes    # for each route its fault or None, and its texts with their marks, and text_was_cut
-found[0].areas_of_nobody  # how many areas the list can not place
 found[0].versions  # what the answer rests on
 found[0].sources_not_read  # how many listed sources nobody read in full, or None
 found[0].is_incomplete     # only a drawing is missing, and nothing else is wrong
@@ -188,7 +187,7 @@ own.** If not, it has no zone and no band at all, and each route still has its o
 | `place_twice_in_the_list` | Two places have this ID |
 | `place_without_a_route` | There is no area to ask for |
 | `area_not_in_the_list` | The file has a route of this place that the list does not know |
-| `area_of_nobody` | The file has an area, and the list knows neither its place nor its route. Nobody can say where it belongs, so each place has this fault. `areas_of_nobody` is their number |
+| `area_of_nobody` | The file has an area of a place that is not in the list. Nobody can say if that place has left the list, or if an ID is wrong and a route is lost. So each place has this fault. `areas_of_nobody(...)` gives their number |
 | `center_with_no_outline` | One of the centers of `places.AVALANCHE_CENTERS` has no zone in the outlines. Each place has this fault |
 | `center_of_the_list_not_touched` | The areas do not touch the center that the list names |
 | `center_touched_and_the_list_says_none` | The list says `none`, and the areas touch a zone. The list is wrong |
@@ -306,22 +305,24 @@ never an ID or a name.
 
 ```json
 {"schema": 1, "files": [{
-  "file": "tile-1.tif", "sha256": "...", "box": [-121.6, 47.2, -121.2, 47.6],
-  "known": [{"lon": -121.5, "lat": 47.3, "height_m": 1200.0, "datum": "WGS84"}],
+  "file": "tile-1.tif", "sha256": "...", "box": [-150.6, 30.2, -150.2, 30.6],
+  "known": [{"lon": -150.5, "lat": 30.3, "height_m": 1200.0, "datum": "WGS84"}],
   "stated": {"height_unit": "m", "datum": "WGS84"}
 }]}
 ```
 
-`box` is the west, south, east and north edge of the good cells in degrees. `known` are the
-known points, and `stated` is what the source says and the file does not. All routes of a place use
-the same file: the first one of the list that has all of its ground, also the ground that is near.
+The numbers are made up, and the place is far out in the ocean. `box` is the west, south, east
+and north edge of the good cells in degrees. `known` are the known points, and `stated` is what the
+source says and the file does not. All routes of a place use the same file: the first one of the
+list that has all of its ground, also the ground that is near.
 
 **A new or a changed place.** No restart and no switch is necessary. Do it in this order:
 
 1. When no elevation file has its ground, put the new file into the folder. After that, put its entry
    **at the end of the list.** At the front, it can become the file of an old place, which then needs
    a new answer.
-2. Put the place or the route into the list of the places.
+2. Put the place or the route into the list of the places. **Always the list first and then the
+   area.** An area of a place that is not in the list makes each place "not known".
 3. Put its area into the file of the areas, with the new fingerprint. Without an area the place is
    incomplete.
 
@@ -336,8 +337,11 @@ setting, so it needs a restart. The log says how many such zones there are.
 only, so the old answer would stay. Give it a new name and change the entry. When somebody must do it
 with the same name, turn the avalanche part off before that and on again after it.
 
-**A place that left the list.** Its area can stay in the file. Nobody uses it, and it changes no other
-place. The log says how many there are, without an ID, so that somebody takes them out.
+**A place that leaves the list.** Its areas leave the file too: first take them out of the file, and
+then the place out of the list. One area of a place that is not in the list makes each place "not
+known", and then a High stops the call for all places. The reason: with a wrong ID, a route can be
+lost in the list, and nobody can see of which place. The log says how many such areas there are,
+without an ID. When the last one is gone, each place needs a new answer, one after the other.
 
 ## The rules
 

@@ -575,21 +575,47 @@ class TheCaller(Flow):
             self.assertEqual(self.turn(caller), is_first)
 
     def test_a_place_leaves_the_list_and_its_area_stays(self):
+        """No place is known until the area has left too. The page sees it before the join."""
         caller = self.caller()
         self.turn(caller)
         before = self.db.rows["p2"]
+        self.assertEqual(before["state"], "known")
         self.write("places.json", listed("p2"))
+        read = zone_inputs.Reader(self.file("areas.json"), self.file("elevation.json"))
+        shown = [place_weather.as_listed(p) for p in places.load(self.file("places.json"))]
+
+        def usable():
+            return place_zones.of_these_inputs(self.db.rows, self.db.outlines, read(shown))
+
+        self.assertEqual(usable(), {})
         with self.assertLogs(LOG, "WARNING") as log:
-            self.assertFalse(self.turn(caller))  # nothing changes for the others
+            self.assertTrue(self.turn(caller))
         (line,) = log.output
-        self.assertIn("1 of the drawn areas belong to no place of the list. They are not", line)
-        self.assertIn("take them out of the file too", line)
+        self.assertIn("1 of the drawn areas name a place that is not in the list. So no", line)
+        self.assertIn("take its areas out of the file", line)
         for word in ("p1", "p2", "way-", str(self.folder)):
             self.assertNotIn(word, line)
-        self.assertIs(self.db.rows["p2"], before)
-        self.assertEqual(before["state"], "known")
+        self.assertEqual(self.states()["p2"], "not_known")
+        self.assertEqual(self.db.rows["p2"]["faults"]["place"], ["area_of_nobody"])
         with self.assertNoLogs(LOG, "WARNING"):  # not in each turn
-            self.turn(caller)
+            self.assertFalse(self.turn(caller))
+        self.write("areas.json", drawn(listed("p2"), "p2"))
+        self.assertEqual(usable(), {})
+        self.assertTrue(self.turn(caller))
+        self.assertEqual(self.db.rows["p2"], before)
+        self.assertEqual(usable(), {"p2": before})
+
+    def test_an_area_before_its_place_is_in_the_list(self):
+        """The wrong order: no place is known, and each one comes back by itself."""
+        caller = self.caller()
+        self.turn(caller)
+        new = listed("p1", "p2", "p3")
+        self.write("areas.json", drawn(new, "p1", "p2", "p3"))
+        self.turn(caller)
+        self.assertEqual(self.states(), {"p1": "not_known", "p2": "not_known"})
+        self.write("places.json", new)
+        self.turn(caller)
+        self.assertEqual(self.states(), dict.fromkeys(("p1", "p2", "p3"), "known"))
 
     def test_a_zone_that_nobody_reads(self):
         """A new place can be in a zone that the setting for the levels does not have."""

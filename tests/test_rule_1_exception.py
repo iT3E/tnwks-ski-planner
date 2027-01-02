@@ -177,6 +177,17 @@ class AHighGoesBehindTheOthers(unittest.TestCase):
         self.assertIsNone(row.line)
         self.assertEqual(row.high_not_placed, (high,))
 
+    def test_one_high_in_the_line_does_not_hide_an_other_one(self):
+        """The line shows the first High and not the second one. One that it does not show is
+        enough, so both are there and the place has no line."""
+        shown, other = make.level("zone-p", 4), make.level("zone-p", 5, is_guess=True)
+        inputs = inputs_of([shown])
+        for highs, has_line in (((shown,), True), ((shown, other), False), ((other, shown), False)):
+            with mock.patch.object(place, "_highs", return_value=(highs, False)):
+                row = place.look_at(P, inputs, DAY, NOW)
+            self.assertEqual(row.line is not None, has_line)
+            self.assertEqual(row.high_not_placed, () if has_line else highs)
+
 
 def _faulty_levels():
     """Each other reason for silence, for a low level and for a High."""

@@ -156,6 +156,24 @@ class Contract:
                 self.store()
             self.assertEqual(self.rows(), before)
 
+    def test_a_row_from_before_a_new_number(self):
+        """A later release puts one number more into the versions. The row is old then, also when
+        the new number has no value yet, and the join gets to run."""
+        self.store()
+        rows = self.rows()
+        want = {
+            k: {"listed": r["listed"]} | {x: r["versions"][x] for x in ("areas", "outlines")}
+            for k, r in rows.items()
+        }
+        self.assertEqual(place_zones.old_ones(self.db, want), [])
+        now = place_zones._numbers_now()
+        for value in (1, None):
+            with mock.patch.object(place_zones, "_numbers_now", return_value=now | {"new": value}):
+                self.assertEqual(place_zones.old_ones(self.db, want), list(want))
+                p1 = one(PLACES[0])
+                old, none = (place_zones.place_of(p1, row) for row in (rows["p1"], None))
+                self.assertEqual(old, none)
+
     def test_a_place_that_is_two_times_in_the_list(self):
         self.store([PLACES[0], PLACES[0]])
         self.assertEqual({k: r["state"] for k, r in self.rows().items()}, {"p1": "not_known"})

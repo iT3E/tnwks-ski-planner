@@ -42,6 +42,7 @@ INCOMPLETE = frozenset({MISSING, BROKEN, CHANGED, WAY_MISSING, NO_NUMBER, NO_SOU
 PLACE_TWICE = "place_twice_in_the_list"
 NO_ROUTE = "place_without_a_route"
 NOT_LISTED = "area_not_in_the_list"
+OF_NOBODY = "area_of_nobody"  # the list does not have its place
 NO_OUTLINE = "center_with_no_outline"
 OTHER_CENTER = "center_of_the_list_not_touched"
 LIST_SAYS_NONE = "center_touched_and_the_list_says_none"
@@ -85,7 +86,7 @@ class Versions:
     """What the answer of one place rests on. An answer with other versions than those of now is
     old, and nobody may use it. The form of the place in the list is beside it (place_zones.py)."""
 
-    areas: str  # of this place only (areas_version)
+    areas: str  # of this place, and if the file has an area of nobody (areas_version)
     outlines: str
     limits: str
     centers: tuple[str, ...]  # that must have an outline
@@ -150,6 +151,8 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
     # An area that the list does not know: a route of this place can be lost in the list.
     strays = [(d.place_id, way) for way, d in drawn.items() if (d.place_id, way) not in listed]
     stray_places = {place_id for place_id, _ in strays}
+    # With no place for it in the list, it can be the lost route of each place.
+    has_strays = areas_of_nobody(place_ids, inputs.areas) > 0
     zones = _zones(inputs.outlines)
     # All that we know, and no choice of the caller. Where the zones of two centers lie over each
     # other, nothing else shows that one of them is missing.
@@ -178,7 +181,9 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
     def one(place: Place) -> PlaceJoined:
         heights = [h for r in place.routes if (h := _elevation(inputs, r.id))]
         versions = Versions(
-            areas_version(inputs.areas, place.id, [r.id for r in place.routes], route_ids),
+            areas_version(
+                inputs.areas, place.id, [r.id for r in place.routes], route_ids, has_strays
+            ),
             inputs.outlines_version,
             inputs.limits_version,
             centers,
@@ -196,6 +201,7 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
             PLACE_TWICE: place_ids[place.id] > 1,
             NO_ROUTE: not place.routes,
             NOT_LISTED: place.id in stray_places,
+            OF_NOBODY: has_strays,
             NO_OUTLINE: not has_all_centers,
             TWO_UTM_ZONES: _differ([g.utm_zone for h in heights if (g := _ground(h))]),
             TWO_ELEVATIONS: len(versions.elevation) > 1,
@@ -232,24 +238,26 @@ def join_places(inputs: Inputs) -> tuple[PlaceJoined, ...]:
     return tuple(one(p) for p in places if inputs.only is None or p.id in inputs.only)
 
 
-def areas_of_nobody(places: Sequence[Place], areas: Areas) -> int:
-    """How many areas have neither a place nor a route of the list. They come from a place that
-    left the list without its areas. Nobody uses them, and they change no answer. With a wrong ID
-    in the file, the place that should have the area has none, and so it is not known."""
-    place_ids, route_ids = {p.id for p in places}, {r.id for p in places for r in p.routes}
+def areas_of_nobody(place_ids: Collection[str], areas: Areas) -> int:
+    """How many areas name a place that the list does not have. The place has left the list, or an
+    ID is wrong. Nobody can say which, and a route can be lost in the list too. So one of them makes
+    each place "not known"."""
     drawn, _ = _drawn(areas)
-    return sum(d.place_id not in place_ids and way not in route_ids for way, d in drawn.items())
+    return sum(d.place_id not in place_ids for d in drawn.values())
 
 
-def areas_version(areas: Areas, place: str, ways: Sequence[str], counts: Mapping[str, int]) -> str:
+def areas_version(
+    areas: Areas, place: str, ways: Sequence[str], counts: Mapping[str, int], has_strays: bool
+) -> str:
     """A SHA-256 of all that the file says about this place and its routes, and of nothing about
     the others. counts says how many places have each route: an ID that is there two times is a
-    fault of both."""
+    fault of both. has_strays says if the file has an area of nobody, which is a fault of all."""
     drawn, fault = _drawn(areas)
     own = {
         "fault": fault,
         "areas": {way: asdict(x) for way, x in drawn.items() if x.place_id == place or way in ways},
         "twice": sorted(way for way in ways if counts[way] > 1),
+        "has_strays": has_strays,
     }
     return hashlib.sha256(json.dumps(own, sort_keys=True).encode()).hexdigest()
 

@@ -256,36 +256,54 @@ class TheListAndTheFile(Case):
             self.assertTrue(found["p2"].is_known)
 
     def test_an_area_of_a_place_that_the_list_does_not_know(self):
-        """The place has left the list, and its area is still there. It changes no answer."""
+        """Nobody can say of which place it is, so it is of each one."""
         places = [place("p1", "r1"), place("p2", "r2")]
+        ids = {"p1", "p2"}
         good = {"r1": drawn(), "r2": drawn(of="p2")}
-        before = self.ask(places, good)
-        self.assertEqual(place_join.areas_of_nobody(places, Areas(good)), 0)
+        self.assertTrue(all(x.is_known for x in self.ask(places, good).values()))
+        self.assertEqual(place_join.areas_of_nobody(ids, Areas(good)), 0)
         for strays in ({"r9": drawn(of="p9")}, {"r8": drawn(of="p8"), "r9": drawn(None, "p9")}):
-            self.assertEqual(self.ask(places, good | strays), before)
-            number = place_join.areas_of_nobody(places, Areas(good | strays))
+            found = self.ask(places, good | strays)
+            self.assertEqual([x.faults for x in found.values()], [("area_of_nobody",)] * 2)
+            self.assertFalse(any(x.is_known or x.is_incomplete for x in found.values()))
+            number = place_join.areas_of_nobody(ids, Areas(good | strays))
             self.assertEqual(number, len(strays))
-        # A wrong ID of the place or of the route is an other fault, and it has its own name.
-        for odd in ({"r9": drawn()}, {"r1": drawn(of="p9")}):
-            self.assertEqual(place_join.areas_of_nobody(places, Areas(good | odd)), 0)
+        # A wrong ID of the route alone is an other fault, and it has its own name.
+        self.assertEqual(place_join.areas_of_nobody(ids, Areas(good | {"r9": drawn()})), 0)
+
+    def test_a_route_that_the_list_lost_and_a_wrong_place(self):
+        """Two mistakes at one time. Without the fault of all, p1 looks known with one way less."""
+        places = [place("p1", "r1"), place("p2", "r2")]
+        areas = {"r1": drawn(), "r-lost": drawn(EAST, "p-1"), "r2": drawn(of="p2")}
+        for found in self.ask(places, areas).values():
+            self.assertEqual((found.faults, found.touches), (("area_of_nobody",), ()))
+            self.assertEqual((found.is_known, found.is_incomplete), (False, False))
+
+    def test_an_unknown_area_of_a_place_beside_one_of_nobody(self):
+        """The first one is for its place only. The other one is still for each place."""
+        places = [place("p1", "r1"), place("p2", "r2")]
+        areas = {"r1": drawn(), "r2": drawn(of="p2"), "r8": drawn(), "r9": drawn(of="p9")}
+        found = self.ask(places, areas)
+        self.assertEqual(found["p1"].faults, ("area_not_in_the_list", "area_of_nobody"))
+        self.assertEqual(found["p2"].faults, ("area_of_nobody",))
 
     def test_a_wrong_id_in_the_file_of_the_areas(self):
-        """The place that should have the area is not known then, so no way gets lost."""
         places = [place("p1", "r1"), place("p2", "r2")]
-        for areas, faults in (
-            ({"r1": drawn(of="p-1")}, ((), ("area_of_an_other_place",))),
-            ({"r-1": drawn()}, (("area_not_in_the_list",), ("area_missing",))),
-            ({"r-1": drawn(of="p-1")}, ((), ("area_missing",))),
+        nobody = ("area_of_nobody",)
+        for areas, own, route, others in (
+            ({"r1": drawn(of="p-1")}, nobody, "area_of_an_other_place", nobody),
+            ({"r-1": drawn()}, ("area_not_in_the_list",), "area_missing", ()),
+            ({"r-1": drawn(of="p-1")}, nobody, "area_missing", nobody),
         ):
             found = self.ask(places, areas | {"r2": drawn(of="p2")})
-            self.assertEqual((found["p1"].faults, (found["p1"].routes[0].fault,)), faults)
-            self.assertTrue(found["p2"].is_known)
+            self.assertEqual((found["p1"].faults, found["p1"].routes[0].fault), (own, route))
+            self.assertEqual((found["p2"].faults, found["p2"].is_known), (others, not others))
 
     def test_an_id_counts_only_letter_by_letter(self):
         """No space and no capital is overlooked, in the ID of a place or of a route."""
         for bad in ("p1 ", " p1", "P1", "p1\n"):
             found = self.faults([place("p1", "r1")], {"r1": drawn(of=bad)})
-            self.assertEqual(found, ((), ("area_of_an_other_place",)), bad)
+            self.assertEqual(found, (("area_of_nobody",), ("area_of_an_other_place",)), bad)
         for bad in ("r1 ", " r1", "R1", "r1\n"):
             found = self.faults([place("p1", "r1")], {bad: drawn()})
             self.assertEqual(found, (("area_not_in_the_list",), ("area_missing",)), bad)
@@ -299,7 +317,7 @@ class TheListAndTheFile(Case):
         self.assertTrue(found["p3"].is_known)
         found = self.ask(places, good | {"r1": drawn(of="p9")})
         self.assertEqual(found["p1"].routes[0].fault, "area_of_an_other_place")
-        self.assertTrue(found["p2"].is_known and found["p3"].is_known)
+        self.assertEqual({x.faults for x in found.values()}, {("area_of_nobody",)})
 
     def test_the_same_route_twice(self):
         twice = "route_twice_in_the_list"
@@ -682,23 +700,29 @@ class TheVersions(Case):
             of([*places, place("p3", "r3")], good | {"r3": drawn(of="p3")}),
             now | of([place("p3", "r3")], {"r3": drawn(of="p3")}),
         )
-        self.assertEqual(of(areas=good | {"r9": drawn(of="p9")}), now)
+        # An area of nobody is a fault of each place, so an answer from before it must not stay. A
+        # second one changes nothing more.
+        stray = of(areas=good | {"r9": drawn(of="p9")})
+        self.assertNotEqual(stray["p1"], now["p1"])
+        self.assertNotEqual(stray["p2"], now["p2"])
+        self.assertEqual(of(areas=good | {"r8": drawn(of="p8"), "r9": drawn(of="p9")}), stray)
         for change in (
             {"r1": drawn(EAST)},
             {"r1": drawn(not_covered=(NotCovered("Made up.", False),))},
             {"r1": drawn(sources_read={PAGE: False})},
             {"r1": drawn(text_was_cut=True)},
             {"r1": Drawn("p1", fault="area_broken")},
-            {"r1": drawn(of="p7")},  # the area of its route is now of an other place
+            {"r1": drawn(of="p2")},  # the area of its route is now of an other place
             {"r9": drawn()},
         ):
             new = of(areas=good | change)
             self.assertNotEqual(new["p1"], now["p1"], change)
-            self.assertEqual(new["p2"], now["p2"], change)
+            if change.get("r1", drawn()).place_id != "p2":
+                self.assertEqual(new["p2"], now["p2"], change)
         # Each of these stops the call for all places, and a route with no area does not. So an
         # answer "incomplete" must not stay.
         none = of(areas={"r2": drawn(of="p2")})
-        other_place = of(areas={"r1": drawn(of="p7"), "r2": drawn(of="p2")})
+        other_place = of(areas={"r1": drawn(of="p2"), "r2": drawn(of="p2")})
         self.assertNotEqual(other_place["p1"], none["p1"])
         self.assertNotEqual(of(areas=Areas(fault="area_broken"))["p1"], of(areas={})["p1"])
         # The same ID of a route at an other place is a fault of both.
@@ -771,7 +795,7 @@ FILES = {
     "area_file.py": "561d37b55ed0ae971ea395ada1f7e8bf15d1549ff5555b61932a28d216615578",
     "elevation_list.py": "f0660d46613e60464d4f54bf417a196f2116ee48e72540540cc115277a54854a",
     "elevation_file.py": "8034f3c997067627805331f4de737159b5c94a4b2a10d7e4a3a9d5b9aee3191c",
-    "place_join.py": "af37fed10b723f9f260adf216484908a4e76cfce09ce1a4d1fc41b824eed96b9",
+    "place_join.py": "96d5d0e65611b6a4cb8f8fd554fa9d9e7f2fda9d47b5f9e3ff02aac180f74347",
     "units.py": "abc27f11d904be3adc2a73026d21190148eefc9215f3684cdc0f94b2bb41c789",
     "utm.py": "9065bdc00f0201a70b497851666b2d98dd5f06bd83b91d6ae3f89dc74fcb38d0",
     "zone_outlines.py": "aee5a542cce6274f37ceb7911e8bb3613a902f13bd39be01d363d694af32769b",

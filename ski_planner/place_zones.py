@@ -123,7 +123,7 @@ def old_ones(db, wanted: Mapping[str, Mapping]) -> list[str]:
     return [
         place
         for place, want in wanted.items()
-        if place not in rows or not (_has_numbers(rows[place]) and fits(rows[place], want))
+        if place not in rows or not (fits(rows[place], want) and _has_numbers(rows[place]))
     ]
 
 
@@ -155,9 +155,10 @@ def _numbers_now() -> dict:
 
 
 def _has_numbers(row: Mapping) -> bool:
-    """A number that the code does not have yet is None here and there, and that is the same."""
+    """A number that the code does not have yet is None here and there, and that is the same. A
+    row from before a release that added a number does not have it at all, and so it is old."""
     now, said = _numbers_now(), row["versions"]
-    return {k: said[k] for k in now} == now
+    return all(k in said and said.get(k) == value for k, value in now.items())
 
 
 def _is_of_now(row: Mapping, listed: Mapping) -> bool:
