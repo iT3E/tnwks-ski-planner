@@ -322,13 +322,25 @@ list that has all of its ground, also the ground that is near.
    **at the end of the list.** At the front, it can become the file of an old place, which then needs
    a new answer.
 2. Put the place or the route into the list of the places. **Always the list first and then the
-   area.** An area of a place that is not in the list makes each place "not known".
-3. Put its area into the file of the areas, with the new fingerprint. Without an area the place is
+   area.**
+3. **For a new place, wait until the page shows it.** The page takes its places from the last read of
+   the weather, so this can take about 6 hours. In that time each other place keeps its answer.
+4. Put its area into the file of the areas, with the new fingerprint. Without an area the place is
    incomplete.
 
-The next turn of the collector finds it, at most one hour later. Each other place keeps its answer.
-From the change to the new answer this place is "not known", and then the old rule is there: a High
-stops the call for all places.
+**When somebody does not wait:** the page reads the file of the areas at once, and its own list does
+not have the new place yet. An area of a place that is not in the list makes each place "not known",
+and then a High stops the call for all places. It ends by itself at the next read of the weather, or
+when somebody takes the area out again.
+
+After step 4 the next turn of the collector finds the area, at most one hour later. Each other place
+keeps its answer. Until the new answer is there, this place is "not known", and then the old rule is
+there: a High stops the call for all places.
+
+A new route of a place that the page shows needs no wait, because its area belongs to a place that
+both lists have. Only this place is "not known", from the next turn of the collector or from the new
+area on, until the page has the next read of the weather and the collector has the new answer. The
+same holds for an other change of a place in the list.
 
 A place in a new zone needs the name of the zone in `AVALANCHE_ZONES`, or it has no level. That is a
 setting, so it needs a restart. The log says how many such zones there are.
@@ -338,10 +350,15 @@ only, so the old answer would stay. Give it a new name and change the entry. Whe
 with the same name, turn the avalanche part off before that and on again after it.
 
 **A place that leaves the list.** Its areas leave the file too: first take them out of the file, and
-then the place out of the list. One area of a place that is not in the list makes each place "not
-known", and then a High stops the call for all places. The reason: with a wrong ID, a route can be
-lost in the list, and nobody can see of which place. The log says how many such areas there are,
-without an ID. When the last one is gone, each place needs a new answer, one after the other.
+then the place out of the list. No wait is necessary between the two, and each other place keeps its
+answer. The page still has the place until the next read of the weather, about 6 hours at most. In
+that time it is "not known", and a High stops the call for all places. A wait does not change that.
+
+**In the other order, or with an area that stays,** the file has an area of a place that is not in the
+list. That makes each place "not known" from the next turn of the collector on. The reason: with a
+wrong ID, a route can be lost in the list, and nobody can see of which place. The log says how many
+such areas there are, without an ID. When the last one is gone, each place needs a new answer, one
+after the other.
 
 ## The rules
 
