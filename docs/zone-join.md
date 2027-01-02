@@ -66,8 +66,9 @@ cell with a height of 0 or less, over 4,400 m, or of 9999 in the unit of the fil
 points with a known height in metres: `KnownPoint(lon, lat, height_m, datum)`. If one of them misses
 by more than `LIMIT_M`, the file is refused (`known_point_missed`).
 
-- **The limit** is the constant `LIMIT_M` in the module, and no argument, so no caller can take a wider
-  one. Nobody has decided it. While it is `None`, each file gives `limit_not_decided`.
+- **The limit** is 5 m, the constant `LIMIT_M` in the module, and no argument, so no caller can take a
+  wider one. With `None` there, each file gives `limit_not_decided`. Read
+  [what it shows and what not](#what-the-limit-shows).
 - **The datum** of each point is `WGS84` or `NAD83_2011`, as its source says it. A point in NAD83(2011) is
   moved to WGS 84 by the code that moves the grid. Only "NAD83", or another datum, gives
   `known_points_not_usable`. The two are 1 to 2 m apart, and neither the file nor the heights would
@@ -77,6 +78,31 @@ by more than `LIMIT_M`, the file is refused (`known_point_missed`).
   `known_points_prove_nothing`. A point that leaves the file with such a move shows nothing. The 5
   cells are our own choice, with no source. A shift of fewer cells can stay unseen.
 - A point outside the file or beside a hole is refused too.
+
+#### What the limit shows
+
+The 5 m are our own choice, with no source. They were fixed first, and then tried on public files of
+10 m with public survey marks. The first of these runs stayed open, because a mark stood on a building
+and not on the ground. So marks on built things were ruled out before the next run, and that one
+passed: the largest miss was 1.4 m of the 8 marks that the reader got, and 3.6 m of all 99 that fit
+the rule for the marks.
+
+**It finds a wrong or a shifted file**: an other place, an other unit, rows upside down, or a move of 5
+cells to one side.
+
+**It does not show:**
+
+- **Steep ground.** No mark of the run that passed was on steep ground. In the run before it, 5 of 7
+  marks there missed by more than 5 m. So a good file can be refused when a known point is on steep ground. That
+  is the safe side. Do not raise the limit for it, and add no exception.
+- **A wrong slope.** All points can fit, and a short steep part can still read too gentle, because one
+  cell is 10 m wide.
+- **A small shift.** With the marks moved by 1 or 2 cells to the south or to the west, the file that
+  passed was still taken.
+
+**A refusal is never a gentler answer.** Each place that needs the file is "not known". It is the same
+as a place with no answer at all: it has no zone, no band and no level, and a High of a center stops
+the call for all places.
 
 **How to make the file.** Say to the program that changes the grid that the source is EPSG:6318,
 which is NAD83(2011) in degrees, and take EPSG:6339 (zone 10) or 6340 (zone 11) as the target. Then it
@@ -243,8 +269,8 @@ it fails, until somebody has decided if `RULE` goes up and has put in the new ha
 
 `ski_planner/place_zones.py` keeps the answer for each place in the table `place_zones`, from the
 migration `0007_place_zones.sql`. **It is empty while [the settings](#who-fills-it) are not there.**
-The limit for the known points of the elevation (`LIMIT_M`) has no number either, so with the code
-of today no place can be known.
+The limit for the known points of the elevation (`LIMIT_M`) has a number, and that alone turns
+nothing on.
 
 | Column | What |
 | --- | --- |
@@ -434,8 +460,9 @@ zone it takes 0.2 seconds. It needs the standard library only, and no new packag
    zone at all, so `AVALANCHE_MAP_ZONES` must name each zone of the maps. Neighbours whose common border does not fit, also
    by 1 or 2 cm, or a ring that touches itself, would make places "not known". Only the first real
    outlines can show if that happens.
-4. **The elevation** of each place. The reader was never tried on a real file.
-   - Nobody has decided `LIMIT_M`, and there are no points yet.
+4. **The elevation** of each place. The reader was tried on public files, but on none that the places need.
+   - There are no known points for the places yet.
+   - [The limit](#what-the-limit-shows) says nothing about steep ground, a wrong slope or a small shift.
    - The points do not find all faults. On flat ground they do not see a shift of half a cell,
      and a shift of fewer than 5 cells is not tested. And
      a hole that is filled with a height that can be real is not seen at all.

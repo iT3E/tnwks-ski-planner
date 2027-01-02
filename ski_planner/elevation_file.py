@@ -44,9 +44,11 @@ _IN_METRES = {METRES: 1.0, FEET: 0.3048, US_FEET: 1200 / 3937}
 WGS84, NAD83_2011 = "WGS84", "NAD83(2011)"
 EDGE, MIDDLE = "edge", "middle"  # what the corner of the file is: of the first cell
 
-# The most that a known point may miss, in metres. Nobody has decided it, and while it is None no
-# file is read. It is here and no argument of load, so no caller can take a wider one.
-LIMIT_M: float | None = None
+# The most that a known point may miss, in metres. It is our own choice, and was fixed before the
+# runs that tried it. It finds a wrong or a shifted file, and it says nothing about steep ground or
+# a slope: docs/zone-join.md. With None no file is read. It is here and no argument of load, so no
+# caller can take a wider one.
+LIMIT_M: float | None = 5.0
 # Two points can both be right by chance, and "a few" are asked for.
 LEAST_POINTS = 3
 # The known points must see a shift of this many cells to each side. This is our own choice and

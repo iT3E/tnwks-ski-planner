@@ -582,12 +582,38 @@ class NoData(Case):
 
 
 class Points(Case):
-    def test_the_limit_is_not_decided(self):
-        """It is in the module, and no caller can give an other one."""
-        self.assertIsNone(elevation_file.LIMIT_M)
-        self.assertEqual([*inspect.signature(load).parameters], ["path", "known", "stated", "box"])
+    def test_the_limit_of_the_code(self):
+        """With the real number, and on steep ground too: there is no exception for it."""
+        self.assertEqual(elevation_file.LIMIT_M, 5.0)
+        spots = ((4.2, 7.9), (20.5, 33.1), (35.0, 12.6))
+        for down, right in ((7.0, 3.0), (70.0, 30.0)):
+            rows = [[1000 + down * r + right * c for c in range(COLUMNS)] for r in range(ROWS)]
+            self.path.write_bytes(tiff(rows))
+            for more, fault in ((4.99, None), (-4.99, None), (5.01, MISS), (-5.01, MISS)):
+                for bad in range(3):
+                    known = []
+                    for i, (r, c) in enumerate(spots):
+                        lon, lat = degrees(WEST + c * CELL, NORTH - r * CELL)
+                        high = 1000 + down * (r - 0.5) + right * (c - 0.5)
+                        high += more if i == bad else 0
+                        known.append(KnownPoint(lon, lat, high, WGS84))
+                    found = load(self.path, known)
+                    self.assertEqual(found.fault, fault, (down, more, bad))
+                    self.assertEqual(found.ground is None, fault is not None)
+
+    def test_a_small_shift_stays_unseen(self):
+        """What the limit does not show. One cell to the side is 3 m of height on this ground."""
         self.path.write_bytes(tiff())
-        self.assertEqual(load(self.path, POINTS).fault, "limit_not_decided")
+        for cells, fault in ((1, None), (5, MISS)):
+            known = []
+            for r, c in ((4.2, 7.9), (20.5, 33.1), (35.0, 12.6)):
+                lon, lat = degrees(WEST + (c + cells) * CELL, NORTH - r * CELL)
+                known.append(KnownPoint(lon, lat, height(r - 0.5, c - 0.5), WGS84))
+            self.assertEqual(load(self.path, known).fault, fault, cells)
+
+    def test_without_a_limit_no_file_is_read(self):
+        """It is in the module, and no caller can give an other one."""
+        self.assertEqual([*inspect.signature(load).parameters], ["path", "known", "stated", "box"])
         for bad in (None, 0, -1, math.nan, math.inf, "1", True, 10**400):
             self.assertEqual(self.fault(tiff(), limit_m=bad), "limit_not_decided", bad)
 
