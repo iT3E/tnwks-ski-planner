@@ -16,6 +16,11 @@ of the code in this repository does not cover it. The page shows the credit.
 The tree cover comes from the aerial photos of the USDA (National Agriculture
 Imagery Program), a work of the US government. The credit is "USDA NAIP".
 
+The files here are of the first rules of the tool. They can show a lake or a cliff in the shade as forest. Make
+them again with the rules of today ([spot-ground.md](../docs/spot-ground.md#the-trees-and-when-there-are-none))
+before you trust them there. That alone takes no trees off level water: the map build does not have that rule
+yet, only the command for one place.
+
 ## What a map copy leaves out
 
 Each file has the list `left_out` with the ID, the name and the reason: lines for

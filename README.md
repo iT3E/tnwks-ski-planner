@@ -29,6 +29,7 @@ page says how sure the answer is. The design is effort 0024 in tnwks-coe.
 The image runs as user 10001 with a read-only file system. It needs no secret
 when it stores nothing. [docs/stored-results.md](docs/stored-results.md) has the tables.
 [docs/sources.md](docs/sources.md) lists the outside hosts and our choices.
+[docs/spot-ground.md](docs/spot-ground.md) has the command that makes the ground of a place for the 3D view.
 
 ## The code
 

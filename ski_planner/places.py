@@ -10,7 +10,7 @@ error goes to the log.
 import json
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from .register import FT, Closure, Station
 
 LIST_SCHEMA = 1
-MAX_BYTES = 500_000
+MAX_BYTES = 2_000_000  # the lines of the routes are most of it
 # Open-Meteo permits 600 calls a minute and 10,000 a day, and counts each place.
 # A read of 60 places is about 460 calls. The 170 of the resorts are in another
 # minute: place_weather.PAUSE. docs/places.md has the sum. A route adds no call, because the weather
@@ -37,6 +37,7 @@ CONFIDENCE = ("low", "medium", "high")
 DETAILS = ("distance", "gain", "high_point", "season", "steepest", "turn_around", "good_for")
 CLIMB_FT = (1, 14_500)
 MILES = (0.1, 50)
+MAX_LINE = 5000  # points of one line
 TERRAIN = ("simple", "challenging", "complex")
 # Who gave a route its class: a source, or we from the words of the sources.
 TERRAIN_FROM = ("published", "our_reading")
@@ -121,6 +122,15 @@ class Source:
 
 
 @dataclass(frozen=True)
+class Line:
+    """The way of a route as points of longitude and latitude, from the start to the end."""
+
+    up: tuple[tuple[float, float], ...]
+    down: tuple[tuple[float, float], ...] | None = None  # from the end to the start
+    is_sketch: bool = True  # False only when the list says that the line comes from a source
+
+
+@dataclass(frozen=True)
 class TerrainClass:
     """Of the list. The slope map of the app is another thing and never goes in here."""
 
@@ -152,6 +162,8 @@ class Route:
     climb_published_ft: int | None = None
     miles_up: float | None = None  # one way, on our line
     terrain_class: TerrainClass | None = None
+    # Only for the 3D view (spot_ground.py). It is in no answer, and the zones do not depend on it.
+    line: Line | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -351,6 +363,24 @@ def _terrain_class(data) -> TerrainClass:
     )
 
 
+def _line(data) -> Line:
+    code = "wrong_line"
+    _keys(data, {"up"}, {"down", "sketch"}, code)
+
+    def points(rows) -> tuple[tuple[float, float], ...]:
+        if not isinstance(rows, list) or not 2 <= len(rows) <= MAX_LINE:
+            raise PlaceError(code)
+        if not all(isinstance(p, list) and len(p) == 2 for p in rows):
+            raise PlaceError(code)
+        return tuple((float(_number(x, LON, code)), float(_number(y, LAT, code))) for x, y in rows)
+
+    sketch = data.get("sketch", True)
+    if not isinstance(sketch, bool):
+        raise PlaceError(code)
+    down = data.get("down")
+    return Line(points(data["up"]), None if down is None else points(down), sketch)
+
+
 def _climb(value, code: str) -> int:
     found = _number(value, CLIMB_FT, code)
     if found != int(found):
@@ -362,6 +392,7 @@ def _route(data) -> Route:
     needed = {"id", "name", "trailhead", "source_confidence", "sources"}
     optional = {"winter_access", "elevation_bands", "aspects", "hazards", "sources_disagree"}
     optional |= {*DETAILS, "climb_measured_ft", "climb_published_ft", "miles_up", "terrain_class"}
+    optional |= {"line"}
     _keys(data, needed, optional, "wrong_route_fields")
     route_id, head = _id(data["id"]), data["trailhead"]
     trailhead = None if head is None else _stop(head, "wrong_trailhead")
@@ -387,6 +418,7 @@ def _route(data) -> Route:
         **{k: None if data.get(k) is None else _climb(data[k], "wrong_" + k) for k in climbs},
         miles_up=None if miles is None else float(_number(miles, MILES, "wrong_miles_up")),
         terrain_class=None if terrain is None else _terrain_class(terrain),
+        line=None if data.get("line") is None else _line(data["line"]),
     )
     if len({b.band for b in found.elevation_bands}) != len(found.elevation_bands):
         raise PlaceError("wrong_elevation_band")
@@ -431,7 +463,7 @@ def _each(rows: list, read: Callable, what: str) -> tuple:
     return tuple(sorted(found, key=lambda r: (r.name.casefold(), r.id)))
 
 
-def parse(text: str) -> tuple[Place, ...]:
+def _rows(text: str) -> list:
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
@@ -440,12 +472,46 @@ def parse(text: str) -> tuple[Place, ...]:
     _keys(data, {"schema", "places"}, {"about"}, "wrong_top_level")
     if data["schema"] != LIST_SCHEMA:
         raise PlaceError("other_schema")
-    if not isinstance(data["places"], list) or not 1 <= len(data["places"]) <= MAX_PLACES:
+    if not isinstance(data["places"], list):
         raise PlaceError("wrong_number_of_places")
-    return _each(data["places"], _place, "place")
+    return data["places"]
+
+
+def parse(text: str) -> tuple[Place, ...]:
+    rows = _rows(text)
+    if not 1 <= len(rows) <= MAX_PLACES:
+        raise PlaceError("wrong_number_of_places")
+    return _each(rows, _place, "place")
 
 
 def load(path: Path) -> tuple[Place, ...]:
+    return parse(_read(path))
+
+
+def entries(path: Path) -> list:
+    """The entries as they are in the file, not checked, for a reader of one place. MAX_PLACES is for
+    the calls to the weather service, so it does not count here."""
+    return _rows(_read(path))
+
+
+def one(entry) -> Place:
+    """One entry, with the checks of the whole list."""
+    return _place(entry)
+
+
+def is_id(value) -> bool:
+    try:
+        return _id(value) == value
+    except PlaceError:
+        return False
+
+
+def check_source(title, url) -> None:
+    _text(title, "wrong_source", MAX_TEXT)
+    _url(url, "wrong_source")
+
+
+def _read(path: Path) -> str:
     try:
         with path.open("rb") as f:
             raw = f.read(MAX_BYTES + 1)
@@ -454,6 +520,6 @@ def load(path: Path) -> tuple[Place, ...]:
     if len(raw) > MAX_BYTES:
         raise PlaceError("file_too_large")
     try:
-        return parse(raw.decode("utf-8"))
+        return raw.decode("utf-8")
     except UnicodeDecodeError:
         raise PlaceError("not_utf_8") from None
