@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.38.0 - 2027-01-02
+
+### Added
+
+* The collector can find the zones and elevation bands of each backcountry place, one place after the other, when its drawing, its elevation file or the map has changed. A new place or route changes only its own answer. It is off and needs new settings, and the page does not change
+
 ## v0.37.0 - 2027-01-02
 
 ### Added

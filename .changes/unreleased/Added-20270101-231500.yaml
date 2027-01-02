@@ -1,3 +1,0 @@
-kind: Added
-body: The collector can find the zones and elevation bands of each backcountry place, one place after the other, when its drawing, its elevation file or the map has changed. A new place or route changes only its own answer. It is off and needs new settings, and the page does not change
-time: 2027-01-01T23:15:00Z
