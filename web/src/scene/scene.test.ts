@@ -8,6 +8,7 @@ import {
   decode,
   groundSources,
   heightAt,
+  isResort,
   isSketch,
   load,
   type Mountain,
@@ -61,7 +62,10 @@ test("ground with no named source is not for drawing", () => {
   const named = { title: "Sample survey", url: "https://example.org/survey" };
   const from = (ground_sources: unknown) => groundSources({ ...about, ground_sources } as About);
   assert.deepEqual(from([named]), [named]);
-  assert.deepEqual(from([{ title: "Made up" }, named]), [{ title: "Made up" }, named]);
+  assert.deepEqual(from([{ title: "Made up" }, named]), [{ title: "Made up", url: null }, named]);
+  // An address that is no text gives no link. The title still says where the ground comes from.
+  for (const url of [5, true, {}, [named.url], null, undefined])
+    assert.deepEqual(from([{ title: "Survey", url }]), [{ title: "Survey", url: null }], String(url));
   for (const bad of [undefined, null, [], {}, "Sample survey", [null], [{}], [{ title: " " }], [{ title: 3 }]])
     assert.equal(from(bad), null, JSON.stringify(bad));
   // One source with no title is enough, because part of the ground then has no source.
@@ -184,6 +188,25 @@ test("the files of a spot come from the folder that the answer names", async () 
     assert.deepEqual(made?.about.routes, routes);
     assert.equal(await load("other", undefined, "/folder/"), null);
     assert.deepEqual(asked, ["/folder/index.json", "/folder/test.json", "/folder/test.bin", "/folder/index.json"]);
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
+test("the view of the resorts takes no spot", async () => {
+  assert.equal(isResort(land), true);
+  for (const more of [{ routes: [] }, { routes }, { ground_sources: [] }, { ground_sources: null }])
+    assert.equal(isResort({ ...land, about: { ...about, ...more } }), false, JSON.stringify(more));
+  // The folder alone is enough, also when the file looks like the one of a resort.
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    if (url.endsWith("index.json")) return Response.json(["test"]);
+    return url.endsWith(".json") ? Response.json(about) : new Response(packed());
+  }) as typeof fetch;
+  try {
+    const [resort, other] = [await load("test"), await load("test", undefined, "/folder/")];
+    assert.ok(resort && other);
+    assert.deepEqual([isResort(resort), isResort(other)], [true, false]);
   } finally {
     globalThis.fetch = before;
   }

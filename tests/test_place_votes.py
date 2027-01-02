@@ -473,6 +473,34 @@ class AtLeast(unittest.TestCase):
                     values = [c.value for c in found if c.code == "new_snow"]
                     self.assertEqual(values, [expected] if expected else [])
 
+    def test_a_cold_vote_with_a_gap_of_its_own_counts_in_the_choice(self):
+        """One center is dry at -6 C and has no water for one hour. All others are at -3 C."""
+        given = self.ends_early(30)["place-0"]
+        cold = next(s.model.center for s in given if s.model.center != "dwd")
+        begin, _ = place_votes.window(DAY)
+        for coldest, water_mm in ((-6, 104), (-3, 52)):
+
+            def hours(s, water, at_c, missing=None):
+                rows = {at: (water, at_c, *row[2:]) for at, row in s.hours.items()}
+                if missing:
+                    rows[missing] = (None, *rows[missing][1:])
+                return replace(s, hours=rows)
+
+            (gappy,) = [s for s in given if s.model.center == "dwd"]
+            hole = begin + timedelta(hours=5)
+            others = [
+                hours(s, 0, coldest, hole) if s.model.center == cold else hours(s, 0, -3)
+                for s in given
+                if s.model.center != "dwd"
+            ]
+            # As plain snow the first model has more. As cold water the second one has.
+            pair = [hours(gappy, 1, -3), hours(gappy, 2, 8)]
+            for order in (pair, pair[::-1]):
+                rows = place_votes.of_place([*others, *order], DAY, NOW)
+                self.assertIsNone(rows[cold]["water_mm"])
+                self.assertEqual(rows[cold]["coldest_c"], coldest)
+                self.assertEqual(rows["dwd"][place_votes.AT_LEAST]["water_mm"], water_mm)
+
     def test_cold_water_counts_more_than_plain_snow_in_the_choice(self):
         """1.2 mm at -3 C is more snow, and 1 mm at -6 C counts for more."""
         for rows in self.two_models((1.2, -3), (1, -6), (0, -3)):

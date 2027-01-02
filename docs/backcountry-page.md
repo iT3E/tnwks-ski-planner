@@ -32,7 +32,7 @@ shows it yet. `examples/backcountry-sample-page.json` is a sample with invented 
 
 | Field | Meaning |
 | --- | --- |
-| `call` | `text`: the sentence above the lists. `credits` and `ours` stand beside it |
+| `call` | `text`: the sentence above the lists. `credits` and `ours` stand beside it. `sources`: only with "No call for this day", the center, zone, band, times and link of each High that may apply at a place with incomplete data. It has no level. Show the center with its link beside the sentence |
 | `ranked` | The places with a rank, in order. Two places can share a number: 1, 1, 3 |
 | `high_or_extreme` | Places with a published High or Extreme and a class. They come after the ranked ones and have no number |
 | `not_ranked` | All other places. **This list has no order.** It goes by the name, and each place has its `reasons` |

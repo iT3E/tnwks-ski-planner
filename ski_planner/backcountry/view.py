@@ -124,9 +124,11 @@ def _json(rows: Sequence[Row], ski_day: date, now: datetime, failed: list[str]) 
             behind += row.line.published.used if row.line else ()
     behind = list(dict.fromkeys(behind))
     not_placed = _unique(x for row in rows for x in _shown(row, now))
+    may_apply = _unique(
+        x for row in rows for x in row.high_may_apply if danger.may_be_shown(x, now)
+    )
     if text == words.NO_CALL_TODAY:  # the same for a High at an incomplete place
-        may_apply = (x for row in rows for x in row.high_may_apply)
-        not_placed = _unique([*not_placed, *(x for x in may_apply if danger.may_be_shown(x, now))])
+        not_placed = _unique([*not_placed, *may_apply])
         not_placed = [x for x in not_placed if x not in behind]
     ends = [x.valid_to for x in not_placed]
     if behind:
@@ -141,6 +143,8 @@ def _json(rows: Sequence[Row], ski_day: date, now: datetime, failed: list[str]) 
             "text": text,
             "credits": [_credit(x) for x in behind],
             "not_placed": [_source(x) for x in not_placed],
+            # Also when there is a rank. The page needs it when the last rank of this answer ends.
+            "may_apply": [_source(x) for x in may_apply],
             "ours": _ours([*behind, *not_placed]),
             "remove_after": _time(min(ends, key=utc)) if ends else None,
         },

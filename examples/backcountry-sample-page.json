@@ -102,6 +102,7 @@
         "url": "https://example.org/sample-forecast"
       }
     ],
+    "sources": [],
     "ours": "Our own result from published ratings. It is not a statement of Sample Avalanche Center"
   },
   "ranked": [

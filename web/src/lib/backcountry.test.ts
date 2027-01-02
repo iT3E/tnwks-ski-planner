@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  callLinks,
   cautionCount,
   clockIsRight,
   fairDay,
@@ -253,6 +254,25 @@ test("a High at a place with gaps stops the call only when no rank is left", () 
   const held = fairDay(day([spot("a", 1, 2, { sources_not_read: undefined })], [], [gap]));
   assert.deepEqual(ranks(held), [null, null]);
   assert.equal(held.call.text, NO_CALL);
+});
+
+test("with no call the center of a High at a place with gaps has its name there", () => {
+  const north = { center: "Sample North Center", url: "https://example.org/north" };
+  const same = { center: "Sample Avalanche Center", url: "https://example.org/sample-forecast" };
+  const gap = spot("c", null, 1, { incomplete: true, high_may_apply: "A High may apply here too." });
+  const call = { text: NO_CALL, sources: [north, north, same] };
+  const names = (d: Lists, top: Spot | null = null) => callLinks(d, top).map((l) => l.name);
+  const stopped = fairDay(day([], [], [gap], { call }));
+  assert.deepEqual(names(stopped), [north.center, same.center]);
+  // A center that stands there with the top rating is not named two times.
+  assert.deepEqual(names(stopped, spot("a", null, 2)), [north.center]);
+  // No link without an address that is safe, and no name while there is a call.
+  const bad = [{ ...north, url: "http://example.org" }, { url: north.url }, { center: "x" }];
+  assert.deepEqual(names(fairDay(day([], [], [gap], { call: { ...call, sources: bad } }))), []);
+  assert.deepEqual(names(fairDay(day([spot("a", 1, 2)], [], [gap], { call: { ...call, text: RANKED } }))), []);
+  // An older answer, and one whose values ran out.
+  assert.deepEqual(names(fairDay(day([], [], [gap], { call: { text: NO_CALL } }))), []);
+  assert.deepEqual(names(withoutRatings(stopped)), []);
 });
 
 test("the words that nobody may miss", () => {

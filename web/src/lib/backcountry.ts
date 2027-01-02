@@ -72,7 +72,8 @@ export interface Spot {
 }
 export interface Lists {
   ski_day: string;
-  call: { text: string };
+  /** sources: the High that may apply at a place with gaps, when there is no call. No level. */
+  call: { text: string; sources?: { center?: string; url?: string }[] | null };
   ranked: Spot[];
   high_or_extreme: Spot[];
   not_ranked: Spot[];
@@ -202,7 +203,8 @@ export function fairDay(day: Lists): Lists {
       : day.ranked.length
         ? NO_RANK
         : day.call.text;
-  return { ...day, call: { text }, ranked, high_or_extreme: high, not_ranked: rest };
+  const sources = text !== NO_CALL ? (day.call.sources ?? []) : [];
+  return { ...day, call: { text, sources }, ranked, high_or_extreme: high, not_ranked: rest };
 }
 
 /** True once any value of the day has run out. An unreadable end counts as passed. */
@@ -313,6 +315,16 @@ export function linksOf(spots: Spot[]): { name: string; url: string }[] {
       found.set(s.official_forecast, "Official forecast");
   }
   return [...found].map(([url, name]) => ({ name, url }));
+}
+
+/** The centers to name beside the call: of each place with an open High, and of a High that may
+ * apply at a place with gaps. Not the ones that stand there already with the top rating. */
+export function callLinks(day: Lists, top: Spot | null): { name: string; url: string }[] {
+  const found = linksOf(spotsOf(day).filter((s) => s.high));
+  for (const { center, url } of day.call.sources ?? [])
+    if (center && secure(url) && !found.some((l) => l.url === url)) found.push({ name: center, url });
+  const shown = top?.published?.credits.map((c) => c.url) ?? [];
+  return found.filter((l) => !shown.includes(l.url));
 }
 
 const TERRAIN_CODES = ["steep_ground", "slope_above", "harder_terrain_near"];

@@ -48,6 +48,8 @@ export interface Mountain {
   heights: Float32Array;
   /** Tree cover of each cell from 0 to 3, or null when nobody measured it. */
   trees: Uint8Array | null;
+  /** True when it came from the folder of a spot. */
+  isSpot?: boolean;
 }
 
 export function decode(about: About, file: ArrayBuffer): Mountain {
@@ -103,16 +105,23 @@ export interface Route extends Shape {
   /** False: the line comes from a source. Each other value says that we only drew it. */
   sketch?: boolean | null;
 }
-/** A line that nobody vouches for is a sketch, also when the file says nothing. */
 /** The sources of the ground of a spot. Null when there is none or one has no title: then nobody
- * can say where the ground comes from, and the page must not draw it. */
+ * can say where the ground comes from, and the page must not draw it. An address that is no text
+ * counts as missing. */
 export function groundSources(about: About): GroundSource[] | null {
   const found: unknown = about.ground_sources;
   if (!Array.isArray(found) || !found.length) return null;
   const hasTitle = (s: Partial<GroundSource> | null) => typeof s?.title === "string" && s.title.trim() !== "";
-  return found.every(hasTitle) ? found : null;
+  if (!found.every(hasTitle)) return null;
+  return found.map(({ title, url }) => ({ title, url }));
 }
 
+/** Only this may go to the view of the resorts. That view does not show the sources of the ground,
+ * so it must not draw a spot, with or without a source. */
+export const isResort = ({ isSpot, about }: Mountain) =>
+  !isSpot && about.routes === undefined && about.ground_sources === undefined;
+
+/** A line that nobody vouches for is a sketch, also when the file says nothing. */
 export const isSketch = (route: Route) => route.sketch !== false;
 export const routeLabel = (route: Route) => (route.name ?? "") + (isSketch(route) ? " (our sketch)" : "");
 /** One color for each route. None of them is a color of the danger scale. */
@@ -120,8 +129,10 @@ export const ROUTE_COLORS = ["#2456e6", "#8a2fb8", "#007c8f", "#7a5230"];
 /** The number of the first route among all shapes of the scene. */
 export const ROUTE_NUMBER = 2000;
 
+const RESORTS = "/mountains/";
+
 /** Null: the folder has no map of it. */
-export async function load(id: string, signal?: AbortSignal, from = "/mountains/"): Promise<Mountain | null> {
+export async function load(id: string, signal?: AbortSignal, from = RESORTS): Promise<Mountain | null> {
   const list = await fetch(from + "index.json", { signal });
   if (!list.ok) throw new Error("no list of the maps");
   if (!((await list.json()) as string[]).includes(id)) return null;
@@ -130,5 +141,6 @@ export async function load(id: string, signal?: AbortSignal, from = "/mountains/
     fetch(from + id + ".bin", { signal }),
   ]);
   if (!about.ok || !file.ok) throw new Error("no map file");
-  return decode((await about.json()) as About, await file.arrayBuffer());
+  const land = decode((await about.json()) as About, await file.arrayBuffer());
+  return from === RESORTS ? land : { ...land, isSpot: false };
 }

@@ -213,9 +213,98 @@ class TheCallOfThePage(unittest.TestCase):
         part = backcountry_page.make(answer, DAY, later, names, CENTERS)
         faults = backcountry_check.faults(part, answer, DAY, later, names, CENTERS)
         self.assertEqual((part["call"]["text"], faults), (words.NO_CALL_TODAY, []))
-        part["call"]["text"] = words.NO_RANK
+        part["call"].update(text=words.NO_RANK, sources=[])
         faults = backcountry_check.faults(part, answer, DAY, later, names, CENTERS)
         self.assertEqual(faults, ["call_is_wrong"])
+
+    def sources(self, answer, now=NOW):
+        part = self.part(answer, now)
+        self.assertEqual(part["failed_checks"], [])
+        return part["call"]["sources"], part
+
+    def test_no_call_from_a_place_with_gaps_names_its_center(self):
+        """The same credit as at another place, and never the level."""
+        answer = page([GAP, Q, R], inputs(*LOWS, HIGH, votes=()))
+        (source,), part = self.sources(answer)
+        self.assertEqual(part["call"]["text"], words.NO_CALL_TODAY)
+        self.assertEqual([x["high"] for x in items_of(part).values()], [None] * 3)
+        self.assertEqual(
+            (source["center"], source["zone"], source["url"], source["valid_to"]),
+            (HIGH.center_name, "zone-far", HIGH.link, HIGH.valid_to.isoformat()),
+        )
+        self.assertEqual(set(source) & {"rating", "danger"}, set())
+        self.assertIn(HIGH.center_name, part["call"]["ours"])
+        self.assertLessEqual(datetime.fromisoformat(part["good_until"]), HIGH.valid_to)
+
+    def test_the_center_has_its_name_only_when_there_is_no_call(self):
+        answer = page([GAP, Q, R], inputs(*LOWS, HIGH))
+        self.assertEqual(self.sources(answer)[0], [])
+        found, _ = self.sources(answer, self.last_end(answer))
+        late = HIGH.valid_to > self.last_end(answer)
+        self.assertEqual([s["zone"] for s in found], ["zone-far"] if late else [])
+        for levels in (LOWS, (make.level("zone-q", 4), make.level("zone-r", 4))):
+            answer = page([GAP, Q, R], inputs(*levels, votes=()))
+            self.assertNotIn("zone-far", json.dumps(self.part(answer)))
+
+    def test_a_center_that_is_not_in_the_list_or_a_rating_that_is_over(self):
+        """The sentence stays, and nobody is named."""
+        answer = page([GAP, Q, R], inputs(*LOWS, HIGH, votes=()))
+        for change, now in (
+            ({"center": "Another Center"}, NOW),
+            ({"valid_to": NOW.isoformat()}, NOW),
+        ):
+            other = json.loads(json.dumps(answer))
+            other["call"]["may_apply"][0].update(change)
+            found, part = self.sources(other, now)
+            self.assertEqual((found, part["call"]["text"]), ([], words.NO_CALL_TODAY))
+        old = json.loads(json.dumps(answer))
+        del old["call"]["may_apply"]
+        self.assertEqual(self.sources(old)[0], [])
+
+    def test_the_check_of_the_page_finds_a_wrong_source(self):
+        answer = page([GAP, Q, R], inputs(*LOWS, HIGH, votes=()))
+        names = {n: n for n in NAMES}
+        part = backcountry_page.make(answer, DAY, NOW, names, CENTERS)
+
+        def faults(change):
+            wrong = json.loads(json.dumps(part))
+            change(wrong)
+            return backcountry_check.faults(wrong, answer, DAY, NOW, names, CENTERS)
+
+        for change, fault in (
+            (lambda p: None, None),
+            (lambda p: p["call"].update(sources=[]), "call_source_is_wrong"),
+            (lambda p: p["call"]["sources"][0].update(zone="x"), "call_source_is_wrong"),
+            (lambda p: p["call"]["sources"][0].update(danger=4), "call_source_has_a_level"),
+            (lambda p: p["call"].update(ours=None), "call_has_no_credit"),
+            (lambda p: p.update(good_until=None), "end_is_too_late"),
+        ):
+            self.assertEqual(faults(change), [fault] if fault else [])
+
+    def test_the_end_of_the_source_is_an_end_of_the_page(self):
+        """With nothing else that ends, the page still has to look again at the end of the High."""
+        answer, names = page([GAP], inputs(HIGH, votes=())), {"p": "p"}
+        part = backcountry_page.make(answer, DAY, NOW, names, CENTERS)
+        self.assertEqual(datetime.fromisoformat(part["good_until"]), HIGH.valid_to)
+        for end in (None, (HIGH.valid_to + timedelta(seconds=1)).isoformat()):
+            wrong = part | {"good_until": end}
+            faults = backcountry_check.faults(wrong, answer, DAY, NOW, names, CENTERS)
+            self.assertEqual(faults, ["end_is_too_late"])
+
+    def test_a_place_with_gaps_looks_the_same_with_and_without_a_high(self):
+        """high_is_possible is for the sentence alone. The place must not show it."""
+        for votes in (NAMES, ()):
+            with_high, without = (
+                self.part(page([GAP, Q, R], inputs(*levels, votes=votes)))
+                for levels in ((*LOWS, HIGH), LOWS)
+            )
+            self.assertEqual(items_of(with_high), items_of(without))
+            self.assertNotIn("high_is_possible", json.dumps([with_high, without]))
+
+
+def items_of(part):
+    lists = "ranked", "high_or_extreme", "not_ranked"
+    return {x["place"]: x for name in lists for x in part[name]}
 
 
 class AHighWithNoClass(unittest.TestCase):
