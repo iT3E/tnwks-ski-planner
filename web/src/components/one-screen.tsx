@@ -24,8 +24,9 @@ import { ageOf, hasTop, known, longDay, ratingsMissing, weekday } from "@/lib/wo
 import type { Choice } from "@/scene/scene";
 
 const FOCUS = "outline-none focus-visible:ring-3 focus-visible:ring-white";
-// Room over the mountain for the name and the number, and a little snow under its foot.
-const FRONT = { top: 205, bottom: 26 };
+// Room over the mountain for the name and the number. The land ends soon under its foot, so
+// that stands at the edge.
+const FRONT = { top: 190, bottom: 6 };
 
 /** The one screen of the resorts: the mountain, and the numbers as shapes. DESIGN.md has its rules. */
 export function OneScreen(props: {

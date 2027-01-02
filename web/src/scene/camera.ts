@@ -6,7 +6,7 @@ export const TALLER = 1.4;
 const HALF_ANGLE = 0.262;
 const K = 1 / Math.tan(HALF_ANGLE);
 /** From low to high: the first one that fills the room wins. */
-const FRONT = [0.34, 0.4, 0.46, 0.52, 0.58, 0.64, 0.7];
+const FRONT = [0.34, 0.4, 0.46, 0.52, 0.58, 0.64, 0.7, 0.76, 0.82];
 
 export interface View {
   /** 0 looks to the west, and it grows against the clock. */

@@ -300,7 +300,7 @@ test("the front stands on its foot, with the sky free above, on a phone and on a
   for (const [w, h, top] of [[390, 600, 210], [1440, 640, 210], [390, 420, 150]]) {
     const view: View = { yaw: 0.2, pitch: 0.7, far: 8, x: 0, y: 0 };
     const found = front(camera, view, places, w, h, { side: 12, top, bottom: 24 });
-    assert.ok(found.pitch >= 0.34 && found.pitch <= 0.7);
+    assert.ok(found.pitch >= 0.34 && found.pitch <= 0.82);
     camera.look({ ...view, ...found }, w, h);
     const seen = places.map((p) => camera.project(...p));
     for (const [x, y] of seen) assert.ok(x >= 11 && x <= w - 11 && y >= top - 1 && y <= h - 23);

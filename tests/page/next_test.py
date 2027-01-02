@@ -403,7 +403,7 @@ class NextPage(PageTest):
     def days_of(self, page):
         return page.get_by_role("group", name="Days").get_by_role("button")
 
-    def go_to(self, page, date):
+    def choose_day(self, page, date):
         index = [d["date"] for d in json.loads(self.file.read_text())["days"]].index(date)
         self.days_of(page).nth(index).click()
 
@@ -421,7 +421,7 @@ class NextPage(PageTest):
         for size, name in ((PHONE, "one-closed"), (DESK, "desk-one-closed")):
             page = self.one(size=size, query="?detail=high")
             expect(self.days_of(page)).to_have_count(7)
-            self.go_to(page, SNOWY)
+            self.choose_day(page, SNOWY)
             expect(self.top(page)).to_have_accessible_name(
                 "Crystal Mountain, 9 inches of new snow, 2 hours 15 minutes of driving. All places"
             )
@@ -442,19 +442,19 @@ class NextPage(PageTest):
 
     def test_02_a_day_has_its_own_pick_and_mountain(self):
         page = self.one()
-        self.go_to(page, SNOWY)
+        self.choose_day(page, SNOWY)
         page.wait_for_selector(DRAWN, timeout=240_000)
         bars = self.days_of(page)
         said = [bars.nth(i).get_attribute("aria-label") for i in range(7)]
         self.assertIn("White Pass, 2.6 inches", said[0])
         self.assertIn("Stay home", said[1])
         self.assertIn("Crystal Mountain, 14.5 inches", said[6])
-        self.go_to(page, NO_MAP)
+        self.choose_day(page, NO_MAP)
         expect(self.top(page)).to_have_accessible_name(re.compile("^White Pass, 2.6 inches"))
         expect(page.locator("canvas[role=application]")).to_have_attribute(
             "aria-label", "White Pass with its runs and lifts", timeout=240_000
         )
-        self.go_to(page, DRY)
+        self.choose_day(page, DRY)
         expect(self.top(page)).to_have_accessible_name("Stay home. All places")
         self.assertEqual(page.locator("[data-number]").inner_text().strip(), "")
         page.wait_for_selector(DRAWN, timeout=240_000)
@@ -464,7 +464,7 @@ class NextPage(PageTest):
     def test_03_the_places_and_the_way_back(self):
         for size, name in ((PHONE, "one-open"), (DESK, "desk-one-open")):
             page = self.one(size=size)
-            self.go_to(page, SNOWY)
+            self.choose_day(page, SNOWY)
             page.wait_for_selector(DRAWN, timeout=240_000)
             self.top(page).click()
             rows = page.get_by_role("list", name="Places").get_by_role("button")
@@ -476,7 +476,7 @@ class NextPage(PageTest):
         page.keyboard.press("Escape")
         expect(rows).to_have_count(0)
         page = self.one()
-        self.go_to(page, SNOWY)
+        self.choose_day(page, SNOWY)
         self.top(page).click()
         page.get_by_role("button", name=re.compile("^White Pass")).click()
         expect(self.top(page)).to_have_accessible_name(re.compile("^White Pass, 7.1 inches"))
@@ -495,7 +495,7 @@ class NextPage(PageTest):
 
     def test_04_all_the_details_are_one_tap_away(self):
         page = self.one()
-        self.go_to(page, SNOWY)
+        self.choose_day(page, SNOWY)
         page.get_by_role("button", name="All about Crystal Mountain").click()
         expect(page.get_by_text("Best pick for")).to_be_visible()
         expect(page.get_by_role("region", name="All resorts")).to_be_visible()
@@ -520,7 +520,7 @@ class NextPage(PageTest):
                     row["report"] |= {"state": "read", "fields": fields | {"read_at": now}}
         self.file.write_text(json.dumps(made))
         page = self.one()
-        self.go_to(page, SNOWY)
+        self.choose_day(page, SNOWY)
         expect(self.top(page)).not_to_have_accessible_name(re.compile("Crystal|Reading"))
         self.top(page).click()
         last = page.get_by_role("list", name="Places").get_by_role("button").last
@@ -534,7 +534,7 @@ class NextPage(PageTest):
 
     def test_06_a_place_with_no_map_has_no_mountain(self):
         page = self.one()
-        self.go_to(page, SNOWY)
+        self.choose_day(page, SNOWY)
         page.wait_for_selector(DRAWN, timeout=240_000)
         self.top(page).click()
         page.get_by_role("button", name=re.compile("^Mt. Hood Meadows")).click()
@@ -548,7 +548,7 @@ class NextPage(PageTest):
     def test_07_one_mark_for_what_is_old_or_missing(self):
         mark = "Something is old or missing"
         page = self.one()
-        self.go_to(page, SNOWY)
+        self.choose_day(page, SNOWY)
         expect(self.top(page)).to_have_accessible_name(re.compile("^Crystal"))
         expect(page.get_by_role("button", name=mark)).to_have_count(0)
         self.days_of(page).last.click()
@@ -581,7 +581,7 @@ class NextPage(PageTest):
         was, self.at = self.at, self.invented[1]
         try:
             page = self.one()
-            self.go_to(page, SNOWY)
+            self.choose_day(page, SNOWY)
             page.wait_for_selector(DRAWN, timeout=240_000)
             self.shot(page, "one-strip")
             self.fits(page)
@@ -1022,7 +1022,7 @@ class NextPage(PageTest):
 
         page = self.open(query="?detail=flat", before=before, **options)
         if options.get("address") == "":
-            self.go_to(page, SNOWY)
+            self.choose_day(page, SNOWY)
         elif not too_old:
             self.day(page, SNOWY)
         return page, page.get_by_role("region", name="Automatic summary")
@@ -2805,7 +2805,8 @@ class NextPage(PageTest):
         page.evaluate("location.hash = '#backcountry'")
         page.wait_for_timeout(500)
         self.assertNotIn(self.LABEL, page.inner_text("body"))
-        expect(page.get_by_role("radio").first).to_be_visible()
+        # The address says nothing to this server, so the page opens as with no address.
+        expect(self.days_of(page)).to_have_count(7)
         self.assertEqual([u for u in urls if "backcountry" in u or "made-up" in u], [])
         self.clean()
 
