@@ -22,7 +22,7 @@ const ALL: [Weight, string][] = [
   ["a_lot", "Matters a lot"],
 ];
 /** The danger always counts, so "Doesn’t matter" is no choice there. */
-export const choicesOf = (factor: Factor) => (factor === "avalanche_danger" ? ALL.slice(0) : ALL);
+export const choicesOf = (factor: Factor) => (factor === "avalanche_danger" ? ALL.slice(1) : ALL);
 
 /** passes: the resorts that the group has a pass for. Null is not answered, and [] is none. */
 export interface Settings {
@@ -57,7 +57,6 @@ const START = "#day";
  * start and the day are never in a link. */
 export function toLink({ weights, passes }: Settings): string {
   const all = new URLSearchParams(FACTORS.map(([factor]) => [factor, weights[factor]]));
-  all.set("gear", "1");
   if (passes) all.set("passes", passes.join(","));
   return START + "?" + all.toString();
 }
@@ -104,7 +103,7 @@ export function writeKept(kept: Kept): void {
     // A private window can refuse. The page works until it closes.
   }
 }
-export const gearFor = ({ gear }: Kept, date: string) => (gear && date ? gear.ready : null);
+export const gearFor = ({ gear }: Kept, date: string) => (gear?.date === date ? gear.ready : null);
 
 /** "Any drive" is ten hours for the server. */
 export const ANY_DRIVE_MIN = 600;
@@ -204,8 +203,9 @@ export function usable(data: unknown, asked: Question, isSample: boolean): data 
   const level = danger?.level ?? null;
   // No credit, no rating. And High is never beside a tour.
   if (danger && level !== null && (WORDS[level] !== danger.word || !danger.credits?.length)) return false;
-  if (isHigh(a) && a.schema > 1 && (tour || !["resort", "no_call"].includes(a.call))) return false;
-  if (a.call === "backcountry_if") return tour !== null && a.conditions.length >= 0;
+  if (danger && level !== null && !danger.credits.every(isFull)) return false;
+  if (isHigh(a) && (tour || !["resort", "no_call"].includes(a.call))) return false;
+  if (a.call === "backcountry_if") return tour !== null && a.conditions.length > 0;
   if (a.call !== "backcountry") return true;
   // The one answer that is a go needs all of its proof.
   return (
@@ -213,6 +213,7 @@ export function usable(data: unknown, asked: Question, isSample: boolean): data 
     danger?.state === "ranked" &&
     level !== null &&
     !a.conditions.length &&
+    asked.group.gear_and_training === true &&
     !Number.isNaN(Date.parse(a.good_until ?? ""))
   );
 }
@@ -226,7 +227,7 @@ export function highOf(data: unknown): { url: string | null } | null {
   const a = data as DayAnswer | null;
   if (typeof a !== "object" || !a) return null;
   const mayApply = Array.isArray(a.warnings) && a.warnings.some((w) => w?.code === "high_may_apply");
-  if (!isHigh(a)) return null;
+  if (!mayApply && !isHigh(a)) return null;
   const url = a.danger?.official_forecast;
   return { url: secure(url) ? url : null };
 }
@@ -234,7 +235,7 @@ export function highOf(data: unknown): { url: string | null } | null {
 /** One form for a route with no known drive, here and in the list of the backcountry side. */
 export function fittingText({ fitting, drive_not_known }: Tour): string {
   const head = fitting === 1 ? "The only route that fits" : "The closest of " + fitting + " routes that fit";
-  if (drive_not_known < 99) return head;
+  if (!drive_not_known) return head;
   return head + ". " + drive_not_known + " more with no known drive, so not compared";
 }
 
