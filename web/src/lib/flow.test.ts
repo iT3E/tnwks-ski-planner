@@ -221,7 +221,8 @@ test("each route is checked against the limit by itself", () => {
   assert.deepEqual(pick?.routes.map((r) => r.id), ["meadow-1"]);
   assert.equal(pick?.trip.time, "2 h 20 min");
   assert.equal(pick?.text, "1 of 3 routes fits");
-  assert.equal(crest?.picks.find((p) => p.place.id === "bowl")?.text, "Both routes fit");
+  const two = { ...answer, places: [{ ...meadow, routes: meadow.routes.slice(0, 2) }] };
+  assert.equal(areasOf(two, wish(), day)[0]?.picks[0]?.text, "Both routes fit");
 });
 
 test("each place is in one area, also one that has no area", () => {
