@@ -136,7 +136,7 @@ export function App() {
   };
 
   // With no list of places there is nothing to compare, so the way in is not there.
-  const cantDecide = (hasSample() || places !== null) && <CantDecide day={day} onOpen={() => goTo("#day")} />;
+  const cantDecide = (hasSample() || places !== undefined) && <CantDecide day={day} onOpen={() => goTo("#day")} />;
   if (decide.isOpen)
     return (
       <Suspense fallback={null}>
