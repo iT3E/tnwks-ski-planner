@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/hanken-grotesk/index.css";
+@import "@fontsource-variable/national-park/index.css";
 
 /* The names are those of shadcn/ui, the look is ours: snow, ink and one blue. */
 :root {
@@ -22,12 +23,24 @@
   --popover: #ffffff;
   --popover-foreground: #10202f;
   --blue: #2456e6;
-  --lift: #d61e50;
+  --lift: #d2231f;
   --radius: 0.875rem;
+  /* The one screen. Yellow is the chosen thing and nothing else. */
+  --blue-sky: #2e7cc4;
+  --navy: #12305b;
+  --chosen: #ffc61a;
+  --bar: #7096cb;
+  --pale: #b4caea;
 }
 
 @theme inline {
   --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --font-park: "National Park Variable", system-ui, sans-serif;
+  --color-blue-sky: var(--blue-sky);
+  --color-navy: var(--navy);
+  --color-chosen: var(--chosen);
+  --color-bar: var(--bar);
+  --color-pale: var(--pale);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
@@ -61,6 +74,18 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
     font-variant-numeric: tabular-nums;
+  }
+  /* The one screen fills what the strip of the preview site leaves. */
+  body:has([data-one-screen]) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    background: var(--navy);
+  }
+  body:has([data-one-screen]) #root {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
   button:not(:disabled),
   summary {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clockIsRight, fairDay, isOver, type Lists, withoutRatings } from "@/lib/backcountry";
+import { homeAddress } from "@/lib/home";
 import { type Address, type Answer, readAddress, writeAddress } from "@/lib/flow";
 
 const PATH = "/api/backcountry-sample";
@@ -88,7 +89,7 @@ export function useAddress(): [Address | null, (next: Address | null, isSame?: b
     };
   }, []);
   const go = useCallback((next: Address | null, isSame = false) => {
-    const url = next ? writeAddress(next) : location.pathname + location.search;
+    const url = next ? writeAddress(next) : homeAddress();
     // Another tab of the same spot is no step of its own.
     if (isSame) history.replaceState(null, "", url);
     else history.pushState(null, "", url);

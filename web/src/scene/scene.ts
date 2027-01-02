@@ -1,6 +1,6 @@
 // The mountain of a resort in WebGL 2. It draws only when something moved, and
 // the chairs and the names lie on a second canvas on top.
-import { Camera, fit, startYaw, type View } from "./camera.ts";
+import { Camera, fit, front, startYaw, type View } from "./camera.ts";
 import { cells, type Inner, MIDDLE, MIST, order, type Part, sortTrees, veil } from "./fringe.ts";
 import { buffer, type GL, Program, texture } from "./gl.ts";
 import { areas, corridors, downPath, inside, liftPath, type Path, plant, routePath, runPath, spread } from "./land.ts";
@@ -34,6 +34,9 @@ export interface Options {
   /** The scene is a box in a page that scrolls. So there are no bars over it, and the wheel
    * zooms only after a click or with Ctrl. */
   isBox?: boolean;
+  /** The mountain is the whole screen: seen from the front, with this much free at the top and
+   * at the foot, in CSS pixels. No lift has a name until somebody taps it. */
+  front?: { top: number; bottom: number };
 }
 /** What the page can do with a map, in 3D or flat. */
 export interface MapScene {
@@ -150,6 +153,10 @@ export class WebGLScene implements MapScene {
     if (options.isBox) {
       Object.assign(this.overlay, { top: 8, bottom: 8, hint: 8, corner: { wide: 62, high: 150 } });
       this.camera.shift = 0;
+    }
+    if (options.front) {
+      Object.assign(this.overlay, { ...options.front, corner: { wide: 0, high: 0 } });
+      this.overlay.isQuiet = true;
     }
     this.mark();
 
@@ -398,7 +405,15 @@ export class WebGLScene implements MapScene {
     // A low picture has no height to give away, so there the hint may cover a base.
     const bottom = h > 440 ? this.overlay.hint : this.overlay.bottom + 12;
     const room = { side: 30, top: this.overlay.top + 22, bottom };
-    const far = fit(this.camera, base, all, w, h, room);
+    let far: number;
+    if (this.options.front) {
+      // On a low screen the numbers may cover a top, or the mountain would be too small.
+      const top = Math.min(this.options.front.top, h * 0.45);
+      const free = { side: w > 700 ? 60 : 12, top, bottom: this.options.front.bottom };
+      const found = front(this.camera, base, all, w, h, free);
+      base.pitch = found.pitch;
+      far = found.far;
+    } else far = fit(this.camera, base, all, w, h, room);
     this.widest = far * 1.7;
     const turned = this.touched;
     this.start = { ...base, far };

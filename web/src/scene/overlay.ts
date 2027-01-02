@@ -3,7 +3,7 @@ import type { Camera } from "./camera.ts";
 import type { Path } from "./land.ts";
 import { heightAt, type Lift, type Mountain } from "./pack.ts";
 
-export const LIFT_COLOR = "#d61e50";
+export const LIFT_COLOR = "#d2231f";
 const INK = "#10202f";
 const FONT = '650 12px "Hanken Grotesk Variable", system-ui, sans-serif';
 const ROW = 20;
@@ -43,6 +43,8 @@ export class Overlay {
   /** Names of lines, without a dot. They come last, so they give way to all others. */
   names: { at: [number, number, number]; text: string }[] = [];
   private others: { spot: Spot; text: string }[] = [];
+  /** Only the chosen lift or run has its name. */
+  isQuiet = false;
 
   constructor(canvas: HTMLCanvasElement, land: Mountain, paths: Path[]) {
     this.canvas = canvas;
@@ -110,7 +112,8 @@ export class Overlay {
     if (this.extra) put(this.extra.spot, this.extra.text, -1);
     for (const { spot, text } of this.others) if (spot.seen && text) put(spot, text, MARK);
     const first = chosen >= 0 ? [chosen] : [];
-    for (const i of [...first, ...this.order.filter((k) => k !== chosen)]) {
+    const rest = this.isQuiet ? [] : this.order.filter((k) => k !== chosen);
+    for (const i of [...first, ...rest]) {
       const { lift, spots } = this.lifts[i];
       const top = this.lifts[i].path.points[0][2] > this.lifts[i].path.points.at(-1)![2] ? spots[0] : spots.at(-1)!;
       if (!lift.name || (!top.seen && i !== chosen)) continue;

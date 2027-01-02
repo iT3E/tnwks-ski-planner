@@ -178,6 +178,17 @@ SHEETS["next-desk"] = [
     "flow-small",
     "flow-small-weather",
 ]
+# The one screen comes first in two sheets that have room.
+ONE = ("closed", "open", "place", "home", "no-map", "shut", "mark")
+SHEETS["next-full"] = [f"one-{name}" for name in ONE] + SHEETS["next-full"]
+SHEETS["next-moves"] = [
+    "desk-one-closed",
+    "desk-one-open",
+    "one-start",
+    "one-strip",
+    "one-warned",
+    *SHEETS["next-moves"],
+]
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
 SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
 SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
@@ -335,7 +346,16 @@ class NextPage(PageTest):
             raise AssertionError(f"sheet {name} is too high: {height} pixels")
         return page.screenshot(type="jpeg", quality=84, full_page=True)
 
-    def open(self, size=PHONE, starts=STARTS[:1], query="?detail=medium", before=None, still=True):
+    def open(
+        self,
+        size=PHONE,
+        starts=STARTS[:1],
+        query="?detail=medium",
+        before=None,
+        still=True,
+        address="#details",
+    ):
+        """The page with the details, or the one screen with address=""."""
         context = self.browser.new_context(
             **size, reduced_motion="reduce" if still else "no-preference", locale="en-US"
         )
@@ -355,7 +375,7 @@ class NextPage(PageTest):
         )
         if before:
             before(page)
-        page.goto(self.at + "/next/" + query)
+        page.goto(self.at + "/next/" + query + ("" if "#" in query else address))
         return page
 
     def day(self, page, date):
@@ -371,6 +391,219 @@ class NextPage(PageTest):
         self.assertEqual(self.outside, [], "the page asked a third party")
         left = [f for f in self.faults if not any(x in f for x in (*faults, "[.WebGL-"))]
         self.assertEqual(left, [])
+
+    # --- the one screen, DESIGN.md ------------------------------------------------
+
+    def one(self, **options):
+        return self.open(address="", **options)
+
+    def top(self, page):
+        return page.locator("[data-one-screen] h1 button")
+
+    def days_of(self, page):
+        return page.get_by_role("group", name="Days").get_by_role("button")
+
+    def go_to(self, page, date):
+        index = [d["date"] for d in json.loads(self.file.read_text())["days"]].index(date)
+        self.days_of(page).nth(index).click()
+
+    def fits(self, page, size=PHONE):
+        """Nothing to scroll, and each target is large enough for a finger."""
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        box = page.evaluate(
+            "[document.documentElement.scrollWidth, document.documentElement.scrollHeight]"
+        )
+        view = size["viewport"]
+        self.assertLessEqual(box[0], view["width"])
+        self.assertLessEqual(box[1], view["height"])
+
+    def test_01_the_closed_screen_is_the_mountain_and_numbers(self):
+        for size, name in ((PHONE, "one-closed"), (DESK, "desk-one-closed")):
+            page = self.one(size=size, query="?detail=high")
+            expect(self.days_of(page)).to_have_count(7)
+            self.go_to(page, SNOWY)
+            expect(self.top(page)).to_have_accessible_name(
+                "Crystal Mountain, 9 inches of new snow, 2 hours 15 minutes of driving. All places"
+            )
+            page.wait_for_selector(DRAWN, timeout=240_000)
+            self.shot(page, name)
+            self.fits(page, size)
+            words = page.evaluate(
+                "document.querySelector('[data-one-screen]').innerText"
+                ".replace(document.querySelector('[data-one-screen] p.text-center').innerText, '')"
+            )
+            allowed = {"Crystal", "Mountain", "in", "h", "min"}
+            left = {w for w in re.findall(r"[A-Za-z]+", words) if len(w) > 1} - allowed
+            self.assertEqual(left - {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}, set())
+            credit = page.locator("[data-one-screen] p.text-center")
+            for source in ("© OpenStreetMap contributors", "Terrain Tiles", "USGS", "Open-Meteo"):
+                expect(credit).to_contain_text(source)
+            self.clean()
+
+    def test_02_a_day_has_its_own_pick_and_mountain(self):
+        page = self.one()
+        self.go_to(page, SNOWY)
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        bars = self.days_of(page)
+        said = [bars.nth(i).get_attribute("aria-label") for i in range(7)]
+        self.assertIn("White Pass, 2.6 inches", said[0])
+        self.assertIn("Stay home", said[1])
+        self.assertIn("Crystal Mountain, 14.5 inches", said[6])
+        self.go_to(page, NO_MAP)
+        expect(self.top(page)).to_have_accessible_name(re.compile("^White Pass, 2.6 inches"))
+        expect(page.locator("canvas[role=application]")).to_have_attribute(
+            "aria-label", "White Pass with its runs and lifts", timeout=240_000
+        )
+        self.go_to(page, DRY)
+        expect(self.top(page)).to_have_accessible_name("Stay home. All places")
+        self.assertEqual(page.locator("[data-number]").inner_text().strip(), "")
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "one-home")
+        self.clean()
+
+    def test_03_the_places_and_the_way_back(self):
+        for size, name in ((PHONE, "one-open"), (DESK, "desk-one-open")):
+            page = self.one(size=size)
+            self.go_to(page, SNOWY)
+            page.wait_for_selector(DRAWN, timeout=240_000)
+            self.top(page).click()
+            rows = page.get_by_role("list", name="Places").get_by_role("button")
+            expect(rows).to_have_count(len(json.loads(self.file.read_text())["resorts"]))
+            expect(rows.first).to_have_accessible_name(re.compile("^Crystal Mountain, 9 inches"))
+            expect(rows.first).to_have_attribute("aria-current", "true")
+            self.shot(page, name)
+            self.fits(page, size)
+        page.keyboard.press("Escape")
+        expect(rows).to_have_count(0)
+        page = self.one()
+        self.go_to(page, SNOWY)
+        self.top(page).click()
+        page.get_by_role("button", name=re.compile("^White Pass")).click()
+        expect(self.top(page)).to_have_accessible_name(re.compile("^White Pass, 7.1 inches"))
+        expect(page.get_by_role("list", name="Places")).to_have_count(0)
+        self.assertRegex(page.url, "#place=white-pass$")
+        for bar in self.days_of(page).all():
+            self.assertIn("White Pass", bar.get_attribute("aria-label"))
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "one-place")
+        page.get_by_role("button", name="Back to the pick").click()
+        expect(self.top(page)).to_have_accessible_name(re.compile("^Crystal Mountain"))
+        expect(page.get_by_role("button", name="Back to the pick")).to_have_count(0)
+        page.go_back()
+        expect(self.top(page)).to_have_accessible_name(re.compile("^White Pass"))
+        self.clean()
+
+    def test_04_all_the_details_are_one_tap_away(self):
+        page = self.one()
+        self.go_to(page, SNOWY)
+        page.get_by_role("button", name="All about Crystal Mountain").click()
+        expect(page.get_by_text("Best pick for")).to_be_visible()
+        expect(page.get_by_role("region", name="All resorts")).to_be_visible()
+        page.get_by_role("button", name="Back to the mountain").click()
+        self.top(page).click()
+        page.get_by_role("button", name=re.compile("^White Pass")).click()
+        page.get_by_role("button", name="All about White Pass").click()
+        self.assertRegex(page.url, "#resort=white-pass$")
+        expect(page.get_by_role("heading", level=1)).to_have_text("White Pass")
+        page.get_by_role("button", name="Back to the mountain").click()
+        expect(self.top(page)).to_have_accessible_name(re.compile("^White Pass, 7.1 inches"))
+        self.clean()
+
+    def test_05_a_closed_place_has_no_inches_and_is_not_the_pick(self):
+        made = json.loads(self.file.read_text())
+        self.addCleanup(self.file.write_text, self.file.read_text())
+        now = zulu(datetime.now(UTC) - timedelta(hours=1))
+        for day in made["days"]:
+            for row in day["resorts"]:
+                if row["id"] == "crystal-mountain":
+                    fields = row["report"]["fields"] | {"open_status": "closed", "time": now}
+                    row["report"] |= {"state": "read", "fields": fields | {"read_at": now}}
+        self.file.write_text(json.dumps(made))
+        page = self.one()
+        self.go_to(page, SNOWY)
+        expect(self.top(page)).not_to_have_accessible_name(re.compile("Crystal|Reading"))
+        self.top(page).click()
+        last = page.get_by_role("list", name="Places").get_by_role("button").last
+        expect(last).to_have_accessible_name(re.compile("^Crystal Mountain, closed"))
+        last.click()
+        expect(self.top(page)).to_have_accessible_name(re.compile("^Crystal Mountain, closed"))
+        expect(page.locator("[data-number]")).to_have_text("Closed")
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "one-shut")
+        self.clean()
+
+    def test_06_a_place_with_no_map_has_no_mountain(self):
+        page = self.one()
+        self.go_to(page, SNOWY)
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.top(page).click()
+        page.get_by_role("button", name=re.compile("^Mt. Hood Meadows")).click()
+        expect(self.top(page)).to_have_accessible_name(re.compile("^Mt. Hood Meadows"))
+        page.wait_for_timeout(1500)
+        expect(page.locator("canvas")).to_have_count(0)
+        expect(page.locator("[data-one-screen] p.text-center")).not_to_contain_text("Map")
+        self.shot(page, "one-no-map")
+        self.clean()
+
+    def test_07_one_mark_for_what_is_old_or_missing(self):
+        mark = "Something is old or missing"
+        page = self.one()
+        self.go_to(page, SNOWY)
+        expect(self.top(page)).to_have_accessible_name(re.compile("^Crystal"))
+        expect(page.get_by_role("button", name=mark)).to_have_count(0)
+        self.days_of(page).last.click()
+        page.get_by_role("button", name=mark).click()
+        expect(page.get_by_text("3 of 5 forecasts.")).to_be_visible()
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "one-mark")
+        self.clean()
+        # With no answer of the server there is no pick, and it is not "Stay home".
+        page = self.one(
+            query="?detail=flat", before=lambda p: p.route("**/api/call", lambda r: r.abort())
+        )
+        page.get_by_role("button", name=mark).click()
+        expect(page.get_by_text("No answer from our server.")).to_be_visible()
+        expect(page.get_by_role("button", name="Try again")).to_be_visible()
+        expect(page.get_by_text("Stay home")).to_have_count(0)
+        expect(page.locator("[data-number]")).to_have_text("\u2013")
+        expect(page.locator("canvas")).to_have_count(0)
+
+    def test_08_the_two_sides_and_the_first_visit(self):
+        page = self.one(starts=[])
+        expect(page.get_by_role("heading", level=1)).to_have_text("Where do you start?")
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "one-start")
+        page.get_by_role("combobox").select_option("Olympia")
+        expect(self.days_of(page)).to_have_count(7)
+        # With no backcountry side on the server there is nothing to switch to.
+        expect(page.get_by_role("group", name="Side")).to_have_count(0)
+        self.clean()
+        was, self.at = self.at, self.invented[1]
+        try:
+            page = self.one()
+            self.go_to(page, SNOWY)
+            page.wait_for_selector(DRAWN, timeout=240_000)
+            self.shot(page, "one-strip")
+            self.fits(page)
+            side = page.get_by_role("group", name="Side")
+            expect(side.get_by_role("button")).to_have_text(["Resort", "Backcountry"])
+            side.get_by_role("button", name="Backcountry").click()
+            self.assertRegex(page.url, "#backcountry$")
+            page.get_by_role("button", name="Back to the resorts").click()
+            expect(self.days_of(page)).to_have_count(7)
+            self.clean()
+        finally:
+            self.at = was
+
+    def test_09_a_possible_high_is_on_the_closed_screen(self):
+        page, _ = self.with_ratings(address="")
+        high = self.high(page)
+        expect(high).to_be_visible()
+        expect(high).to_be_in_viewport()
+        self.shot(page, "one-warned")
+        # It stays when the list is open.
+        self.top(page).click()
+        expect(high).to_be_in_viewport()
 
     def test_1_the_pick(self):
         page = self.open(query="?detail=high")
@@ -788,7 +1021,9 @@ class NextPage(PageTest):
             page.route("**/api/place-drives", drives)
 
         page = self.open(query="?detail=flat", before=before, **options)
-        if not too_old:
+        if options.get("address") == "":
+            self.go_to(page, SNOWY)
+        elif not too_old:
             self.day(page, SNOWY)
         return page, page.get_by_role("region", name="Automatic summary")
 

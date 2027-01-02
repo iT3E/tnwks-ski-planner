@@ -5,6 +5,8 @@ export const TALLER = 1.4;
 /** Half of the view angle, from left to right. */
 const HALF_ANGLE = 0.262;
 const K = 1 / Math.tan(HALF_ANGLE);
+/** From low to high: the first one that fills the room wins. */
+const FRONT = [0.34, 0.4, 0.46, 0.52, 0.58, 0.64, 0.7];
 
 export interface View {
   /** 0 looks to the west, and it grows against the clock. */
@@ -198,4 +200,49 @@ export function fit(
     else low = far;
   }
   return high;
+}
+
+/** The whole front, from as low as it still fills the room, with its foot on the lower edge. So
+ * the sky stays free above. It sets the shift of the camera. */
+export function front(
+  camera: Camera,
+  view: View,
+  places: [number, number, number][],
+  width: number,
+  height: number,
+  room: { side: number; top: number; bottom: number },
+): { pitch: number; far: number } {
+  const free = height - room.top - room.bottom;
+  const look = (pitch: number, far: number) => {
+    camera.shift = 0;
+    camera.look({ ...view, pitch, far }, width, height);
+    const all = places.map((p) => camera.project(...p));
+    const [xs, ys] = [all.map((p) => p[0]), all.map((p) => p[1])];
+    return {
+      left: Math.min(...xs),
+      right: Math.max(...xs),
+      top: Math.min(...ys),
+      bottom: Math.max(...ys),
+      near: Math.min(...all.map((p) => p[2])),
+    };
+  };
+  let best = { pitch: FRONT[0], far: 40 };
+  for (const pitch of FRONT) {
+    let low = 1;
+    let high = 40;
+    for (let k = 0; k < 24; k++) {
+      const far = (low + high) / 2;
+      const b = look(pitch, far);
+      const isIn = b.near > 0.1 && b.left >= room.side && b.right <= width - room.side;
+      if (isIn && b.bottom - b.top <= free) high = far;
+      else low = far;
+    }
+    best = { pitch, far: high };
+    const b = look(pitch, high);
+    if (b.bottom - b.top >= free * 0.88) break;
+  }
+  const foot = look(best.pitch, best.far).bottom;
+  camera.shift = ((foot - (height - room.bottom)) * 2) / height;
+  camera.look({ ...view, ...best }, width, height);
+  return best;
 }

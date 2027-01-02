@@ -63,9 +63,11 @@ interface Props {
   idle: boolean;
   choice: Choice | null;
   onChoose(choice: Choice | null): void;
+  /** Only the mountain, over the whole box that it stands in, with this room for the page. */
+  bare?: { top: number; bottom: number };
 }
 
-export function MountainView({ name, named, map, idle, choice, onChoose }: Props) {
+export function MountainView({ name, named, map, idle, choice, onChoose, bare }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<MapScene | null>(null);
   const [drawn, setDrawn] = useState<"no" | "3d" | "flat" | "broken">("no");
@@ -94,6 +96,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
       onView: setView,
       onLost: () => setAttempt((n) => n + 1),
       onSlow: () => mode === "auto" && setMode("slow"),
+      front: bare,
     };
     const flat = () => {
       box.replaceChildren();
@@ -186,6 +189,22 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
     return [named ? null : name, null];
   })();
 
+  if (bare)
+    return (
+      <div className="absolute inset-0">
+        <div
+          ref={host}
+          data-map={drawn}
+          className={
+            "absolute inset-0 transition-opacity duration-700 has-[canvas:focus-visible]:ring-4 has-[canvas:focus-visible]:ring-white has-[canvas:focus-visible]:ring-inset " +
+            (ready ? "opacity-100" : "opacity-0")
+          }
+        />
+        <p id="map-help" className="sr-only">
+          Arrow keys turn and tilt the mountain, plus and minus change the zoom, and 0 goes back.
+        </p>
+      </div>
+    );
   return (
     <section
       aria-label="Map of the resort"

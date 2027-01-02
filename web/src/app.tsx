@@ -1,9 +1,10 @@
-import { ChevronRight, Clock, CloudOff, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronRight, Clock, CloudOff, RefreshCw } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Credits } from "@/components/credits";
 import { DayPicker } from "@/components/day-picker";
 import { DaySummary } from "@/components/day-summary";
 import { MountainView } from "@/components/mountain-view";
+import { OneScreen } from "@/components/one-screen";
 import { PickPanel } from "@/components/pick-panel";
 import { Places } from "@/components/places";
 import { RunList } from "@/components/run-list";
@@ -12,13 +13,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ResortList } from "@/components/resort-list";
-import { useOpened } from "@/components/use-opened";
+import { useChosen, useDetails, useOpened } from "@/components/use-opened";
 import { hasSample, useAddress } from "@/components/use-backcountry";
 import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
 import { Unread, Warnings } from "@/components/warnings";
 import type { Call, Row } from "@/lib/api";
 import { HOME } from "@/lib/flow";
+import { DETAILS, setHome } from "@/lib/home";
 import { usePlanner } from "@/lib/planner";
 import {
   ageOf,
@@ -64,6 +66,8 @@ export function App() {
   const top = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
   const [asked, setOpened] = useOpened();
+  const [hasDetails, openDetails] = useDetails();
+  const [wanted, setChosen] = useChosen();
   const places = usePlaces();
   const [placesOpen, openPlaces] = usePlacesOpen();
   // Needs the tag of the server as well as the address.
@@ -91,22 +95,25 @@ export function App() {
   if (id) last.current = id;
   // An address can hold a name that is no resort.
   const opened = data?.resorts.some((r) => r.id === asked) ? asked : null;
+  const chosen = data?.resorts.some((r) => r.id === wanted) ? wanted : null;
   const shown = opened ?? id ?? last.current;
-  const map = useMountain(shown);
+  const isOne = !hasDetails && asked === null;
+  // The one screen loads its own mountain.
+  const map = useMountain(isOne ? null : shown);
   const land = map.state === "ready" ? map.land : null;
   const resort = data?.resorts.find((r) => r.id === shown);
   const row = rows?.find((r) => r.id === shown);
 
   useEffect(() => setChoice(null), [shown]);
   useEffect(() => {
-    const name = names[opened ?? call?.pick ?? ""];
+    const name = names[opened ?? (isOne ? chosen : null) ?? call?.pick ?? ""];
     const head = sampleOpen
       ? "Backcountry, sample data"
       : placesOpen && places
         ? "Backcountry weather"
         : name;
     document.title = head ? head + " | Ski planner" : "Ski planner";
-  }, [call, names, opened, placesOpen, places, sampleOpen]);
+  }, [call, names, opened, isOne, chosen, placesOpen, places, sampleOpen]);
   const up = () => {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
@@ -144,6 +151,24 @@ export function App() {
         onBack={() => openPlaces(false)}
       />
     );
+  setHome(isOne ? "" : DETAILS);
+  if (isOne) {
+    return (
+      <OneScreen
+        plan={plan}
+        names={names}
+        spots={spots}
+        links={links}
+        chosen={chosen}
+        onChoose={setChosen}
+        fallback={id}
+        onDetails={() => (chosen ? setOpened(chosen) : openDetails(true))}
+        onBackcountry={
+          hasSample() ? () => openFlow(HOME) : places ? () => openPlaces(true) : null
+        }
+      />
+    );
+  }
   // With old weather there is no day to choose, so each day has its ratings.
   const rated = data?.days.filter((d) => age === "too_old" || d.date === day) ?? [];
   const choose = (next: string) => {
@@ -324,6 +349,18 @@ export function App() {
           </>
         )}
 
+        <button
+          type="button"
+          onClick={() => {
+            setHome("");
+            if (asked) setChosen(asked);
+            else openDetails(false);
+          }}
+          className="flex min-h-11 items-center gap-1.5 justify-self-start rounded-xl text-sm font-semibold text-blue outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          Back to the mountain
+        </button>
         {land && (
           <>
             <RunList

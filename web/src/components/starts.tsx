@@ -33,7 +33,7 @@ function LimitSlider(props: { start: Start; label: string; onLimit(limit: number
   );
 }
 
-function TownSelect(props: { label: string; value?: string; onTown(start: Start): void; limit: number }) {
+export function TownSelect(props: { label: string; value?: string; onTown(start: Start): void; limit: number }) {
   const id = useId();
   const own = props.value !== undefined && !TOWNS.some((t) => t.name === props.value);
   return (
