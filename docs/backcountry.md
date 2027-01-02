@@ -114,9 +114,24 @@ is refused.
 than `LIMIT_DEG`, or with none, the answer is old and counts as "not known". So an answer made with
 the 18 degrees of before gives no rank and no "no slope above".
 
-**Short steep parts.** Our elevation smooths them away. So wherever the caution "Slope above" shows,
-the page says: "Short steeper parts are not seen. The real slope close by can be several degrees
-steeper." It is part of the reason of the caution and of the words beside the class.
+**Short steep parts.** Our elevation smooths them away. So wherever the caution "Slope above" or
+"Steep ground" shows, the page says: "Short steeper parts are not seen. The real slope close by can be several degrees
+steeper." It is part of the reason of the caution, and for "Slope above" also of the words beside the class.
+
+**Steep ground** starts at 25 degrees of the steepest slope in the area of a place. It is one caution
+and counts once in the rank. It says two things: slab avalanches can start there, and "Ground of 30
+degrees or more can be close by." `slope_above.steepest(elevation, inside, cell_m)` gives this slope:
+
+- **The careful way:** the larger of the plane through the 8 cells around and the steepest line to one
+  of them. It is never lower than the plane alone. So a place of harder terrain can now fit its slope
+  where the plane alone would give "No data". It then always has a caution.
+- **Cells of 10 m only.** The 25 degrees were measured on them, for single spots. An area has many
+  cells, so it gets the caution more often than a spot.
+- **Not known** is `None`: a height is missing in the place or beside it, or the cells have another size.
+- **A stored slope says how it was read,** in `max_slope_way`. With another way than `CAREFUL`, or with
+  none, it counts as not known, and the place has no class and no rank.
+
+Nothing calls `steepest` yet. The code that will read the ground of the real places must.
 
 `slope_above(elevation, inside, cell_m)` in `ski_planner/backcountry/slope_above.py` is the whole
 rule. It gets the heights in metres in rows, the cells of the place in the same shape, and the
@@ -174,7 +189,7 @@ limit always gives the caution, and a value just below it can give it too.
 | `cold` | colder than -5 C | 23.0 F | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
 | `strong_wind` | 40 km/h or more | 24.8 mph | Swiss avalanche leaflet, 2012 | medium: read in the original, a rule of thumb |
 | `wind_moves_snow` | 4 m/s or more | 8.9 mph | Li and Pomeroy 1997 | medium: the passage in the original is read. The start of the range, the average is 7.7 m/s |
-| `steep_ground` | 25 degrees or more | 25.0 degrees | Perla 1977, Slab avalanche measurements, abstract | medium: the abstract is read. 205 slab avalanches |
+| `steep_ground` | 25 degrees or more, read the careful way | 25.0 degrees | Perla 1977, Slab avalanche measurements, abstract | medium: the abstract is read. 205 slab avalanches |
 | `slope_from_18` | not in the design | 18.0 degrees | Our own rule | none: our own choice |
 | `slope_above` | 16 degrees, the ground above and the line down |  | Our own rule from the shape of the ground, or a runout of the terrain model | none: our own choice |
 | `harder_terrain_near` | less than 120 m away |  | Our own rule | none: our own choice |

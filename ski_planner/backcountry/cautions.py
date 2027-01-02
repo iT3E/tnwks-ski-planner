@@ -76,7 +76,14 @@ NUMBERS = {
         Number("cold", "colder than -5 C", Decimal("23.0"), "F", LEAFLET_WIND, READ_WIND),
         Number("strong_wind", "40 km/h or more", Decimal("24.8"), "mph", LEAFLET_WIND, READ_WIND),
         Number("wind_moves_snow", "4 m/s or more", Decimal("8.9"), "mph", LI_POMEROY, READ),
-        Number("steep_ground", "25 degrees or more", Decimal("25.0"), "degrees", PERLA, ABSTRACT),
+        Number(
+            "steep_ground",
+            "25 degrees or more, read the careful way",
+            Decimal("25.0"),
+            "degrees",
+            PERLA,
+            ABSTRACT,
+        ),
         Number("slope_from_18", "not in the design", Decimal("18.0"), "degrees", OURS, OWN),
         Number(
             "slope_above", "16 degrees, the ground above and the line down", None, "", SHAPE, OWN
@@ -372,7 +379,11 @@ def of_terrain(max_slope_deg: float, has_slope_above: bool, harder_near: bool) -
     found = []
     steepest = steepness(max_slope_deg)
     if steepest >= NUMBERS["steep_ground"].limit:
-        reason = "Slab avalanches can start on ground this steep"
+        # One caution for both: the limit for slabs, and the one for ground of 30 degrees close by.
+        reason = (
+            "Slab avalanches can start on ground this steep. "
+            f"{words.GROUND_OF_30} {words.SHORT_PARTS}"
+        )
         found.append(_make("steep_ground", "Steep ground", reason, steepest))
     elif steepest >= NUMBERS["slope_from_18"].limit:
         reason = "The terrain data can miss a short part that is steeper"

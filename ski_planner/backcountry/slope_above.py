@@ -43,6 +43,11 @@ LIMIT_DEG = 16.0
 # A slope is rounded to one decimal before the code compares it (shared.steepness), so 15.95
 # counts as 16. The last factor is for the rounding of the computer, to the careful side.
 _RISE = math.tan(math.radians(LIMIT_DEG - 0.05)) * (1 - 1e-12)
+# The steepest slope of a place comes from cells of this size only: the 25 degrees of "Steep
+# ground" were measured on them, and larger cells hide more.
+STEEPEST_CELL_M = 10.0
+# A stored slope says how it was read. With another way, or with none, it is not known.
+CAREFUL = "plane or steepest line, cells of 10 m"
 # No ground of Washington and Oregon is higher: Mount Rainier has 4,392 m.
 HIGHEST_M = 4400.0
 # Below this, a number is a mark for "no data", such as -9999 or -32768.
@@ -62,8 +67,7 @@ def slope_above(elevation: Rows, inside: Sequence[Sequence[bool]], cell_m: float
     """ "yes" when one cell of the place has such a slope above it. Else "not known" when one
     cell can have it, because an elevation is missing or the grid ends. Else "no". The cells are
     square, and cell_m is their size in metres on the ground, never in a web map projection."""
-    shapes = [[len(row) for row in rows] for rows in (elevation, inside)]
-    if shapes[0] != shapes[1] or len(set(shapes[0])) != 1 or not _is_number(cell_m) or cell_m <= 0:
+    if not _is_one_grid(elevation, inside) or not _is_number(cell_m) or cell_m <= 0:
         return NOT_KNOWN
     cells = [(r, c) for r, row in enumerate(inside) for c, is_in in enumerate(row) if is_in]
     ground = Ground(elevation, cell_m)
@@ -75,6 +79,37 @@ def slope_above(elevation: Rows, inside: Sequence[Sequence[bool]], cell_m: float
         if answer == NOT_KNOWN:
             found = NOT_KNOWN
     return found
+
+
+def steepest(elevation: Rows, inside: Sequence[Sequence[bool]], cell_m: float) -> float | None:
+    """The steepest slope of the cells of a place, in degrees, for the caution "Steep ground". It
+    is read as in Ground._is_steep: the larger of the plane through the 8 cells around (Horn) and
+    the steepest line to one of them. None when a height is missing in the place or beside it, or
+    with cells of another size: then nobody knows the steepest one."""
+    if not _is_one_grid(elevation, inside) or not _is_number(cell_m) or cell_m != STEEPEST_CELL_M:
+        return None
+    heights = [[_height(x) for x in row] for row in elevation]
+    found = None
+    for r, row in enumerate(inside):
+        for c, is_in in enumerate(row):
+            if not is_in:
+                continue
+            if not (0 < r < len(heights) - 1 and 0 < c < len(row) - 1):
+                return None
+            (a, b, d), (e, z, f), (g, h, i) = (heights[y][c - 1 : c + 2] for y in (r - 1, r, r + 1))
+            if any(map(math.isnan, (a, b, d, e, z, f, g, h, i))):
+                return None
+            line = max(abs(z - x) for x in (b, e, f, h))
+            diagonal = max(abs(z - x) for x in (a, d, g, i)) / math.sqrt(2)
+            east = (d + 2 * f + i) - (a + 2 * e + g)
+            south = (g + 2 * h + i) - (a + 2 * b + d)
+            found = max(found or 0.0, line, diagonal, math.hypot(east, south) / 8)
+    return None if found is None else math.degrees(math.atan(found / cell_m))
+
+
+def _is_one_grid(elevation: Rows, inside: Sequence[Sequence[bool]]) -> bool:
+    shapes = [[len(row) for row in rows] for rows in (elevation, inside)]
+    return shapes[0] == shapes[1] and len(set(shapes[0])) == 1
 
 
 def state_of(answer: str) -> str:

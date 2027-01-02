@@ -44,13 +44,15 @@ class Terrain:
     v2: Rows = field(repr=False)
     v3: Rows = field(repr=False)
     inside: Sequence[Sequence[bool]] = field(repr=False)
-    max_slope_deg: float | None = field(repr=False)
+    max_slope_deg: float | None = field(repr=False)  # slope_above.steepest gives it
     runout_v2: bool | None = field(repr=False)
     runout_v3: bool | None = field(repr=False)
     # The answer of slope_above.slope_above for the cells of the place.
     slope_above: str = field(default=slope.NOT_KNOWN, repr=False)
     # The limit that this answer was made with. With an other one, or with none, it is old.
     slope_above_from_deg: float | None = field(default=None, repr=False)
+    # How the steepest slope was read: slope_above.CAREFUL. With another way it is not known.
+    max_slope_way: str | None = field(default=None, repr=False)
     # If that rule has passed its check is not in here: slope_above.CHECK alone says it. So a
     # stored record can not turn the rule on, and one that brings such a field is refused.
 
@@ -121,6 +123,11 @@ def _is_harder(classes: Rows, r: int, c: int) -> bool:
         return True
     value = classes[r][c]
     return value is None or value > SIMPLE
+
+
+def steepest(terrain: Terrain) -> float | None:
+    """The steepest slope of the place, when it was read the careful way."""
+    return terrain.max_slope_deg if terrain.max_slope_way == slope.CAREFUL else None
 
 
 def slope_above(terrain: Terrain) -> str:

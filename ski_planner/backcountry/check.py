@@ -160,6 +160,8 @@ def _class_is_hard_enough(row: Row, inputs: Inputs) -> bool:
     if ground.cell_m != 30 or found is None:
         return False
     model, is_near = found
+    if ground.max_slope_way != "plane or steepest line, cells of 10 m":
+        return False  # a slope of the plane alone can hide a step
     if not 0 <= ground.max_slope_deg <= 90:
         return False
     # The class and the slope contradict each other, and no slope above explains it.

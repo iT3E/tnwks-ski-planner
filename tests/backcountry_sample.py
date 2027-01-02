@@ -88,6 +88,7 @@ def ground(v2: int = 1, v3: int = 1, slope: float = 10.0, runout: bool = False) 
         # As if the rule had passed its check. It has not (slope_above.CHECK).
         slope_above=slope_above.NO,
         slope_above_from_deg=slope_above.LIMIT_DEG,
+        max_slope_way=slope_above.CAREFUL,
     )
 
 

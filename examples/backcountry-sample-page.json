@@ -148,7 +148,7 @@
         {
           "code": "steep_ground",
           "name": "Steep ground",
-          "reason": "Slab avalanches can start on ground this steep",
+          "reason": "Slab avalanches can start on ground this steep. Ground of 30 degrees or more can be close by. Short steeper parts are not seen. The real slope close by can be several degrees steeper.",
           "value": 27.0,
           "unit": "degrees",
           "limit": 25.0,
@@ -293,7 +293,7 @@
         {
           "code": "steep_ground",
           "name": "Steep ground",
-          "reason": "Slab avalanches can start on ground this steep",
+          "reason": "Slab avalanches can start on ground this steep. Ground of 30 degrees or more can be close by. Short steeper parts are not seen. The real slope close by can be several degrees steeper.",
           "value": 38.0,
           "unit": "degrees",
           "limit": 25.0,
@@ -394,7 +394,7 @@
         {
           "code": "steep_ground",
           "name": "Steep ground",
-          "reason": "Slab avalanches can start on ground this steep",
+          "reason": "Slab avalanches can start on ground this steep. Ground of 30 degrees or more can be close by. Short steeper parts are not seen. The real slope close by can be several degrees steeper.",
           "value": 41.0,
           "unit": "degrees",
           "limit": 25.0,
@@ -612,7 +612,7 @@
         {
           "code": "steep_ground",
           "name": "Steep ground",
-          "reason": "Slab avalanches can start on ground this steep",
+          "reason": "Slab avalanches can start on ground this steep. Ground of 30 degrees or more can be close by. Short steeper parts are not seen. The real slope close by can be several degrees steeper.",
           "value": 33.0,
           "unit": "degrees",
           "limit": 25.0,
