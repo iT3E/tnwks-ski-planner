@@ -208,6 +208,7 @@ them again, and a test compares them with the code.
 | `state` | `off` or `on`. With `off`, only `call.text` and the `id`, `official_forecast` and `notes` of each place exist |
 | `call.text` | The sentence above the list |
 | `call.not_placed` | Where a High stands that the app cannot place: center, zone, band, times and link. It has no rating, because no line shows it |
+| `call.may_apply` | Where a High stands that may apply at a place with incomplete data, in the same form and also with no rating. It is there with a rank too, because the page needs it when the last rank ends |
 | `call.remove_after` | The first end of a line, of a rank or of a High behind the sentence. At this time, an open page shows "No call. Read the official forecast" instead of the sentence. Null: no such time |
 | `call.credits`, `call.ours` | The ratings behind the sentence, and the text that it is our own result |
 | `late` | The text on the age of a level. It stands beside the link to the official forecast |

@@ -172,6 +172,7 @@ SHEETS["next-desk"] = [
     "flow-high-0",
     *(f"flow-high-tab-{part}" for part in range(2)),
     "flow-none-0",
+    "flow-no-call-gaps-0",
     "flow-clock",
     "flow-ended",
     "flow-failed",
@@ -3093,16 +3094,54 @@ class NextPage(PageTest):
         named = [
             {"title": "Sample survey", "url": "https://example.org/survey"},
             {"title": "Sample photos", "url": "http://example.org/photos"},
+            {"title": "Sample notes", "url": 5},
         ]
         page = self.enter(before=ground({"ground_sources": named}))
         self.to_the_mountain(page)
         page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
         items = page.get_by_role("list", name="Sources of the ground").get_by_role("listitem")
-        expect(items).to_have_count(2)
+        expect(items).to_have_count(3)
         expect(items.first.get_by_role("link")).to_have_attribute("href", named[0]["url"])
-        expect(items.last).to_have_text("Ground: Sample photos")
-        expect(items.last.get_by_role("link")).to_have_count(0)
+        for n, title in ((1, "Sample photos"), (2, "Sample notes")):
+            expect(items.nth(n)).to_have_text("Ground: " + title)
+            expect(items.nth(n).get_by_role("link")).to_have_count(0)
         self.inspect(page)
+        self.clean()
+
+    def test_b16_the_view_of_the_resorts_draws_no_spot(self):
+        for more in ({"routes": []}, {"ground_sources": [{"title": "Sample survey"}]}):
+
+            def spot(page, more=more):
+                def handle(route):
+                    if route.request.url.endswith("/index.json"):
+                        return route.fallback()
+                    return route.fulfill(json=route.fetch().json() | more)
+
+                page.route("**/mountains/*.json", handle)
+
+            with self.subTest(more=more):
+                page = self.open(before=spot)
+                expect(page.get_by_text("We have no map of this resort yet.")).to_be_visible()
+                expect(page.locator("[data-map] canvas")).to_have_count(0)
+                self.clean()
+
+    def test_b17_no_call_names_the_center_of_a_place_with_gaps(self):
+        north = {"center": "Sample North Center", "url": "https://example.org/north"}
+
+        def stopped(data):
+            day = data["days"][4]
+            day["not_ranked"] += [x | {"rank": None} for x in day["ranked"]]
+            day["ranked"] = []
+            day["call"] |= {"text": "No call for this day", "sources": [north]}
+
+        page = self.enter(before=self.edited(stopped))
+        self.ski_day(page, 4)
+        call = page.locator("[data-call]")
+        expect(call.get_by_role("heading")).to_have_text("No call for this day")
+        link = call.get_by_role("link", name=north["center"])
+        expect(link).to_have_attribute("href", north["url"])
+        self.inspect(page)
+        self.parts(page, "flow-no-call-gaps", 1)
         self.clean()
 
 

@@ -78,12 +78,17 @@ def _high(high: Mapping | None, centers: Mapping[str, Center]) -> dict | None:
     return {
         "text": high["text"],
         "official_forecast": high.get("official_forecast"),
-        "sources": [
-            {new: s[old] for old, new in CREDIT.items() if old in s}
-            for s in high["sources"]
-            if _is_known(s["center"], centers)
-        ],
+        "sources": _sources(high["sources"], centers),
     }
+
+
+def _sources(found: Iterable[Mapping], centers: Mapping[str, Center]) -> list[dict]:
+    """Where a rating stands, without the rating."""
+    return [
+        {new: s[old] for old, new in CREDIT.items() if old in s}
+        for s in found
+        if _is_known(s["center"], centers)
+    ]
 
 
 def _bare(place_id: str, name: str, why: str, high: str | None, link: str | None = None) -> dict:
@@ -177,9 +182,16 @@ def _iso(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _part(items: Iterable[dict], day: date, said: str | None, failed: Iterable[str] = ()) -> dict:
+def _part(
+    items: Iterable[dict],
+    day: date,
+    said: str | None,
+    failed: Iterable[str] = (),
+    may_apply: Iterable[dict] = (),
+) -> dict:
     """The three lists and the sentence above them. The ranked places come in the order of the
-    rules. The other two lists have no order, so they go by the name."""
+    rules. The other two lists have no order, so they go by the name. may_apply: the sources of
+    each High that may apply at a place with gaps. They stand beside the sentence with no call."""
     items = list(items)
     by_name = sorted(items, key=lambda x: (x["name"].casefold(), x["place"]))
     ranked = [x for x in items if x["rank"]]
@@ -196,7 +208,8 @@ def _part(items: Iterable[dict], day: date, said: str | None, failed: Iterable[s
         for credit in (c for x in items if x["published"] for c in x["published"]["credits"]):
             if credit not in behind:
                 behind.append(credit)
-    sources = [s for x in items if x["high"] for s in x["high"]["sources"]]
+    beside = list(may_apply) if text == NO_CALL_TODAY else []
+    sources = [s for x in items if x["high"] for s in x["high"]["sources"]] + beside
     ends = [x[key] for x in items for key in ("remove_after", "remove_rank_after") if x[key]]
     ends += [s["valid_to"] for s in sources]
     ends += [x["new_snow"]["remove_after"] for x in items if x["new_snow"]["remove_after"]]
@@ -206,6 +219,7 @@ def _part(items: Iterable[dict], day: date, said: str | None, failed: Iterable[s
         "call": {
             "text": text,
             "credits": behind,
+            "sources": beside,
             "ours": ours(c["center"] for c in [*behind, *sources]),
         },
         "ranked": ranked,
@@ -251,7 +265,9 @@ def make(
     # When the last rank ends in a kept answer, the sentence of that answer does not fit any more.
     if any(high_is_possible(row) for row in rows.values()):
         said = NO_CALL_TODAY
-    return _part(items, day, said, _failed(answer))
+    of_gaps = answer["call"].get("may_apply", ()) if rows else ()
+    still = [s for s in of_gaps if datetime.fromisoformat(s["valid_to"]) > now]
+    return _part(items, day, said, _failed(answer), _sources(still, centers))
 
 
 def high_is_possible(row: Mapping) -> bool:

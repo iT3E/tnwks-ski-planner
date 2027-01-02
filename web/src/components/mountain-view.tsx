@@ -6,7 +6,7 @@ import type { MapState } from "@/components/use-mountain";
 import { feet, metersToFeet } from "@/lib/words";
 import { FlatScene } from "@/scene/flat";
 import { liftPath, runPath } from "@/scene/land";
-import { type Level, LEVELS, type Lift, type Mountain } from "@/scene/pack";
+import { isResort, type Level, LEVELS, type Lift, type Mountain } from "@/scene/pack";
 import { type Choice, type MapScene, type Options, WebGLScene } from "@/scene/scene";
 
 const LIFT_KINDS: Record<string, string> = {
@@ -65,7 +65,7 @@ interface Props {
   onChoose(choice: Choice | null): void;
 }
 
-export function MountainView({ name, named, map, idle, choice, onChoose }: Props) {
+export function MountainView({ name, named, map: given, idle, choice, onChoose }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<MapScene | null>(null);
   const [drawn, setDrawn] = useState<"no" | "3d" | "flat" | "broken">("no");
@@ -76,6 +76,8 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
   const [mode, setMode] = useState<"auto" | "slow" | "insist">("auto");
   const takeFocus = useRef(false);
   const [hint, setHint] = useState(true);
+  const isOther = given.state === "ready" && !isResort(given.land);
+  const map: MapState = isOther ? { state: "none", id: given.id } : given;
   const land = map.state === "ready" ? map.land : null;
   const choose = useRef(onChoose);
   choose.current = onChoose;

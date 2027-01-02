@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'Backcountry (off): with "No call for this day" the page now names the center of a High that may apply at a place with incomplete data. In the 3D view a source of the ground with a broken address gets no link and breaks nothing, and the view of the resorts draws no backcountry spot.'
+time: 2027-01-02T14:00:00.000000000Z

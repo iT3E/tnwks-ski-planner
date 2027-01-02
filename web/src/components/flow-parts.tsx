@@ -4,13 +4,12 @@ import { Dot, Source } from "@/components/backcountry-place";
 import { Out } from "@/components/detail";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
+  callLinks,
   headline,
   isHigh,
   type Lists,
-  linksOf,
   NO_CALL,
   type Spot,
-  spotsOf,
   warningOf,
 } from "@/lib/backcountry";
 import { type Kind, KINDS, LIMITS, type Town, type Wish } from "@/lib/flow";
@@ -162,16 +161,7 @@ export function DriveChoice({ wish, towns, onWish }: { wish: Wish; towns: Town[]
 /** The call of the day, on the first two screens. With no call it has a frame. */
 export function DayCall({ day }: { day: Lists }) {
   const { head, stop, text, top } = headline(day);
-  const links = linksOf(spotsOf(day).filter((s) => s.high));
-  const credit = top ? (
-    <Source spot={top} />
-  ) : (
-    links.map((l) => (
-      <div key={l.url} className="text-sm">
-        <Out url={l.url}>{l.name}</Out>
-      </div>
-    ))
-  );
+  const links = callLinks(day, top);
   const isStop = head === NO_CALL;
   return (
     <section
@@ -190,7 +180,12 @@ export function DayCall({ day }: { day: Lists }) {
         <h2 className="text-lg leading-tight font-extrabold">{head}</h2>
         {stop && <p className="mt-1 font-bold">{stop}</p>}
         <p className="mt-1">{text}</p>
-        {credit}
+        {top && <Source spot={top} />}
+        {links.map((l) => (
+          <div key={l.url} className="text-sm">
+            <Out url={l.url}>{l.name}</Out>
+          </div>
+        ))}
       </div>
     </section>
   );

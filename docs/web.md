@@ -311,9 +311,11 @@ center.
 | `sketch` | `false` when the line comes from a source. Each other value, or none, makes it a sketch: a white line with a colored edge, and the words "our sketch" on the line and in the list |
 
 `ground_sources` is a list of the sources of the ground, each with a `title` and a `url`. The `url` can be
-null. The page shows each title under the view, with a link when the address starts with `https://`. With
+null. The page shows each title under the view, with a link when the address starts with `https://`. An
+address that is no text gives no link. With
 no list, an empty one, or a source with no title, the view draws nothing and says why. The map of a
-resort does not have this field and needs none.
+resort does not have this field and needs none. The view of the resorts does not show sources, so it
+draws no spot at all: nothing from the folder of a spot, and no file with `routes` or `ground_sources`.
 
 The server reads the files at run time, and none of them goes into the image. A real spot needs these
 files and a `land` in its answer, and no change of the page.
