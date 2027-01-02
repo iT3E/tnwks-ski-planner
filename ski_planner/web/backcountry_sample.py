@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from .. import skiday
+from . import sample_land
 
 FILE = Path(__file__).resolve().parent / "backcountry_sample.json"
 PATH = "/api/backcountry-sample"
@@ -57,13 +58,19 @@ class SampleDays:
     def __init__(self, now: Callable[[], datetime] = lambda: datetime.now(UTC), file: Path = FILE):
         self._now = now
         self._data = json.loads(file.read_text(encoding="utf-8"))
+        self.land = sample_land.SampleLand(self._data["places"])
 
     def get(self) -> dict:
         """Day one becomes the coming ski day, so every value is still valid."""
         now = self._now()
         by = skiday.days_to_call(now)[0] - date.fromisoformat(self._data["days"][0]["ski_day"])
         made = read_lately(moved(self._data, by), now)
-        return {**made, "sample": TEXT, "server_time": now.astimezone(UTC).isoformat()}
+        return {
+            **made,
+            "sample": TEXT,
+            "server_time": now.astimezone(UTC).isoformat(),
+            "land": sample_land.PATH,
+        }
 
 
 def mark(page: bytes) -> bytes:

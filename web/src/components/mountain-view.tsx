@@ -39,6 +39,21 @@ export function wordsOf(land: Mountain, choice: Choice): [string, string] {
   ];
 }
 
+/** The scene draws on the lower canvas. The top one gets the fingers and the keys. */
+export function addCanvas(box: HTMLElement, top: boolean, help = "map-help"): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.className = "absolute inset-0 size-full";
+  if (top) {
+    canvas.className += " touch-pan-y cursor-grab active:cursor-grabbing outline-none";
+    canvas.tabIndex = 0;
+    canvas.setAttribute("role", "application");
+    canvas.setAttribute("aria-roledescription", "map");
+    canvas.setAttribute("aria-describedby", help);
+  } else canvas.setAttribute("aria-hidden", "true");
+  box.append(canvas);
+  return canvas;
+}
+
 interface Props {
   name: string | null;
   /** The name is the title of the page, so the map does not repeat it. */
@@ -70,19 +85,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
     if (!box || !land) return;
     setDrawn("no");
     let gone = false;
-    const make = (top: boolean) => {
-      const canvas = document.createElement("canvas");
-      canvas.className = "absolute inset-0 size-full";
-      if (top) {
-        canvas.className += " touch-pan-y cursor-grab active:cursor-grabbing outline-none";
-        canvas.tabIndex = 0;
-        canvas.setAttribute("role", "application");
-        canvas.setAttribute("aria-roledescription", "map");
-        canvas.setAttribute("aria-describedby", "map-help");
-      } else canvas.setAttribute("aria-hidden", "true");
-      box.append(canvas);
-      return canvas;
-    };
+    const make = (top: boolean) => addCanvas(box, top);
     const asked = new URLSearchParams(location.search).get("detail");
     const options: Options = {
       still: matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -275,7 +278,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
   );
 }
 
-function MapButton(props: { label: string; onClick(): void; children: React.ReactNode }) {
+export function MapButton(props: { label: string; onClick(): void; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -290,7 +293,7 @@ function MapButton(props: { label: string; onClick(): void; children: React.Reac
 }
 
 /** Soft hills while there is no map. They are no real place. */
-function Ridge({ className }: { className: string }) {
+export function Ridge({ className }: { className: string }) {
   return (
     <svg viewBox="0 0 400 200" preserveAspectRatio="none" className={className} aria-hidden="true">
       <path

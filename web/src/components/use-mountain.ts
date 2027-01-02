@@ -7,22 +7,24 @@ export type MapState =
 
 const kept = new Map<string, Mountain>();
 
-/** The map of a resort. "none" says that we have no map data for it. */
-export function useMountain(id: string | null): MapState {
+/** The map of a resort, or of a spot when "from" has its folder. "none" says that we have no
+ * map data for it. */
+export function useMountain(id: string | null, from?: string): MapState {
   const [map, setMap] = useState<MapState>({ state: "loading", id });
   useEffect(() => {
     if (!id) return;
-    const known = kept.get(id);
+    const key = (from ?? "") + id;
+    const known = kept.get(key);
     if (known) {
       setMap({ state: "ready", id, land: known });
       return;
     }
     const stop = new AbortController();
     setMap({ state: "loading", id });
-    load(id, stop.signal).then(
+    load(id, stop.signal, from).then(
       (land) => {
         if (!land) return setMap({ state: "none", id });
-        kept.set(id, land);
+        kept.set(key, land);
         setMap({ state: "ready", id, land });
       },
       () => {
@@ -30,6 +32,6 @@ export function useMountain(id: string | null): MapState {
       },
     );
     return () => stop.abort();
-  }, [id]);
+  }, [id, from]);
   return map.id === id ? map : { state: "loading", id };
 }

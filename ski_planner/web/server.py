@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from .. import place_page
 from ..register import Closure
 from ..router import Router
-from . import api, backcountry_sample
+from . import api, backcountry_sample, sample_land
 
 log = logging.getLogger("ski_planner.web")
 
@@ -69,10 +69,10 @@ HEADERS = {
 class File:
     """A small file, held in memory with its packed form."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, body: bytes | None = None):
         self.type = TYPES[path.suffix]
         self.can_pack = path.suffix in PACKED
-        self.hold(path.read_bytes())
+        self.hold(path.read_bytes() if body is None else body)
 
     def hold(self, body: bytes) -> None:
         self.body = body
@@ -204,6 +204,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == backcountry_sample.PATH and self.server.sample:
             self._json(200, self.server.sample.get())
             return path
+        if path.startswith(sample_land.PATH) and self.server.sample:
+            name = path.removeprefix(sample_land.PATH)
+            if (body := self.server.sample.land.get(name)) is not None:
+                self._file(File(Path(name), body), lasting=False)
+                return sample_land.PATH
         if file := self.server.files.get(path):
             self._file(file, lasting=path.startswith(("/vendor/", LASTING)))
             return "static"
