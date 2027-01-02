@@ -147,7 +147,6 @@ function fair(spot: Spot): Spot {
     if ((published?.danger ?? 0) >= 4 && !spot.high_may_apply)
       high ??= { text: MAY_HIGH, official_forecast: spot.official_forecast, sources: [] };
     published = null;
-    high = null;
   } else if (published && !hasCredit(published)) {
     if (published.danger >= 4 || !WORDS[published.danger])
       high ??= { text: MAY_HIGH, official_forecast: spot.official_forecast, sources: [] };
@@ -181,7 +180,7 @@ export function fairDay(day: Lists): Lists {
   let spots = before.map(fair);
   const isLost = spots.some((s, i) => !s.rank && before[i]?.rank);
   const isHeld = spots.some((s) => s.high);
-  const isStopped = false;
+  const isStopped = day.call.text === NO_CALL;
   // The order compares places, so a single gap or an open High ends it for all. And a day with no
   // call has no order, whatever its lists say.
   if (isLost || isHeld || isStopped)

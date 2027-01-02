@@ -2844,13 +2844,35 @@ class NextPage(PageTest):
         self.inspect(page)
         self.clean()
 
-    def to_the_mountain(self, page, spot="Sample Meadow"):
+    def to_the_mountain(self, page, has_view=True):
         """To the 3D tab of a spot. Gives the canvas that gets the fingers."""
         self.kind(page, "Anything")
         self.into(page, "Sample Crest")
-        self.into(page, spot)
+        self.into(page, "Sample Meadow")
         page.get_by_role("tab", name="3D", exact=True).click()
+        if has_view:
+            self.to_the_middle(page)
         return page.locator("[data-spot-map] canvas").last
+
+    @staticmethod
+    def to_the_middle(page):
+        """On a phone the view starts at the lower edge, where nothing can touch it."""
+        page.locator("[data-spot-map]").evaluate("e => e.scrollIntoView({ block: 'center' })")
+
+    @staticmethod
+    def fingers(page, *ways):
+        """Real touches. Each way is a start and an end, and all fingers move together."""
+        line = page.context.new_cdp_session(page)
+        for step in range(11):
+            points = [
+                {"x": x + (to_x - x) * step / 10, "y": y + (to_y - y) * step / 10, "id": i}
+                for i, ((x, y), (to_x, to_y)) in enumerate(ways)
+            ]
+            kind = "touchMove" if step else "touchStart"
+            line.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+            page.wait_for_timeout(30)
+        line.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        line.detach()
 
     @staticmethod
     def drag(page, canvas, far):
@@ -2878,6 +2900,7 @@ class NextPage(PageTest):
         for part in ("spot-mountain", "/land/index.json", "/land/meadow.json", "/land/meadow.bin"):
             self.assertTrue(any(part in u for u in late()), part)
 
+        self.to_the_middle(page)
         canvas = page.locator("[data-spot-map] canvas").last
         north = page.get_by_role("button", name="The needle shows north")
         back = page.get_by_role("button", name="Back to the first view")
@@ -2898,6 +2921,21 @@ class NextPage(PageTest):
         page.keyboard.press("ArrowRight")
         expect(back).to_be_visible()
         page.keyboard.press("0")
+        expect(north).to_be_visible()
+
+        box = canvas.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.fingers(page, ((x - 50, y), (x + 60, y)))
+        expect(back).to_be_visible()
+        back.click()
+        expect(north).to_be_visible()
+        self.fingers(page, ((x - 30, y), (x - 110, y)), ((x + 30, y), (x + 100, y)))
+        expect(back).to_be_visible()
+        back.click()
+        expect(north).to_be_visible()
+        before = page.evaluate("scrollY")
+        self.fingers(page, ((x, y - 60), (x, y + 120)))
+        page.wait_for_function("y => scrollY < y - 50", arg=before)
         expect(north).to_be_visible()
         self.inspect(page)
         self.clean()
@@ -2968,7 +3006,7 @@ class NextPage(PageTest):
                     ]
 
         page = self.enter(before=self.edited(old))
-        self.to_the_mountain(page)
+        self.to_the_mountain(page, has_view=False)
         expect(page.get_by_text("No 3D view yet")).to_be_visible()
         page.get_by_role("tab", name="Beta", exact=True).click()
         panel = page.get_by_role("tabpanel")

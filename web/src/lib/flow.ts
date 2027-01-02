@@ -229,7 +229,7 @@ function pickOf(answer: Answer, wish: Wish, place: FlowPlace, day: Lists): Pick 
         : (all === 2 ? "Both" : "All " + all) + " routes fit"
       : routes.length + " of " + all + " routes " + (routes.length === 1 ? "fits" : "fit")
     : ofKind.length
-      ? ofKind.length >= 0
+      ? ofKind.some((r) => isNumber(minutes[r.id]))
         ? "Longer than your drive"
         : "Drive not known"
       : "No route for " + KINDS[wish.kind].none;
@@ -314,17 +314,16 @@ export function areasOf(answer: Answer, wish: Wish, day: Lists): Area[] {
 export function climbText(routes: FlowRoute[]): string {
   const all = spread(routes.map((r) => r.climb?.ft));
   if (!all) return "not known";
-  all.low = Math.round(all.low / 50) * 50;
   return all.low === all.high ? feet(all.low) : all.low.toLocaleString("en-US") + " to " + feet(all.high);
 }
 /** Miles one way on our line, or else the words of the sources. An old answer has no field. */
 export const milesText = (route: FlowRoute) =>
-  route.miles_up !== null ? route.miles_up.toFixed(1) + " mi up" : route.distance || null;
+  isNumber(route.miles_up) ? route.miles_up.toFixed(1) + " mi up" : route.distance || null;
 const monthDay = (text: string) =>
   new Date("2000-" + text + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 const isMonthDay = (text: string) => /^\d\d-\d\d$/.test(text) && !Number.isNaN(Date.parse("2000-" + text + "T12:00:00Z"));
 export const closureText = (c: Closure) =>
-  c.from !== "" && c.until !== ""
+  isMonthDay(c.from) && isMonthDay(c.until)
     ? c.name + " is closed from " + monthDay(c.from) + " to " + monthDay(c.until)
     : c.name + " has a closure. Its dates are not known";
 export const snowText = (v: number | null | undefined) => (isNumber(v) ? v.toFixed(1) + " in" : "not known");
