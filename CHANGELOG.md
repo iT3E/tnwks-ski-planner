@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.41.0 - 2027-01-02
+
+### Added
+
+* When a forecast of a backcountry place has missing hours, the water of its other hours counts for the two snow cautions too, at 1.5 cm of snow for each mm, when it is 23 °F or colder or the temperature is not known. So heavy snow no longer goes without its caution only because a temperature is missing. The place still shows "Weather not known" and has no rank. The part is off.
+
 ## v0.40.0 - 2027-01-02
 
 ### Added

@@ -207,15 +207,37 @@ def _is_cold(votes: Sequence) -> bool:
     return min(_numbers(votes, "coldest_c")) * 9 / 5 + 32 < 23.05
 
 
-def _known_snow(row: Row, inputs: Inputs) -> list[float]:
-    return _numbers(inputs.at_least.get(row.place.id, ()), "snow_cm")
+def _water_is_snow(votes: Sequence, ski_day: date, now: datetime) -> bool:
+    return not _weather_is_complete(votes, ski_day, now) or _is_cold(votes)
 
 
-def _snow_is_too_low(row: Row, inputs: Inputs) -> bool:
-    """A caution for snow with a lower number than a vote or the known hours have. Half of
-    the last decimal is the rounding."""
+def _snow_of_votes(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[float]:
     votes = inputs.votes.get(row.place.id, ())
-    most = max([*_numbers(votes, "snow_cm"), *_known_snow(row, inputs)], default=0)
+    snow = _numbers(votes, "snow_cm") + _numbers(votes, "corrected_snow_cm")
+    if _water_is_snow(votes, ski_day, now):
+        snow += [1.5 * x for x in _numbers(votes, "water_mm")]
+    return snow
+
+
+def _known_snow(row: Row, inputs: Inputs) -> list[float]:
+    """Of the hours that a vote with a gap still has. Their water is snow when one of them, or
+    any vote, is at 23 F or less, and when a temperature is missing or can not be true."""
+    votes = inputs.votes.get(row.place.id, ())
+    of_votes = _numbers(votes, "coldest_c")
+    parts = inputs.at_least.get(row.place.id, ())
+    snow = _numbers(parts, "snow_cm")
+    for part in parts:
+        own = [x for x in _numbers((part,), "coldest_c") if -90 <= x <= 60]
+        if not own or min(own + of_votes) * 9 / 5 + 32 < 23.05:
+            snow += [1.5 * x for x in _numbers((part,), "water_mm")]
+    return snow
+
+
+def _snow_is_too_low(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> bool:
+    """A caution for snow with a lower number than a vote or the known hours give. Half of
+    the last decimal is the rounding."""
+    snow = _snow_of_votes(row, inputs, ski_day, now) + _known_snow(row, inputs)
+    most = max(snow, default=0)
     shown = [c.value for c in row.cautions if c.code in ("new_snow", "much_new_snow")]
     return any(x is None or float(x) < most / 2.54 - 0.051 for x in shown)
 
@@ -224,10 +246,7 @@ def _missing_cautions(row: Row, inputs: Inputs, ski_day: date, now: datetime) ->
     """The cautions that the metric limits of the document ask for."""
     votes = inputs.votes.get(row.place.id, ())
     complete = _weather_is_complete(votes, ski_day, now)
-    snow = _numbers(votes, "snow_cm") + _numbers(votes, "corrected_snow_cm")
-    if not complete or _is_cold(votes):
-        snow += [1.5 * x for x in _numbers(votes, "water_mm")]
-    most_snow = max(snow, default=0)
+    most_snow = max(_snow_of_votes(row, inputs, ski_day, now), default=0)
     # The snow of the known hours is no vote, so it is not in "complete" or in the wind.
     with_parts = max(most_snow, *_known_snow(row, inputs), 0)
     most_wind = max(_winds(votes), default=0)
@@ -275,10 +294,7 @@ def _cautions_are_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) 
     votes = inputs.votes.get(row.place.id, ())
     wind = max(_winds(votes), default=0) / 1.609344
     rain = max(_numbers(votes, "rain_mm"), default=0) / 25.4
-    snow = [*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")]
-    snow += _known_snow(row, inputs)
-    if not _weather_is_complete(votes, ski_day, now) or _is_cold(votes):
-        snow += [1.5 * x for x in _numbers(votes, "water_mm")]
+    snow = _snow_of_votes(row, inputs, ski_day, now) + _known_snow(row, inputs)
     for caution in row.cautions:
         unit, limit, source = CAUTIONS[caution.code]
         shown = None if caution.limit is None else float(caution.limit)
@@ -318,7 +334,8 @@ def _new_snow_is_wrong(row: Row, inputs: Inputs, ski_day: date, now: datetime) -
     if "weather_not_known" in codes or not _weather_is_complete(votes, ski_day, now):
         return True
     of_snow = max([*_numbers(votes, "snow_cm"), *_numbers(votes, "corrected_snow_cm")])
-    most = {None: of_snow, "known_hours": max(_known_snow(row, inputs), default=0)}
+    of_known = _known_snow(row, inputs)
+    most = {None: of_snow, "known_hours": max(of_known, default=0)}
     if _is_cold(votes):
         most["cold_water"] = 1.5 * max(_numbers(votes, "water_mm"))
     if counts not in most or (counts is not None and most[counts] <= of_snow):
@@ -343,7 +360,7 @@ def _of_place(row: Row, inputs: Inputs, ski_day: date, now: datetime) -> list[st
         found.append("new_snow_is_wrong")
     if _missing_cautions(row, inputs, ski_day, now):
         found.append("caution_is_missing")
-    if _snow_is_too_low(row, inputs):
+    if _snow_is_too_low(row, inputs, ski_day, now):
         found.append("snow_is_too_low")
     if _cautions_are_wrong(row, inputs, ski_day, now):
         found.append("caution_is_wrong")
