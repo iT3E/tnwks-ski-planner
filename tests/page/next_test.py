@@ -386,6 +386,9 @@ class NextPage(PageTest):
         self.shot(page, "phone-pick")
         expect(page.get_by_text("Open lifts not known.")).to_be_visible()
         self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        tight = """(all) => all.filter((e) => [...e.children].some((c) =>
+          c.getBoundingClientRect().width > e.clientWidth - 4)).length"""
+        self.assertEqual(page.get_by_role("radio").evaluate_all(tight), 0, "a day is too tight")
         body = page.inner_text("body")
         self.assertNotRegex(body, r"\d ?cm\b|null|undefined|NaN")
         wide = page.evaluate("document.documentElement.scrollWidth")
@@ -2733,7 +2736,10 @@ class NextPage(PageTest):
             "Challenging terrain",
         ):
             expect(meadow.get_by_text(words)).to_be_visible()
-        expect(meadow.get_by_text(re.compile("^Rank 4$"))).to_be_visible()
+        rank = meadow.get_by_text(re.compile("^Rank 4$"))
+        expect(rank).to_be_visible()
+        self.assertLess(rank.bounding_box()["height"], 40, "the rank breaks into two lines")
+        expect(page.get_by_text("is the pin on the map, and no rank")).to_be_visible()
         self.ski_day(page, 2)
         expect(meadow.get_by_text("May be High")).to_be_visible()
         expect(page.get_by_text(re.compile("^Rank "))).to_have_count(0)
@@ -2883,6 +2889,9 @@ class NextPage(PageTest):
         page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
         self.inspect(page, 1440)
         self.shot(page, "desk-flow-spot")
+        note = page.locator("[data-ground-note]").bounding_box()
+        bar = page.locator("[data-sample-bar]").bounding_box()
+        self.assertLessEqual(note["y"] + note["height"], bar["y"], "the label covers the note")
         name = page.locator("#section-avalanche-name")
         name.focus()
         page.keyboard.press("Enter")

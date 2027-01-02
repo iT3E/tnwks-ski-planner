@@ -189,7 +189,8 @@ function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onPlace(id: str
       <Small>{KINDS[wish.kind].text}</Small>
       <Small>
         Spots with a route for {KINDS[wish.kind].none} come first. In each part the ranked ones are on top, and
-        High or Extreme stands after them. No rank does not mean better or worse.
+        High or Extreme stands after them. No rank does not mean better or worse. The number in a circle is the
+        pin on the map, and no rank.
       </Small>
       <OursBox spots={spotsOf(day)} />
       <Small>{sentence(day.late)}</Small>

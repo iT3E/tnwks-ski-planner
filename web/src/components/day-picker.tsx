@@ -26,11 +26,10 @@ export function DayPicker(props: {
             longDay(d.date) +
             (snow[i] === null ? "" : ", up to " + inches(snow[i]) + " inches of new snow")
           }
-          className={DAY + " group/day flex-col gap-0.5"}
+          className={DAY + " group/day h-15 flex-col gap-0"}
         >
-          <span className="leading-5">
-            {weekday(d.date)} {dayNumber(d.date)}
-          </span>
+          <span className="text-sm leading-4">{weekday(d.date)}</span>
+          <span className="leading-5">{dayNumber(d.date)}</span>
           <span className="flex h-3 w-4 items-end border-b border-white/50 group-data-[state=on]/day:border-foreground/30">
             <span
               className="block w-full rounded-t-[2px] bg-white transition-[height] group-data-[state=on]/day:bg-blue"
