@@ -18,6 +18,8 @@ import {
   most,
   noneOpen,
   officialLinks,
+  spokenDuration,
+  spokenTimes,
   outOfTerm,
   ratingsMissing,
   ratingWhere,
@@ -55,6 +57,15 @@ test("dates and times are in the words of the US", () => {
   assert.equal(longDay("2027-01-05"), "Tuesday, January 5");
   assert.equal(duration(135), "2 h 15");
   assert.equal(duration(120), "2 h");
+  assert.equal(duration(125), "2 h 05");
+  assert.equal(duration(45), "45 min");
+});
+
+test("a screen reader gets each time in full words", () => {
+  for (const min of [0, 1, 45, 60, 61, 125, 135]) assert.equal(spokenTimes(duration(min)), spokenDuration(min));
+  assert.equal(spokenTimes("2 h 20 to 2 h 35"), "2 hours 20 minutes to 2 hours 35 minutes");
+  assert.equal(spokenTimes("Limit of 1 h 05 to 2 h, as now"), "Limit of 1 hour 5 minutes to 2 hours, as now");
+  assert.equal(spokenTimes("Climb 2,400 ft, drive not known"), "Climb 2,400 ft, drive not known");
 });
 
 test("a report of zero lifts is a warning, and an old one is not shown", () => {

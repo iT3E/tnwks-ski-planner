@@ -251,9 +251,9 @@ export function reasonText(text: string): string {
 }
 export const sentence = (text: string) => dotted(reasonText(text));
 
-export function listed(names: string[]): string {
+export function listed(names: string[], word = "or"): string {
   if (names.length < 2) return names.join("");
-  return names.slice(0, -1).join(", ") + " or " + names[names.length - 1];
+  return names.slice(0, -1).join(", ") + " " + word + " " + names[names.length - 1];
 }
 
 /** Two lines that sum up the day. */
@@ -378,4 +378,44 @@ export function warningOf(spot: Spot | null): string | null {
   if (spot.published && isHigh(spot)) return spot.published.word + " danger";
   if (spot.high) return "May be High";
   return spot.high_may_apply || null;
+}
+
+export interface ListWarning {
+  text: string;
+  /** Whose published ratings the text quotes. Show the credit of each next to it. */
+  quoted: Spot[];
+}
+/** Why a person must read the avalanche part of these places first. Each cause has its own words, and
+ * a High stands here as a fact only when a center published it. */
+export function listWarning(places: { name: string; spot: Spot | null }[]): ListWarning | null {
+  const found = places.filter((p) => warningOf(p.spot));
+  if (!found.length) return null;
+  const names = (fits: (spot: Spot | null) => boolean, word?: string) =>
+    listed(found.filter((p) => fits(p.spot)).map((p) => p.name), word);
+  const isPublished = (s: Spot | null): s is Spot => s !== null && isHigh(s);
+  const extreme = names((s) => isPublished(s) && s.published?.danger === 5, "and");
+  const high = names((s) => isPublished(s) && s.published?.danger !== 5, "and");
+  const maybe = names((s) => s !== null && !isHigh(s) && !!s.high);
+  const unclear = names((s) => s !== null && !isHigh(s) && !s.high);
+  const none = names((s) => s === null);
+  const quoted = new Map<string, Spot>();
+  for (const { spot } of found)
+    if (isPublished(spot) && spot.published) {
+      const { valid_from, valid_to } = spot.published;
+      const links = linksOf([{ ...spot, high: null, official_forecast: null }]);
+      quoted.set(JSON.stringify([links, valid_from, valid_to]), spot);
+    }
+  return {
+    text: [
+      extreme && "Extreme danger at " + extreme + ".",
+      high && "High danger at " + high + ".",
+      maybe && "The danger may be High at " + maybe + ".",
+      unclear && "A High may apply at " + unclear + ". We cannot tell.",
+      none && "No avalanche data for " + none + ".",
+      "Read the avalanche part first.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    quoted: [...quoted.values()],
+  };
 }

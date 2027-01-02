@@ -1,33 +1,33 @@
 import { CloudOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import mountain from "@/assets/made-up-mountain.png";
-import { Danger, Notice, Rank, Swatch } from "@/components/backcountry-place";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Danger, Notice, NoRank, Rank, Source, Swatch } from "@/components/backcountry-place";
 import { FlowMap } from "@/components/flow-map";
-import { Back, DayCall, dayText, DriveChoice, Kinds, Onward, Title, Unbroken } from "@/components/flow-parts";
+import { Ask, Back, DayCall, Days, More, Row, RowHead, Title } from "@/components/flow-parts";
 import { SpotScreen } from "@/components/flow-spot";
-import { Badge } from "@/components/ui/badge";
+import { Band, BODY, Column, SCREEN } from "@/components/sides";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useBackcountry } from "@/components/use-backcountry";
-import { cautionCount, CLASSES, headline, type Lists, linksOf, SAMPLE, sentence, type Spot, spotsOf, warningOf } from "@/lib/backcountry";
+import { cautionCount, CLASSES, headline, type Lists, linksOf, listWarning, SAMPLE, sentence, type Spot, spotsOf, warningOf } from "@/lib/backcountry";
 import {
   type Address,
-  type Answer,
   type Area,
+  areaSnow,
   areasOf,
   climbText,
   HOME,
   KINDS,
+  letter,
   type Pick,
   pointOf,
-  snowOn,
   snowText,
+  spread,
+  tripText,
   type Wish,
 } from "@/lib/flow";
-import { dayNumber, longDay, weekday } from "@/lib/words";
+import { longDay } from "@/lib/words";
 
-/** Fixed to the lower edge of the window, above everything. */
+/** Fixed to the lower edge of the window, above everything. It is the one label of each screen. */
 const SampleBar = () => (
   <p
     role="note"
@@ -38,38 +38,14 @@ const SampleBar = () => (
   </p>
 );
 
-function Days(props: { days: string[]; day: string; onDay(day: string): void }) {
-  return (
-    <ToggleGroup
-      type="single"
-      value={props.day}
-      onValueChange={(v) => v && props.onDay(v)}
-      aria-label="Ski day"
-      className="glass absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 w-auto rounded-[1.25rem] p-1 lg:top-5 lg:right-auto lg:left-5 lg:w-[27rem]"
-    >
-      {props.days.map((d) => (
-        <ToggleGroupItem
-          key={d}
-          value={d}
-          aria-label={longDay(d)}
-          className="grid h-14 min-w-0 flex-1 content-center justify-items-center gap-0.5 rounded-2xl! px-0 text-xs font-medium text-foreground hover:bg-white/80 hover:text-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
-        >
-          <span>{weekday(d)}</span>
-          <span className="text-[17px] leading-5 font-bold">{dayNumber(d)}</span>
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
-
 /** Explains once which parts are our work. */
 function OursBox({ spots }: { spots: Spot[] }) {
   const names = [
     ...new Set(linksOf(spots.map((s) => ({ ...s, official_forecast: null }))).map((l) => l.name)),
   ];
   return (
-    <section className="mt-6 rounded-2xl bg-muted px-4 py-3.5 text-[13px] leading-snug">
-      <h2 className="text-sm font-bold">Ours, and not from the center</h2>
+    <section className="mt-6 rounded-2xl bg-muted px-4 py-3.5 text-[15px] leading-snug">
+      <h2 className="text-base font-bold">Ours, and not from the center</h2>
       <p className="mt-1">
         The rank, the cautions and the terrain classes are our own. They are not a statement of{" "}
         {names.join(" or ") || "an avalanche center"}. The classes are output of a model, with no field
@@ -87,158 +63,161 @@ function OursBox({ spots }: { spots: Spot[] }) {
   );
 }
 
-/** The places of an area that need a look at the avalanche part, by name. */
-function areaWarning(area: Area): string | null {
-  const names = area.picks.filter((p) => warningOf(p.spot)).map((p) => p.place.name);
-  if (!names.length) return null;
-  return "Look at the avalanche part first: " + names.join(", ");
-}
-
-function HomeScreen(props: {
-  answer: Answer;
-  areas: Area[];
-  day: Lists;
-  wish: Wish;
-  onWish(next: Partial<Wish>): void;
-  onArea(slug: string): void;
-}) {
-  const { areas, wish, answer } = props;
-  const town = answer.starts.find((t) => t.id === wish.town)?.name;
-  const fit = areas.filter((a) => a.count);
-  const rest = areas.filter((a) => !a.count);
-  return (
-    <>
-      <Title over={dayText(wish.date)}>What kind of day?</Title>
-      <Kinds kind={wish.kind} onKind={(kind) => props.onWish({ kind })} />
-      <DriveChoice wish={wish} towns={answer.starts} onWish={props.onWish} />
-      <DayCall day={props.day} />
-      <h2 className="mt-7 text-xl font-extrabold tracking-tight">{fit.length ? "Areas that fit" : "No route fits"}</h2>
-      {!fit.length && (
-        <p className="mt-1 text-[15px] leading-snug text-muted-foreground">
-          Try another day, a longer drive, or another kind of day.
-        </p>
-      )}
-      <ul className="divide-y">
-        {fit.map((a) => {
-          const warning = areaWarning(a);
-          return (
-            <li key={a.slug} data-area={a.slug} className="py-3">
-              <Onward name={a.name} text={a.countText} onClick={() => props.onArea(a.slug)} />
-              <p className="text-sm leading-snug text-muted-foreground">
-                {a.trips === "Drive not known" ? a.trips : a.trips + " from " + town}
-              </p>
-              <p className="mt-0.5 text-sm leading-snug">
-                {a.picks
-                  .filter((p) => p.routes.length)
-                  .map((p) => p.place.name)
-                  .join(", ")}
-              </p>
-              {warning && <p className="mt-1.5 text-sm leading-snug font-bold">{warning}</p>}
-            </li>
-          );
-        })}
-      </ul>
-      {rest.length > 0 && (
-        <section className="mt-4">
-          <h2 className="text-[15px] font-bold">{fit.length ? "Nothing that fits" : "All areas"}</h2>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {rest.map((a) => (
-              <Button key={a.slug} variant="outline" className="min-h-11 rounded-full" onClick={() => props.onArea(a.slug)}>
-                {a.name}
-              </Button>
-            ))}
-          </div>
-        </section>
-      )}
-    </>
-  );
-}
-
-const Small = ({ name, value, note }: { name: string; value: string; note?: string }) => (
-  <div className="flex flex-col-reverse justify-end">
-    <dt className="text-[13px] leading-snug text-muted-foreground">
-      {name}
-      {note && <span className="block">{note}</span>}
-    </dt>
-    <dd className="text-[15px] leading-snug font-bold"><Unbroken text={value} /></dd>
-  </div>
+const Small = ({ children }: { children: ReactNode }) => (
+  <p className="mt-3 text-[15px] leading-snug text-muted-foreground">{children}</p>
 );
 
-const letter = (n: number) => String.fromCharCode(65 + n);
-
-function SpotCard({ pick, sign, date, onOpen }: { pick: Pick; sign: string; date: string; onOpen(): void }) {
-  const { place, spot, trip } = pick;
-  const name = spot?.terrain?.class;
+/** The places that need a look at the avalanche part, and why. A published rating has its credit here. */
+function warningFor(picks: Pick[]): ReactNode {
+  const warning = listWarning(picks.map((p) => ({ name: p.place.name, spot: p.spot })));
+  if (!warning) return null;
   return (
-    <li data-place={place.id} className="grid gap-3 border-t py-4">
-      <Onward
-        sign={
-          <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-[15px] font-bold">
-            {sign}
-          </span>
-        }
-        name={place.name}
-        text={pick.text}
-        onClick={onOpen}
-      />
-      <dl className="grid grid-cols-3 gap-3">
-        <Small name="drive" note={trip.note} value={trip.time} />
-        <Small name="climb" value={climbText(place.routes)} />
-        <Small name="new snow, three days" value={snowText(snowOn(place, date).fresh)} />
-      </dl>
-      {spot ? (
-        <>
-          <Notice spot={spot} />
-          <div className="flex items-start justify-between gap-4">
-            <Danger spot={spot} />
-            <Rank spot={spot} />
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-muted px-3.5 py-2.5 text-sm">
-            <span className="w-full text-[13px] text-muted-foreground">Ours, not from the center</span>
-            {name && (
-              <span className="flex items-center gap-2 font-bold">
-                <Swatch name={name} />
-                {CLASSES[name]} terrain
-              </span>
-            )}
-            <span className="font-semibold">{cautionCount(spot)}</span>
-          </div>
-        </>
-      ) : (
-        <p className="font-bold">No avalanche data for this place</p>
-      )}
-    </li>
+    <div data-list-warning>
+      <p className="text-[15px] leading-snug font-bold">{warning.text}</p>
+      {warning.quoted.map((spot) => (
+        <Source key={spot.place} spot={spot} />
+      ))}
+    </div>
   );
 }
 
-function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onWish(next: Partial<Wish>): void; onPlace(id: string): void }) {
-  const { area, day, wish } = props;
-  const fits = area.picks.filter((p) => p.routes.length).length;
+/** The shortest drive to any route, also to one that does not fit. */
+const nearestOf = (a: Area) => spread(a.picks.flatMap((p) => Object.values(p.minutes)))?.low;
+
+function HomeScreen(props: { areas: Area[]; day: Lists; wish: Wish; onArea(slug: string): void }) {
+  const { areas, wish } = props;
+  const [isAll, setAll] = useState(false);
+  // The ones that fit are first, so the number of a row is the same in both parts.
+  const fit = areas.filter((a) => a.count);
+  const rest = areas.filter((a) => !a.count);
+  const row = (a: Area) => {
+    const warning = warningFor(a.picks);
+    return (
+      <li key={a.slug} data-area={a.slug} className="border-t">
+        <Row
+          pin={areas.indexOf(a) + 1}
+          isFit={a.count > 0}
+          name={a.name}
+          text={a.countText}
+          cells={[
+            ["Drive", tripText(spread([a.nearest ?? nearestOf(a)]))],
+            ["New snow", snowText(areaSnow(a, wish.date))],
+          ]}
+          onClick={() => props.onArea(a.slug)}
+        />
+        {warning && <div className="pb-3 pl-10">{warning}</div>}
+      </li>
+    );
+  };
   return (
     <>
-      <Title over={dayText(wish.date)}>{area.name}</Title>
-      <Kinds kind={wish.kind} onKind={(kind) => props.onWish({ kind })} />
-      <DayCall day={day} />
-      <h2 className="mt-7 mb-3 text-xl font-extrabold tracking-tight">
-        {fits} of {area.picks.length} {area.picks.length === 1 ? "spot fits" : "spots fit"}
-      </h2>
-      <ul>
-        {area.picks.map((p, i) => (
-          <SpotCard key={p.place.id} pick={p} sign={letter(i)} date={wish.date} onOpen={() => props.onPlace(p.place.id)} />
-        ))}
-      </ul>
-      <p className="text-[13px] leading-snug text-muted-foreground">
-        Spots with a route for {KINDS[wish.kind].none} come first. In each part the ranked ones are
-        on top, and High or Extreme stands after them. No rank does not mean better or worse.
-      </p>
-      <OursBox spots={spotsOf(day)} />
-      <p className="mt-4 text-[13px] leading-snug text-muted-foreground">{sentence(day.late)}</p>
+      <DayCall day={props.day} />
+      <RowHead columns={["Drive", "New snow"]}>
+        {fit.length ? fit.length + (fit.length === 1 ? " area fits" : " areas fit") : "Nothing fits"}
+      </RowHead>
+      {!fit.length && (
+        <p className="pb-3 text-[17px] leading-snug">Try another day, a longer drive, or another kind of day.</p>
+      )}
+      <ul>{fit.map(row)}</ul>
+      {rest.length > 0 && (
+        <More
+          count={rest.length}
+          isOpen={isAll}
+          warning={warningFor(rest.flatMap((a) => a.picks))}
+          onOpen={setAll}
+        />
+      )}
+      {isAll && <ul>{rest.map(row)}</ul>}
+      <Small>{KINDS[wish.kind].text}</Small>
+      <Small>
+        Shortest drive first. The drive is to the nearest route that fits. New snow is the most at any spot
+        there that we know, over three days.
+      </Small>
     </>
   );
 }
 
-/** The whole screen. It only ever gets invented places and days. */
-export default function Backcountry(props: { address: Address; onGo(next: Address | null, isSame?: boolean): void }) {
+/** The avalanche part of one spot in the list. */
+function SpotRisk({ spot }: { spot: Spot | null }) {
+  const name = spot?.terrain?.class;
+  if (!spot)
+    return (
+      <div className="flex items-start justify-between gap-4 pb-4 pl-10">
+        <p className="font-bold">No avalanche data for this place</p>
+        <NoRank />
+      </div>
+    );
+  return (
+    <div className="grid gap-3 pb-4 pl-10">
+      <Notice spot={spot} />
+      <div className="flex items-start justify-between gap-4">
+        <Danger spot={spot} />
+        <Rank spot={spot} />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-muted px-3.5 py-2.5 text-[15px]">
+        <span className="w-full text-sm text-muted-foreground">Ours, not from the center</span>
+        {name && (
+          <span className="flex items-center gap-2 font-bold">
+            <Swatch name={name} />
+            {CLASSES[name]} terrain
+          </span>
+        )}
+        <span className="font-semibold">{cautionCount(spot)}</span>
+      </div>
+    </div>
+  );
+}
+
+function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onPlace(id: string): void }) {
+  const { area, day, wish } = props;
+  const fit = area.picks.filter((p) => p.routes.length);
+  const rest = area.picks.filter((p) => !p.routes.length);
+  const row = (p: Pick) => (
+    <li key={p.place.id} data-place={p.place.id} className="border-t">
+      <Row
+        pin={letter(area.picks.indexOf(p))}
+        isFit={p.routes.length > 0}
+        name={p.place.name}
+        text={[p.text, p.trip.note].filter(Boolean).join(", ")}
+        cells={[
+          ["Drive", p.trip.time],
+          ["Climb", climbText(p.place.routes)],
+        ]}
+        onClick={() => props.onPlace(p.place.id)}
+      />
+      <SpotRisk spot={p.spot} />
+    </li>
+  );
+  return (
+    <>
+      <DayCall day={day} />
+      <RowHead columns={["Drive", "Climb"]}>
+        {fit.length ? fit.length + (fit.length === 1 ? " spot fits" : " spots fit") : "No spot fits"}
+      </RowHead>
+      <ul>{fit.map(row)}</ul>
+      {/* No button here: each spot shows its whole avalanche part without a tap. */}
+      {rest.length > 0 && (
+        <>
+          <h2 className="mt-6 pb-2 text-[21px] leading-tight font-bold tracking-tight">
+            {rest.length === 1 ? "1 spot does not fit" : rest.length + " spots do not fit"}
+          </h2>
+          <ul>{rest.map(row)}</ul>
+        </>
+      )}
+      <Small>{KINDS[wish.kind].text}</Small>
+      <Small>
+        Spots with a route for {KINDS[wish.kind].none} come first. In each part the ranked ones are on top, and
+        High or Extreme stands after them. No rank does not mean better or worse. The letter in a circle is the
+        pin on the map.
+      </Small>
+      <OursBox spots={spotsOf(day)} />
+      <Small>{sentence(day.late)}</Small>
+    </>
+  );
+}
+
+/** The whole side. It only ever gets invented places and days. */
+export default function Backcountry(props: { address: Address; onGo(next: Address | null): void }) {
   const { address, onGo } = props;
   const { answer, days, failed, wrongClock, retry } = useBackcountry();
   const [asked, setAsked] = useState<Partial<Wish>>({});
@@ -270,114 +249,120 @@ export default function Backcountry(props: { address: Address; onGo(next: Addres
   const hills = areas.flatMap((a) => (a.point ? [{ slug: a.slug, point: a.point }] : []));
   // By name, so that the drawn ground stays when the order of the areas changes.
   const ground = hills.sort((a, b) => a.slug.localeCompare(b.slug, "en")).map((h) => h.point);
+  const top = (
+    <>
+      {wrongClock && (
+        <div role="alert" className="mb-4 rounded-xl border-2 border-foreground px-3.5 py-3 text-[17px] font-bold">
+          No avalanche ratings: check the clock of this device
+        </div>
+      )}
+      {day && (
+        <p role="status" className="sr-only">
+          {longDay(day.ski_day)}: {headline(day).head}
+        </p>
+      )}
+    </>
+  );
   return (
-    <div className="lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27.5rem]">
-      <div className="sky relative h-[23rem] overflow-hidden lg:h-dvh">
-        {pick ? (
-          <img
-            src={mountain}
-            alt=""
-            className="absolute inset-0 size-full object-cover object-[50%_35%] lg:object-bottom"
-          />
+    <div className={SCREEN}>
+      <Band side="backcountry" onSide={(side) => onGo(side === "resorts" ? null : HOME)}>
+        {pick && ofPlace ? (
+          <>
+            <Back text={ofPlace.name} onClick={() => toArea(ofPlace.slug)} />
+            <Title>{pick.place.name}</Title>
+          </>
         ) : area ? (
-          <FlowMap
-            key={area.slug}
-            label={"Map of " + area.name}
-            towns={[]}
-            town={wish.town}
-            hills={ground}
-            onOpen={toPlace}
-            pins={area.picks.flatMap((p, i) => {
-              const point = pointOf(p.place);
-              const warning = warningOf(p.spot);
-              const label = [letter(i) + ", " + p.place.name, p.text, warning].filter(Boolean).join(". ");
-              return point
-                ? [{ id: p.place.id, point, name: p.place.name, sign: letter(i), label, isFit: p.routes.length > 0, hasWarning: !!warning }]
-                : [];
-            })}
-          />
+          <>
+            <Back text="All areas" onClick={() => onGo(HOME)} />
+            <Title>{area.name}</Title>
+          </>
         ) : (
-          answer && (
-            <FlowMap
-              label="Map of the areas"
-              towns={answer.starts}
-              town={wish.town}
-              hills={ground}
-              onOpen={toArea}
-              pins={areas.flatMap((a) =>
-                a.point
-                  ? [{ id: a.slug, point: a.point, name: a.name, sign: String(a.count), label: a.name + ". " + a.countText, isFit: a.count > 0 }]
-                  : [],
-              )}
-            />
-          )
+          <>
+            <Title isHidden>Backcountry</Title>
+            {answer && day && <Ask wish={wish} towns={answer.starts} onWish={onWish} />}
+          </>
         )}
         {day && <Days days={days.map((d) => d.ski_day)} day={day.ski_day} onDay={(date) => onWish({ date })} />}
-        <p className="glass absolute bottom-9 left-3 rounded-full px-3.5 py-1.5 text-[13px] font-bold lg:bottom-14 lg:left-5">
-          {SAMPLE}
-        </p>
-      </div>
-      <main
-        ref={column}
-        data-column
-        className="relative z-10 -mt-6 rounded-t-[1.75rem] bg-background px-5 pt-3 pb-20 lg:mt-0 lg:h-dvh lg:overflow-y-auto lg:rounded-none lg:border-l lg:px-7 lg:pt-5"
-      >
-        <div className="mb-1 flex items-center justify-between gap-3">
-          {pick && ofPlace ? (
-            <Back text={"Back to " + ofPlace.name} onClick={() => toArea(ofPlace.slug)} />
-          ) : area ? (
-            <Back text="Back to all areas" onClick={() => onGo(HOME)} />
-          ) : (
-            <Back text="Back to the resorts" onClick={() => onGo(null)} />
-          )}
-          <Badge variant="outline" className="shrink-0 text-muted-foreground">
-            Sample data
-          </Badge>
-        </div>
-        {wrongClock && (
-          <div role="alert" className="mb-4 rounded-xl border-2 border-foreground px-3.5 py-3 text-[15px] font-bold">
-            No avalanche ratings: check the clock of this device
-          </div>
-        )}
-        {answer && day ? (
-          <>
-            <p role="status" className="sr-only">
-              {longDay(day.ski_day)}: {headline(day).head}
-            </p>
-            {pick ? (
-              <SpotScreen
-                key={pick.place.id}
-                pick={pick}
-                day={day}
-                date={wish.date}
-                tab={address.tab}
-                names={answer.forecast_names}
-                land={answer.land ?? null}
-                onTab={(tab) => onGo({ ...HOME, place: pick.place.id, tab }, true)}
+      </Band>
+      {pick && answer && day ? (
+        <SpotScreen
+          key={pick.place.id + address.tab}
+          pick={pick}
+          day={day}
+          date={wish.date}
+          tab={address.tab}
+          town={answer.starts.find((t) => t.id === wish.town)?.name ?? ""}
+          names={answer.forecast_names}
+          land={answer.land ?? null}
+          top={top}
+          column={column}
+        />
+      ) : (
+        <div className={BODY}>
+          <div className="sky relative h-65 overflow-hidden lg:h-full">
+            {area ? (
+              <FlowMap
+                key={area.slug}
+                label={"Map of " + area.name}
+                towns={[]}
+                town={wish.town}
+                hills={ground}
+                onOpen={toPlace}
+                pins={area.picks.flatMap((p, i) => {
+                  const point = pointOf(p.place);
+                  const warning = warningOf(p.spot);
+                  const sign = letter(i);
+                  const label = [sign + ", " + p.place.name, p.text, warning].filter(Boolean).join(". ");
+                  return point
+                    ? [{ id: p.place.id, point, name: p.place.name, sign, label, isFit: p.routes.length > 0, hasWarning: !!warning }]
+                    : [];
+                })}
               />
-            ) : area ? (
-              <AreaScreen area={area} day={day} wish={wish} onWish={onWish} onPlace={toPlace} />
             ) : (
-              <HomeScreen answer={answer} areas={areas} day={day} wish={wish} onWish={onWish} onArea={toArea} />
+              answer && (
+                <FlowMap
+                  label="Map of the areas"
+                  towns={answer.starts}
+                  town={wish.town}
+                  hills={ground}
+                  onOpen={toArea}
+                  pins={areas.flatMap((a, i) => {
+                    const sign = String(i + 1);
+                    return a.point
+                      ? [{ id: a.slug, point: a.point, name: a.name, sign, label: sign + ", " + a.name + ". " + a.countText, isFit: a.count > 0 }]
+                      : [];
+                  })}
+                />
+              )
             )}
-          </>
-        ) : failed ? (
-          <div className="grid justify-items-start gap-3 py-8">
-            <CloudOff aria-hidden="true" />
-            <h1 className="text-2xl font-extrabold">No answer</h1>
-            <p>We could not load the backcountry places.</p>
-            <Button onClick={retry} className="min-h-11">
-              Try again
-            </Button>
           </div>
-        ) : (
-          <div role="status" aria-label="Loading" className="grid gap-3 py-4">
-            <Skeleton className="h-9 w-3/4" />
-            <Skeleton className="h-5 w-full" />
-            <Skeleton className="h-28 w-full" />
-          </div>
-        )}
-      </main>
+          <Column of={column}>
+            {top}
+            {answer && day ? (
+              area ? (
+                <AreaScreen key={area.slug} area={area} day={day} wish={wish} onPlace={toPlace} />
+              ) : (
+                <HomeScreen areas={areas} day={day} wish={wish} onArea={toArea} />
+              )
+            ) : failed ? (
+              <div className="grid justify-items-start gap-3 py-8">
+                <CloudOff aria-hidden="true" />
+                <h2 className="text-2xl font-extrabold">No answer</h2>
+                <p>We could not load the backcountry places.</p>
+                <Button onClick={retry} className="min-h-11">
+                  Try again
+                </Button>
+              </div>
+            ) : (
+              <div role="status" aria-label="Loading" className="grid gap-3 py-4">
+                <Skeleton className="h-9 w-3/4" />
+                <Skeleton className="h-5 w-full" />
+                <Skeleton className="h-28 w-full" />
+              </div>
+            )}
+          </Column>
+        </div>
+      )}
       <SampleBar />
     </div>
   );

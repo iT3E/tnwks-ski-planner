@@ -10,6 +10,7 @@ import {
   limitText,
   type Lists,
   linksOf,
+  listWarning,
   NO_CALL,
   newSnow,
   sentence,
@@ -283,6 +284,35 @@ test("the words that nobody may miss", () => {
   assert.equal(warningOf(spot("a", null, 2, { published: null, high })), "May be High");
   assert.equal(warningOf(spot("a", null, 2, { published: null, high_may_apply: "Text" })), "Text");
   assert.match(warningOf(null) ?? "", /No avalanche data/);
+});
+
+test("a list says why a place must be read first, and each cause has its own words", () => {
+  const high = { text: "Newer", official_forecast: null, sources: [] };
+  const place = (name: string, s: Spot | null) => ({ name, spot: s });
+  const calm = place("Calm", spot("a", 1, 3));
+  const peak = place("Peak", spot("b", null, 4));
+  const bowl = place("Bowl", spot("c", null, 4));
+  const top = place("Top", spot("d", null, 5));
+  const held = place("Held", spot("e", null, 2, { published: null, high }));
+  const ridge = place("Ridge", spot("f", null, 2, { published: null, high_may_apply: "Text" }));
+  const bare = place("Bare", null);
+  const end = " Read the avalanche part first.";
+  assert.equal(listWarning([calm]), null);
+  assert.equal(listWarning([calm, peak, bowl])?.text, "High danger at Peak and Bowl." + end);
+  assert.equal(listWarning([top])?.text, "Extreme danger at Top." + end);
+  // No center published a High for these, so the words do not say that there is one.
+  assert.equal(listWarning([held])?.text, "The danger may be High at Held." + end);
+  assert.equal(listWarning([ridge])?.text, "A High may apply at Ridge. We cannot tell." + end);
+  assert.equal(listWarning([bare])?.text, "No avalanche data for Bare." + end);
+  for (const one of [held, ridge, bare]) assert.deepEqual(listWarning([one])?.quoted, []);
+  // Each place with a warning is named, the published ones first, and each credit stands once.
+  const all = listWarning([calm, bare, ridge, held, peak, bowl, top]);
+  assert.match(all?.text ?? "", /^Extreme danger at Top\. High danger at Peak and Bowl\. .*Held.*Ridge.*Bare/);
+  assert.doesNotMatch(all?.text ?? "", /Calm/);
+  assert.equal(all?.quoted.length, 1);
+  const later = spot("g", null, 4);
+  if (later.published) later.published.valid_to = "2027-01-18T02:00:00Z";
+  assert.equal(listWarning([peak, place("Later", later)])?.quoted.length, 2);
 });
 
 test("counting cautions with and without a class", () => {

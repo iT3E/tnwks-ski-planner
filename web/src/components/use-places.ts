@@ -5,20 +5,39 @@ const KEY = "#places";
 const AGAIN_MS = 15 * 60_000;
 const read = () => location.hash === KEY;
 
-/** The backcountry places, or null when there is no list or no answer. */
-export function usePlaces(): PlacesData | null {
-  const [data, setData] = useState<PlacesData | null>(null);
+export interface PlacesRead {
+  /** Null when there is no list, or none came yet. The state says which. */
+  places: PlacesData | null;
+  state: "loading" | "failed" | "read";
+  retry(): void;
+}
+/** The backcountry places. A failed read is never the same as an empty list. */
+export function usePlaces(): PlacesRead {
+  const [places, setPlaces] = useState<PlacesData | null>(null);
+  const [state, setState] = useState<PlacesRead["state"]>("loading");
+  const [turn, setTurn] = useState(0);
   useEffect(() => {
     const stop = new AbortController();
-    const load = () => readPlaces(stop.signal).then(setData, () => {});
+    const load = () =>
+      readPlaces(stop.signal).then(
+        (data) => {
+          setPlaces(data);
+          setState("read");
+        },
+        () => stop.signal.aborted || setState("failed"),
+      );
     void load();
     const again = setInterval(() => document.hidden || void load(), AGAIN_MS);
     return () => {
       stop.abort();
       clearInterval(again);
     };
+  }, [turn]);
+  const retry = useCallback(() => {
+    setState("loading");
+    setTurn((n) => n + 1);
   }, []);
-  return data;
+  return { places, state, retry };
 }
 
 /** The screen is in the address, so that the back button of a phone closes it. */

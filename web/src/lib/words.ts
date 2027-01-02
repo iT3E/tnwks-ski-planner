@@ -37,14 +37,20 @@ export function duration(min: number): string {
   const h = Math.floor(min / 60);
   const m = min % 60;
   if (!h) return m + " min";
-  return m ? h + " h " + m : h + " h";
+  return m ? h + " h " + String(m).padStart(2, "0") : h + " h";
 }
 export function spokenDuration(min: number): string {
   const h = Math.floor(min / 60);
   const m = min % 60;
   const hours = h ? h + (h === 1 ? " hour" : " hours") : "";
-  return [hours, m ? m + " minutes" : ""].filter(Boolean).join(" ") || "0 minutes";
+  return [hours, m ? m + (m === 1 ? " minute" : " minutes") : ""].filter(Boolean).join(" ") || "0 minutes";
 }
+
+/** The same sentence with each time in full words, for a screen reader: "2 h 05" is "2 hours 5 minutes". */
+export const spokenTimes = (text: string) =>
+  text.replace(/\b(\d+) h(?: (\d\d))?\b|\b(\d+) min\b/g, (_, h?: string, m?: string, only?: string) =>
+    spokenDuration(Number(h ?? 0) * 60 + Number(m ?? only ?? 0)),
+  );
 
 const day = (date: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...options }).format(

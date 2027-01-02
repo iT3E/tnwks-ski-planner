@@ -75,8 +75,8 @@ export function useBackcountry() {
 }
 
 const read = () => readAddress(location.hash);
-/** Area, spot and tab are in the address, so that the back button of a phone goes one step back. */
-export function useAddress(): [Address | null, (next: Address | null, isSame?: boolean) => void] {
+/** Area and spot are in the address, so that the back button of a phone goes one step back. */
+export function useAddress(): [Address | null, (next: Address | null) => void] {
   const [address, setAddress] = useState(read);
   useEffect(() => {
     const change = () => setAddress(read());
@@ -87,11 +87,9 @@ export function useAddress(): [Address | null, (next: Address | null, isSame?: b
       removeEventListener("hashchange", change);
     };
   }, []);
-  const go = useCallback((next: Address | null, isSame = false) => {
+  const go = useCallback((next: Address | null) => {
     const url = next ? writeAddress(next) : location.pathname + location.search;
-    // Another tab of the same spot is no step of its own.
-    if (isSame) history.replaceState(null, "", url);
-    else history.pushState(null, "", url);
+    history.pushState(null, "", url);
     setAddress(next);
   }, []);
   return [address, go];

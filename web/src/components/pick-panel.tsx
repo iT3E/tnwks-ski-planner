@@ -1,6 +1,7 @@
 import { ArrowLeft, CircleHelp, ExternalLink, Snowflake, Thermometer, TriangleAlert, Wind } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Forecasts } from "@/components/forecasts";
+import { Section } from "@/components/sides";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Why } from "@/components/why";
@@ -28,14 +29,14 @@ function Fact(props: { value: string | null; spoken?: string; label: string }) {
       <dd>
         <span
           className={cn(
-            "block text-[1.6rem] leading-tight font-bold tracking-tight",
+            "block text-[27px] leading-tight font-bold tracking-tight",
             props.value === null && "text-muted-foreground",
           )}
         >
           <span aria-hidden={props.spoken ? "true" : undefined}>{props.value ?? "?"}</span>
           {props.spoken && <span className="sr-only">{props.spoken}</span>}
         </span>
-        <span aria-hidden="true" className="text-[13px] text-muted-foreground">
+        <span aria-hidden="true" className="text-[15px] leading-snug text-muted-foreground">
           {props.label}
         </span>
       </dd>
@@ -63,7 +64,10 @@ export function PickPanel(props: {
   const [head, why] = !call || call.reason === "pick" ? ["", ""] : NO_PICK[call.reason];
   // The list is far below, so the focus goes to the name of the opened resort.
   const title = useRef<HTMLHeadingElement>(null);
+  // A person who opens a resort wants its details, and the pick keeps them a tap away.
+  const [isOpen, setOpen] = useState(opened);
   useEffect(() => {
+    setOpen(opened);
     if (opened) title.current?.focus({ preventScroll: true });
   }, [opened, resort.id]);
   const minutes = call?.drives[0]?.minutes?.[resort.id] ?? null;
@@ -86,7 +90,7 @@ export function PickPanel(props: {
             {call?.pick ? "Back to the pick" : "Back"}
           </button>
         )}
-        <p className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
+        <p className="flex items-center justify-between gap-2 text-[15px] font-medium text-muted-foreground">
           {picked ? "Best pick for " : ""}
           {longDay(props.day)}
           <Badge variant="outline" className="ml-auto text-muted-foreground">
@@ -100,7 +104,7 @@ export function PickPanel(props: {
         >
           {picked || opened ? resort.name : head}
         </h1>
-        <p className="mt-2 text-[15px] leading-snug text-muted-foreground">
+        <p className="mt-2 text-[17px] leading-snug text-muted-foreground">
           {picked ? (
             <>
               <strong className="font-bold text-foreground capitalize">{call.confidence}</strong>{" "}
@@ -151,29 +155,6 @@ export function PickPanel(props: {
         />
       </dl>
 
-      <Forecasts row={row} backers={picked ? call.backers : null} />
-
-      <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground [&_svg]:size-4 [&>li]:flex [&>li]:items-center [&>li]:gap-1.5">
-        {known(row.temp_f) && (
-          <li>
-            <Thermometer aria-hidden="true" />
-            {Math.round(row.temp_f)} °F
-          </li>
-        )}
-        {known(row.wind_mph) && (
-          <li>
-            <Wind aria-hidden="true" />
-            Wind to {Math.round(row.wind_mph)} mph
-          </li>
-        )}
-        {known(row.snow_line_ft) && (
-          <li>
-            <Snowflake aria-hidden="true" />
-            Snow above {feet(row.snow_line_ft)}
-          </li>
-        )}
-      </ul>
-
       <a
         href={row.report.url}
         target="_blank"
@@ -188,16 +169,49 @@ export function PickPanel(props: {
         <ExternalLink aria-label="Opens the page of the resort" className="ml-auto size-4 shrink-0 text-muted-foreground" />
       </a>
 
-      <Why
-        key={props.day + resort.id}
-        data={data}
-        resort={resort}
-        row={row}
-        call={call}
-        starts={props.starts}
-        now={now}
-        names={props.names}
-      />
+      <Section
+        id="forecasts"
+        name="Each forecast"
+        answer={
+          picked
+            ? call.backers.length + " of " + call.votes_arrived + " forecasts agree on this pick"
+            : row.votes_arrived + " of 5 forecasts are here"
+        }
+        isOpen={isOpen}
+        onOpen={setOpen}
+      >
+        <Forecasts row={row} backers={picked ? call.backers : null} />
+        <ul className="mt-4 mb-5 flex flex-wrap gap-x-5 gap-y-2 text-[15px] text-muted-foreground [&_svg]:size-4 [&>li]:flex [&>li]:items-center [&>li]:gap-1.5">
+          {known(row.temp_f) && (
+            <li>
+              <Thermometer aria-hidden="true" />
+              {Math.round(row.temp_f)} °F
+            </li>
+          )}
+          {known(row.wind_mph) && (
+            <li>
+              <Wind aria-hidden="true" />
+              Wind to {Math.round(row.wind_mph)} mph
+            </li>
+          )}
+          {known(row.snow_line_ft) && (
+            <li>
+              <Snowflake aria-hidden="true" />
+              Snow above {feet(row.snow_line_ft)}
+            </li>
+          )}
+        </ul>
+        <Why
+          key={props.day + resort.id}
+          data={data}
+          resort={resort}
+          row={row}
+          call={call}
+          starts={props.starts}
+          now={now}
+          names={props.names}
+        />
+      </Section>
     </div>
   );
 }

@@ -23,9 +23,17 @@
   --popover-foreground: #10202f;
   --blue: #2456e6;
   --lift: #d61e50;
+  /* The band of a side: blue for the resorts, ink for the backcountry. */
+  --ink: #0c2231;
+  --band: var(--ink);
+  --focus: #f5b83d;
   --radius: 0.875rem;
 }
 
+@theme {
+  /* The desk layout starts at 800 px. */
+  --breakpoint-lg: 50rem;
+}
 @theme inline {
   --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
   --color-background: var(--background);
@@ -48,6 +56,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-blue: var(--blue);
   --color-lift: var(--lift);
+  --color-focus: var(--focus);
   --radius-sm: calc(var(--radius) - 6px);
   --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
@@ -83,6 +92,12 @@
   box-shadow:
     0 1px 2px rgb(16 32 47 / 0.1),
     0 6px 20px rgb(16 32 47 / 0.08);
+}
+@utility bg-band {
+  background: var(--band);
+}
+@utility text-band {
+  color: var(--band);
 }
 @utility sky {
   background: linear-gradient(#9fc3e0, #dfebf4 62%, #edf4f8);

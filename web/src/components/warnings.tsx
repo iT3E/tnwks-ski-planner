@@ -136,6 +136,13 @@ function Missing(props: { head: string; text?: string; links: { name: string; ur
   );
 }
 
+/** How far the box is below the upper edge of what scrolls: the column of a desk, or the window. */
+function below(box: Element | null): number {
+  const column = box?.closest("[data-column]");
+  const edge = column && getComputedStyle(column).overflowY === "auto" ? column.getBoundingClientRect().top : 0;
+  return (box?.getBoundingClientRect().top ?? 0) - edge;
+}
+
 /**
  * All that has to be read first, for the top of a screen: the published High ratings, those
  * that may be High, and that the avalanche information is missing. It never takes the focus
@@ -200,14 +207,14 @@ export function Warnings(props: {
     setNews((old) => ({ text, turn: old.turn + 1 }));
     // After the browser has put the page in its place again.
     const frame = requestAnimationFrame(() =>
-      setAway((box.current?.getBoundingClientRect().top ?? 0) < 0),
+      setAway(below(box.current) < 0),
     );
     return () => cancelAnimationFrame(frame);
   }, [list, loaded]);
   useEffect(() => {
     if (!away) return;
     const look = () => {
-      if ((box.current?.getBoundingClientRect().top ?? 0) > -40) setAway(false);
+      if (below(box.current) > -40) setAway(false);
     };
     // Not only the page scrolls, so this listens on the way down.
     document.addEventListener("scroll", look, { capture: true, passive: true });
@@ -227,7 +234,7 @@ export function Warnings(props: {
         {news.text && <span key={news.turn}>{news.text + " at the top of this page"}</span>}
       </p>
       {away && (
-        <div className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex justify-center lg:[[data-column]_&]:left-auto lg:[[data-column]_&]:w-[27.5rem]">
+        <div className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex justify-center lg:[[data-column]_&]:left-auto lg:[[data-column]_&]:w-[42.5%]">
           <button
             type="button"
             onClick={show}

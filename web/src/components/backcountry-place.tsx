@@ -180,6 +180,10 @@ export function Ours({ spot, className }: { spot: Spot; className?: string }) {
   );
 }
 
+export const NoRank = () => (
+  <span className="shrink-0 text-[13px] leading-5 font-medium text-muted-foreground">No rank</span>
+);
+
 /** A framed line for whatever keeps a place out of the order. */
 export function Notice({ spot }: { spot: Spot }) {
   const texts = noticeOf(spot);
@@ -192,7 +196,7 @@ export function Notice({ spot }: { spot: Spot }) {
           <p key={t}>{t}</p>
         ))}
       </div>
-      <span className="shrink-0 text-[13px] leading-5 font-medium text-muted-foreground">No rank</span>
+      <NoRank />
     </div>
   );
 }
@@ -219,16 +223,30 @@ function Part({ head, children }: { head: string; children: ReactNode }) {
 }
 
 /** The rank is for the whole list of the day, and not for one area. */
+/** The rank, or that there is none. The notice says it already when it stands there. */
 export function Rank({ spot }: { spot: Spot }) {
-  if (!spot.rank) return null;
+  if (!spot.rank) return noticeOf(spot).length ? null : <NoRank />;
   return (
-    <p className="flex w-fit items-center rounded-lg bg-primary px-2.5 py-1 text-sm font-bold text-primary-foreground">
+    <p className="flex w-fit items-center rounded-lg bg-primary px-2.5 py-1 text-sm font-bold text-primary-foreground shrink-0 whitespace-nowrap">
       Rank {spot.rank}
     </p>
   );
 }
 
-/** The Avalanche tab: first the published danger, then our part, then all the reasons. */
+/** What stays in sight with the avalanche part closed: the published danger with its source, and the rank. */
+export function AvalancheHead({ spot }: { spot: Spot }) {
+  return (
+    <div className="mt-3 grid gap-3">
+      <Notice spot={spot} />
+      <div className="flex items-start justify-between gap-4">
+        <Danger spot={spot} />
+        <Rank spot={spot} />
+      </div>
+    </div>
+  );
+}
+
+/** The avalanche part below its head: our part, then all the reasons. */
 export function AvalancheTab({ spot, day }: { spot: Spot; day: Lists }) {
   const { published, terrain } = spot;
   const credits = published?.credits ?? [];
@@ -239,11 +257,6 @@ export function AvalancheTab({ spot, day }: { spot: Spot; day: Lists }) {
   return (
     <>
       <div className="mb-5 grid gap-3">
-        <Notice spot={spot} />
-        <div className="flex items-start justify-between gap-4">
-          <Danger spot={spot} />
-          <Rank spot={spot} />
-        </div>
         {spot.rank && <Soft>{sentence(day.call.text)}</Soft>}
         <Ours spot={spot} className="bg-muted" />
       </div>
