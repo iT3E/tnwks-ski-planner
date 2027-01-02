@@ -49,6 +49,7 @@ A **route**. Each list in it holds 12 items at most:
 | `miles_up` | no | Miles one way, on our line |
 | `terrain_class` | no | `class` (`simple`, `challenging` or `complex`) and `from`: `published` when a source gives the class, `our_reading` when we took it from the words of the sources. The slope map of the app never goes in here |
 | `sources_disagree` | no | Texts: where the sources differ |
+| `line` | no | The way of the route, for the 3D view only. [spot-ground.md](spot-ground.md) has the form. No answer of the page has it. The whole list can have 2 MB |
 
 The **winter access** of a route. Each field can be left out:
 

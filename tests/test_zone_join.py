@@ -1052,6 +1052,8 @@ class ItIsOff(Case):
             "zone_inputs.py": {"area_file", "place_join"},
             "zone_run.py": {"place_join"},
             "zone_caller.py": {"place_join"},
+            # The picture of the ground. It takes the check of the file, and nothing of the join.
+            "spot_ground.py": {"elevation_file"},
         }
         for path in sorted(package.rglob("*.py")):
             names = set()

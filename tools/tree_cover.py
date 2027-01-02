@@ -1,9 +1,11 @@
 """Find the trees of a resort on the aerial photos of the USDA.
 
   python3 tools/tree_cover.py crystal-mountain [--preview FILE.jpg]
+  python3 tools/tree_cover.py PLACE-ID --places LIST --out FOLDER
 
 A person runs this after tools/osm_snapshot.py, and commits the two files that it
-writes to mountains/. It needs numpy, Pillow and rasterio. The image build and
+writes to mountains/. With --places it is for one place of that list (docs/spot-ground.md),
+and the files go to the folder and never into this repository. It needs numpy, Pillow and rasterio. The image build and
 the page never ask the photo server.
 
 The photos (NAIP, 4 bands, summer) are a work of the USDA, in the public domain.
@@ -31,11 +33,13 @@ from rasterio.vrt import WarpedVRT
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from ski_planner import places, spot_ground
 from ski_planner.web import mountains
 from ski_planner.web.assets import download
 
 # Microsoft keeps a copy of the photos of the USDA, with the date of each flight.
 SEARCH = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
+ABOUT = "https://planetarycomputer.microsoft.com/dataset/naip"
 SIGN = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
 PIXELS = 5  # for one side of a cell of tree cover, so about 1 m
 STEPS = (0.15, 0.45, 0.75)
@@ -124,11 +128,20 @@ def preview(color: np.ndarray, trees: np.ndarray, file: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("resort")
+    parser.add_argument("resort", help="a resort, or the ID of a place")
+    parser.add_argument("--places", type=Path)
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--preview", type=Path)
     args = parser.parse_args()
-    file = mountains.DATA / f"{args.resort}.osm.json"
-    land = mountains.frame(json.loads(file.read_text()))
+    if bool(args.places) != bool(args.out):
+        parser.error("--places and --out go together")
+    if args.places:
+        (entry,) = (x for x in places.entries(args.places) if x["id"] == args.resort)
+        land, folder = spot_ground.land_of(places.one(entry)), args.out
+        folder.mkdir(parents=True, exist_ok=True)
+    else:
+        file = mountains.DATA / f"{args.resort}.osm.json"
+        land, folder = mountains.frame(json.loads(file.read_text())), mountains.DATA
     nx, ny = land.size(land.tree_cell)
     color, infrared, years = photo(land)
     trees = canopy(color, infrared)
@@ -138,7 +151,7 @@ def main() -> None:
     padded[: len(steps)] = steps
     four = padded.reshape(-1, 4)
     body = (four[:, 0] | four[:, 1] << 2 | four[:, 2] << 4 | four[:, 3] << 6).tobytes()
-    (mountains.DATA / f"{args.resort}.trees.bin").write_bytes(zlib.compress(body, 9))
+    (folder / f"{args.resort}.trees.bin").write_bytes(zlib.compress(body, 9))
     about = {
         "nx": nx,
         "ny": ny,
@@ -151,8 +164,16 @@ def main() -> None:
         "read_on": datetime.now(UTC).date().isoformat(),
         "share_under_trees": round(float(share.mean()), 3),
     }
+    if args.places:
+        source = {
+            "title": f"USDA NAIP aerial photos, {years}",
+            "url": ABOUT,
+            "date": about["read_on"],
+        }
+        about |= {k: getattr(land, k) for k in ("lat", "lon", "half_x", "half_y")}
+        about["source"] = source
     text = json.dumps(about, indent=1) + "\n"
-    (mountains.DATA / f"{args.resort}.trees.json").write_text(text)
+    (folder / f"{args.resort}.trees.json").write_text(text)
     print(text, "steps:", np.bincount(steps, minlength=4).tolist())
     if args.preview:
         preview(color, trees, args.preview)
