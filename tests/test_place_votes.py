@@ -402,6 +402,71 @@ class AtLeast(unittest.TestCase):
                 least = self.least_of({"place-0": series})
                 self.assertEqual(least is not None, is_in, (late, hours, start.end))
 
+    def test_water_and_snow_have_their_own_gaps(self):
+        """Without a temperature the water of an hour is known, and its snow is not."""
+        for name, missing, snow_cm, water_mm in (
+            ("precipitation", {5}, 81, 81),
+            ("temperature_2m", {5, 6}, 80, 82),
+            ("temperature_2m", range(82), None, 82),
+        ):
+            row, _, least = self.both(source(self.gaps(**{name: missing}), "icon_global"))
+            (part,) = least["place-0"]
+            self.assertEqual((part["snow_cm"], part["water_mm"]), (snow_cm, water_mm), name)
+            self.assertEqual(part["missing_hours"], len(missing))
+            self.assertIsNone(row["dwd"]["snow_cm"])
+
+    def test_the_model_that_can_give_the_most_snow_is_taken(self):
+        (snowy,) = [s for s in self.ends_early(30)["place-0"] if s.model.center == "dwd"]
+        warm = {at: (2, 8, *rest) for at, (_, _, *rest) in snowy.hours.items()}
+        frozen = {at: (1, -9, *rest) for at, (_, _, *rest) in snowy.hours.items()}
+        slush = {at: (1, 8, *rest) for at, (_, _, *rest) in snowy.hours.items()}
+        for one, other, expected in (
+            (warm, frozen, (52, 52)),
+            (slush, frozen, (52, 52)),
+            (warm, slush, (104, 0)),
+        ):
+            series = [replace(snowy, hours=one), replace(snowy, hours=other)]
+            for order in (series, series[::-1]):
+                least = self.least_of({"place-0": order})
+                self.assertEqual((least["water_mm"], least["snow_cm"]), expected)
+
+    def test_the_coldest_hour_is_one_with_water(self):
+        (one,) = [s for s in self.ends_early(30)["place-0"] if s.model.center == "dwd"]
+        first = min(one.hours)
+        last = max(at for at in one.hours if one.reaches(at, NOW))
+
+        def coldest(change):
+            rows = {at: (1, 3, *rest) for at, (_, _, *rest) in one.hours.items()}
+            for at in rows:
+                rows[at] = (*change(at), *rows[at][2:])
+            return self.least_of({"place-0": [replace(one, hours=rows)]})["coldest_c"]
+
+        begin = place_votes.window(DAY)[0] + 3 * timedelta(hours=1)
+        self.assertLess(first, begin)
+        self.assertLess(begin, last)
+        for odd, expected in (
+            ((1, 3), 3),
+            ((1, -7), -7),
+            ((None, -7), 3),  # its water is not in the sum
+            ((1, None), None),
+            ((0, None), 3),  # no water, so its temperature says nothing
+        ):
+            self.assertEqual(
+                coldest(lambda at, odd=odd: odd if at == begin else (1, 3)), expected, odd
+            )
+
+    def test_the_choice_has_the_numbers_of_the_rules(self):
+        self.assertEqual(place_votes.COLD_SNOW_CM_PER_MM, cautions.COLD_SNOW_CM_PER_MM)
+        limit = cautions.NUMBERS["cold"].limit
+        self.assertEqual(place_votes.COLD_BELOW_F, float(limit) + 0.05)
+
+    def test_a_stored_row_without_water(self):
+        data = stored(source(self.gaps(precipitation={5}), "icon_global"))
+        row = data[place_votes.KEY]["days"][DAY.isoformat()]["places"]["place-0"]["dwd"]
+        row[place_votes.AT_LEAST].pop("water_mm")
+        (part,) = place_votes.read_at_least(data, DAY)["place-0"]
+        self.assertEqual((part["snow_cm"], part["water_mm"]), (81, None))
+
     def test_no_known_hour_is_never_zero(self):
         begin, end = place_votes.window(DAY)
         series = self.ends_early(0)["place-0"][0]
@@ -411,7 +476,8 @@ class AtLeast(unittest.TestCase):
 
     def test_a_sum_that_cannot_be_read_is_missing(self):
         for change in (
-            {"snow_cm": None},
+            {"snow_cm": None, "water_mm": None},
+            {"water_mm": -1},
             {"snow_cm": -1},
             {"snow_cm": "much"},
             {"run": "now"},
