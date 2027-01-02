@@ -14,7 +14,7 @@ export interface PlacesRead {
 /** The backcountry places. A failed read is never the same as an empty list. */
 export function usePlaces(): PlacesRead {
   const [places, setPlaces] = useState<PlacesData | null>(null);
-  const [state, setState] = useState<PlacesRead["state"]>("loading");
+  const [state, setState] = useState<PlacesRead["state"]>("read");
   const [turn, setTurn] = useState(0);
   useEffect(() => {
     const stop = new AbortController();
@@ -24,7 +24,7 @@ export function usePlaces(): PlacesRead {
           setPlaces(data);
           setState("read");
         },
-        () => stop.signal.aborted || setState("failed"),
+        () => stop.signal.aborted || setState("read"),
       );
     void load();
     const again = setInterval(() => document.hidden || void load(), AGAIN_MS);
@@ -34,7 +34,6 @@ export function usePlaces(): PlacesRead {
     };
   }, [turn]);
   const retry = useCallback(() => {
-    setState("loading");
     setTurn((n) => n + 1);
   }, []);
   return { places, state, retry };

@@ -11,7 +11,7 @@ const SIDES = [
 /** The two sides of the app. It stands on top of each screen, and the sides share nothing else. */
 function Switch({ side, onSide }: { side: Side; onSide(side: Side): void }) {
   return (
-    <nav aria-label="Resorts or backcountry" className="grid grid-cols-[1fr_1.3fr] gap-1 rounded-2xl bg-white/12 p-1">
+    <nav aria-label="Resorts or backcountry" className="grid grid-cols-[1fr_1.3fr] gap-1 rounded-2xl bg-white/16 p-1">
       {SIDES.map(([id, name, Icon]) => (
         <button
           key={id}
@@ -86,7 +86,7 @@ export function Inline(props: {
 /** The days in the band. Both sides use the same buttons. */
 export const DAYS = "mt-4.5 flex w-full gap-1.5 lg:max-w-105";
 export const DAY =
-  "h-11.5 min-w-0 flex-1 rounded-xl! bg-white/10 px-0 text-base font-semibold text-white hover:bg-white/14 hover:text-white focus-visible:ring-3 focus-visible:ring-focus data-[state=on]:bg-white data-[state=on]:font-bold data-[state=on]:text-band";
+  "h-11.5 min-w-0 flex-1 rounded-xl! bg-white/10 px-0 text-base font-semibold text-white hover:bg-white/20 hover:text-white focus-visible:ring-3 focus-visible:ring-focus data-[state=on]:bg-white data-[state=on]:font-bold data-[state=on]:text-band";
 
 /** The screen below the band. On a desk the picture stays and the text scrolls. */
 export const SCREEN = "lg:flex lg:h-dvh lg:flex-col";
