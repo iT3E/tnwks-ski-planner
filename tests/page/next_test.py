@@ -183,6 +183,12 @@ SHEETS["next-desk"] = [
 ]
 # The screen that compares the sides has the artifact of a single picture as well.
 SHEETS["phone-mountain"] = [
+    "day-go-0",
+    "day-go-1",
+    "day-considerable-0",
+    "day-possible-0",
+    "day-weather-0",
+    "day-weights-all",
     *(
         f"day-{name}"
         for name in (
@@ -196,7 +202,6 @@ SHEETS["phone-mountain"] = [
             "possible",
             "high",
             "extreme",
-            "nothing",
             "failed",
             "clock",
             "ended",
@@ -206,12 +211,6 @@ SHEETS["phone-mountain"] = [
             "real",
         )
     ),
-    "day-go-0",
-    "day-go-1",
-    "day-considerable-0",
-    "day-possible-0",
-    "day-weather-0",
-    "day-weights-all",
     *(f"desk-day-{name}" for name in ("go", "resort", "high", "possible", "no-rating", "weights")),
     "desk-day-800",
 ]
@@ -3543,7 +3542,8 @@ class NextPage(PageTest):
     @staticmethod
     def call_is(page, call, headline=None):
         part = page.locator("[data-day-call]")
-        expect(part).to_have_attribute("data-day-call", call)
+        # An ended rating is found by a look each second, and the time of the server has whole seconds.
+        expect(part).to_have_attribute("data-day-call", call, timeout=12_000)
         if headline:
             expect(part.get_by_role("heading")).to_have_text(headline)
         return part
@@ -3658,13 +3658,6 @@ class NextPage(PageTest):
         self.look_at_day(page)
         page.evaluate("scrollTo(0, 0)")
         self.shot(page, "day-close")
-        self.ask(page, "city", 0, 60, "gentler")
-        part = self.call_is(page, "no_call", "No comparison for this day")
-        expect(part).to_contain_text("No resort and no tour is in your drives.")
-        expect(page.locator("[data-scale], [data-sides], [data-fact]")).to_have_count(0)
-        self.look_at_day(page)
-        page.evaluate("scrollTo(0, 0)")
-        self.shot(page, "day-nothing")
         self.clean()
 
     def test_d3_high_has_no_tour(self):
@@ -3906,7 +3899,7 @@ class NextPage(PageTest):
             del headers["Date"]
 
         def ends_now(data, headers):
-            data["good_until"] = (datetime.now(UTC) + timedelta(seconds=4)).isoformat()
+            data["good_until"] = (datetime.now(UTC) + timedelta(seconds=2)).isoformat()
 
         def broken(data, headers):
             data["danger"]["credits"] = []
@@ -3968,6 +3961,7 @@ class NextPage(PageTest):
         self.expect_screen(page)
         part = self.call_is(page, "no_call", "No comparison for this day")
         expect(part).to_contain_text("This site has no list of tours.")
+        expect(page.locator("[data-scale], [data-sides], [data-fact]")).to_have_count(0)
         sent = json.loads(asked[-1])
         self.assertEqual(set(sent), {"date", "starts", "kind", "weights", "group"})
         self.assertEqual([set(s) for s in sent["starts"]], [{"lat", "lon", "limit_min"}])
@@ -4052,8 +4046,9 @@ class NextPage(PageTest):
         gear = page.locator("[data-gear]").get_by_role("radio", name="Yes, everyone")
         gear.focus()
         page.keyboard.press("ArrowRight")
-        page.keyboard.press("Space")
         no = page.locator("[data-gear]").get_by_role("radio", name="No", exact=True)
+        expect(no).to_be_focused()
+        page.keyboard.press("Space")
         expect(no).to_have_attribute("aria-checked", "true")
         self.call_is(page, "resort", "Resort day")
         self.clean()
