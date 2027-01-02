@@ -37,6 +37,7 @@ PHONE = {
     "has_touch": True,
 }
 DESK = {"viewport": {"width": 1440, "height": 900}, "device_scale_factor": 1.5}
+CREDIT = "pt-1 text-center text-[11px] leading-snug text-pale"
 NO_MAP = "2026-12-31"  # the pick of this day has no map yet
 DRAWN = "[data-map='3d']"
 SPOT_DRAWN = "[data-spot-map='3d']"
@@ -187,6 +188,7 @@ SHEETS["next-moves"] = [
     "one-start",
     "one-strip",
     "one-warned",
+    "one-near",
     *SHEETS["next-moves"],
 ]
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
@@ -428,13 +430,23 @@ class NextPage(PageTest):
             page.wait_for_selector(DRAWN, timeout=240_000)
             self.shot(page, name)
             self.fits(page, size)
+            # Without the credits and without what only a screen reader gets.
             words = page.evaluate(
-                "document.querySelector('[data-one-screen]').innerText"
-                ".replace(document.querySelector('[data-one-screen] p.text-center').innerText, '')"
+                "[...document.querySelectorAll('[data-one-screen] button')]"
+                ".map((b) => b.innerText).join(' ')"
             )
+            self.assertIn("Crystal Mountain", words)
+            seen = "[...document.querySelectorAll('[data-one-screen] p')].map((p) => p.className)"
+            self.assertEqual([c for c in page.evaluate(seen) if "sr-only" not in c], [CREDIT])
             allowed = {"Crystal", "Mountain", "in", "h", "min"}
             left = {w for w in re.findall(r"[A-Za-z]+", words) if len(w) > 1} - allowed
             self.assertEqual(left - {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}, set())
+            if size is PHONE:
+                # The snow comes behind the numbers, and they stay readable.
+                page.locator("canvas[role=application]").focus()
+                for _ in range(4):
+                    page.keyboard.press("+")
+                self.shot(page, "one-near")
             credit = page.locator("[data-one-screen] p.text-center")
             for source in ("© OpenStreetMap contributors", "Terrain Tiles", "USGS", "Open-Meteo"):
                 expect(credit).to_contain_text(source)
@@ -445,6 +457,8 @@ class NextPage(PageTest):
         self.choose_day(page, SNOWY)
         page.wait_for_selector(DRAWN, timeout=240_000)
         bars = self.days_of(page)
+        for bar in bars.all():
+            expect(bar).not_to_have_accessible_name(re.compile("Reading"))
         said = [bars.nth(i).get_attribute("aria-label") for i in range(7)]
         self.assertIn("White Pass, 2.6 inches", said[0])
         self.assertIn("Stay home", said[1])
@@ -483,7 +497,7 @@ class NextPage(PageTest):
         expect(page.get_by_role("list", name="Places")).to_have_count(0)
         self.assertRegex(page.url, "#place=white-pass$")
         for bar in self.days_of(page).all():
-            self.assertIn("White Pass", bar.get_attribute("aria-label"))
+            expect(bar).to_have_accessible_name(re.compile("White Pass"))
         page.wait_for_selector(DRAWN, timeout=240_000)
         self.shot(page, "one-place")
         page.get_by_role("button", name="Back to the pick").click()
@@ -578,6 +592,7 @@ class NextPage(PageTest):
         # With no backcountry side on the server there is nothing to switch to.
         expect(page.get_by_role("group", name="Side")).to_have_count(0)
         self.clean()
+        page.context.close()
         was, self.at = self.at, self.invented[1]
         try:
             page = self.one()

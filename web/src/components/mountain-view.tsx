@@ -195,8 +195,10 @@ export function MountainView({ name, named, map, idle, choice, onChoose, bare }:
         <div
           ref={host}
           data-map={drawn}
+          // The flat map has no sky for the numbers, so it stands below them.
+          style={{ top: drawn === "flat" ? "min(" + bare.top + "px, 45%)" : 0 }}
           className={
-            "absolute inset-0 transition-opacity duration-700 has-[canvas:focus-visible]:ring-4 has-[canvas:focus-visible]:ring-white has-[canvas:focus-visible]:ring-inset " +
+            "absolute inset-x-0 bottom-0 transition-opacity duration-700 has-[canvas:focus-visible]:ring-4 has-[canvas:focus-visible]:ring-white has-[canvas:focus-visible]:ring-inset " +
             (ready ? "opacity-100" : "opacity-0")
           }
         />

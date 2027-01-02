@@ -133,7 +133,7 @@ export function OneScreen(props: {
               }}
               className={cn("pointer-events-auto -mt-1 -ml-3 grid size-11 shrink-0 place-items-center rounded-full", FOCUS)}
             >
-              <ArrowLeft aria-hidden="true" className="size-7" strokeWidth={2.5} />
+              <ArrowLeft aria-hidden="true" className="over-snow size-7" strokeWidth={2.5} />
             </button>
           )}
           {plan.failed ? (
@@ -236,8 +236,11 @@ function Top(props: { shown: Shown; name: string | null; minutes: number | null;
   const Arrow = props.isOpen ? ChevronUp : ChevronDown;
   const title = shown.state === "home" ? "Stay home" : (name ?? "");
   return (
-    <span aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
-      <span className={cn("leading-[1.1] font-bold lg:text-[2.6rem]", title.length > 15 ? "text-[1.45rem]" : "text-[1.9rem]")}>
+    <span
+      aria-hidden="true"
+      className={cn("grid grid-cols-[minmax(0,1fr)_auto] gap-x-3", !props.isOpen && "over-snow")}
+    >
+      <span className={cn("leading-[1.1] font-bold lg:text-[2.6rem]", title.length > 17 ? "text-[1.3rem]" : title.length > 13 ? "text-[1.5rem]" : "text-[1.9rem]")}>
         {title}
       </span>
       <span className="pt-1 text-right text-xl font-bold whitespace-nowrap lg:text-2xl">
@@ -322,7 +325,7 @@ function Places(props: { id: string; lines: Line[]; shown: string | null; isTooO
               )}
             >
               <span aria-hidden="true">
-                <span className={cn("block leading-tight font-bold", line.name.length > 15 ? "text-[17px]" : "text-[19px]")}>
+                <span className={cn("block leading-tight font-bold", line.name.length > 17 ? "text-[15px]" : line.name.length > 15 ? "text-[17px]" : "text-[19px]")}>
                   {line.name}
                 </span>
                 <span className="block text-sm text-pale">{known(line.minutes) ? driveText(line.minutes) : "\u2013"}</span>
