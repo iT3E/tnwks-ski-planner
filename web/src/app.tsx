@@ -192,146 +192,144 @@ export function App() {
             onChoose={setChoice}
           />
         </div>
-        <Column of={column}>
-          <div className="grid content-start gap-5">
-            <Warnings
-              days={rated}
-              names={spots}
-              now={now}
-              missing={ratingsMissing(data, rated.map((d) => d.date))}
-              wrongClock={plan.wrongClock}
-              hiddenHigh={plan.hiddenHigh}
-              links={links}
-              data={data}
-            />
-            {plan.since && <Unread since={plan.since} />}
-            {data && age === "old" && (
-              <Alert className="border-amber-600/30 bg-amber-50 text-amber-950">
-                <Clock />
-                <AlertTitle>These forecasts are old</AlertTitle>
-                <AlertDescription className="text-amber-950/85">
-                  We read them {ago(data.run_at, now)}. The next read is late, so look again later.
-                </AlertDescription>
-              </Alert>
-            )}
+        <Column of={column} className="grid content-start gap-5">
+          <Warnings
+            days={rated}
+            names={spots}
+            now={now}
+            missing={ratingsMissing(data, rated.map((d) => d.date))}
+            wrongClock={plan.wrongClock}
+            hiddenHigh={plan.hiddenHigh}
+            links={links}
+            data={data}
+          />
+          {plan.since && <Unread since={plan.since} />}
+          {data && age === "old" && (
+            <Alert className="border-amber-600/30 bg-amber-50 text-amber-950">
+              <Clock />
+              <AlertTitle>These forecasts are old</AlertTitle>
+              <AlertDescription className="text-amber-950/85">
+                We read them {ago(data.run_at, now)}. The next read is late, so look again later.
+              </AlertDescription>
+            </Alert>
+          )}
 
-            {plan.failed ? (
+          {plan.failed ? (
+            <Message
+              icon={<CloudOff />}
+              head="No forecast yet"
+              text="Our server gave no forecast. The first read may still run, or you have no connection."
+              onRetry={plan.retry}
+            />
+          ) : !data || !day ? (
+            <Loading />
+          ) : age === "too_old" ? (
+            <>
               <Message
-                icon={<CloudOff />}
-                head="No forecast yet"
-                text="Our server gave no forecast. The first read may still run, or you have no connection."
+                icon={<Clock />}
+                head={NO_PICK.forecasts_too_old[0]}
+                text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
                 onRetry={plan.retry}
               />
-            ) : !data || !day ? (
-              <Loading />
-            ) : age === "too_old" ? (
-              <>
-                <Message
-                  icon={<Clock />}
-                  head={NO_PICK.forecasts_too_old[0]}
-                  text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
-                  onRetry={plan.retry}
-                />
-                {/* The avalanche ratings have their own times, so old weather does not hide them. */}
-                {data.days.map((d) => (
-                  <DaySummary
-                    key={d.date}
-                    date={d.date}
-                    summary={d.summary}
-                    names={spots}
-                    now={now}
-                    day={longDay(d.date)}
-                  />
-                ))}
-              </>
-            ) : (
-              <>
-                {opened && resort && row && (!plan.starts.length || plan.noAnswer) ? (
-                  <PickPanel
-                    data={data}
-                    day={day}
-                    resort={resort}
-                    row={row}
-                    call={null}
-                    opened
-                    onBack={() => open(null)}
-                    busy={false}
-                    now={now}
-                    names={names}
-                    starts={plan.starts}
-                  />
-                ) : !plan.starts.length ? (
-                  <header>
-                    <h1 className="text-[2.15rem] leading-[1.03] font-extrabold tracking-[-0.03em]">
-                      Where do you start?
-                    </h1>
-                    <p className="mt-2 text-[15px] text-muted-foreground">
-                      We compare the new snow at {data.resorts.length} resorts with your drive.
-                    </p>
-                  </header>
-                ) : plan.noAnswer ? (
-                  <Message
-                    icon={<CloudOff />}
-                    head="No answer"
-                    text="The server could not compare the resorts. Your day and your start are still here."
-                    onRetry={plan.retry}
-                  />
-                ) : call && resort && row ? (
-                  <PickPanel
-                    data={data}
-                    day={day}
-                    resort={resort}
-                    row={row}
-                    call={call}
-                    opened={opened !== null}
-                    onBack={() => open(null)}
-                    busy={plan.busy}
-                    now={now}
-                    names={names}
-                    starts={plan.starts}
-                  />
-                ) : (
-                  <Loading />
-                )}
+              {/* The avalanche ratings have their own times, so old weather does not hide them. */}
+              {data.days.map((d) => (
                 <DaySummary
-                  key={day}
-                  date={day}
-                  summary={data.days.find((d) => d.date === day)?.summary}
+                  key={d.date}
+                  date={d.date}
+                  summary={d.summary}
                   names={spots}
                   now={now}
+                  day={longDay(d.date)}
+                />
+              ))}
+            </>
+          ) : (
+            <>
+              {opened && resort && row && (!plan.starts.length || plan.noAnswer) ? (
+                <PickPanel
+                  data={data}
+                  day={day}
+                  resort={resort}
+                  row={row}
+                  call={null}
+                  opened
+                  onBack={() => open(null)}
+                  busy={false}
+                  now={now}
+                  names={names}
+                  starts={plan.starts}
+                />
+              ) : !plan.starts.length ? (
+                <header>
+                  <h1 className="text-[2.15rem] leading-[1.03] font-extrabold tracking-[-0.03em]">
+                    Where do you start?
+                  </h1>
+                  <p className="mt-2 text-[15px] text-muted-foreground">
+                    We compare the new snow at {data.resorts.length} resorts with your drive.
+                  </p>
+                </header>
+              ) : plan.noAnswer ? (
+                <Message
+                  icon={<CloudOff />}
+                  head="No answer"
+                  text="The server could not compare the resorts. Your day and your start are still here."
+                  onRetry={plan.retry}
+                />
+              ) : call && resort && row ? (
+                <PickPanel
+                  data={data}
+                  day={day}
+                  resort={resort}
+                  row={row}
+                  call={call}
                   opened={opened !== null}
+                  onBack={() => open(null)}
+                  busy={plan.busy}
+                  now={now}
+                  names={names}
+                  starts={plan.starts}
                 />
-                {/* With no start yet, this is the first thing to do. */}
-                {!plan.starts.length && yourDrive}
-                {rows && (
-                  <ResortList
-                    resorts={data.resorts}
-                    rows={rows}
-                    call={plan.starts.length ? call : null}
-                    shown={shown}
-                    start={plan.starts[0] ?? null}
-                    many={plan.starts.length > 1}
-                    onOpen={open}
-                  />
-                )}
-                {plan.starts.length > 0 && yourDrive}
-              </>
-            )}
+              ) : (
+                <Loading />
+              )}
+              <DaySummary
+                key={day}
+                date={day}
+                summary={data.days.find((d) => d.date === day)?.summary}
+                names={spots}
+                now={now}
+                opened={opened !== null}
+              />
+              {/* With no start yet, this is the first thing to do. */}
+              {!plan.starts.length && yourDrive}
+              {rows && (
+                <ResortList
+                  resorts={data.resorts}
+                  rows={rows}
+                  call={plan.starts.length ? call : null}
+                  shown={shown}
+                  start={plan.starts[0] ?? null}
+                  many={plan.starts.length > 1}
+                  onOpen={open}
+                />
+              )}
+              {plan.starts.length > 0 && yourDrive}
+            </>
+          )}
 
-            {land && (
-              <>
-                <RunList
-                  land={land}
-                  choice={choice}
-                  onChoose={(c) => {
-                    setChoice(c);
-                    up();
-                  }}
-                />
-                <Credits about={land.about} />
-              </>
-            )}
-          </div>
+          {land && (
+            <>
+              <RunList
+                land={land}
+                choice={choice}
+                onChoose={(c) => {
+                  setChoice(c);
+                  up();
+                }}
+              />
+              <Credits about={land.about} />
+            </>
+          )}
         </Column>
       </div>
     </div>

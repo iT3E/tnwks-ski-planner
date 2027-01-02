@@ -94,11 +94,11 @@ export const BODY =
   "lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)] lg:grid-rows-[minmax(0,1fr)]";
 const COLUMN = "bg-background px-5 pt-5 lg:h-full lg:overflow-y-auto lg:border-l lg:px-7 lg:pt-6";
 
-/** The text beside or below the picture. The room at its end is for the label of the sample. */
-export function Column({ of, children }: { of: Ref<HTMLElement>; children: ReactNode }) {
+/** The text beside or below the picture. Its parts are direct children: hold.ts looks for them there. The room at its end is for the label of the sample. */
+export function Column(props: { of: Ref<HTMLElement>; className?: string; children: ReactNode }) {
   return (
-    <main ref={of} data-column className={COLUMN + " pb-20"}>
-      {children}
+    <main ref={props.of} data-column className={cn(COLUMN, "pb-20", props.className)}>
+      {props.children}
     </main>
   );
 }

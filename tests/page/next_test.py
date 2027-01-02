@@ -464,7 +464,7 @@ class NextPage(PageTest):
         expect(ask).to_contain_text("The most new snow within")
         ask.get_by_label("Longest drive").select_option(label="4 hours")
         ask.get_by_label("Driving from").select_option("Yakima")
-        expect(ask.locator("[aria-hidden]").last).to_have_text("Yakima")
+        expect(ask.get_by_label("Driving from")).to_have_value("Yakima")
         expect(page.get_by_role("region", name="Your drive")).to_contain_text("From Yakima")
         kept = json.loads(page.evaluate("localStorage.getItem('ski.starts')"))
         self.assertEqual([(s["name"], s["limit_min"]) for s in kept], [("Yakima", 240)])
@@ -660,7 +660,7 @@ class NextPage(PageTest):
         wide = page.evaluate("document.documentElement.scrollWidth")
         self.assertLessEqual(wide, 390, "the page scrolls to the side")
         page.go_back()
-        expect(entry).to_be_visible()
+        expect(page.get_by_role("region", name="All resorts")).to_be_visible()
         self.clean()
 
     def test_3d_each_published_rating_has_its_credit(self):
@@ -2101,6 +2101,29 @@ class NextPage(PageTest):
                     expect(button).to_have_count(0)
                     self.clean()
 
+    def test_3s2_a_warning_behind_the_band_is_out_of_sight(self):
+        """On a desk the column scrolls below the band, so its edge counts, not that of the window."""
+        page, _ = self.with_ratings(on=False, size=DESK)
+        expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
+        column = page.get_by_role("main")
+        column.evaluate("(e) => e.scrollTo(0, 500)")
+        self.on = True
+        page.clock.fast_forward("00:11:00")
+        box = self.high(page)
+        button = page.get_by_role("button", name="Avalanche warning")
+        expect(button).to_be_visible()
+        # On the way back up, its head is inside the window and still behind the band.
+        edge = column.bounding_box()["y"]
+        far = box.bounding_box()["y"] - edge + 100
+        column.evaluate("(e, far) => e.scrollBy(0, far)", far)
+        page.wait_for_timeout(300)
+        self.assertTrue(0 < box.bounding_box()["y"] < edge - 40, box.bounding_box())
+        expect(button).to_be_visible()
+        button.click()
+        expect(box).to_be_in_viewport()
+        expect(button).to_have_count(0)
+        self.clean()
+
     WRONG_CLOCK = "No avalanche ratings: check the clock of this device"
     HIDDEN = "The last answer of our server had a rating that is or may be High."
 
@@ -2524,6 +2547,8 @@ class NextPage(PageTest):
     # Each pin in full inside the map, under no other pin, and no part of it or of its name
     # under the days or the sample label.
     PINS = """() => {
+      // On a small phone the lower end of the map is below the window.
+      document.querySelector('[data-map-of-areas]').scrollIntoView({ block: 'center' });
       const map = document.querySelector('[data-map-of-areas]').getBoundingClientRect();
       const over = [...document.querySelectorAll('.glass')].map((box) => box.getBoundingClientRect());
       const isCovered = (part) => {
@@ -2531,12 +2556,14 @@ class NextPage(PageTest):
         return a.width > 0 && over.some((b) =>
           a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
       };
-      return [...document.querySelectorAll('[data-pin]')].filter((pin) => {
+      const bad = [...document.querySelectorAll('[data-pin]')].filter((pin) => {
         const { left, right, top, bottom } = pin.getBoundingClientRect();
         const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
         return left < map.left || right > map.right || top < map.top || bottom > map.bottom
           || !pin.contains(hit) || [...pin.children].some(isCovered);
       }).map((pin) => pin.dataset.pin);
+      scrollTo(0, 0);
+      return bad;
     }"""
 
     def enter(self, size=PHONE, site=0, before=None, waits=True, query="?detail=medium"):
@@ -2720,7 +2747,7 @@ class NextPage(PageTest):
         expect(ridge.get_by_role("link", name="Official forecast")).to_be_visible()
         # The back button of the phone goes one step back each time.
         page.go_back()
-        expect(page.locator("[data-ask]")).to_contain_text("Show me anything")
+        expect(page.get_by_label("Kind of day")).to_have_value("any")
         self.clean()
 
     def test_b5_one_spot_and_its_sections(self):
@@ -2810,8 +2837,9 @@ class NextPage(PageTest):
         expect(volcano.get_by_text("Look at the avalanche part first")).to_be_visible()
         self.into(page, "Sample Volcano")
         self.inspect(page)
-        pin = page.locator("[data-pin]").filter(has=page.locator("[data-pin-warning]"))
-        expect(pin).to_have_count(1)
+        # Its pin says so in the picture and in its name.
+        pin = page.locator("[data-map-of-areas]").get_by_role("button", name="High danger")
+        expect(pin.locator("[data-pin-warning]")).to_be_visible()
         self.numbered(page, "place")
         self.parts(page, "flow-high-area", 2)
         self.into(page, "Sample Peak")
