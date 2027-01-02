@@ -71,7 +71,7 @@ function NextDays({ place, date }: { place: FlowPlace; date: string }) {
           </div>
           <p className="mt-1 pl-[4.25rem] text-[13px] leading-snug text-muted-foreground">
             {snow && snow.low.toFixed(1) + " to " + snow.high.toFixed(1) + " in, "}
-            {whole(cold)} to {whole(warm)} F, gusts to {gustText(gust)}
+            {whole(cold)} to {whole(warm)} F, <span className="whitespace-nowrap">gusts to {gustText(gust)}</span>
             {count < 5 && ". " + count + " of 5 forecasts"}
           </p>
         </li>

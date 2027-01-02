@@ -217,7 +217,7 @@ function pickOf(answer: Answer, wish: Wish, place: FlowPlace, day: Lists): Pick 
     ? routes.length === all
       ? all === 1
         ? "1 route, and it fits"
-        : "All " + all + " routes fit"
+        : (all === 2 ? "Both" : "All " + all) + " routes fit"
       : routes.length + " of " + all + " routes " + (routes.length === 1 ? "fits" : "fit")
     : ofKind.length
       ? "Longer than your drive"
@@ -401,18 +401,23 @@ export function apart(pins: Spot2D[], gap: number): Spot2D[] {
   return made;
 }
 
-export type Side = "right" | "left" | null;
-/** The side of each pin where its name hits no pin and no other name. Null: no room, and the
- * list below still has the name. */
-export function sides(pins: (Spot2D & { name: string })[], width: number): Side[] {
-  const HALF = 22;
-  const taken = pins.map((p) => [p.x - HALF, p.y - HALF + 6, p.x + HALF, p.y + HALF - 6]);
+export type Side = "right" | "left" | "under" | null;
+/** The side of each pin where its name hits no pin and no other name. A town is a small square,
+ * so its name stands closer. Null: no room, and the list below still has the name. */
+export function sides(pins: (Spot2D & { name: string; isTown?: boolean })[], width: number): Side[] {
+  const half = (p: { isTown?: boolean }) => (p.isTown ? 8 : 22);
+  const taken = pins.map((p) => {
+    const high = p.isTown ? 8 : 16;
+    return [p.x - half(p), p.y - high, p.x + half(p), p.y + high];
+  });
   return pins.map((p, own) => {
     const long = p.name.length * 7.6 + 6;
-    const order: ("right" | "left")[] = p.x > width * 0.62 ? ["left", "right"] : ["right", "left"];
+    const order: ("right" | "left" | "under")[] = p.x > width * 0.62 ? ["left", "right"] : ["right", "left"];
+    if (!p.isTown) order.push("under");
     for (const side of order) {
-      const x = side === "right" ? p.x + HALF : p.x - HALF - long;
-      const box = [x, p.y - 10, x + long, p.y + 10];
+      const x = { right: p.x + half(p), left: p.x - half(p) - long, under: p.x - 18 }[side];
+      const y = side === "under" ? p.y + 28 : p.y;
+      const box = [x, y - 10, x + long, y + 10];
       const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = box;
       const hits = taken.some(
         ([a = 0, b = 0, c = 0, d = 0], i) => i !== own && x0 < c && x1 > a && y0 < d && y1 > b,

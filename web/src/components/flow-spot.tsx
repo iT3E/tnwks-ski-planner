@@ -4,7 +4,7 @@ import { type ReactNode, useState } from "react";
 import { AvalancheTab } from "@/components/backcountry-place";
 import { Out, Soft } from "@/components/detail";
 import { WeatherTab } from "@/components/flow-weather";
-import { dayText, PlaceWarning, Title } from "@/components/flow-parts";
+import { dayText, PlaceWarning, Title, Unbroken } from "@/components/flow-parts";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type Lists, sentence } from "@/lib/backcountry";
@@ -29,7 +29,7 @@ function Fact({ name, value, note }: { name: string; value: string; note?: strin
         {name}
         {note && ", " + note}
       </dt>
-      <dd className="text-[1.3rem] leading-tight font-bold">{value}</dd>
+      <dd className="text-[1.3rem] leading-tight font-bold"><Unbroken text={value} /></dd>
     </div>
   );
 }

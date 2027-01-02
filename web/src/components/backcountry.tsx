@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import mountain from "@/assets/made-up-mountain.png";
 import { Danger, Notice, Rank, Swatch } from "@/components/backcountry-place";
 import { FlowMap } from "@/components/flow-map";
-import { Back, DayCall, dayText, DriveChoice, Kinds, Onward, Title } from "@/components/flow-parts";
+import { Back, DayCall, dayText, DriveChoice, Kinds, Onward, Title, Unbroken } from "@/components/flow-parts";
 import { SpotScreen } from "@/components/flow-spot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -160,7 +160,7 @@ const Small = ({ name, value, note }: { name: string; value: string; note?: stri
       {name}
       {note && <span className="block">{note}</span>}
     </dt>
-    <dd className="text-[15px] leading-snug font-bold">{value}</dd>
+    <dd className="text-[15px] leading-snug font-bold"><Unbroken text={value} /></dd>
   </div>
 );
 
@@ -228,7 +228,7 @@ function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onWish(next: Pa
         ))}
       </ul>
       <p className="text-[13px] leading-snug text-muted-foreground">
-        Spots that fit {KINDS[wish.kind].name.toLowerCase()} come first. In each part the ranked ones are
+        Spots with a route for {KINDS[wish.kind].none} come first. In each part the ranked ones are
         on top, and High or Extreme stands after them. No rank does not mean better or worse.
       </p>
       <OursBox spots={spotsOf(day)} />
@@ -272,7 +272,7 @@ export default function Backcountry(props: { address: Address; onGo(next: Addres
   const ground = hills.sort((a, b) => a.slug.localeCompare(b.slug, "en")).map((h) => h.point);
   return (
     <div className="lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27.5rem]">
-      <div className="sky relative h-[21rem] overflow-hidden lg:h-dvh">
+      <div className="sky relative h-[23rem] overflow-hidden lg:h-dvh">
         {pick ? (
           <img
             src={mountain}

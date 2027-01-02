@@ -51,19 +51,23 @@ export function FlowMap(props: {
   const map = projection([...props.pins, ...towns.map((point) => ({ point }))].map((p) => p.point), {
     width,
     height,
-    top: 96,
+    // Room for the days on top, and for the label and the scale below.
+    top: isWide ? 124 : 104,
     side: isWide ? 120 : 56,
-    bottom: isWide ? 110 : 74,
+    bottom: isWide ? 114 : 100,
   });
   const spots = apart(props.pins.map((p) => map.at(p.point)), 46);
   const names = [
     ...spots.map((s, i) => ({ ...s, name: props.pins[i]?.name ?? "" })),
-    ...towns.map((t) => ({ ...map.at(t), name: t.name })),
+    ...towns.map((t) => ({ ...map.at(t), name: t.name, isTown: true })),
   ];
   const side = sides(names, width);
   const miles = scaleBar(map.scale, width);
-  const nameClass = (at: number, gap: string, left: string) =>
-    side[at] === "right" ? gap : side[at] === "left" ? left : "hidden";
+  const nameClass = (at: number, right: string, left: string) => {
+    const place = side[at];
+    if (!place) return "hidden";
+    return { right, left, under: "top-full left-1 -mt-0.5 translate-y-0" }[place];
+  };
   return (
     <div ref={ref} role="group" aria-label={props.label} data-map-of-areas className="absolute inset-0 bg-[#d3e3ee]">
       {width > 0 && (
@@ -120,6 +124,7 @@ export function FlowMap(props: {
               </span>
               <span
                 aria-hidden="true"
+                data-pin-name
                 style={HALO}
                 className={cn(NAME, pin.isFit ? "font-bold" : "text-muted-foreground", nameClass(i, "left-full", "right-full"))}
               >

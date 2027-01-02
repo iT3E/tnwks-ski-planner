@@ -221,6 +221,7 @@ test("each route is checked against the limit by itself", () => {
   assert.deepEqual(pick?.routes.map((r) => r.id), ["meadow-1"]);
   assert.equal(pick?.trip.time, "2 h 20 min");
   assert.equal(pick?.text, "1 of 3 routes fits");
+  assert.equal(crest?.picks.find((p) => p.place.id === "bowl")?.text, "Both routes fit");
 });
 
 test("each place is in one area, also one that has no area", () => {
@@ -327,7 +328,12 @@ test("pins leave room for a finger, and no name covers a pin", () => {
   assert.deepEqual(sides([pin(60)], 390), ["right"]);
   assert.deepEqual(sides([pin(330)], 390), ["left"]);
   assert.deepEqual(sides([pin(180), pin(235)], 390), ["left", "right"]);
-  assert.deepEqual(sides([pin(30), pin(80)], 150), [null, null]);
+  assert.deepEqual(sides([pin(30), pin(80)], 150), ["under", null]);
+  assert.deepEqual(sides([pin(30), pin(80)], 100), [null, null]);
+  // A town is small, so its name has room where the name of a pin has none.
+  const town = { ...pin(118), isTown: true };
+  assert.deepEqual(sides([town, pin(160)], 390), ["left", "right"]);
+  assert.deepEqual(sides([{ ...town, isTown: false }, pin(160)], 390), ["under", "right"]);
 });
 
 test("the address keeps area, place and tab", () => {

@@ -16,6 +16,22 @@ import {
 import { type Kind, KINDS, LIMITS, type Town, type Wish } from "@/lib/flow";
 import { longDay } from "@/lib/words";
 
+/** A number stays on one line with its unit. A range may break before its second number. */
+export function Unbroken({ text }: { text: string }) {
+  const [low = "", high] = text.split(" to ");
+  return (
+    <>
+      <span className="whitespace-nowrap">{low}</span>
+      {high && (
+        <>
+          {" to "}
+          <span className="whitespace-nowrap">{high}</span>
+        </>
+      )}
+    </>
+  );
+}
+
 /** The title of each screen. It takes the focus when the screen changes. */
 export function Title({ over, children }: { over: string; children: ReactNode }) {
   return (

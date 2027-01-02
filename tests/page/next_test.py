@@ -2488,14 +2488,21 @@ class NextPage(PageTest):
         .some((p) => p.parentElement.contains(dot));
       return [Number(dot.dataset.danger), dot.parentElement.innerText.trim(), ours];
     })"""
-    # Each pin in full inside the map, under no other pin and not under the days.
+    # Each pin in full inside the map, under no other pin, and no part of it or of its name
+    # under the days or the sample label.
     PINS = """() => {
       const map = document.querySelector('[data-map-of-areas]').getBoundingClientRect();
+      const over = [...document.querySelectorAll('.glass')].map((box) => box.getBoundingClientRect());
+      const isCovered = (part) => {
+        const a = part.getBoundingClientRect();
+        return a.width > 0 && over.some((b) =>
+          a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+      };
       return [...document.querySelectorAll('[data-pin]')].filter((pin) => {
         const { left, right, top, bottom } = pin.getBoundingClientRect();
         const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
         return left < map.left || right > map.right || top < map.top || bottom > map.bottom
-          || !pin.contains(hit);
+          || !pin.contains(hit) || [...pin.children].some(isCovered);
       }).map((pin) => pin.dataset.pin);
     }"""
 
@@ -2566,6 +2573,10 @@ class NextPage(PageTest):
         self.inspect(page)
         self.assertEqual(page.evaluate(self.PINS), [])
         self.shot(page, "flow-first")
+        names = page.locator("[data-pin-name]")
+        self.assertEqual(names.count(), 5)
+        for n in range(5):  # a pin with no name is a riddle
+            expect(names.nth(n)).to_be_visible()
         self.parts(page, "flow-home", 2)
         found = {}
         for kind in ("Gentler terrain", "Chill day", "Big workout", "Fresh snow", "Anything"):
