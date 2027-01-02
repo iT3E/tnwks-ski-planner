@@ -1,0 +1,103 @@
+# Resort or backcountry
+
+`ski_planner/day_call.py` compares one resort with one tour for a day and says which side the facts
+help. It is a sum with fixed rules, and no model takes part. `ski_planner/web/day_call_page.py`
+gathers the facts and makes the texts.
+
+## What is compared
+
+- **The resort** is the pick of [the resort call](web.md). With no pick it is the closest resort that
+  is open and in all limits.
+- **The tour** is the closest one that fits the kind of day and all limits. It is never the best
+  one: nothing here orders the tours. Two with the same drive: the one that says more against a
+  tour comes first, so an equal drive never hides a High.
+
+A route fits by the limits of the page (`fitsKind` in `web/src/lib/flow.ts`). What is not known never
+fits.
+
+## Fixed, with every weight
+
+1. High or Extreme at the closest tour, or a High there that the app cannot place: resort day, and
+   the answer has no tour. The rule does not look for another tour farther away.
+2. Someone has no avalanche gear or no training: resort day, and no tour.
+3. A go needs a valid rank, a level from 1 to 3 and a group that said yes. With no rating, no rank,
+   "No call for this day" or a failed check the answer is at most "only if the avalanche danger
+   allows it". With no answer of the group it is at most "only if everyone has avalanche gear and
+   training".
+4. Considerable counts against the tour, one time at least. Low and Moderate help nobody.
+5. More new snow at the tour always comes with "More new snow also raises avalanche danger".
+6. A tour with no resort to compare it with is no go. There is no comparison then.
+
+Rules 1, 2 and 6 come before the sum.
+
+## The facts
+
+| Fact | Counts | For |
+| --- | --- | --- |
+| New snow | 2 in more: 1. 6 in more: 2 | The side with more |
+| Drive | 30 minutes shorter: 1 | The side with the shorter one |
+| Wind | Gusts of 40 mph or more at the tour: 1 | The resort |
+| Avalanche danger | Considerable: 1 | The resort |
+| Weekend or holiday | A Saturday, a Sunday or a US federal holiday: 1 | The tour |
+| Ticket cost | No pass for this resort: 1 | The tour |
+
+- **New snow** is the 24 hours to 7 AM on both sides. Only forecasts that both sides have count, at
+  least three, and the middle one is taken on each side.
+- **The drive** is the longest one of the group on both sides. The answer has the minutes of the
+  first start only.
+- **Wind** is the strongest gust of the whole date of any forecast. The gusts at the resort are in
+  the answer and count for nobody.
+- **Weekend or holiday** is the calendar. It says nothing about how many people come: the app has no
+  source for that.
+- **Ticket cost** has no price. It knows only if the group has a pass for the resort.
+- A fact with a missing number counts for nobody, and the answer marks it.
+
+The group gives each fact a weight: `no` is 0, `matters` is 1 and `a_lot` is 2 times the number of the
+table. The danger cannot have `no`. The first four start with `matters`, the last two with `no`.
+
+Over 0 helps the tour, under 0 the resort, and 0 is "Too close to call". 1 is a small edge, and 2 or
+more a clear one.
+
+**The forecasts.** The same two places are compared again with the snow and the gusts of each
+forecast alone. The answer says how many of them give another call.
+
+## The address
+
+`POST /api/day-call` takes the question of `/api/call` and three more fields:
+
+```json
+{
+  "date": "2027-01-05",
+  "starts": [{"lat": 47.04, "lon": -122.9, "limit_min": 240}],
+  "kind": "any",
+  "weights": {"new_snow": "matters", "drive": "matters", "wind": "matters",
+              "avalanche_danger": "matters", "weekend_or_holiday": "no", "ticket_cost": "no"},
+  "group": {"gear_and_training": null, "passes": null}
+}
+```
+
+`kind` is `gentler`, `chill`, `workout`, `fresh` or `any`. In `group`, null is "not answered" and
+`passes` is a list of resort IDs. The server stores and logs nothing of it: the settings stay in the
+browser.
+
+| `call` | Meaning |
+| --- | --- |
+| `resort` | Resort day |
+| `backcountry` | Backcountry day. The only answer that is a go |
+| `backcountry_if` | The facts lean to the tour, and a condition is open. No go |
+| `close` | Too close to call. It can have open conditions too |
+| `no_call` | Nothing to compare. `reason` says why |
+
+`headline` and `text` are ready for the page. `conditions` and `warnings` have a `code` and a `text`, and
+the page shows all of them. `danger` has the level with its `credits`. After `good_until` the rating has
+ended, and the page asks again.
+
+A site with no list of places answers `no_call` with `no_tour_list`. A list that is marked as a
+sample counts as no list, so an invented tour never meets a real resort.
+
+## The sample
+
+With `BACKCOUNTRY_SAMPLE=on` there is also `POST /api/day-call-sample`. It compares the invented places
+with invented resorts (`day_call_sample.py`), and each answer has `"sample": true` and a `sample_text`. A
+start is `{"town": "city", "limit_min": 240}`. Without the setting the address does not exist. The snow
+of the date stands for the 24 hours to 7 AM there.

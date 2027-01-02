@@ -9,6 +9,7 @@ import logging
 import os
 import tempfile
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -62,7 +63,12 @@ def read_votes(
             continue
         log.info("source %s: %s values", model.source_key, len(found))
         for f in found:
-            votes.setdefault((f.ski_day, f.resort_id, f.center), f)
+            first = votes.setdefault((f.ski_day, f.resort_id, f.center), f)
+            # The date ends 17 hours after the vote, so a short model can have the vote and
+            # not the gusts. Then the gusts are from the next model of the center.
+            if "gust_kmh" in f.detail and "gust_kmh" not in first.detail:
+                detail = {**first.detail, "gust_kmh": f.detail["gust_kmh"]}
+                votes[f.ski_day, f.resort_id, f.center] = replace(first, detail=detail)
     return votes
 
 
@@ -176,6 +182,7 @@ def _resort(
         "median_cm": median(f.value for f in given) if given else None,
         "temp_c": temperature,
         "wind_kmh": _median([f.detail["wind_kmh"] for f in given if "wind_kmh" in f.detail]),
+        "gusts_kmh": {c: f and f.detail.get("gust_kmh") for c, f in found.items()},
         "snow_line_m": None
         if temperature is None
         else snow.snow_line_m(temperature, resort.middle_m),
