@@ -582,7 +582,7 @@ class NextPage(PageTest):
         expect(page.locator("[data-number]")).to_have_text("\u2013")
         expect(page.locator("canvas")).to_have_count(0)
 
-    def test_08_the_two_sides_and_the_first_visit(self):
+    def test_08_the_first_visit(self):
         page = self.one(starts=[])
         expect(page.get_by_role("heading", level=1)).to_have_text("Where do you start?")
         page.wait_for_selector(DRAWN, timeout=240_000)
@@ -592,23 +592,22 @@ class NextPage(PageTest):
         # With no backcountry side on the server there is nothing to switch to.
         expect(page.get_by_role("group", name="Side")).to_have_count(0)
         self.clean()
-        page.context.close()
-        was, self.at = self.at, self.invented[1]
-        try:
-            page = self.one()
-            self.choose_day(page, SNOWY)
-            page.wait_for_selector(DRAWN, timeout=240_000)
-            self.shot(page, "one-strip")
-            self.fits(page)
-            side = page.get_by_role("group", name="Side")
-            expect(side.get_by_role("button")).to_have_text(["Resort", "Backcountry"])
-            side.get_by_role("button", name="Backcountry").click()
-            self.assertRegex(page.url, "#backcountry$")
-            page.get_by_role("button", name="Back to the resorts").click()
-            expect(self.days_of(page)).to_have_count(7)
-            self.clean()
-        finally:
-            self.at = was
+
+    def test_08b_the_two_sides(self):
+        self.addCleanup(setattr, self, "at", self.at)
+        self.at = self.invented[1]
+        page = self.one()
+        self.choose_day(page, SNOWY)
+        page.wait_for_selector(DRAWN, timeout=240_000)
+        self.shot(page, "one-strip")
+        self.fits(page)
+        side = page.get_by_role("group", name="Side")
+        expect(side.get_by_role("button")).to_have_text(["Resort", "Backcountry"])
+        side.get_by_role("button", name="Backcountry").click()
+        self.assertRegex(page.url, "#backcountry$")
+        page.get_by_role("button", name="Back to the resorts").click()
+        expect(self.days_of(page)).to_have_count(7)
+        self.clean()
 
     def test_09_a_possible_high_is_on_the_closed_screen(self):
         page, _ = self.with_ratings(address="")
