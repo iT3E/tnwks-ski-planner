@@ -110,7 +110,7 @@ export function groundSources(about: About): GroundSource[] | null {
   const found: unknown = about.ground_sources;
   if (!Array.isArray(found) || !found.length) return null;
   const hasTitle = (s: Partial<GroundSource> | null) => typeof s?.title === "string" && s.title.trim() !== "";
-  return found.some(hasTitle) ? found : null;
+  return found.every(hasTitle) ? found : null;
 }
 
 export const isSketch = (route: Route) => route.sketch !== false;
