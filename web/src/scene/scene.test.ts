@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Camera, fit, startYaw, type View } from "./camera.ts";
+import { Camera, face, fit, front, startYaw, type View } from "./camera.ts";
 import { cells, MIDDLE, order, sortTrees, veil } from "./fringe.ts";
 import { areas, corridors, downPath, inside, liftPath, plant, routePath, runPath, spread } from "./land.ts";
 import {
@@ -292,4 +292,39 @@ test("mist lies near the edge of the land only, and never on a run or lift", () 
   for (const [x, y] of line) for (const d of [-200, 0, 200]) assert.equal(at(x, y + d), 0);
   assert.equal(at(1400, 1900), 255);
   assert.equal(at(0, 500), 0, "the middle has none, also far from a line");
+});
+
+test("the front stands on its foot, with the sky free above, on a phone and on a desk", () => {
+  const camera = new Camera(land, 40);
+  const places: [number, number, number][] = [[-90, -150, 90], [90, 150, 5]];
+  for (const [w, h, top] of [[390, 600, 210], [1440, 640, 210], [390, 420, 150]]) {
+    const view: View = { yaw: 0.2, pitch: 0.7, far: 8, x: 0, y: 0 };
+    const found = front(camera, view, places, w, h, { side: 12, top, bottom: 24 });
+    assert.ok(found.pitch >= 0.34 && found.pitch <= 0.82);
+    camera.look({ ...view, ...found }, w, h);
+    const seen = places.map((p) => camera.project(...p));
+    for (const [x, y] of seen) assert.ok(x >= 11 && x <= w - 11 && y >= top - 1 && y <= h - 23);
+    assert.ok(Math.abs(Math.max(...seen.map((p) => p[1])) - (h - 24)) < 1);
+  }
+});
+
+test("the first view keeps to the lifts, and turns when the mountain would be a strip", () => {
+  // Ten times the land of the other tests, so that it is as large as a resort.
+  const { heights } = about;
+  const large = { ...about, half_x: about.half_x * 10, half_y: about.half_y * 10 };
+  const big: Mountain = {
+    ...land,
+    about: { ...large, heights: { ...heights, cell: heights.cell * 10 } },
+    heights: land.heights.map((h) => h * 10),
+  };
+  const camera = new Camera(big, 400);
+  const room = { side: 6, top: 190, bottom: 6 };
+  const view: View = { yaw: 0, pitch: 0.7, far: 8, x: 0, y: 0 };
+  const at = (x: number, y: number) => [x, y, heightAt(big, x, y)] as [number, number, number];
+  const slope = [at(900, -300), at(-900, -300), at(900, 300), at(-900, 300)];
+  assert.equal(face(camera, view, slope, slope, 390, 630, room).turn, 0);
+  const row = Array.from({ length: 31 }, (_, k) => at(0, -1500 + k * 100));
+  const turned = face(camera, view, row, row, 390, 630, room);
+  assert.ok(Math.abs(turned.turn) >= 30, "turn " + turned.turn);
+  assert.ok(turned.view.far < front(camera, view, row, 390, 630, room).far);
 });

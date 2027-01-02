@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { homeAddress } from "@/lib/home";
 import { type PlacesData, readPlaces } from "@/lib/places";
 
 const KEY = "#places";
@@ -35,7 +36,7 @@ export function usePlacesOpen(): [boolean, (on: boolean) => void] {
   }, []);
   const open = useCallback((next: boolean) => {
     if (next === read()) return;
-    history.pushState(null, "", next ? KEY : location.pathname + location.search);
+    history.pushState(null, "", next ? KEY : homeAddress());
     setOn(next);
   }, []);
   return [on, open];

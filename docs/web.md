@@ -233,6 +233,23 @@ of it.
 The page keeps the starts in the browser, under the same name as the old page.
 It computes no pick.
 
+It opens with one screen: the mountain, the name of the place, its new snow, the drive
+and one bar for each day. [DESIGN.md](../DESIGN.md) has the rules of its look. The page
+asks `POST /api/call` for each day, one after the other. A day with `no_new_snow`,
+`no_resort_in_limits` or `no_open_resort` says "Stay home". With each other reason
+something is not known, so the number is a dash. A place that the rule took out as
+closed says "Closed" and has no inches. The place that a person chose is in the
+address as `#place=<id>`.
+
+One tap on the "i" opens the page with all details of the day or of the place, at
+`#details` or `#resort=<id>`. What follows here is about that page. A possible High is on
+the one screen too, and never behind a tap. The warnings stand in full above the screen and
+the page scrolls. A tap on a day with a High goes up to it.
+
+A question for a day that takes over 20 seconds has failed, and the next day is asked. When
+the page or the server says that the forecasts are too old, no day has inches. A map that
+did not load has the mark and a second try.
+
 Under the numbers of a resort, each tap gives more: a reason, then its numbers,
 then "Source" with the model, its run, our read and the link. "What would change it"
 shows `flips` as text: the answer of the same rule with less snow at the pick, or

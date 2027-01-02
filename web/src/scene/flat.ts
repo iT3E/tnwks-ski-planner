@@ -92,13 +92,16 @@ export class FlatScene implements MapScene {
   private scale(): number {
     const [west, east, south, north] = this.box;
     const { clientWidth: w, clientHeight: h } = this.canvas;
-    return Math.min((w - 60) / (east - west), (h - 190) / (north - south)) * this.near;
+    // On the one screen the map has its box for itself, with no bars over it.
+    const [side, bars] = this.options.front ? [24, 24] : [60, 190];
+    return Math.min((w - side) / (east - west), (h - bars) / (north - south)) * this.near;
   }
 
   /** A bit to the south, because the bars at the bottom are taller. */
   private center(): [number, number] {
     const [west, east, south, north] = this.box;
-    return [(west + east) / 2, (south + north) / 2 - 0.03 * (north - south)];
+    const down = this.options.front ? 0 : 0.03 * (north - south);
+    return [(west + east) / 2, (south + north) / 2 - down];
   }
 
   private at(x: number, y: number): [number, number] {

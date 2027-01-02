@@ -153,6 +153,8 @@ export function Warnings(props: {
   links: { name: string; url: string }[];
   /** The results that this is from. With none yet, all that comes in is new. */
   data: Results | null;
+  /** On a small screen only the first box is in sight, so there the High comes first. */
+  highFirst?: boolean;
   className?: string;
 }) {
   const now = useClock(
@@ -219,6 +221,13 @@ export function Warnings(props: {
     box.current?.querySelector("h2")?.focus({ preventScroll: true });
     box.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   };
+  const clockBox = props.wrongClock && (
+    <Missing
+      head={WRONG_CLOCK}
+      text="The time on this device and the time of our server are more than 5 minutes apart. So this page can not tell if a rating is still good. Set the clock, and the ratings come back."
+      links={props.links}
+    />
+  );
   return (
     <>
       <Hold on={props.data} />
@@ -241,13 +250,7 @@ export function Warnings(props: {
         </div>
       )}
       <div ref={box} className={cn("scroll-mt-4 gap-5", any ? "grid" : "hidden", props.className)}>
-        {props.wrongClock && (
-          <Missing
-            head={WRONG_CLOCK}
-            text="The time on this device and the time of our server are more than 5 minutes apart. So this page can not tell if a rating is still good. Set the clock, and the ratings come back."
-            links={props.links}
-          />
-        )}
+        {!props.highFirst && clockBox}
         {hidden
           .filter((date) => !rows.some((row) => row.date === date))
           .map((date) => (
@@ -259,6 +262,7 @@ export function Warnings(props: {
         {rows.map(({ date, parts }) => (
           <DayWarnings key={date} date={date} parts={parts} hidden={hidden.includes(date)} />
         ))}
+        {props.highFirst && clockBox}
       </div>
     </>
   );
