@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.42.1 - 2027-01-02
+
+### Fixed
+
+* When the page finds a fault in its own list of backcountry places, it now always says "No call for this day", and never only "No rank". It says so too when the ranks of a kept answer end while a High may apply at a place with incomplete data. The part is off.
+
 ## v0.42.0 - 2027-01-02
 
 ### Changed
