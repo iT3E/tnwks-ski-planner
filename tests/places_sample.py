@@ -12,7 +12,16 @@ from urllib.parse import parse_qs, urlsplit
 
 from fakes import ROOT, FakeFetcher
 
-from ski_planner import open_meteo, place_page, place_weather, places, register, rules, snotel
+from ski_planner import (
+    open_meteo,
+    place_page,
+    place_past,
+    place_weather,
+    places,
+    register,
+    rules,
+    snotel,
+)
 from ski_planner.web.api import Start
 
 NOW = datetime(2026, 12, 30, 21, 37, tzinfo=UTC)  # 13:37 in the mountains
@@ -34,6 +43,7 @@ UNITS = {
     "precipitation": "mm",
     "temperature_2m": "°C",
     "wind_speed_10m": "km/h",
+    "wind_gusts_10m": "km/h",
     "freezing_level_height": "m",
     **{f"wind_speed_{p}hPa": "km/h" for p in place_weather.LEVELS},
     **{f"geopotential_height_{p}hPa": "m" for p in place_weather.LEVELS},
@@ -49,6 +59,7 @@ def values(name: str, place: int, hour: int) -> dict[str, float]:
         "precipitation": storm * (4 + who + place) / 40,
         "temperature_2m": -4 + (12 - day) / 3 - storm / 4 + who / 5 - place / 2,
         "wind_speed_10m": 10 + storm * 2 + who + place,
+        "wind_gusts_10m": 18 + storm * 4 + who * 2 + place,
         "freezing_level_height": 900 + (12 - day) * 40 - storm * 20 + who * 30,
         "wind_speed_850hPa": 20 + storm * 3 + who,
         "wind_speed_700hPa": 40 + storm * 4 + who * 2,
@@ -82,6 +93,20 @@ def forecast(name: str, count: int, change=lambda place, hour, row: row) -> list
     return out
 
 
+def past(count: int, change=lambda place, hour, row: row) -> list[dict]:
+    """The hours of the past days: whole dates in UTC, and today is the last one."""
+    first = datetime.combine(NOW.date(), time(), UTC) - timedelta(days=place_past.PAST_DAYS)
+    hours = range((place_past.PAST_DAYS + 1) * 24)
+    out = []
+    for place in range(count):
+        rows = [change(place, h, values(place_past.MODEL.name, place, h)) for h in hours]
+        times = [int((first + timedelta(hours=h)).timestamp()) for h in hours]
+        columns = {k: [r[k] for r in rows] for k in place_past.HOURLY}
+        given = {k: UNITS[k] for k in ("time", *place_past.HOURLY)}
+        out.append({"hourly_units": given, "hourly": {"time": times, **columns}})
+    return out
+
+
 def meta(name: str) -> dict:
     end = RUN + MODELS[name].length + timedelta(hours=1)
     return {
@@ -102,6 +127,10 @@ def stations(url: str) -> list[dict]:
     return [{"stationTriplet": s, "data": [element]} for s in wanted]
 
 
+def is_past(url: str) -> bool:
+    return f"past_days={place_past.PAST_DAYS}&" in url
+
+
 def answers(url: str):
     parts = urlsplit(url)
     if parts.hostname == snotel.HOST:
@@ -110,7 +139,10 @@ def answers(url: str):
         folder = parts.path.split("/")[2]
         return meta(next(m.name for m in open_meteo.MODELS if m.run_file == folder))
     query = parse_qs(parts.query)
-    return forecast(query["models"][0], len(query["latitude"][0].split(",")))
+    count = len(query["latitude"][0].split(","))
+    if is_past(url):
+        return past(count)
+    return forecast(query["models"][0], count)
 
 
 class FakeRouter:
@@ -133,8 +165,10 @@ def data(answer=answers) -> dict:
     listed = places.load(EXAMPLE)
     fetcher = FakeFetcher(answer)
     forecasts = place_weather.read_forecasts(fetcher, listed, NOW)
+    before = place_past.Past()
+    before.update(fetcher, listed, NOW)
     return place_weather.results(
-        listed, forecasts, place_weather.read_stations(fetcher, listed, NOW), NOW
+        listed, forecasts, place_weather.read_stations(fetcher, listed, NOW), NOW, before.rows
     )
 
 

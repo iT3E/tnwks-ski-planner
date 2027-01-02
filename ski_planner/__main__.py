@@ -236,6 +236,7 @@ def make_server(settings: config.Config, address: tuple[str, int]) -> server.Ser
         settings.database_uri,
         lambda: listed_places(listed),
         has_votes=settings.place_votes,
+        zone_files=(settings.areas_file, settings.elevation_list),
     )
     return server.Server(
         address,

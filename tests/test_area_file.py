@@ -20,6 +20,7 @@ from ski_planner.places import (
     Source,
     Station,
     Stop,
+    TerrainClass,
     WinterAccess,
 )
 
@@ -268,10 +269,17 @@ OUT = {
         "routes": (Route("w2", "Other", None, "low", ()),),
         "station": Station("x", "x"),
         "forecast": "none",
+        "area": "Other",
     },
     Route: {
         "source_confidence": "high",
         "season": "Other",
+        "good_for": "Other",
+        # What we measured or read, for the choice of a day. The texts of the way count already.
+        "climb_measured_ft": 1,
+        "climb_published_ft": 1,
+        "miles_up": 1.0,
+        "terrain_class": TerrainClass("simple", "published"),
         "sources": (Source("x", "x", date(2027, 1, 1)),),
     },
     WinterAccess: {"closures": ("x",)},

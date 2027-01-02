@@ -143,11 +143,13 @@ class TheZonesOfThePlaces(Base):
     def test_what_it_gives(self):
         opened = contextlib.nullcontext("db")
         listed, two = self.folder / "list.json", test_place_votes.text(2)
+        join = {"AVALANCHE_MAP_ZONES": "nwac/zone-p", "AREAS_FILE": "/none"}
+        join |= {"ELEVATION_LIST": "/none", "PLACES_FILE": str(listed)}
         for env, text, ids in (
-            ({}, None, []),  # no list: the places are off
-            ({"PLACES_FILE": str(listed)}, "{", None),
-            ({"PLACES_FILE": str(listed)}, two, ["place-0", "place-1"]),
-            ({"PLACES_FILE": str(self.folder / "none.json")}, None, None),
+            ({}, None, []),  # the join is not set, so no row may stay
+            (join, "{", None),
+            (join, two, ["place-0", "place-1"]),
+            (join | {"PLACES_FILE": str(self.folder / "none.json")}, None, None),
         ):
             if text:
                 listed.write_text(text)
@@ -164,7 +166,7 @@ class TheZonesOfThePlaces(Base):
                     self.assertIsNone(get())
                 self.assertNotIn(str(self.folder), " ".join(log.output))
             else:
-                self.assertEqual(get(), ids)
+                self.assertEqual(list(get()), ids)
 
 
 class EachCombination(Base):

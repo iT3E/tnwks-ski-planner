@@ -47,9 +47,27 @@ class Config:
     avalanche: Avalanche = field(default_factory=Avalanche)
     # The forecast zones to read, with their published names.
     avalanche_zones: tuple[str, ...] = field(default=(), repr=False)
+    # The join of the places with the zones (docs/zone-join.md). Each file is private, or it is
+    # large, so it is outside the image. The collector and the page both read them, again each time.
+    # Without one of these settings there is no join.
+    areas_file: Path | None = None
+    elevation_list: Path | None = None
+    # Each zone that the maps must have, as our ID of the center and the published name.
+    map_zones: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     # Invented places for the backcountry screen, to try it on the dev site. Only the value
     # "on" counts.
     backcountry_sample: bool = False
+
+    @property
+    def joins_zones(self) -> bool:
+        return bool(
+            self.avalanche.on
+            and self.database_uri
+            and self.places_file
+            and self.areas_file
+            and self.elevation_list
+            and self.map_zones
+        )
 
 
 def _sample(env: Mapping[str, str]) -> bool:
@@ -108,5 +126,15 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         backcountry_sample=_sample(env),
         avalanche_zones=tuple(
             sorted({z.strip() for z in (env.get("AVALANCHE_ZONES") or "").split(";")} - {""})
+        ),
+        areas_file=Path(env["AREAS_FILE"]) if env.get("AREAS_FILE") else None,
+        elevation_list=Path(env["ELEVATION_LIST"]) if env.get("ELEVATION_LIST") else None,
+        map_zones=tuple(
+            sorted(
+                (center.strip(), name.strip())
+                for text in (env.get("AVALANCHE_MAP_ZONES") or "").split(";")
+                if text.strip()
+                for center, _, name in [text.partition("/")]
+            )
         ),
     )

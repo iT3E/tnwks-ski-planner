@@ -8,8 +8,9 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import date, datetime
+from pathlib import Path
 
-from ski_planner import forecast_page, place_votes, place_zones, summary
+from ski_planner import forecast_page, place_votes, place_zones, summary, zone_inputs
 from ski_planner.backcountry.view import Inputs, Place, Settings, view, weather_of
 
 log = logging.getLogger(__name__)
@@ -130,16 +131,19 @@ class RatingsPage:
         wait_s: float = WAIT_S,
         has_votes: bool = False,
         zones: Callable[[], Mapping[str, Mapping]] = dict,
+        ground_now: Callable[[Sequence[Mapping]], Mapping[str, Mapping]] = lambda _: {},
     ):
         """listed gives the places of the collector, read the copy, and zones the stored
         answers of the join, by the ID of the place. places makes the places of the rules from
-        the first and the last. ground is for what is not built yet: the terrain. Without
-        has_votes nobody looks at the votes in the list, and the weather is not known."""
+        the first and the last. ground_now gives the areas and the elevation of each place as the
+        files have them now. ground is for what is not built yet: the terrain. Without has_votes
+        nobody looks at the votes in the list, and the weather is not known."""
         self._setting, self._listed = setting, listed
         # In one thread and with one wait. A fault of one of them is a fault of both.
         self._stored = OneRead(lambda now: (read(now), zones()), wait_s)
         self._places, self._ground = places, ground
         self._has_votes = has_votes
+        self._ground_now = ground_now
 
     def _inputs(self, data: Mapping, ski_day: date, now: datetime) -> Inputs:
         copy, _ = self._stored.at(now)
@@ -149,20 +153,27 @@ class RatingsPage:
         votes = weather(data, ski_day) if self._has_votes else {}
         return Inputs(**parts, **{**self._ground(ski_day, now), **votes})
 
-    def _zones(self, now: datetime) -> Mapping[str, Mapping]:
+    def _zones(self, data: Mapping, now: datetime) -> Mapping[str, Mapping]:
+        """Only answers that rest on the files of now and on the map of this same copy."""
         try:
-            return self._stored.at(now)[1]
+            copy, rows = self._stored.at(now)
         except LookupError:  # the inputs fail in the same way, and then no place has a level
             return {}
+        outlines = (copy or {}).get("outlines")
+        return place_zones.of_these_inputs(rows, outlines, self._ground_now(data["places"]))
 
     def answer(self, ski_day: date, now: datetime) -> dict:
         data = self._listed()
-        places = self._places(data, self._zones(now))
+        places = self._places(data, self._zones(data, now))
         return view(self._setting, places, lambda: self._inputs(data, ski_day, now), ski_day, now)
 
 
 def ratings(
-    setting: Settings, uri: str, listed: Callable[[], Mapping], has_votes: bool = False
+    setting: Settings,
+    uri: str,
+    listed: Callable[[], Mapping],
+    has_votes: bool = False,
+    zone_files: tuple[Path | None, Path | None] = (None, None),
 ) -> summary.Ratings:
     """What the summary needs. With the part off, or with no database and so no copy,
     nothing is made that could open a connection."""
@@ -175,5 +186,12 @@ def ratings(
     def zones() -> Mapping[str, Mapping]:
         return place_zones.read(setting, uri)
 
-    made = RatingsPage(setting, listed, read, has_votes=has_votes, zones=zones)
+    made = RatingsPage(
+        setting,
+        listed,
+        read,
+        has_votes=has_votes,
+        zones=zones,
+        ground_now=zone_inputs.Reader(*zone_files),
+    )
     return summary.Ratings(setting, made.answer, Names(listed))
