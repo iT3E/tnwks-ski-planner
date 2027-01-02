@@ -35,10 +35,22 @@ def has_table(db) -> bool:
 # --- the join writes ------------------------------------------------------------
 
 
+# What a route says about the effort and the kind of the tour. It changes no ground, so the zones
+# stay right. Each other field counts, also one that nobody knows yet. "climb" is the form in the
+# answer of the two climbs of the list.
+NOT_THE_GROUND = frozenset(
+    {"climb", "climb_measured_ft", "climb_published_ft", "miles_up", "terrain_class", "good_for"}
+)
+
+
 def form_of(listed: Mapping) -> str:
     """One place as the list gives it, as a SHA-256. The page has the same fields, so it sees
     when an answer is for an older form of the place."""
     form = {name: listed[name] for name in place_weather.LISTED}
+    form["routes"] = [
+        {name: x for name, x in route.items() if name not in NOT_THE_GROUND}
+        for route in form["routes"]
+    ]
     return hashlib.sha256(json.dumps(form, sort_keys=True).encode()).hexdigest()
 
 

@@ -362,6 +362,33 @@ class AnOldOrOddAnswer(Case):
                 }.get(name, "other")
                 self.assert_nothing({**good, name: new}, row, name)
 
+    def test_a_field_that_says_nothing_of_the_ground(self):
+        """A new climb or an other word must not stop the call for all places."""
+        names = {"climb", "climb_measured_ft", "climb_published_ft"}
+        names |= {"miles_up", "terrain_class", "good_for"}
+        self.assertEqual(place_zones.NOT_THE_GROUND, names)
+        good, row = one(PLACES[0]), self.row["p1"]
+        self.assertTrue(place_zones.place_of(good, row).bands_proven)
+        for name in names:
+            for value in (None, 1, "other", {"ft": 2950, "from": "measured"}):
+                new = {**good, "routes": [{**good["routes"][0], name: value}]}
+                self.assertTrue(place_zones.place_of(new, row).bands_proven, name)
+                self.assertEqual(place_zones.form_of(new), row["listed"], name)
+        for value in (None, "other"):  # the area of a place is only its group on the page
+            self.assertEqual(place_zones.form_of({**good, "area": value}), row["listed"])
+
+    def test_each_other_field_of_a_route(self):
+        """Also one that is new, and one that is gone."""
+        good, row = one(PLACES[0]), self.row["p1"]
+        (way,) = good["routes"]
+        for name in {*way, "new_field"} - place_zones.NOT_THE_GROUND:
+            new = {**good, "routes": [{**way, name: "other"}]}
+            self.assertNotEqual(place_zones.form_of(new), row["listed"], name)
+        for name in set(way) - place_zones.NOT_THE_GROUND:
+            new = {**good, "routes": [{k: x for k, x in way.items() if k != name}]}
+            self.assertNotEqual(place_zones.form_of(new), row["listed"], name)
+        self.assert_nothing({**good, "routes": [{**way, "new_field": "other"}]}, row)
+
     def test_an_other_rule_or_number(self):
         for module, name, value in (
             (zone_join, "NEAR", zone_join.Near(3000.0)),

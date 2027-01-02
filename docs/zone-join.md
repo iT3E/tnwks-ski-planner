@@ -252,7 +252,7 @@ of today no place can be known.
 | `touches` | The zone, the band and the centers, when the place is known. Else an empty list |
 | `sources_not_read` | The number, or null. A place that is known always has it |
 | `faults` | Why it is not known: the faults of the place, and of each route |
-| `listed` | A SHA-256 of the place as the list gives it |
+| `listed` | A SHA-256 of the place as the list gives it. The climb, `miles_up`, `terrain_class` and `good_for` of a route are not in it, because they change no ground. Each other field of a route is |
 | `versions` | What the answer rests on |
 | `stored_at` | The time of the write |
 
