@@ -134,9 +134,11 @@ It has three steps, and the back button of a phone goes one step back:
    section for each question: Avalanche, the routes, Forecast, Past three weeks, Getting there, All the
    notes. Each has an answer in one line, and a tap opens the details.
 
-The number of a row is the number of its pin on the map. The ones that do not fit are behind "Show 2 more
-that don't fit". When one of them needs a look at its avalanche part, a line with its name stands below
-that button without a tap.
+An area has a number and a spot has a letter, the same in the list and on its pin. A spot has no number,
+because that reads as a rank. The areas that do not fit are behind "Show 2 more that don't fit". The
+spots of one area have no such button: those that do not fit stand below the others with their whole
+avalanche part. When a spot of an area behind the button needs a look at its avalanche part, a line with
+its name and the reason stands below that button without a tap.
 
 The published danger with its credit, and the rank, are in sight while the section Avalanche is closed. Its
 one-line answer never says a level. An address that ends in /avalanche or /weather opens that section.

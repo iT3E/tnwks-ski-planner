@@ -162,6 +162,9 @@ export function fitsKind(kind: Kind, route: FlowRoute, place: FlowPlace, date: s
   return true;
 }
 
+/** The sign of a spot on the map and in the list: A to Z, then AA. */
+export const letter = (n: number): string =>
+  (n >= 26 ? letter(Math.floor(n / 26) - 1) : "") + String.fromCharCode(65 + (n % 26));
 /** The shortest drive. When the longest one takes over 10 minutes more, both show. */
 export const tripText = (trips: Spread | null) =>
   !trips

@@ -157,6 +157,8 @@ SHEETS["next-pick"] = [
     "flow-no-call-0",
     "flow-area-no-call-0",
     "flow-area-no-call-1",
+    "flow-area-rest-0",
+    "flow-area-rest-1",
 ]
 SHEETS["next-desk"] = [
     "desk-pick",
@@ -169,6 +171,7 @@ SHEETS["next-desk"] = [
     "flow-high-first",
     *(f"flow-high-{part}" for part in range(2)),
     "next-nothing",
+    "next-places-failed",
     "flow-none-0",
     "flow-clock",
     "flow-ended",
@@ -617,6 +620,81 @@ class NextPage(PageTest):
         for button in why.get_by_role("button").all():
             self.assertGreaterEqual(button.bounding_box()["height"], 44)
         self.clean()
+
+    def test_3c2_no_list_yet_is_not_an_empty_list(self):
+        """The side says that there are no places only after an answer that says so."""
+        sample = json.loads(PLACES.read_text())
+        sample["run_at"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        held, answers = [], []
+
+        def places(route):
+            if answers:
+                route.fulfill(json=sample)
+            else:
+                held.append(route)
+
+        page = self.open(
+            query="?detail=flat", before=lambda p: p.route("**/api/places", places)
+        )
+        self.other_side(page)
+        empty = page.get_by_text("no backcountry places yet")
+        expect(page.get_by_role("status", name="Loading")).to_be_visible()
+        expect(empty).to_have_count(0)
+        for route in held:
+            route.fulfill(status=500, body="")
+        expect(page.get_by_text("We could not load the backcountry places.")).to_be_visible()
+        expect(page.get_by_role("heading", level=1)).to_have_text("No answer")
+        expect(empty).to_have_count(0)
+        self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
+        self.shot(page, "next-places-failed")
+        answers.append(True)
+        page.get_by_role("button", name="Try again").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Backcountry weather")
+        self.clean(["500"])
+
+    # Each text on the band against what is painted below it, in real colors.
+    CONTRAST = """() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+      const pen = canvas.getContext('2d', { willReadFrequently: true });
+      const light = (layers) => {
+        pen.clearRect(0, 0, 1, 1);
+        for (const color of layers) { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); }
+        const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((v) =>
+          v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const band = document.querySelector('[data-side]');
+      const found = [];
+      for (const e of band.querySelectorAll('*')) {
+        const hasText = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        const box = e.getBoundingClientRect();
+        if (!hasText || e.closest('select') || box.width < 2 || !e.checkVisibility()) continue;
+        const layers = [];
+        for (let at = e; at; at = at === band ? null : at.parentElement)
+          layers.unshift(getComputedStyle(at).backgroundColor);
+        const [low, high] = [light(layers), light([...layers, getComputedStyle(e).color])]
+          .sort((a, b) => a - b);
+        found.push([e.textContent.trim(), Math.round((high + 0.05) / (low + 0.05) * 100) / 100]);
+      }
+      return found;
+    }"""
+
+    def test_3c3_the_text_on_the_band_has_contrast(self):
+        self.at = self.invented[0]
+        page = self.open(size=DESK, query="?detail=flat")
+        for side in ("resorts", "backcountry"):
+            if side == "backcountry":
+                self.other_side(page)
+            expect(page.locator(f"[data-side={side}] [role=radio]").first).to_be_visible()
+            other = page.locator("[data-side] nav button:not([aria-current])")
+            day = page.locator("[data-side] [role=radio][data-state=off]").first
+            for under in (None, other, day):
+                if under:
+                    under.hover()
+                    page.wait_for_timeout(400)
+                found = page.evaluate(self.CONTRAST)
+                self.assertGreater(len(found), 7, "the check finds no text")
+                self.assertEqual([f for f in found if f[1] < 4.5], [], side)
 
     def test_3c_the_backcountry_places(self):
         """Weather only, in the order of the list. With no list the side says so."""
@@ -2604,7 +2682,7 @@ class NextPage(PageTest):
         return page.locator(f"[data-section={name}]")
 
     def numbered(self, page, what):
-        """The number of each row is the number of its pin."""
+        """The sign of each row is the sign of its pin."""
         rows = page.locator(f"[data-{what}]").evaluate_all(
             f"all => all.map((e) => [e.dataset.{what}, e.querySelector('[data-row-pin]').textContent])"
         )
@@ -2713,6 +2791,56 @@ class NextPage(PageTest):
         self.parts(page, "flow-no-call", 1)
         self.clean()
 
+    def test_b4b_a_spot_that_does_not_fit_is_whole_in_the_list(self):
+        page = self.enter()
+        self.into(page, "Sample Crest")
+        expect(page.get_by_role("button", name=self.MORE)).to_have_count(0)
+        expect(page.get_by_role("heading", name="1 spot fits")).to_be_visible()
+        expect(page.get_by_role("heading", name="2 spots do not fit")).to_be_visible()
+        expect(page.locator("[data-place]")).to_have_count(3)
+        meadow = page.locator("[data-place=meadow]")
+        expect(meadow).to_contain_text("No route fits")
+        for words in (
+            "We could not read 2 of its sources",
+            "Considerable",
+            "Sample Avalanche Center",
+            "Challenging terrain",
+        ):
+            expect(meadow.get_by_text(words).first).to_be_visible()
+        expect(meadow).to_contain_text(re.compile(r"Valid \w{3} 6 PM to \w{3} 6 PM"))
+        self.inspect(page)
+        self.parts(page, "flow-area-rest", 2)
+        self.clean()
+
+    def test_b4c_the_climb_in_the_list_is_that_of_all_routes(self):
+        page = self.enter()
+        page.get_by_label("Kind of day").select_option("chill")
+        page.get_by_label("Longest drive").select_option("2 hours")
+        self.into(page, "Sample Hills")
+        hut = page.locator("[data-place=hut]")
+        expect(hut).to_contain_text("1 of 2 routes fits")
+        expect(hut.get_by_text("1,100 to 1,700 ft")).to_be_visible()
+        self.clean()
+
+    def test_b4d_a_spot_has_a_letter_and_says_that_it_has_no_rank(self):
+        """A number in a circle beside "Rank 4" is taken for a rank."""
+        page = self.enter()
+        self.kind(page, "anything")
+        self.into(page, "Sample Crest")
+        signs = page.locator("[data-row-pin]").all_text_contents()
+        self.assertEqual(signs, ["A", "B", "C"])
+        self.numbered(page, "place")
+        page.get_by_role("button", name="Back to all areas").click()
+        self.ski_day(page, 1)
+        self.into(page, "Sample Volcano")
+        # Each spot has its rank or says that it has none, once.
+        for card in page.locator("[data-place]").all():
+            ranks = card.get_by_text(re.compile(r"^(No rank|Rank \d+)$"))
+            expect(ranks).to_have_count(1)
+        peak = page.locator("[data-place=peak]")
+        expect(peak.get_by_text("No rank", exact=True)).to_be_visible()
+        self.clean()
+
     def test_b4_one_area_and_its_spots(self):
         page = self.enter()
         page.locator("[data-pin=sample-crest]").click()
@@ -2754,7 +2882,7 @@ class NextPage(PageTest):
         rank = meadow.get_by_text(re.compile("^Rank 4$"))
         expect(rank).to_be_visible()
         self.assertLess(rank.bounding_box()["height"], 40, "the rank breaks into two lines")
-        expect(page.get_by_text("is the pin on the map, and no rank")).to_be_visible()
+        expect(page.get_by_text("is the pin on the map.")).to_be_visible()
         self.ski_day(page, 2)
         expect(meadow.get_by_text("May be High")).to_be_visible()
         expect(page.get_by_text(re.compile("^Rank "))).to_have_count(0)

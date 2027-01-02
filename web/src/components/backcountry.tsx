@@ -1,6 +1,6 @@
 import { CloudOff } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Danger, Notice, Rank, Source, Swatch } from "@/components/backcountry-place";
+import { Danger, Notice, NoRank, Rank, Source, Swatch } from "@/components/backcountry-place";
 import { FlowMap } from "@/components/flow-map";
 import { Ask, Back, DayCall, Days, More, Row, RowHead, Title } from "@/components/flow-parts";
 import { SpotScreen } from "@/components/flow-spot";
@@ -17,6 +17,7 @@ import {
   climbText,
   HOME,
   KINDS,
+  letter,
   type Pick,
   pointOf,
   snowText,
@@ -139,7 +140,13 @@ function HomeScreen(props: { areas: Area[]; day: Lists; wish: Wish; onArea(slug:
 /** The avalanche part of one spot in the list. */
 function SpotRisk({ spot }: { spot: Spot | null }) {
   const name = spot?.terrain?.class;
-  if (!spot) return <p className="pb-4 pl-10 font-bold">No avalanche data for this place</p>;
+  if (!spot)
+    return (
+      <div className="flex items-start justify-between gap-4 pb-4 pl-10">
+        <p className="font-bold">No avalanche data for this place</p>
+        <NoRank />
+      </div>
+    );
   return (
     <div className="grid gap-3 pb-4 pl-10">
       <Notice spot={spot} />
@@ -163,19 +170,18 @@ function SpotRisk({ spot }: { spot: Spot | null }) {
 
 function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onPlace(id: string): void }) {
   const { area, day, wish } = props;
-  const [isAll, setAll] = useState(false);
   const fit = area.picks.filter((p) => p.routes.length);
   const rest = area.picks.filter((p) => !p.routes.length);
   const row = (p: Pick) => (
     <li key={p.place.id} data-place={p.place.id} className="border-t">
       <Row
-        pin={area.picks.indexOf(p) + 1}
+        pin={letter(area.picks.indexOf(p))}
         isFit={p.routes.length > 0}
         name={p.place.name}
         text={[p.text, p.trip.note].filter(Boolean).join(", ")}
         cells={[
           ["Drive", p.trip.time],
-          ["Climb", climbText(p.routes.length ? p.routes : p.place.routes)],
+          ["Climb", climbText(p.place.routes)],
         ]}
         onClick={() => props.onPlace(p.place.id)}
       />
@@ -189,15 +195,20 @@ function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onPlace(id: str
         {fit.length ? fit.length + (fit.length === 1 ? " spot fits" : " spots fit") : "No spot fits"}
       </RowHead>
       <ul>{fit.map(row)}</ul>
+      {/* No button here: each spot shows its whole avalanche part without a tap. */}
       {rest.length > 0 && (
-        <More count={rest.length} isOpen={isAll} warning={warningFor(rest)} onOpen={setAll} />
+        <>
+          <h2 className="mt-6 pb-2 text-[21px] leading-tight font-bold tracking-tight">
+            {rest.length === 1 ? "1 spot does not fit" : rest.length + " spots do not fit"}
+          </h2>
+          <ul>{rest.map(row)}</ul>
+        </>
       )}
-      {isAll && <ul>{rest.map(row)}</ul>}
       <Small>{KINDS[wish.kind].text}</Small>
       <Small>
         Spots with a route for {KINDS[wish.kind].none} come first. In each part the ranked ones are on top, and
-        High or Extreme stands after them. No rank does not mean better or worse. The number in a circle is the
-        pin on the map, and no rank.
+        High or Extreme stands after them. No rank does not mean better or worse. The letter in a circle is the
+        pin on the map.
       </Small>
       <OursBox spots={spotsOf(day)} />
       <Small>{sentence(day.late)}</Small>
@@ -300,7 +311,7 @@ export default function Backcountry(props: { address: Address; onGo(next: Addres
                 pins={area.picks.flatMap((p, i) => {
                   const point = pointOf(p.place);
                   const warning = warningOf(p.spot);
-                  const sign = String(i + 1);
+                  const sign = letter(i);
                   const label = [sign + ", " + p.place.name, p.text, warning].filter(Boolean).join(". ");
                   return point
                     ? [{ id: p.place.id, point, name: p.place.name, sign, label, isFit: p.routes.length > 0, hasWarning: !!warning }]

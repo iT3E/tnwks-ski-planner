@@ -180,6 +180,10 @@ export function Ours({ spot, className }: { spot: Spot; className?: string }) {
   );
 }
 
+export const NoRank = () => (
+  <span className="shrink-0 text-[13px] leading-5 font-medium text-muted-foreground">No rank</span>
+);
+
 /** A framed line for whatever keeps a place out of the order. */
 export function Notice({ spot }: { spot: Spot }) {
   const texts = noticeOf(spot);
@@ -192,7 +196,7 @@ export function Notice({ spot }: { spot: Spot }) {
           <p key={t}>{t}</p>
         ))}
       </div>
-      <span className="shrink-0 text-[13px] leading-5 font-medium text-muted-foreground">No rank</span>
+      <NoRank />
     </div>
   );
 }
@@ -219,8 +223,9 @@ function Part({ head, children }: { head: string; children: ReactNode }) {
 }
 
 /** The rank is for the whole list of the day, and not for one area. */
+/** The rank, or that there is none. The notice says it already when it stands there. */
 export function Rank({ spot }: { spot: Spot }) {
-  if (!spot.rank) return null;
+  if (!spot.rank) return noticeOf(spot).length ? null : <NoRank />;
   return (
     <p className="flex w-fit items-center rounded-lg bg-primary px-2.5 py-1 text-sm font-bold text-primary-foreground shrink-0 whitespace-nowrap">
       Rank {spot.rank}

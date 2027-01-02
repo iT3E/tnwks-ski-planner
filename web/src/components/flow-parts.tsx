@@ -62,7 +62,7 @@ export function Back({ text, onClick }: { text: string; onClick(): void }) {
 /** The filters as one sentence. */
 export function Ask({ wish, towns, onWish }: { wish: Wish; towns: Town[]; onWish(next: Partial<Wish>): void }) {
   return (
-    <p data-ask className="mt-3.5 text-[25px] leading-[1.42] font-medium text-balance text-[#cfdde6]">
+    <p data-ask className="mt-3.5 text-[25px] leading-[1.42] font-medium text-balance text-[#e6eef5]">
       Show me{" "}
       <Inline
         label="Kind of day"
@@ -122,9 +122,10 @@ export function RowHead({ children, columns }: { children: ReactNode; columns: [
   );
 }
 
-/** A row that leads on. Its number is the number of the pin on the map. */
+/** A row that leads on. Its sign is the sign of the pin on the map. */
 export function Row(props: {
-  pin: number;
+  /** A number for an area. A letter for a spot, because a number beside a rank reads as one. */
+  pin: number | string;
   isFit: boolean;
   name: string;
   text: string;

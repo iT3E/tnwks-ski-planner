@@ -22,6 +22,7 @@ import {
   snowOn,
   spread,
   tripOf,
+  letter,
   tripText,
   type Wish,
   writeAddress,
@@ -199,6 +200,10 @@ test("the shortest drive shows, and both ends when they are over 10 minutes apar
   assert.equal(text(45, 45), "45 min");
   assert.equal(text(0, 0), "0 min");
   assert.equal(tripText(null), "not known");
+});
+
+test("each spot has a letter of its own, also after Z", () => {
+  assert.deepEqual([0, 1, 25, 26, 27, 52].map(letter), ["A", "B", "Z", "AA", "AB", "BA"]);
 });
 
 test("only routes that fit count for the drive, and a gap is named", () => {

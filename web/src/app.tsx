@@ -66,7 +66,7 @@ export function App() {
   const top = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
   const [asked, setOpened] = useOpened();
-  const places = usePlaces();
+  const { places, state: placesState, retry: readPlacesAgain } = usePlaces();
   const [placesOpen, openPlaces] = usePlacesOpen();
   // Needs the tag of the server as well as the address.
   const [flowAt, openFlow] = useAddress();
@@ -141,10 +141,31 @@ export function App() {
         <Band side="backcountry" onSide={toSide} />
         {!places && (
           <main className="mx-auto max-w-2xl px-5 pt-8">
-            <h1 className="text-[2rem] leading-tight font-extrabold tracking-[-0.03em]">Nothing here yet</h1>
-            <p className="mt-2 text-[17px] leading-snug text-muted-foreground">
-              This side has no backcountry places yet. The resorts are on the other side.
-            </p>
+            {placesState === "read" && (
+              <>
+                <h1 className="text-[2rem] leading-tight font-extrabold tracking-[-0.03em]">Nothing here yet</h1>
+                <p className="mt-2 text-[17px] leading-snug text-muted-foreground">
+                  This side has no backcountry places yet. The resorts are on the other side.
+                </p>
+              </>
+            )}
+            {placesState === "failed" && (
+              <div role="alert" className="grid justify-items-start gap-3">
+                <CloudOff aria-hidden="true" />
+                <h1 className="text-[2rem] leading-tight font-extrabold tracking-[-0.03em]">No answer</h1>
+                <p className="text-[17px] leading-snug">We could not load the backcountry places.</p>
+                <Button onClick={readPlacesAgain} className="min-h-11">
+                  Try again
+                </Button>
+              </div>
+            )}
+            {placesState === "loading" && (
+              <div role="status" aria-label="Loading" className="grid gap-3">
+                <Skeleton className="h-9 w-3/4" />
+                <Skeleton className="h-5 w-full" />
+                <Skeleton className="h-28 w-full" />
+              </div>
+            )}
           </main>
         )}
         {places && (
