@@ -352,6 +352,7 @@ export default function Backcountry(props: { address: Address; onGo(next: Addres
                 date={wish.date}
                 tab={address.tab}
                 names={answer.forecast_names}
+                land={answer.land ?? null}
                 onTab={(tab) => onGo({ ...HOME, place: pick.place.id, tab }, true)}
               />
             ) : area ? (

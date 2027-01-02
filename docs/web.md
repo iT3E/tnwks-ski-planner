@@ -274,6 +274,41 @@ button to open the 3D mountain anyway. `?detail=high`, `medium`, `low` or
 [mountains/README.md](../mountains/README.md) has the sources and the licenses. A
 resort with no files there has no map, and the page says so.
 
+## The 3D view of a spot
+
+`web/src/components/spot-mountain.tsx` shows the mountain of one backcountry spot with its routes. It
+draws with `src/scene/`, like the map of a resort. The page loads it, and the ground, only when somebody
+opens the 3D tab.
+
+It is one component for any box. The size comes from `className`, and the rest from four values: a
+label, the map, the ID of the route that stands out, and a function that gets the ID of a route that
+somebody taps. It knows nothing about the screen around it.
+
+One finger to the side turns the mountain, two fingers zoom, and one finger up or down scrolls the page.
+The wheel zooms after a click on the view, or with Ctrl. The keys are those of the resort map. A browser
+with no WebGL 2 gets a text. A slow device gets a text and a button.
+
+**The ground.** The answer names a folder in `land`, for example `/api/backcountry-sample/land/`. With no
+`land` the tab says that there is no view yet. The folder has three kinds of files, in the form of the
+resort maps:
+
+| File | Content |
+| --- | --- |
+| `index.json` | The IDs of the places that have a view |
+| `ID.json` | As for a resort (`About` in `web/src/scene/pack.ts`), with empty `runs` and `lifts`, and with `routes` |
+| `ID.bin` | The heights and the trees, packed as for a resort |
+
+`routes` is a list of `id`, `name` and `points`. The ID is the one of the route in the answer. The points
+are x, y, x, y and so on, in meters east and north of the center, from the start to the end. A real spot
+needs these files and a `land` in its answer, and no change of the page.
+
+Today there is only invented ground. `ski_planner/web/sample_land.py` computes it from formulas and a
+fixed seed when somebody first asks for it, and reads no file. Length and climb fit the notes of each
+route. The line itself is invented as well.
+
+Heights are drawn 1.4 times as tall here too. The resort map says so in its credits. This view does not
+say it yet, and it must before it shows real ground. It must also show the sources of that ground.
+
 ## Tests
 
 `tests/test_web.py` runs with the unit tests. `tests/page/page_test.py` opens the

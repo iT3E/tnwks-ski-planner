@@ -3,14 +3,14 @@
 import { Camera, fit, startYaw, type View } from "./camera.ts";
 import { cells, type Inner, MIDDLE, MIST, order, type Part, sortTrees, veil } from "./fringe.ts";
 import { buffer, type GL, Program, texture } from "./gl.ts";
-import { areas, corridors, inside, liftPath, type Path, plant, runPath, spread } from "./land.ts";
+import { areas, corridors, inside, liftPath, type Path, plant, routePath, runPath, spread } from "./land.ts";
 import { LIFT_COLOR, Overlay } from "./overlay.ts";
-import { heightAt, LEVELS, type Level, type Mountain } from "./pack.ts";
+import { heightAt, LEVELS, type Level, type Mountain, type Shape } from "./pack.ts";
 import { type Detail, DETAILS, firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
 import * as shaders from "./shaders.ts";
 
 export interface Choice {
-  kind: "run" | "lift";
+  kind: "run" | "lift" | "route";
   index: number;
 }
 export interface Options {
@@ -22,6 +22,9 @@ export interface Options {
   onLost(): void;
   /** The frames stay too slow, also with the lowest detail. */
   onSlow(): void;
+  /** The scene is a box in a page that scrolls. So there are no bars over it, and the wheel
+   * zooms only after a click or with Ctrl. */
+  isBox?: boolean;
 }
 /** What the page can do with a map, in 3D or flat. */
 export interface MapScene {
@@ -39,10 +42,13 @@ export const LEVEL_COLORS: Record<Level, string> = {
   hard: "#141e2c",
   expert: "#141e2c",
 };
-const WIDTHS = [2.4, 2.4, 2, 1.7, 2, 0.9];
+const WIDTHS = [2.4, 2.4, 2, 1.7, 2, 0.9, 3];
 const LIFT_KIND = 4;
 const TOWER_KIND = 5;
+const ROUTE_KIND = 6;
 const LIFT_NUMBER = 1000;
+const ROUTE_NUMBER = 2000;
+const ROUTE_COLOR = "#2456e6";
 const REACH = 24; // CSS pixels around a finger
 const PITCH: [number, number] = [0.32, 1.35];
 
@@ -66,6 +72,7 @@ export class WebGLScene implements MapScene {
   private readonly overlay: Overlay;
   private readonly runs: Path[];
   private readonly lifts: Path[];
+  private readonly routes: Path[];
   private readonly watch = new Watch();
   private readonly steps = new Steps();
   private readonly spread: number;
@@ -127,7 +134,13 @@ export class WebGLScene implements MapScene {
     this.camera = new Camera(land, high * 0.45);
     this.runs = land.about.runs.map((run) => runPath(land, run));
     this.lifts = land.about.lifts.map((lift) => liftPath(land, lift));
+    this.routes = (land.about.routes ?? []).map((route) => routePath(land, route));
     this.overlay = new Overlay(over, land, this.lifts);
+    if (options.isBox) {
+      Object.assign(this.overlay, { top: 8, bottom: 8, hint: 8, corner: { wide: 62, high: 150 } });
+      this.camera.shift = 0;
+    }
+    this.mark();
 
     this.size = new ResizeObserver(() => this.resize());
     this.sight = new IntersectionObserver(([one]) => {
@@ -175,7 +188,7 @@ export class WebGLScene implements MapScene {
     const lightSize = [Math.round((768 * half_x) / long), Math.round((768 * half_y) / long)];
     const most = Math.min(this.settings.ground, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
     const groundSize = [Math.round((most * half_x) / long), Math.round((most * half_y) / long)];
-    const mist = veil(land.about, [...this.runs, ...this.lifts].flatMap((path) => path.points));
+    const mist = veil(land.about, [...this.runs, ...this.lifts, ...this.routes].flatMap((path) => path.points));
     this.textures = {
       veil: texture(gl, byte, mist.nx, mist.ny, mist.data),
       heights: texture(gl, [gl.R32F, gl.RED, gl.FLOAT], nx, ny, land.heights, gl.NEAREST),
@@ -341,6 +354,7 @@ export class WebGLScene implements MapScene {
       });
       add(path.points, LIFT_KIND, LIFT_NUMBER + i);
     });
+    this.routes.forEach((path, i) => add(path.points, ROUTE_KIND, ROUTE_NUMBER + i));
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     buffer(gl, new Float32Array(out));
@@ -355,13 +369,15 @@ export class WebGLScene implements MapScene {
 
   // --- the camera ------------------------------------------------------------
 
-  /** Find the first view: from the base, with all lifts in the picture. */
+  /** Find the first view: from the base, with all lifts or routes in the picture. */
   private place(): void {
-    const all = (this.lifts.length ? this.lifts : this.runs).flatMap((p) => p.points);
+    const paths = [this.lifts, this.runs, this.routes].find((list) => list.length) ?? [];
+    const all = paths.flatMap((p) => p.points);
     const xs = all.map((p) => p[0]);
     const ys = all.map((p) => p[1]);
     const middle = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
-    const yaw = startYaw(this.land.about.lifts, (x, y) => heightAt(this.land, x, y));
+    const { lifts, routes = [] } = this.land.about;
+    const yaw = startYaw(lifts.length ? lifts : routes, (x, y) => heightAt(this.land, x, y));
     const base: View = { yaw, pitch: 0.7, far: 8, x: middle(xs), y: middle(ys) };
     const [w, h] = [this.canvas.clientWidth || 1, this.canvas.clientHeight || 1];
     // A low picture has no height to give away, so there the hint may cover a base.
@@ -409,7 +425,9 @@ export class WebGLScene implements MapScene {
       this.overlay.draw(this.options.still ? 0 : now, chosen, this.pixels, this.choice !== null);
     }
     if (!this.canvas.dataset.ready) this.canvas.dataset.ready = String(Math.round(performance.now()));
-    if (moving || (!this.options.still && this.visible && !document.hidden)) this.ask();
+    // Only chairs move by themselves.
+    const isAlive = this.lifts.length > 0 && !this.options.still;
+    if (moving || (isAlive && this.visible && !document.hidden)) this.ask();
   }
 
   /** Move the view a part of the way to its goal. */
@@ -478,6 +496,7 @@ export class WebGLScene implements MapScene {
 
   choose(choice: Choice | null): void {
     this.choice = choice;
+    this.mark();
     if (choice && this.ready) {
       const path = this.pathOf(choice).points;
       const seen = path.some(([x, y, h]) => {
@@ -494,7 +513,17 @@ export class WebGLScene implements MapScene {
   }
 
   private pathOf(choice: Choice): Path {
-    return (choice.kind === "run" ? this.runs : this.lifts)[choice.index];
+    return { run: this.runs, lift: this.lifts, route: this.routes }[choice.kind][choice.index];
+  }
+
+  /** The start and the high point of the chosen route, or only the start. */
+  private mark(): void {
+    const chosen = this.choice?.kind === "route" ? this.routes[this.choice.index] : undefined;
+    const points = (chosen ?? this.routes[0])?.points;
+    if (!points) return;
+    this.overlay.marks = [{ at: points[0], text: "Start" }];
+    const high = points.reduce((a, b) => (b[2] > a[2] ? b : a));
+    if (chosen) this.overlay.marks.push({ at: high, text: "High point" });
   }
 
   private label() {
@@ -502,7 +531,9 @@ export class WebGLScene implements MapScene {
     if (!choice) return null;
     const points = this.pathOf(choice).points;
     const [x, y] = points[points.length >> 1];
-    const name = (choice.kind === "run" && this.land.about.runs[choice.index].name) || "";
+    const { runs, routes = [] } = this.land.about;
+    const list: Shape[] = { run: runs, lift: [], route: routes }[choice.kind];
+    const name = list[choice.index]?.name ?? "";
     return { lift: choice.kind === "lift" ? choice.index : -1, name, at: [x, y] as [number, number] };
   }
 
@@ -593,7 +624,8 @@ export class WebGLScene implements MapScene {
     trees([...behind, MIDDLE]);
 
     const line = start(programs.line);
-    const chosen = this.choice ? this.choice.index + (this.choice.kind === "lift" ? LIFT_NUMBER : 0) : -1;
+    const first = { run: 0, lift: LIFT_NUMBER, route: ROUTE_NUMBER };
+    const chosen = this.choice ? this.choice.index + first[this.choice.kind] : -1;
     gl.uniform2f(line.at("uSize"), a, b);
     gl.uniform1f(line.at("uPixel"), this.pixels);
     gl.uniform1f(line.at("uNear"), camera.closest);
@@ -601,8 +633,8 @@ export class WebGLScene implements MapScene {
     gl.uniform1f(line.at("uChosen"), chosen);
     gl.uniform1f(line.at("uScale"), camera.size);
     gl.uniform1fv(line.at("uWidths"), WIDTHS);
-    gl.uniform3fv(line.at("uColors"), [...LEVELS.map((l) => LEVEL_COLORS[l]), LIFT_COLOR, "#8a3550"].flatMap(rgb));
-    gl.uniform1fv(line.at("uShown"), [...LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)), 1, 1]);
+    gl.uniform3fv(line.at("uColors"), [...LEVELS.map((l) => LEVEL_COLORS[l]), LIFT_COLOR, "#8a3550", ROUTE_COLOR].flatMap(rgb));
+    gl.uniform1fv(line.at("uShown"), [...LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)), 1, 1, 1]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
@@ -659,7 +691,10 @@ export class WebGLScene implements MapScene {
     on("pointercancel", (e) => this.pointers.delete(e.pointerId));
     on("wheel", (e) => {
       // On a desk the page beside the map scrolls, so the wheel is free here.
-      if (!e.ctrlKey && !matchMedia("(min-width: 960px)").matches) return;
+      const isFree = this.options.isBox
+        ? document.activeElement === over.element
+        : matchMedia("(min-width: 960px)").matches;
+      if (!e.ctrlKey && !isFree) return;
       e.preventDefault();
       this.zoom(Math.exp(between(e.deltaY, -60, 60) * 0.004));
     });
@@ -698,17 +733,21 @@ export class WebGLScene implements MapScene {
   private hit(x: number, y: number): Choice | null {
     const lift = this.overlay.hit(x, y, REACH);
     if (lift && lift.far < 12) return { kind: "lift", index: lift.lift };
-    let best: { index: number; far: number } | null = null;
-    this.runs.forEach((path, index) => {
-      if (!this.shown.has(this.land.about.runs[index].level)) return;
-      for (const [px, py, h] of path.points) {
-        const [sx, sy] = this.camera.project(px, py, h);
-        const far = Math.hypot(sx - x, sy - y);
-        if (far < (best?.far ?? REACH) && this.camera.sees(px, py, h)) best = { index, far };
-      }
-    });
-    const run = best as { index: number; far: number } | null;
-    if (run && (!lift || run.far < lift.far)) return { kind: "run", index: run.index };
+    let best: { choice: Choice; far: number } | null = null;
+    const near = (paths: Path[], kind: Choice["kind"]) =>
+      paths.forEach((path, index) => {
+        if (kind === "run" && !this.shown.has(this.land.about.runs[index].level)) return;
+        for (const [px, py, h] of path.points) {
+          const [sx, sy] = this.camera.project(px, py, h);
+          const far = Math.hypot(sx - x, sy - y);
+          if (far < (best?.far ?? REACH) && this.camera.sees(px, py, h))
+            best = { choice: { kind, index }, far };
+        }
+      });
+    near(this.runs, "run");
+    near(this.routes, "route");
+    const line = best as { choice: Choice; far: number } | null;
+    if (line && (!lift || line.far < lift.far)) return line.choice;
     if (lift) return { kind: "lift", index: lift.lift };
     // No line is near, so look for an open bowl under the finger.
     const spot = this.camera.ground(x, y);

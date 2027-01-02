@@ -27,6 +27,8 @@ export interface About {
   trees: { cell: number; nx: number; ny: number; photo_year: string | null } | null;
   runs: Run[];
   lifts: Lift[];
+  /** Ways up a spot. A resort has none. Each line goes from the start to its end. */
+  routes?: Shape[];
   map_date: string;
   /** Lines that the map calls backcountry. The page does not show them. */
   left_out?: number;
@@ -86,13 +88,14 @@ export function heightAt(m: Mountain, x: number, y: number): number {
   );
 }
 
-export async function load(id: string, signal?: AbortSignal): Promise<Mountain | null> {
-  const list = await fetch("/mountains/index.json", { signal });
+/** Null: the folder has no map of it. */
+export async function load(id: string, signal?: AbortSignal, from = "/mountains/"): Promise<Mountain | null> {
+  const list = await fetch(from + "index.json", { signal });
   if (!list.ok) throw new Error("no list of the maps");
   if (!((await list.json()) as string[]).includes(id)) return null;
   const [about, file] = await Promise.all([
-    fetch("/mountains/" + id + ".json", { signal }),
-    fetch("/mountains/" + id + ".bin", { signal }),
+    fetch(from + id + ".json", { signal }),
+    fetch(from + id + ".bin", { signal }),
   ]);
   if (!about.ok || !file.ok) throw new Error("no map file");
   return decode((await about.json()) as About, await file.arrayBuffer());

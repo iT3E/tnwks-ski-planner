@@ -1,17 +1,21 @@
 import { ChevronDown, Mountain } from "lucide-react";
 import { Tabs } from "radix-ui";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { AvalancheTab } from "@/components/backcountry-place";
+import type { SpotMountainProps } from "@/components/spot-mountain";
 import { Out, Soft } from "@/components/detail";
 import { WeatherTab } from "@/components/flow-weather";
+import { useMountain } from "@/components/use-mountain";
 import { dayText, PlaceWarning, Title, Unbroken } from "@/components/flow-parts";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type Lists, sentence } from "@/lib/backcountry";
 import {
   climbText,
+  closureText,
   type FlowRoute,
   gustText,
+  milesText,
   type Pick,
   snowOn,
   snowText,
@@ -69,6 +73,15 @@ function RouteNotes({ route }: { route: FlowRoute }) {
     <dl className="pb-2">
       <Row name="Start">{start && start.name + (start.stand_in ? ". " + start.stand_in : "")}</Row>
       <Row name="Winter access">{access.text || plowed}</Row>
+      {!!access.closures?.length && (
+        <Row name="Closed roads">
+          {access.closures.map((c) => (
+            <div key={c.name + c.from}>
+              {closureText(c)}. <Out url={c.url}>Source</Out>
+            </div>
+          ))}
+        </Row>
+      )}
       <Row name="Good for">{route.good_for}</Row>
       <Row name="Hazards">{route.hazards.length > 0 && <Bullets list={route.hazards} />}</Row>
       <Row name="Turn around">{route.turn_around}</Row>
@@ -112,7 +125,7 @@ function routeLine(route: FlowRoute, minutes: number | null | undefined): string
   const name = route.terrain_class?.class;
   return [
     "Climb " + climbText([route]),
-    route.miles_up !== null ? route.miles_up.toFixed(1) + " mi up" : route.distance,
+    milesText(route),
     (name && SHORT[name]) || "terrain not known",
     "drive " + tripText(spread([minutes])),
   ]
@@ -167,8 +180,31 @@ const NotYet = () => (
   </div>
 );
 
+// Only a person who opens the tab loads the view and its data.
+const SpotMountain = lazy(() => import("@/components/spot-mountain").catch(() => ({ default: NotLoaded })));
+const NotLoaded = (_props: SpotMountainProps) => <p>The map did not load. Try again later.</p>;
+
+function ViewTab({ pick, land }: { pick: Pick; land: string }) {
+  const { place } = pick;
+  const map = useMountain(place.id, land);
+  const [chosen, setChosen] = useState<string | null>((pick.routes[0] ?? place.routes[0])?.id ?? null);
+  const box = "h-[min(60svh,26rem)] min-h-80 rounded-2xl";
+  return (
+    <Suspense fallback={<div className={"sky " + box} />}>
+      <SpotMountain
+        label={"3D view of " + place.name}
+        map={map}
+        chosen={chosen}
+        onChoose={setChosen}
+        className={box}
+      />
+    </Suspense>
+  );
+}
+
 export function SpotScreen(props: {
   pick: Pick;
+  land: string | null;
   day: Lists;
   date: string;
   tab: Tab;
@@ -210,7 +246,7 @@ export function SpotScreen(props: {
           <BetaTab pick={pick} />
         </Tabs.Content>
         <Tabs.Content value="3d" className="mt-4 outline-none">
-          <NotYet />
+          {props.land ? <ViewTab pick={pick} land={props.land} /> : <NotYet />}
         </Tabs.Content>
         <Tabs.Content value="avalanche" className="mt-4 outline-none">
           {spot ? <AvalancheTab spot={spot} day={day} /> : <p>{sentence("No avalanche data for this place")}</p>}

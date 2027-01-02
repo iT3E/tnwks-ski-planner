@@ -306,9 +306,9 @@ uniform float uNear;
 uniform float uDeep; // how the depth grows with the distance
 uniform float uChosen;
 uniform float uScale;
-uniform float uWidths[6];
-uniform vec3 uColors[6];
-uniform float uShown[6];
+uniform float uWidths[7];
+uniform vec3 uColors[7];
+uniform float uShown[7];
 out vec2 vP;
 flat out vec2 vA;
 flat out vec2 vB;

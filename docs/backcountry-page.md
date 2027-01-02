@@ -126,7 +126,8 @@ It has three steps, and the back button of a phone goes one step back:
    list.
 2. **One area.** Its spots, with the number of routes that fit, the drive, the climb, the new snow and
    the avalanche part in short.
-3. **One spot.** Four tabs: Beta (the notes of each route), 3D (not built yet), Avalanche, Weather.
+3. **One spot.** Four tabs: Beta (the notes of each route), 3D (the mountain with
+   its routes, see [web.md](web.md#the-3d-view-of-a-spot)), Avalanche, Weather.
 
 | Kind | A route fits when |
 | --- | --- |
@@ -169,6 +170,13 @@ known", never 0 and never "none".
 | `routes[].good_for` | Text |
 | `routes[].sources_not_opened` | A number |
 
+The picture on the first step is invented too. `tools/made_up_mountain.py` draws it with no input file,
+and the same call gives the same bytes.
+
+`winter_access.closures` of a route shows as "Closed roads", with the dates and the source. An answer
+with no `miles_up` shows the words of `distance`. The climb is never rounded, because a rounded one can
+stand on the wrong side of a limit in the table above. With no known drive a spot says "Drive not known".
+
 Only the sample has `starts` (invented towns), `drives` (minutes by town, place and route) and
 `forecast_names`. The other fields of a route are in [places.md](places.md).
 
@@ -176,7 +184,9 @@ Only the sample has `starts` (invented towns), `drives` (minutes by town, place 
 
 - No full credit: no rating, and no class of ours.
 - One gap in what the order needs: no rank on that day.
-- A High that fails a check: still a caution, and no call.
+- A High that fails a check: still a caution, and no call. This is so at a place with gaps too, and when
+  only its published level says it.
+- "No call for this day" in the answer: no rank on that day, whatever the lists say.
 - After `good_until`, or with a device clock that is off: no rating, class, caution or rank. The drives,
   the notes and the weather stay.
 

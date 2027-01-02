@@ -1,5 +1,5 @@
 // The shapes that the scene needs, from the data of the resort. No drawing here.
-import { heightAt, LEVELS, type Lift, type Mountain, type Run } from "./pack.ts";
+import { heightAt, LEVELS, type Lift, type Mountain, type Run, type Shape } from "./pack.ts";
 
 /** A steady "random" number from 0 to 1 for a place. */
 export function hash(x: number, y: number): number {
@@ -42,8 +42,10 @@ export interface Path {
   high: number;
 }
 
-export function runPath(m: Mountain, run: Run): Path {
-  const flat = dense(run.area ? run.points : round(run.points), 16);
+export const runPath = (m: Mountain, run: Run) => onGround(m, run.area ? run.points : round(run.points));
+export const routePath = (m: Mountain, route: Shape) => onGround(m, round(route.points));
+function onGround(m: Mountain, line: number[]): Path {
+  const flat = dense(line, 16);
   const points = flat.map(([x, y]): [number, number, number] => [x, y, heightAt(m, x, y) + 2]);
   const h = points.map((p) => p[2] - 2);
   return { points, low: Math.min(...h), high: Math.max(...h) };
@@ -70,7 +72,7 @@ export function liftPath(m: Mountain, lift: Lift): Path {
   return { points, low: Math.min(a, b), high: Math.max(a, b) };
 }
 
-/** 1 near a run or a lift and 0 far from it, for each cell of the trees. */
+/** 1 near a run, a lift or a route and 0 far from it, for each cell of the trees. */
 export function corridors(m: Mountain, cell: number, nx: number, ny: number): Uint8Array {
   const out = new Uint8Array(nx * ny);
   const stamp = (points: number[], wide: number) => {
@@ -88,6 +90,7 @@ export function corridors(m: Mountain, cell: number, nx: number, ny: number): Ui
   };
   for (const run of m.about.runs) if (!run.area) stamp(run.points, run.level === "expert" ? 8 : 14);
   for (const lift of m.about.lifts) stamp(lift.points, 9);
+  for (const route of m.about.routes ?? []) stamp(route.points, 12);
   return out;
 }
 

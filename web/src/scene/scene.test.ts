@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Camera, fit, startYaw, type View } from "./camera.ts";
 import { cells, MIDDLE, order, sortTrees, veil } from "./fringe.ts";
-import { areas, inside, liftPath, plant, runPath, spread } from "./land.ts";
-import { type About, decode, heightAt, type Mountain } from "./pack.ts";
+import { areas, corridors, inside, liftPath, plant, routePath, runPath, spread } from "./land.ts";
+import { type About, decode, heightAt, load, type Mountain } from "./pack.ts";
 import { firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
 
 const about: About = {
@@ -92,6 +92,46 @@ test("an open bowl fills its cells, and trees stand only in the forest", () => {
   assert.ok(plant(land, null, 10).length > 0);
   assert.equal(plant({ ...land, trees: new Uint8Array(41 * 81) }, null, 10).length, 0);
   assert.equal(plant({ ...land, trees: null }, null, 10).length, 0);
+});
+
+// The land of a spot: no runs and no lifts, only a route. It goes up to the west here.
+const routes = [{ id: "route-1", name: "Route", points: [80, -100, 0, 0, -80, 100] }];
+const spot: Mountain = { ...land, about: { ...about, runs: [], lifts: [], routes } };
+
+test("a route lies on the ground, from its start to its end", () => {
+  const { points, low, high } = routePath(spot, routes[0]);
+  assert.deepEqual([points[0][0], points[0][1]], [80, -100]);
+  assert.deepEqual([points.at(-1)?.[0], points.at(-1)?.[1]], [-80, 100]);
+  for (const [x, y, h] of points) assert.ok(Math.abs(h - 2 - heightAt(spot, x, y)) < 1e-3);
+  assert.ok(Math.abs(high - low - 80) < 0.5);
+  const yaw = startYaw(routes, (x, y) => heightAt(spot, x, y));
+  assert.ok(Math.cos(yaw) > 0, "the eye stands on the side of the start");
+});
+
+test("no tree stands on a route", () => {
+  const { cell, nx, ny } = about.heights;
+  const free = corridors(spot, cell, nx, ny);
+  assert.equal(free[20 * nx + 10], 255);
+  assert.equal(free[20 * nx + 0], 0);
+  assert.equal(Math.max(...corridors({ ...spot, about: { ...spot.about, routes: undefined } }, cell, nx, ny)), 0);
+});
+
+test("the files of a spot come from the folder that the answer names", async () => {
+  const before = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
+    if (url.endsWith("index.json")) return Response.json(["test"]);
+    return url.endsWith(".json") ? Response.json(spot.about) : new Response(packed());
+  }) as typeof fetch;
+  try {
+    const made = await load("test", undefined, "/folder/");
+    assert.deepEqual(made?.about.routes, routes);
+    assert.equal(await load("other", undefined, "/folder/"), null);
+    assert.deepEqual(asked, ["/folder/index.json", "/folder/test.json", "/folder/test.bin", "/folder/index.json"]);
+  } finally {
+    globalThis.fetch = before;
+  }
 });
 
 test("a slow device gets less detail", () => {
