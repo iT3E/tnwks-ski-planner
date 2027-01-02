@@ -15,6 +15,7 @@ from ski_planner.area_file import NotCovered, fingerprint
 from ski_planner.places import (
     Band,
     Center,
+    Line,
     Place,
     Route,
     Source,
@@ -281,6 +282,8 @@ OUT = {
         "miles_up": 1.0,
         "terrain_class": TerrainClass("simple", "published"),
         "sources": (Source("x", "x", date(2027, 1, 1)),),
+        # For the 3D view only. Somebody draws the area from the texts of the way, and not from it.
+        "line": Line(((-150.5, 30.3), (-150.4, 30.3))),
     },
     WinterAccess: {"closures": ("x",)},
 }

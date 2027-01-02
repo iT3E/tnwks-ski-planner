@@ -321,6 +321,9 @@ files and a `land` in its answer, and no change of the page.
 `route-lines.tsx` is the list of the routes. A tap on a row lights up its line, and a tap on a line its
 row. Each route has a color of its own, and none is a color of the danger scale.
 
+[spot-ground.md](spot-ground.md) has the command that makes the files of a real place. Nothing calls it
+yet.
+
 Today there is only invented ground. `ski_planner/web/sample_land.py` computes it from formulas and a
 fixed seed when somebody first asks for it, and reads no file. Length and climb fit the notes of each
 route. The lines are invented as well. Some are marked as a sketch, so that the sample shows both kinds.
