@@ -228,18 +228,32 @@ Dockerfile builds it to static files, and this server gives them at `/next/`. Th
 image that runs has no Node. The old page stays at `/` until the new one has all
 of it.
 
+### The two sides of the new page
+
+A switch on top of each screen has two sides, **Resorts** and **Backcountry**. They share nothing else: each
+has its own color band, its own filters and its own lists. The filters are one sentence, and each choice in
+it is a plain select.
+
+| Side | What it has |
+| --- | --- |
+| Resorts | The map of a resort, each High or warning, one pick, the sentences of the day, then all resorts with the drive and the new snow |
+| Backcountry | With the sample: [the areas and their spots](backcountry-page.md#try-the-screen). With a list of places: their weather. With none of them it says that it has nothing yet |
+
+A window of 800 px or more shows the map on the left and the text on the right. The colors, the switch, the
+columns and the sections are in web/src/components/sides.tsx.
+
 The page keeps the starts in the browser, under the same name as the old page.
 It computes no pick.
 
-Under the numbers of a resort, each tap gives more: a reason, then its numbers,
+Under the numbers of a resort is "Each forecast", and there each tap gives more: a reason, then its numbers,
 then "Source" with the model, its run, our read and the link. "What would change it"
 shows `flips` as text: the answer of the same rule with less snow at the pick, or
 with another drive limit. The page makes none of these answers. A report that is too
 old, or has no time, shows no numbers.
 
-With a list of backcountry places, the page has the entry "Backcountry weather" at
+With a list of backcountry places, the side "Backcountry" shows their weather, at
 `#places`. It is weather only, in the order of the list, with the link of the
-avalanche center on each place. With no list there is no entry. The places come from
+avalanche center on each place. With no list the side says so. The places come from
 the same source as the results: the database, or `places.json` in `RESULTS_DIR`.
 
 The list "All resorts" has one row for each resort, in the order of `ranking[]`. A
@@ -278,7 +292,7 @@ resort with no files there has no map, and the page says so.
 
 `web/src/components/spot-mountain.tsx` shows the mountain of one backcountry spot with its routes. It
 draws with `src/scene/`, like the map of a resort. The page loads it, and the ground, only when somebody
-opens the 3D tab.
+opens a spot.
 
 It is one component for any box. The size comes from `className`, and the rest from five values: a
 label, the map, the ID of the route that stands out, a function that gets the ID of a route that
@@ -289,7 +303,7 @@ The wheel zooms after a click on the view, or with Ctrl. The keys are those of t
 with no WebGL 2 gets a text. A slow device gets a text and a button.
 
 **The ground.** The answer names a folder in `land`, for example `/api/backcountry-sample/land/`. With no
-`land` the tab says that there is no view yet. The folder has three kinds of files, in the form of the
+`land` the page says that there is no view yet. The folder has three kinds of files, in the form of the
 resort maps:
 
 | File | Content |

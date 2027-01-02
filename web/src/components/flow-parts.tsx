@@ -40,10 +40,12 @@ export function Title({ children, isHidden }: { children: ReactNode; isHidden?: 
   );
 }
 
+/** It shows the name alone, and says where it leads. */
 export function Back({ text, onClick }: { text: string; onClick(): void }) {
   return (
     <button
       type="button"
+      aria-label={"Back to " + text}
       onClick={onClick}
       className="mt-2 -ml-2 flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-left text-base font-semibold text-white outline-none hover:bg-white/10 focus-visible:ring-3 focus-visible:ring-focus"
     >

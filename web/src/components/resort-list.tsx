@@ -102,7 +102,7 @@ export function ResortList(props: {
                 type="button"
                 aria-current={props.shown === row.id ? "true" : undefined}
                 onClick={() => props.onOpen(row.id)}
-                className={cn(ROW, "min-h-17 rounded-xl py-2.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-accent")}
+                className={cn(ROW, "-mx-2 min-h-17 w-[calc(100%+1rem)] rounded-xl px-2 py-2.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-accent")}
               >
                 <span className="min-w-0">
                   <span
@@ -112,17 +112,19 @@ export function ResortList(props: {
                     )}
                   >
                     {resort.name}
-                    {pick && (
-                      <span
-                        data-pick
-                        className="ml-2 inline-block rounded-md bg-blue px-1.5 align-middle text-sm leading-5 font-bold text-white"
-                      >
-                        Pick
-                      </span>
-                    )}
                   </span>
-                  {removed && (
-                    <span className="block text-[15px] leading-snug text-muted-foreground">{removed}</span>
+                  {(pick || removed) && (
+                    <span className="mt-0.5 block text-[15px] leading-snug text-muted-foreground">
+                      {pick && (
+                        <span
+                          data-pick
+                          className="mr-1.5 inline-block rounded-md bg-blue px-1.5 text-sm leading-5 font-bold text-white"
+                        >
+                          Pick
+                        </span>
+                      )}
+                      {removed}
+                    </span>
                   )}
                   <span aria-hidden="true" className="relative mt-1 mr-1.5 block h-6">
                     <i className="absolute inset-x-0 top-1/2 h-px bg-foreground/15" />

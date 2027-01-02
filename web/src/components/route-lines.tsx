@@ -25,7 +25,7 @@ export function GroundNote({ routes, sources }: { routes: Route[]; sources: Grou
 /** The line of a route as the map draws it. */
 export function LineSample({ color, isSketch }: { color: string; isSketch: boolean }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 28 10" className="h-2.5 w-7 shrink-0 overflow-visible">
+    <svg aria-hidden="true" data-line viewBox="0 0 28 10" className="h-2.5 w-7 shrink-0 overflow-visible">
       <path d="M2 5H26" stroke={isSketch ? color : "#ffffff"} strokeWidth="8" strokeLinecap="round" />
       <path d="M2 5H26" stroke={isSketch ? "#ffffff" : color} strokeWidth="4.5" strokeLinecap="round" />
     </svg>

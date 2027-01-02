@@ -88,11 +88,18 @@ function routeLine(route: FlowRoute, minutes: number | null | undefined): string
 const Facts = ({ children }: { children: ReactNode }) => <dl>{children}</dl>;
 
 /** All routes of the spot. The list and the lines on the map are one choice. */
-function Routes(props: { pick: Pick; drawn: Route[]; chosen: string; onChoose(id: string): void }) {
-  const { pick, drawn } = props;
+function Routes(props: {
+  pick: Pick;
+  drawn: Route[];
+  /** Its notes stand under the list. */
+  route: FlowRoute;
+  /** The one that stands out on the map, or null. */
+  chosen: string | null;
+  onChoose(id: string | null): void;
+}) {
+  const { pick, drawn, route, chosen } = props;
   const fits = new Set(pick.routes.map((r) => r.id));
   const routes = inLine(pick);
-  const route = routes.find((r) => r.id === props.chosen);
   return (
     <section data-section="route" className="border-t py-4">
       <h2 className="text-[21px] leading-tight font-bold tracking-tight">
@@ -107,11 +114,11 @@ function Routes(props: { pick: Pick; drawn: Route[]; chosen: string; onChoose(id
               key={r.id}
               type="button"
               data-route={r.id}
-              aria-pressed={r.id === props.chosen}
-              onClick={() => props.onChoose(r.id)}
+              aria-pressed={r.id === chosen}
+              onClick={() => props.onChoose(r.id === chosen ? null : r.id)}
               className={cn(
                 "flex min-h-15.5 items-center gap-3 rounded-[0.9rem] border-2 px-3.5 py-3 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring",
-                r.id === props.chosen && "border-foreground",
+                r.id === chosen && "border-foreground",
               )}
             >
               {line && <LineSample color={ROUTE_COLORS[at % ROUTE_COLORS.length] ?? ""} isSketch={isSketch(line)} />}
@@ -127,14 +134,13 @@ function Routes(props: { pick: Pick; drawn: Route[]; chosen: string; onChoose(id
           );
         })}
       </div>
-      {route && (
-        <div data-route-notes aria-live="polite" className="mt-3">
-          <Facts>
-            <Fact name="Watch out for">{route.hazards.length > 0 && <Bullets list={route.hazards} />}</Fact>
-            <Fact name="Turn around">{route.turn_around}</Fact>
-          </Facts>
-        </div>
-      )}
+      <div data-route-notes aria-live="polite" className="mt-4">
+        <h3 className="text-lg leading-tight font-bold">{route.name}</h3>
+        <Facts>
+          <Fact name="Watch out for">{route.hazards.length > 0 && <Bullets list={route.hazards} />}</Fact>
+          <Fact name="Turn around">{route.turn_around}</Fact>
+        </Facts>
+      </div>
       <Soft>
         “Fits” is about the kind of day and the drive. It says nothing about the snow, and it is no
         permission to go.
@@ -243,9 +249,10 @@ export function SpotScreen(props: {
   const map = useMountain(land ? place.id : null, land ?? undefined);
   const [isDrawn, setDrawn] = useState(false);
   const [asked, setAsked] = useState<string | null>(null);
-  // A tap beside all lines lights up none of them. The notes of the route stay.
+  // With a tap beside all lines none stands out. The notes of the last one stay.
   const [isLit, setLit] = useState(true);
   const route = place.routes.find((r) => r.id === asked) ?? inLine(pick)[0];
+  const chosen = isLit ? (route?.id ?? null) : null;
   const choose = (id: string | null) => {
     if (id) setAsked(id);
     setLit(id !== null);
@@ -263,7 +270,7 @@ export function SpotScreen(props: {
     name?.focus({ preventScroll: true });
   };
   const about = isDrawn && map.state === "ready" ? map.land.about : null;
-  const box = "h-[min(44svh,22rem)] min-h-65 lg:h-auto lg:min-h-0 lg:flex-1";
+  const box = "h-65 lg:h-auto lg:min-h-0 lg:flex-1";
   return (
     <div className={BODY}>
       <div data-spot-top className="lg:flex lg:h-full lg:flex-col">
@@ -272,7 +279,7 @@ export function SpotScreen(props: {
             <SpotMountain
               label={"3D view of " + place.name}
               map={map}
-              chosen={isLit ? (route?.id ?? null) : null}
+              chosen={chosen}
               onChoose={choose}
               onDrawn={setDrawn}
               className={box}
@@ -314,7 +321,7 @@ export function SpotScreen(props: {
             </Facts>
           )}
         </Section>
-        {route && <Routes pick={pick} drawn={about?.routes ?? []} chosen={route.id} onChoose={choose} />}
+        {route && <Routes pick={pick} drawn={about?.routes ?? []} route={route} chosen={chosen} onChoose={choose} />}
         <Section
           {...part("forecast")}
           name="Forecast"
