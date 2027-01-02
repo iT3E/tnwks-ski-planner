@@ -34,7 +34,7 @@ export default function SpotMountain({ label, map, chosen, onChoose, onDrawn, cl
   // A device that is too slow gets a text, until a person insists.
   const [mode, setMode] = useState<"auto" | "slow" | "insist">("auto");
   // No source, no drawing. The check is here, so that no screen around the view can forget it.
-  const hasNoSource = map.state === "ready" && !groundSources(map.land.about) && map.id === "";
+  const hasNoSource = map.state === "ready" && !groundSources(map.land.about);
   const land = map.state === "ready" && !hasNoSource ? map.land : null;
   const choose = useRef(onChoose);
   choose.current = onChoose;
