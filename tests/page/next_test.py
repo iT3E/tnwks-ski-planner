@@ -157,8 +157,6 @@ SHEETS["next-pick"] = [
     "flow-no-call-0",
     "flow-area-no-call-0",
     "flow-area-no-call-1",
-    "flow-area-rest-0",
-    "flow-area-rest-1",
 ]
 SHEETS["next-desk"] = [
     "desk-pick",
@@ -178,6 +176,8 @@ SHEETS["next-desk"] = [
     "flow-failed",
     "flow-small",
     "flow-small-weather",
+    "flow-area-rest-0",
+    "flow-area-rest-1",
 ]
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
 SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
