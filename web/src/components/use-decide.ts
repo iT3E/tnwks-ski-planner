@@ -67,7 +67,7 @@ const HIGHS = new Map<string, Highs>();
 const since = (c: Pick<Came, "at" | "ran">) => Math.max(Date.now() - c.at, performance.now() - c.ran);
 const isClockOff = (c: Pick<Came, "at" | "server">) => !(Math.abs(c.at - c.server) <= CLOCK_OFF_MS);
 
-const isOver = (h: Kept) => h.end === Number.NEGATIVE_INFINITY;
+const isOver = (h: Kept) => h.end !== null && h.server + since(h) >= h.end;
 
 function highNow(key: string, anyLimit: string, state: State): Look["high"] {
   if (state === "ready") return null;
