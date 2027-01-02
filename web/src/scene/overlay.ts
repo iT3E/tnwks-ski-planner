@@ -40,6 +40,9 @@ export class Overlay {
   /** Places with a dot and a word, as x, y and height. */
   marks: { at: [number, number, number]; text: string }[] = [];
   private dots: { spot: Spot; text: string }[] = [];
+  /** Names of lines, without a dot. They come last, so they give way to all others. */
+  names: { at: [number, number, number]; text: string }[] = [];
+  private others: { spot: Spot; text: string }[] = [];
 
   constructor(canvas: HTMLCanvasElement, land: Mountain, paths: Path[]) {
     this.canvas = canvas;
@@ -66,10 +69,12 @@ export class Overlay {
       const [x, y] = camera.project(...chosen.at, h);
       this.extra = { spot: { x, y, seen: true }, text: chosen.name };
     }
-    this.dots = this.marks.map(({ at, text }) => {
+    const place = ({ at, text }: { at: [number, number, number]; text: string }) => {
       const [x, y] = camera.project(...at);
       return { spot: { x, y, seen: camera.sees(...at) }, text };
-    });
+    };
+    this.dots = this.marks.map(place);
+    this.others = this.names.map(place);
     this.scale = camera.size;
     this.name(camera, chosen?.lift ?? -1);
   }
@@ -103,6 +108,7 @@ export class Overlay {
     };
     for (const { spot, text } of this.dots) if (spot.seen) put(spot, text, MARK);
     if (this.extra) put(this.extra.spot, this.extra.text, -1);
+    for (const { spot, text } of this.others) if (spot.seen && text) put(spot, text, MARK);
     const first = chosen >= 0 ? [chosen] : [];
     for (const i of [...first, ...this.order.filter((k) => k !== chosen)]) {
       const { lift, spots } = this.lifts[i];

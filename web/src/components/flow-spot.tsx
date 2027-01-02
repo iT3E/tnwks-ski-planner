@@ -2,6 +2,7 @@ import { ChevronDown, Mountain } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import { AvalancheTab } from "@/components/backcountry-place";
+import { RouteLines } from "@/components/route-lines";
 import type { SpotMountainProps } from "@/components/spot-mountain";
 import { Out, Soft } from "@/components/detail";
 import { WeatherTab } from "@/components/flow-weather";
@@ -198,6 +199,9 @@ function ViewTab({ pick, land }: { pick: Pick; land: string }) {
         onChoose={setChosen}
         className={box}
       />
+      {map.state === "ready" && (
+        <RouteLines routes={map.land.about.routes ?? []} chosen={chosen} onChoose={setChosen} />
+      )}
     </Suspense>
   );
 }

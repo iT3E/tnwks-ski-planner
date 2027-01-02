@@ -2,8 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Camera, fit, startYaw, type View } from "./camera.ts";
 import { cells, MIDDLE, order, sortTrees, veil } from "./fringe.ts";
-import { areas, corridors, inside, liftPath, plant, routePath, runPath, spread } from "./land.ts";
-import { type About, decode, heightAt, load, type Mountain } from "./pack.ts";
+import { areas, corridors, downPath, inside, liftPath, plant, routePath, runPath, spread } from "./land.ts";
+import {
+  type About,
+  decode,
+  heightAt,
+  isSketch,
+  load,
+  type Mountain,
+  ROUTE_COLORS,
+  routeLabel,
+} from "./pack.ts";
 import { firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
 
 const about: About = {
@@ -114,6 +123,37 @@ test("no tree stands on a route", () => {
   assert.equal(free[20 * nx + 10], 255);
   assert.equal(free[20 * nx + 0], 0);
   assert.equal(Math.max(...corridors({ ...spot, about: { ...spot.about, routes: undefined } }, cell, nx, ny)), 0);
+});
+
+test("a way down has its own line, and an unknown one has none", () => {
+  const down = [-80, 100, 60, 60, 80, -100];
+  const { points } = downPath(spot, { ...routes[0], down });
+  assert.deepEqual([points[0][0], points[0][1]], [-80, 100]);
+  assert.deepEqual([points.at(-1)?.[0], points.at(-1)?.[1]], [80, -100]);
+  for (const none of [undefined, null, []]) assert.deepEqual(downPath(spot, { ...routes[0], down: none }).points, []);
+  const { cell, nx, ny } = about.heights;
+  const free = (d?: number[]) =>
+    corridors({ ...spot, about: { ...spot.about, routes: [{ ...routes[0], down: d }] } }, cell, nx, ny);
+  const at = Math.round((60 + about.half_y) / cell) * nx + Math.round((60 + about.half_x) / cell);
+  assert.equal(free()[at], 0);
+  assert.equal(free(down)[at], 255, "no tree stands on the way down");
+});
+
+test("a line is a sketch until the file says that it is not", () => {
+  for (const sketch of [undefined, null, true]) {
+    assert.equal(isSketch({ ...routes[0], sketch }), true);
+    assert.equal(routeLabel({ ...routes[0], sketch }), "Route (our sketch)");
+  }
+  assert.equal(routeLabel({ ...routes[0], sketch: false }), "Route");
+});
+
+test("no route has a color of the danger scale", () => {
+  for (const color of ROUTE_COLORS) {
+    const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16));
+    assert.ok(b >= 0x30 && Math.max(r, g, b) > 0x50, "not black and not pure");
+    assert.ok(r < 0xa0 && g < 0xa0, "no red, orange, yellow or green");
+  }
+  assert.equal(new Set(ROUTE_COLORS).size, ROUTE_COLORS.length);
 });
 
 test("the files of a spot come from the folder that the answer names", async () => {

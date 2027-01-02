@@ -1,5 +1,5 @@
 // The shapes that the scene needs, from the data of the resort. No drawing here.
-import { heightAt, LEVELS, type Lift, type Mountain, type Run, type Shape } from "./pack.ts";
+import { heightAt, LEVELS, type Lift, type Mountain, type Route, type Run } from "./pack.ts";
 
 /** A steady "random" number from 0 to 1 for a place. */
 export function hash(x: number, y: number): number {
@@ -43,7 +43,10 @@ export interface Path {
 }
 
 export const runPath = (m: Mountain, run: Run) => onGround(m, run.area ? run.points : round(run.points));
-export const routePath = (m: Mountain, route: Shape) => onGround(m, round(route.points));
+export const routePath = (m: Mountain, route: Route) => onGround(m, round(route.points));
+/** The way down. With no known one it has no points. */
+export const downPath = (m: Mountain, route: Route): Path =>
+  route.down?.length ? onGround(m, round(route.down)) : { points: [], low: 0, high: 0 };
 function onGround(m: Mountain, line: number[]): Path {
   const flat = dense(line, 16);
   const points = flat.map(([x, y]): [number, number, number] => [x, y, heightAt(m, x, y) + 2]);
@@ -90,7 +93,10 @@ export function corridors(m: Mountain, cell: number, nx: number, ny: number): Ui
   };
   for (const run of m.about.runs) if (!run.area) stamp(run.points, run.level === "expert" ? 8 : 14);
   for (const lift of m.about.lifts) stamp(lift.points, 9);
-  for (const route of m.about.routes ?? []) stamp(route.points, 12);
+  for (const route of m.about.routes ?? []) {
+    stamp(route.points, 12);
+    if (route.down?.length) stamp(route.down, 12);
+  }
   return out;
 }
 

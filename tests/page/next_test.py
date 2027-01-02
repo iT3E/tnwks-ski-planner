@@ -151,7 +151,7 @@ SHEETS["next-pick"] = [
     "flow-beta-1",
     "flow-3d-0",
     "flow-3d-turned",
-    "flow-3d-near",
+    "flow-3d-list",
     "flow-3d-slow",
     "flow-3d-none",
     *(f"flow-avalanche-{part}" for part in range(3)),
@@ -2667,7 +2667,7 @@ class NextPage(PageTest):
                 "Wind slab under the ridge",
                 "Sample guide page",
             ),
-            "3D": (),
+            "3D": ("Our sketch", "Dashed line: way down", "1.4 times as tall"),
             "Avalanche": (
                 "The cautions",
                 "What this app cannot know",
@@ -2913,7 +2913,6 @@ class NextPage(PageTest):
         for _ in range(2):
             page.get_by_role("button", name="Zoom in").click()
         expect(back).to_be_visible()
-        self.shot(page, "flow-3d-near")
         page.get_by_role("button", name="Zoom out").click()
         back.click()
         expect(north).to_be_visible()
@@ -2937,6 +2936,46 @@ class NextPage(PageTest):
         self.fingers(page, ((x, y - 60), (x, y + 120)))
         page.wait_for_function("y => scrollY < y - 50", arg=before)
         expect(north).to_be_visible()
+        self.inspect(page)
+        self.clean()
+
+    def test_b15_the_list_and_the_lines_are_one_choice(self):
+        page = self.enter()
+        canvas = self.to_the_mountain(page)
+        page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
+        rows = page.get_by_role("group", name="Routes on the map").get_by_role("button")
+        expect(rows).to_have_count(3)
+        expect(rows.nth(2)).to_contain_text("Our sketch")
+        expect(rows.filter(has_text="Our sketch")).to_have_count(1)
+
+        def pressed():
+            return [i for i in range(3) if rows.nth(i).get_attribute("aria-pressed") == "true"]
+
+        self.assertEqual(pressed(), [0])
+        seen = set()
+        for i in range(3):
+            if i:
+                rows.nth(i).click()
+            self.assertEqual(pressed(), [i])
+            self.to_the_middle(page)
+            page.wait_for_timeout(500)
+            seen.add(canvas.screenshot())
+            if i == 2:
+                self.shot(page, "flow-3d-list")
+        self.assertEqual(len(seen), 3, "the picture stays the same after a tap in the list")
+        rows.nth(2).click()
+        self.assertEqual(pressed(), [])
+
+        self.to_the_middle(page)
+        box, hit = canvas.bounding_box(), set()
+        for down in range(8, 19):
+            for right in range(2, 17):
+                x, y = box["x"] + box["width"] * right / 20, box["y"] + box["height"] * down / 20
+                page.mouse.click(x, y)
+                hit |= set(pressed())
+        self.assertEqual(hit, {0, 1, 2}, "a tap on a line does not choose its row")
+        page.mouse.click(box["x"] + 20, box["y"] + 12)
+        self.assertEqual(pressed(), [], "a tap on the sky keeps a route")
         self.inspect(page)
         self.clean()
 

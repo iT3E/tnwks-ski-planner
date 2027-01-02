@@ -63,9 +63,7 @@ class Ground(unittest.TestCase):
                 self.assertEqual((about["schema"], about["runs"], about["lifts"]), (1, [], []))
                 rows = heights_of(about, body)
                 steep = max(
-                    abs(b - a) / size["cell"]
-                    for row in rows
-                    for a, b in itertools.pairwise(row)
+                    abs(b - a) / size["cell"] for row in rows for a, b in itertools.pairwise(row)
                 )
                 self.assertLess(steep, 1.2, "a step in the land, so it would not look smooth")
                 for route, notes in zip(about["routes"], PLACES[name]["routes"], strict=True):
@@ -81,6 +79,24 @@ class Ground(unittest.TestCase):
                     up = (ends[1] - ends[0]) / sample_land.FOOT
                     self.assertAlmostEqual(up, climb, delta=0.08 * climb)
                     for x, y in zip(flat[::2], flat[1::2], strict=True):
+                        self.assertLess(abs(x), about["half_x"] - 900)
+                        self.assertLess(abs(y), about["half_y"] - 900)
+
+    def test_the_way_down_and_the_sketches(self):
+        for name, sketches in (("meadow", [False, False, True]), ("saddle", [True])):
+            about, _ = sample_land.build(PLACES[name])
+            self.assertEqual([r["sketch"] for r in about["routes"]], sketches)
+            for route in about["routes"]:
+                with self.subTest(route=route["id"]):
+                    if route["sketch"]:
+                        self.assertIsNone(route["down"])
+                        continue
+                    up, down = route["points"], route["down"]
+                    self.assertEqual((down[:2], down[-2:]), (up[-2:], up[:2]))
+                    half = len(up) // 4 * 2
+                    aside = math.dist(up[half : half + 2], down[half : half + 2])
+                    self.assertGreater(aside, 100, "the two lines lie on each other")
+                    for x, y in zip(down[::2], down[1::2], strict=True):
                         self.assertLess(abs(x), about["half_x"] - 900)
                         self.assertLess(abs(y), about["half_y"] - 900)
 

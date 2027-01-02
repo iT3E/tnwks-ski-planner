@@ -27,8 +27,8 @@ export interface About {
   trees: { cell: number; nx: number; ny: number; photo_year: string | null } | null;
   runs: Run[];
   lifts: Lift[];
-  /** Ways up a spot. A resort has none. Each line goes from the start to its end. */
-  routes?: Shape[];
+  /** Ways up a spot. A resort has none. */
+  routes?: Route[];
   map_date: string;
   /** Lines that the map calls backcountry. The page does not show them. */
   left_out?: number;
@@ -87,6 +87,21 @@ export function heightAt(m: Mountain, x: number, y: number): number {
     (h[o] * (1 - s) + h[o + 1] * s) * (1 - t) + (h[o + nx] * (1 - s) + h[o + nx + 1] * s) * t
   );
 }
+
+/** A route of a spot. "points" is the way up, from the start to the end. */
+export interface Route extends Shape {
+  /** The way down, from the end to the start. Null or left out: not known. */
+  down?: number[] | null;
+  /** False: the line comes from a source. Each other value says that we only drew it. */
+  sketch?: boolean | null;
+}
+/** A line that nobody vouches for is a sketch, also when the file says nothing. */
+export const isSketch = (route: Route) => route.sketch !== false;
+export const routeLabel = (route: Route) => (route.name ?? "") + (isSketch(route) ? " (our sketch)" : "");
+/** One color for each route. None of them is a color of the danger scale. */
+export const ROUTE_COLORS = ["#2456e6", "#8a2fb8", "#007c8f", "#7a5230"];
+/** The number of the first route among all shapes of the scene. */
+export const ROUTE_NUMBER = 2000;
 
 /** Null: the folder has no map of it. */
 export async function load(id: string, signal?: AbortSignal, from = "/mountains/"): Promise<Mountain | null> {

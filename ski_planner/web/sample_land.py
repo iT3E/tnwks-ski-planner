@@ -94,6 +94,19 @@ def length(line: list[Point]) -> float:
     return sum(math.dist(a, b) for a, b in pairwise(line))
 
 
+def way_down(up: list[Point], side: int) -> list[Point]:
+    """Back to the start beside the way up, farthest from it in the middle."""
+    far = 0.07 * length(up) * side
+    last = len(up) - 1
+    out = []
+    for k in range(last, -1, -1):
+        (ax, ay), (bx, by) = up[max(0, k - 4)], up[min(last, k + 4)]
+        long = math.hypot(bx - ax, by - ay) or 1.0
+        aside = far * math.sin(math.pi * k / last) ** 1.5
+        out.append((up[k][0] - (by - ay) / long * aside, up[k][1] + (bx - ax) / long * aside))
+    return out
+
+
 class Ground:
     """The land of one place. The start of all its routes is at 0, 0."""
 
@@ -176,7 +189,15 @@ class Near:
 def build(place: dict) -> tuple[dict, bytes]:
     """The two files of a place: what it has, and the heights with the forest."""
     ground = Ground(place)
-    points = [p for w in ground.ways for p in w]
+    # The last of several routes is a sketch, and one with no known climb is too. A sketch of the
+    # sample has no way down, so that the page shows that case as well.
+    count = len(place["routes"])
+    sketch = [r["climb"] is None or i == count - 1 > 0 for i, r in enumerate(place["routes"])]
+    downs = [
+        None if s else way_down(w, 1 if i % 2 else -1)
+        for i, (w, s) in enumerate(zip(ground.ways, sketch, strict=True))
+    ]
+    points = [p for w in (*ground.ways, *filter(None, downs)) for p in w]
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     mid_x, mid_y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     half_x = math.ceil(((max(xs) - min(xs)) / 2 + MARGIN) / 100) * 100
@@ -210,6 +231,10 @@ def build(place: dict) -> tuple[dict, bytes]:
     body = bytes(
         a | b << 2 | c << 4 | d << 6 for a, b, c, d in zip(*(iter(forest),) * 4, strict=True)
     )
+
+    def flat(line: list[Point]) -> list[int]:
+        return [round(v) for x, y in line for v in (x - mid_x, y - mid_y)]
+
     about = {
         "schema": 1,
         "id": place["id"],
@@ -223,9 +248,11 @@ def build(place: dict) -> tuple[dict, bytes]:
             {
                 "id": r["id"],
                 "name": r["name"],
-                "points": [round(v) for x, y in w for v in (x - mid_x, y - mid_y)],
+                "points": flat(w),
+                "down": flat(d) if d else None,
+                "sketch": s,
             }
-            for r, w in zip(place["routes"], ground.ways, strict=True)
+            for r, w, d, s in zip(place["routes"], ground.ways, downs, sketch, strict=True)
         ],
         "map_date": "2027-01-01",
     }

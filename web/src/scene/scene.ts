@@ -3,9 +3,18 @@
 import { Camera, fit, startYaw, type View } from "./camera.ts";
 import { cells, type Inner, MIDDLE, MIST, order, type Part, sortTrees, veil } from "./fringe.ts";
 import { buffer, type GL, Program, texture } from "./gl.ts";
-import { areas, corridors, inside, liftPath, type Path, plant, routePath, runPath, spread } from "./land.ts";
+import { areas, corridors, downPath, inside, liftPath, type Path, plant, routePath, runPath, spread } from "./land.ts";
 import { LIFT_COLOR, Overlay } from "./overlay.ts";
-import { heightAt, LEVELS, type Level, type Mountain, type Shape } from "./pack.ts";
+import {
+  heightAt,
+  isSketch,
+  LEVELS,
+  type Level,
+  type Mountain,
+  ROUTE_COLORS,
+  ROUTE_NUMBER,
+  routeLabel,
+} from "./pack.ts";
 import { type Detail, DETAILS, firstDetail, isSoftware, Steps, Watch } from "./quality.ts";
 import * as shaders from "./shaders.ts";
 
@@ -42,13 +51,11 @@ export const LEVEL_COLORS: Record<Level, string> = {
   hard: "#141e2c",
   expert: "#141e2c",
 };
-const WIDTHS = [2.4, 2.4, 2, 1.7, 2, 0.9, 3];
+const WIDTHS = [2.4, 2.4, 2, 1.7, 2, 0.9, 3, 2.6, 2.2, 1.8];
 const LIFT_KIND = 4;
 const TOWER_KIND = 5;
-const ROUTE_KIND = 6;
+const ROUTE_KIND = 6; // the way down is one more, and a sketch two more
 const LIFT_NUMBER = 1000;
-const ROUTE_NUMBER = 2000;
-const ROUTE_COLOR = "#2456e6";
 const REACH = 24; // CSS pixels around a finger
 const PITCH: [number, number] = [0.32, 1.35];
 
@@ -63,6 +70,8 @@ interface Grid {
   inner: Inner;
 }
 
+const middle = (path: Path) => path.points[path.points.length >> 1];
+
 export class WebGLScene implements MapScene {
   private readonly gl: GL;
   private readonly canvas: HTMLCanvasElement;
@@ -73,6 +82,7 @@ export class WebGLScene implements MapScene {
   private readonly runs: Path[];
   private readonly lifts: Path[];
   private readonly routes: Path[];
+  private readonly downs: Path[];
   private readonly watch = new Watch();
   private readonly steps = new Steps();
   private readonly spread: number;
@@ -135,6 +145,7 @@ export class WebGLScene implements MapScene {
     this.runs = land.about.runs.map((run) => runPath(land, run));
     this.lifts = land.about.lifts.map((lift) => liftPath(land, lift));
     this.routes = (land.about.routes ?? []).map((route) => routePath(land, route));
+    this.downs = (land.about.routes ?? []).map((route) => downPath(land, route));
     this.overlay = new Overlay(over, land, this.lifts);
     if (options.isBox) {
       Object.assign(this.overlay, { top: 8, bottom: 8, hint: 8, corner: { wide: 62, high: 150 } });
@@ -188,7 +199,7 @@ export class WebGLScene implements MapScene {
     const lightSize = [Math.round((768 * half_x) / long), Math.round((768 * half_y) / long)];
     const most = Math.min(this.settings.ground, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
     const groundSize = [Math.round((most * half_x) / long), Math.round((most * half_y) / long)];
-    const mist = veil(land.about, [...this.runs, ...this.lifts, ...this.routes].flatMap((path) => path.points));
+    const mist = veil(land.about, [...this.runs, ...this.lifts, ...this.routes, ...this.downs].flatMap((path) => path.points));
     this.textures = {
       veil: texture(gl, byte, mist.nx, mist.ny, mist.data),
       heights: texture(gl, [gl.R32F, gl.RED, gl.FLOAT], nx, ny, land.heights, gl.NEAREST),
@@ -354,7 +365,11 @@ export class WebGLScene implements MapScene {
       });
       add(path.points, LIFT_KIND, LIFT_NUMBER + i);
     });
-    this.routes.forEach((path, i) => add(path.points, ROUTE_KIND, ROUTE_NUMBER + i));
+    this.land.about.routes?.forEach((route, i) => {
+      const kind = ROUTE_KIND + (isSketch(route) ? 2 : 0);
+      add(this.downs[i].points, kind + 1, ROUTE_NUMBER + i);
+      add(this.routes[i].points, kind, ROUTE_NUMBER + i);
+    });
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     buffer(gl, new Float32Array(out));
@@ -516,7 +531,7 @@ export class WebGLScene implements MapScene {
     return { run: this.runs, lift: this.lifts, route: this.routes }[choice.kind][choice.index];
   }
 
-  /** The start and the high point of the chosen route, or only the start. */
+  /** The start, the high point of the chosen route, and the names on the other lines. */
   private mark(): void {
     const chosen = this.choice?.kind === "route" ? this.routes[this.choice.index] : undefined;
     const points = (chosen ?? this.routes[0])?.points;
@@ -524,16 +539,21 @@ export class WebGLScene implements MapScene {
     this.overlay.marks = [{ at: points[0], text: "Start" }];
     const high = points.reduce((a, b) => (b[2] > a[2] ? b : a));
     if (chosen) this.overlay.marks.push({ at: high, text: "High point" });
+    this.overlay.names = this.routes.flatMap((path, i) =>
+      path === chosen ? [] : [{ at: middle(path), text: routeLabel(this.land.about.routes![i]) }],
+    );
   }
 
   private label() {
     const { choice } = this;
     if (!choice) return null;
-    const points = this.pathOf(choice).points;
-    const [x, y] = points[points.length >> 1];
+    const [x, y] = middle(this.pathOf(choice));
     const { runs, routes = [] } = this.land.about;
-    const list: Shape[] = { run: runs, lift: [], route: routes }[choice.kind];
-    const name = list[choice.index]?.name ?? "";
+    const name = {
+      run: () => runs[choice.index].name ?? "",
+      lift: () => "",
+      route: () => routeLabel(routes[choice.index]),
+    }[choice.kind]();
     return { lift: choice.kind === "lift" ? choice.index : -1, name, at: [x, y] as [number, number] };
   }
 
@@ -633,8 +653,8 @@ export class WebGLScene implements MapScene {
     gl.uniform1f(line.at("uChosen"), chosen);
     gl.uniform1f(line.at("uScale"), camera.size);
     gl.uniform1fv(line.at("uWidths"), WIDTHS);
-    gl.uniform3fv(line.at("uColors"), [...LEVELS.map((l) => LEVEL_COLORS[l]), LIFT_COLOR, "#8a3550", ROUTE_COLOR].flatMap(rgb));
-    gl.uniform1fv(line.at("uShown"), [...LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)), 1, 1, 1]);
+    gl.uniform3fv(line.at("uColors"), [...LEVELS.map((l) => LEVEL_COLORS[l]), LIFT_COLOR, "#8a3550", ...ROUTE_COLORS].flatMap(rgb));
+    gl.uniform1fv(line.at("uShown"), [...LEVELS.map((l) => (this.shown.has(l) ? 1 : 0)), 1, 1, 1, 1, 1, 1]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
@@ -746,6 +766,7 @@ export class WebGLScene implements MapScene {
       });
     near(this.runs, "run");
     near(this.routes, "route");
+    near(this.downs, "route");
     const line = best as { choice: Choice; far: number } | null;
     if (line && (!lift || line.far < lift.far)) return line.choice;
     if (lift) return { kind: "lift", index: lift.lift };

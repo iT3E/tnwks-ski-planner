@@ -298,16 +298,28 @@ resort maps:
 | `ID.json` | As for a resort (`About` in `web/src/scene/pack.ts`), with empty `runs` and `lifts`, and with `routes` |
 | `ID.bin` | The heights and the trees, packed as for a resort |
 
-`routes` is a list of `id`, `name` and `points`. The ID is the one of the route in the answer. The points
-are x, y, x, y and so on, in meters east and north of the center, from the start to the end. A real spot
-needs these files and a `land` in its answer, and no change of the page.
+A route in `routes` has these fields. A line is x, y, x, y and so on, in meters east and north of the
+center.
+
+| Field | Content |
+| --- | --- |
+| `id`, `name` | As in the answer |
+| `points` | The way up, from the start to the end. A solid line |
+| `down` | The way down, from the end to the start. A dashed line. Null: not known, and the list says so |
+| `sketch` | `false` when the line comes from a source. Each other value, or none, makes it a sketch: a white line with a colored edge, and the words "our sketch" on the line and in the list |
+
+The server reads the files at run time, and none of them goes into the image. A real spot needs these
+files and a `land` in its answer, and no change of the page.
+
+`route-lines.tsx` is the list of the routes. A tap on a row lights up its line, and a tap on a line its
+row. Each route has a color of its own, and none is a color of the danger scale.
 
 Today there is only invented ground. `ski_planner/web/sample_land.py` computes it from formulas and a
 fixed seed when somebody first asks for it, and reads no file. Length and climb fit the notes of each
-route. The line itself is invented as well.
+route. The lines are invented as well. Some are marked as a sketch, so that the sample shows both kinds.
 
-Heights are drawn 1.4 times as tall here too. The resort map says so in its credits. This view does not
-say it yet, and it must before it shows real ground. It must also show the sources of that ground.
+Heights are drawn 1.4 times as tall here too, and the text under the list says so. Before this view shows
+real ground, it must also show the sources of that ground.
 
 ## Tests
 
