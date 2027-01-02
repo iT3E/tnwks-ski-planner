@@ -427,6 +427,33 @@ class AGap(Case):
                 self.assertIn(words, row["reason"])
             self.assertIn("lower or higher", row["reason"])
 
+    def test_rain_beside_one_cold_hour(self):
+        """All five forecasts are there with rain at 43 F, and one of them has a cold hour."""
+        self.votes = collected(only_p(**RAIN))
+        for coldest, codes in ((-4.96, set()), (-4.98, SNOW)):
+            self.row("noaa")["coldest_c"] = coldest
+            found = self.look()
+            self.assertEqual(SNOW & found["p"][1], codes, coldest)
+            self.assertNotIn("weather_not_known", found["p"][1])
+        for code in SNOW:
+            row = self.caution(code)
+            self.assertEqual(row["value"], 19.4)
+            for words in ("The water of this forecast is counted as snow", "can include rain"):
+                self.assertIn(words, row["reason"])
+            self.assertIn("lower or higher", row["reason"])
+
+    def test_no_word_of_rain_for_plain_snow_on_a_cold_day(self):
+        """Cold, and the plain snow of one forecast is more than the water of each one gives."""
+        self.votes = collected()
+        self.row("noaa").update(snow_cm=55.0, water_mm=35.0, coldest_c=-9)
+        found = self.look()
+        self.assertNotIn("weather_not_known", found["p"][1])
+        for code in SNOW:
+            row = self.caution(code)
+            self.assertEqual(row["value"], 21.7)
+            self.assertNotIn("water", row["reason"])
+            self.assertNotIn("rain", row["reason"])
+
     def test_no_word_of_rain_when_the_number_is_plain_snow(self):
         self.votes = collected()
         day = self.votes["days"][DAY.isoformat()]["places"]["p"]

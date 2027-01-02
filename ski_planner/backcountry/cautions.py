@@ -335,8 +335,8 @@ def of_weather(
                 )
             else:
                 reason += ". It is at least this much: some hours of this forecast are missing"
-        elif not known and most > max(plain, default=Decimal(-1)):
-            # A forecast is missing, so the water of the others counts at any temperature.
+        elif most > max(plain, default=Decimal(-1)):
+            # Water is in the number: one forecast has a cold hour, or one is missing.
             reason += ". The water of this forecast " + WATER_AS_SNOW
         found.append(_make(code, name, reason, most, meet(snows, code)))
 
