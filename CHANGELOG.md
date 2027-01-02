@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.44.0 - 2027-01-02
+
+### Added
+
+* Resort or backcountry for a day as an answer of the server, with the facts of both sides and weights for the group. The collector reads the gusts at the resorts for it
+
 ## v0.43.0 - 2027-01-02
 
 ### Changed
