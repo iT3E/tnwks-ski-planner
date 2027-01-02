@@ -1,3 +1,4 @@
+import { DAY, DAYS } from "@/components/sides";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Results } from "@/lib/api";
 import { dayNumber, inches, longDay, most, weekday } from "@/lib/words";
@@ -15,7 +16,7 @@ export function DayPicker(props: {
       value={props.day ?? ""}
       onValueChange={(v) => v && props.onDay(v)}
       aria-label="Ski day"
-      className="glass absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 w-auto rounded-[1.25rem] p-1 lg:right-auto lg:left-5 lg:top-5 lg:w-[27rem]"
+      className={DAYS}
     >
       {props.days.map((d, i) => (
         <ToggleGroupItem
@@ -25,13 +26,13 @@ export function DayPicker(props: {
             longDay(d.date) +
             (snow[i] === null ? "" : ", up to " + inches(snow[i]) + " inches of new snow")
           }
-          className="group/day grid h-16 min-w-0 flex-1 justify-items-center gap-0 rounded-2xl! px-0 pt-1.5 pb-1 text-xs font-medium text-foreground hover:bg-white/80 hover:text-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+          className={DAY + " group/day h-15 flex-col gap-0"}
         >
-          <span>{weekday(d.date)}</span>
-          <span className="text-[17px] leading-5 font-bold">{dayNumber(d.date)}</span>
-          <span className="mt-0.5 flex h-3 w-4 items-end border-b border-foreground/30 group-data-[state=on]/day:border-white/50">
+          <span className="text-sm leading-4">{weekday(d.date)}</span>
+          <span className="leading-5">{dayNumber(d.date)}</span>
+          <span className="flex h-3 w-4 items-end border-b border-white/50 group-data-[state=on]/day:border-foreground/30">
             <span
-              className="block w-full rounded-t-[2px] bg-blue transition-[height] group-data-[state=on]/day:bg-[#9dbcff]"
+              className="block w-full rounded-t-[2px] bg-white transition-[height] group-data-[state=on]/day:bg-blue"
               style={{ height: Math.round(((snow[i] ?? 0) / top) * 100) + "%" }}
             />
           </span>

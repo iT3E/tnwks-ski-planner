@@ -3,7 +3,7 @@
 // nothing of the avalanche danger, and no text here may sound as if it did.
 
 import { isHigh, type Lists, type Spot, spotsOf } from "./backcountry.ts";
-import { feet } from "./words.ts";
+import { duration, feet } from "./words.ts";
 
 type Maybe = number | null;
 export interface Forecast {
@@ -85,27 +85,29 @@ export interface Answer {
 }
 
 export type Kind = "gentler" | "chill" | "workout" | "fresh" | "any";
-/** "none" ends the sentence "No route for ...". */
-export const KINDS: Record<Kind, { name: string; none: string; text: string }> = {
+/** "say" ends "Show me ...", and "none" ends "No route for ...". */
+export const KINDS: Record<Kind, { say: string; none: string; text: string }> = {
   gentler: {
-    name: "Gentler terrain",
+    say: "gentler terrain",
     none: "gentler terrain",
     text: "Routes that the notes call simple terrain. Simple terrain can still avalanche, so read the avalanche part first.",
   },
-  chill: { name: "Chill day", none: "a chill day", text: "Up to 1,500 ft of climb, and no complex terrain." },
-  workout: { name: "Big workout", none: "a big workout", text: "3,000 ft of climb or more." },
+  chill: { say: "a chill day", none: "a chill day", text: "Up to 1,500 ft of climb, and no complex terrain." },
+  workout: { say: "a big workout", none: "a big workout", text: "3,000 ft of climb or more." },
   fresh: {
-    name: "Fresh snow",
+    say: "fresh snow",
     none: "fresh snow",
     text: "4 in or more over three days, with gusts under 40 mph. New snow often raises the avalanche danger.",
   },
-  any: { name: "Anything", none: "this day", text: "Each route within your drive." },
+  any: { say: "anything", none: "this day", text: "Each route within your drive." },
 };
 export const LIMITS: [string, number | null][] = [
   ["2 hours", 120],
   ["3 hours", 180],
   ["4 hours", 240],
-  ["Any drive", null],
+  ["5 hours", 300],
+  ["6 hours", 360],
+  ["any drive", null],
 ];
 /** What a person asks for. A limit of null is "any drive". */
 export interface Wish {
@@ -160,17 +162,22 @@ export function fitsKind(kind: Kind, route: FlowRoute, place: FlowPlace, date: s
   return true;
 }
 
-function hours(min: number): string {
-  const [h, m] = [Math.floor(min / 60), min % 60];
-  return [h ? h + " h" : "", m || !h ? m + " min" : ""].filter(Boolean).join(" ");
-}
+/** The sign of a spot on the map and in the list: A to Z, then AA. */
+export const letter = (n: number): string =>
+  (n >= 26 ? letter(Math.floor(n / 26) - 1) : "") + String.fromCharCode(65 + (n % 26));
 /** The shortest drive. When the longest one takes over 10 minutes more, both show. */
 export const tripText = (trips: Spread | null) =>
   !trips
     ? "not known"
     : trips.high - trips.low > 10
-      ? hours(trips.low) + " to " + hours(trips.high)
-      : hours(trips.low);
+      ? duration(trips.low) + " to " + duration(trips.high)
+      : duration(trips.low);
+
+/** The most new snow at any spot with a route that fits, as far as it is known. */
+export function areaSnow(area: Area, date: string): number | null {
+  const fit = area.picks.filter((p) => p.routes.length);
+  return spread((fit.length ? fit : area.picks).map((p) => snowOn(p.place, date).fresh))?.high ?? null;
+}
 
 export interface Trip {
   time: string;
@@ -459,12 +466,14 @@ export function scaleBar(scale: number, width: number): number {
 // The address
 
 export type Tab = "beta" | "3d" | "avalanche" | "weather";
-export const TABS: [Tab, string][] = [
-  ["beta", "Beta"],
-  ["3d", "3D"],
-  ["avalanche", "Avalanche"],
-  ["weather", "Weather"],
-];
+const TABS: Tab[] = ["beta", "3d", "avalanche", "weather"];
+/** An address of before names a tab. It still opens the spot, with that part open. */
+export const SECTION_OF: Record<Tab, string | null> = {
+  beta: null,
+  "3d": null,
+  avalanche: "avalanche",
+  weather: "forecast",
+};
 export interface Address {
   area: string | null;
   place: string | null;
@@ -476,12 +485,12 @@ export const HOME: Address = { area: null, place: null, tab: "beta" };
 export function readAddress(hash: string): Address | null {
   const [head, what, id, asked] = hash.split("/");
   if (head !== START) return null;
-  const tab = TABS.find(([name]) => name === asked)?.[0] ?? "beta";
+  const tab = TABS.find((name) => name === asked) ?? "beta";
   if (what === "area" && id) return { ...HOME, area: id };
   if (what === "place" && id) return { ...HOME, place: id, tab };
   return HOME;
 }
 export function writeAddress({ area, place, tab }: Address): string {
-  if (place) return [START, "place", place, tab].join("/");
+  if (place) return [START, "place", place, ...(tab === "beta" ? [] : [tab])].join("/");
   return area ? [START, "area", area].join("/") : START;
 }

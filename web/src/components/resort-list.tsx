@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
 import { Compare } from "@/components/compare";
+import { Timed } from "@/components/timed";
 import { CENTERS, type Call, type Resort, type Row, type Start } from "@/lib/api";
 import { duration, inches, known, removedText, spokenDuration } from "@/lib/words";
 import { cn } from "@/lib/utils";
+
+const ROW = "grid w-full grid-cols-[minmax(0,1fr)_4rem_4.75rem] items-center gap-2";
 
 /** One row for each resort: the five forecasts as dots on one scale, and the drive.
  * With a start there is also the chart of snow against the drive. */
@@ -37,7 +40,7 @@ export function ResortList(props: {
   return (
     <section aria-labelledby="resorts-head" className="border-t pt-4">
       <div className="flex min-h-11 items-center justify-between gap-3">
-        <h2 id="resorts-head" className="text-base font-bold">
+        <h2 id="resorts-head" className="text-[21px] leading-tight font-bold tracking-tight">
           All resorts
         </h2>
         {call && start && (
@@ -56,11 +59,11 @@ export function ResortList(props: {
           </div>
         )}
       </div>
-      <p className="mt-1 text-[13px] text-muted-foreground">
+      <p className="mt-1 text-[15px] leading-snug text-muted-foreground">
         {compare ? (
           <>
             Up is more new snow, left is a shorter drive{props.many && " from " + start.name}. The
-            dashed line is the limit of {duration(start.limit_min)}. Tap a dot for its numbers.
+            dashed line is the limit of <Timed text={duration(start.limit_min)} />. Tap a dot for its numbers.
           </>
         ) : (
           <>
@@ -78,7 +81,14 @@ export function ResortList(props: {
           onOpen={props.onOpen}
         />
       )}
-      <ul className="mt-2" hidden={!!compare}>
+      {!compare && (
+        <div aria-hidden="true" className={cn(ROW, "mt-3 pb-1 text-right text-[15px] text-muted-foreground")}>
+          <span />
+          <span>Drive</span>
+          <span>New snow</span>
+        </div>
+      )}
+      <ul hidden={!!compare}>
         {order.map((row) => {
           const resort = resorts.find((r) => r.id === row.id);
           if (!resort) return null;
@@ -93,62 +103,67 @@ export function ResortList(props: {
                 type="button"
                 aria-current={props.shown === row.id ? "true" : undefined}
                 onClick={() => props.onOpen(row.id)}
-                className="-mx-2 grid min-h-14 w-[calc(100%+1rem)] grid-cols-[8.6rem_minmax(0,1fr)_3.4rem] items-center gap-3 rounded-xl px-2 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-accent"
+                className={cn(ROW, "-mx-2 min-h-17 w-[calc(100%+1rem)] rounded-xl px-2 py-2.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current]:bg-accent")}
               >
                 <span className="min-w-0">
                   <span
                     className={cn(
-                      "block text-sm leading-tight font-semibold",
+                      "block text-lg leading-tight font-bold",
                       removed && "text-muted-foreground",
                     )}
                   >
                     {resort.name}
                   </span>
-                  <span className="mt-0.5 block text-xs leading-tight text-muted-foreground">
-                    {pick && (
-                      <span
-                        data-pick
-                        className="mr-1.5 inline-block rounded-md bg-blue px-1.5 text-[11px] leading-4.5 font-bold text-white"
-                      >
-                        Pick
-                      </span>
-                    )}
-                    {known(drive) ? (
-                      <>
-                        <span aria-hidden="true">{duration(drive)}</span>
-                        <span className="sr-only">, {spokenDuration(drive)} of drive</span>
-                        {removed && ", " + removed}
-                      </>
-                    ) : (
-                      (removed ?? resort.state)
+                  {(pick || removed) && (
+                    <span className="mt-0.5 block text-[15px] leading-snug text-muted-foreground">
+                      {pick && (
+                        <span
+                          data-pick
+                          className="mr-1.5 inline-block rounded-md bg-blue px-1.5 text-sm leading-5 font-bold text-white"
+                        >
+                          Pick
+                        </span>
+                      )}
+                      {removed}
+                    </span>
+                  )}
+                  <span aria-hidden="true" className="relative mt-1 mr-1.5 block h-6">
+                    <i className="absolute inset-x-0 top-1/2 h-px bg-foreground/15" />
+                    {values.map((v, i) => (
+                      <i
+                        key={i}
+                        className={cn(
+                          "absolute top-1/2 size-2.5 -translate-1/2 rounded-full border border-white",
+                          removed ? "bg-[#8fa1b1]" : "bg-blue/65",
+                        )}
+                        style={{ left: at(v) }}
+                      />
+                    ))}
+                    {known(row.median_in) && (
+                      <i
+                        className={cn(
+                          "absolute top-0.5 h-5 w-[3px] -translate-x-1/2 rounded-full",
+                          removed ? "bg-muted-foreground" : "bg-foreground",
+                        )}
+                        style={{ left: at(row.median_in) }}
+                      />
                     )}
                   </span>
                 </span>
-                <span aria-hidden="true" className="relative mr-1.5 block h-6">
-                  <i className="absolute inset-x-0 top-1/2 h-px bg-foreground/15" />
-                  {values.map((v, i) => (
-                    <i
-                      key={i}
-                      className={cn(
-                        "absolute top-1/2 size-2.5 -translate-1/2 rounded-full border border-white",
-                        removed ? "bg-[#8fa1b1]" : "bg-blue/65",
-                      )}
-                      style={{ left: at(v) }}
-                    />
-                  ))}
-                  {known(row.median_in) && (
-                    <i
-                      className={cn(
-                        "absolute top-0.5 h-5 w-[3px] -translate-x-1/2 rounded-full",
-                        removed ? "bg-muted-foreground" : "bg-foreground",
-                      )}
-                      style={{ left: at(row.median_in) }}
-                    />
+                <span
+                  className={cn(
+                    "text-right text-[17px] font-bold tabular-nums",
+                    (removed || !known(drive)) && "text-muted-foreground",
                   )}
+                >
+                  <span aria-hidden="true">{known(drive) ? duration(drive) : "?"}</span>
+                  <span className="sr-only">
+                    , {known(drive) ? spokenDuration(drive) + " of drive" : "drive not known"}
+                  </span>
                 </span>
                 <span
                   className={cn(
-                    "text-right text-sm font-bold tabular-nums",
+                    "text-right text-[17px] font-bold tabular-nums",
                     (removed || !known(row.median_in)) && "text-muted-foreground",
                   )}
                 >

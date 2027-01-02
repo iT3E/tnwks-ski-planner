@@ -1,5 +1,6 @@
 import { ChevronDown, MapPin, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { Timed } from "@/components/timed";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Slider } from "@/components/ui/slider";
@@ -15,7 +16,7 @@ function LimitSlider(props: { start: Start; label: string; onLimit(limit: number
     <div>
       <div className="flex items-baseline justify-between text-sm">
         <span className="font-bold">{props.label}</span>
-        <span className="text-base font-bold">{duration(value)}</span>
+        <span className="text-base font-bold"><Timed text={duration(value)} /></span>
       </div>
       {/* The whole row takes the finger, 44 px high. */}
       <Slider

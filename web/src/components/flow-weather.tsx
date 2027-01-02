@@ -1,5 +1,4 @@
 import { ChevronDown } from "lucide-react";
-import type { ReactNode } from "react";
 import { Soft } from "@/components/detail";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -21,10 +20,6 @@ const shortDate = (date: string) =>
     new Date(date + "T12:00:00Z"),
   );
 const whole = (v: number | null | undefined) => (typeof v === "number" ? String(Math.round(v)) : "not known");
-
-const Head = ({ children }: { children: ReactNode }) => (
-  <h3 className="text-lg font-extrabold tracking-tight">{children}</h3>
-);
 
 /** Each bar goes from the lowest to the highest forecast, and the mark is the middle one. */
 function NextDays({ place, date }: { place: FlowPlace; date: string }) {
@@ -69,7 +64,7 @@ function NextDays({ place, date }: { place: FlowPlace; date: string }) {
             )}
             <span className="w-[4.5rem] shrink-0 text-right text-[15px] font-bold">{snowText(snow?.mid)}</span>
           </div>
-          <p className="mt-1 pl-[4.25rem] text-[13px] leading-snug text-muted-foreground">
+          <p className="mt-1 pl-[4.25rem] text-[15px] leading-snug text-muted-foreground">
             {snow && snow.low.toFixed(1) + " to " + snow.high.toFixed(1) + " in, "}
             {whole(cold)} to {whole(warm)} F, <span className="whitespace-nowrap">gusts to {gustText(gust)}</span>
             {count < 5 && ". " + count + " of 5 forecasts"}
@@ -89,8 +84,8 @@ function EachForecast({ day, names }: { day: DayWeather; names: Record<string, s
         <ChevronDown aria-hidden="true" className="size-4 transition-transform group-data-[state=open]/each:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <table className="w-full text-sm">
-          <thead className="text-[13px] text-muted-foreground">
+        <table className="w-full text-[15px]">
+          <thead className="text-[15px] text-muted-foreground">
             <tr>
               <th className="py-1 text-left font-medium">Forecast</th>
               <th className="py-1 text-right font-medium">Snow</th>
@@ -129,7 +124,6 @@ function Past({ days }: { days: PastDay[] }) {
   const marks = [0, 7, 14, days.length - 1].filter((n, i, all) => days[n] && all.indexOf(n) === i);
   return (
     <>
-      <p className="mt-1 text-xl font-bold">{head}</p>
       <div
         role="img"
         aria-label={"New snow of each day. " + head + ". " + lines.join(" ")}
@@ -152,7 +146,7 @@ function Past({ days }: { days: PastDay[] }) {
           <span key={n}>{shortDate(days[n]?.date ?? "")}</span>
         ))}
       </div>
-      <ul className="mt-2 grid gap-0.5 text-sm leading-snug">
+      <ul className="mt-2 grid gap-0.5 text-base leading-snug">
         {lines.map((l) => (
           <li key={l}>{l}</li>
         ))}
@@ -162,34 +156,73 @@ function Past({ days }: { days: PastDay[] }) {
   );
 }
 
-export function WeatherTab(props: { place: FlowPlace; date: string; names: Record<string, string> }) {
+/** The middle forecast of new snow for each day. Null is not known. */
+const middles = (place: FlowPlace) =>
+  place.five_days.map((d) => ({ date: d.date, snow: spread(forecastsOf(d).map((f) => f.snow_in))?.mid ?? null }));
+
+/** The answer in one line. A day that we do not know is never counted as dry. */
+export function forecastLine(place: FlowPlace): string {
+  const days = middles(place);
+  const known = days.flatMap((d) => (d.snow === null ? [] : [{ date: d.date, snow: d.snow }]));
+  const best = known.reduce<(typeof known)[number] | null>((a, d) => (a && a.snow >= d.snow ? a : d), null);
+  const end = days[days.length - 1];
+  if (!best || !end) return "New snow not known";
+  if (known.length < days.length) return "New snow not known for each day";
+  const sum = known.reduce((n, d) => n + d.snow, 0);
+  const until = "new snow through " + weekday(end.date);
+  return sum < 0.5 ? "Hardly any " + until : sum.toFixed(1) + " in of " + until + ", most on " + weekday(best.date);
+}
+
+/** One column for each day, in sight without a tap. */
+export function DayBars({ place, date }: { place: FlowPlace; date: string }) {
+  const days = middles(place);
+  const top = Math.max(2, ...days.map((d) => d.snow ?? 0));
+  return (
+    <ol aria-label="New snow of each day" data-day-bars className="mt-3 flex gap-2">
+      {days.map((d) => (
+        <li
+          key={d.date}
+          className={cn("flex min-w-0 flex-1 flex-col-reverse items-center gap-1 rounded-xl py-2", d.date === date && "bg-accent")}
+        >
+          <span className="text-[15px]">{weekday(d.date)}</span>
+          <span aria-hidden="true" className="flex h-21 w-full items-end px-2">
+            <span
+              className={cn("w-full rounded-t-[4px]", d.snow === null ? "no-value h-full" : d.date === date ? "bg-blue" : "bg-[#8fbbe6]")}
+              style={d.snow === null ? undefined : { height: Math.max(4, (d.snow / top) * 100) + "%" }}
+            />
+          </span>
+          <b className="text-center text-[15px] leading-tight">{snowText(d.snow)}</b>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function ForecastPart(props: { place: FlowPlace; date: string; names: Record<string, string> }) {
   const { place, date } = props;
   const day = weatherOn(place, date);
   const fresh = day?.fresh_snow_in;
   return (
-    <div className="grid gap-6">
-      <section>
-        <Head>Next five days</Head>
-        <NextDays place={place} date={date} />
-        {day && <EachForecast day={day} names={props.names} />}
-        <p className="mt-1 text-sm leading-snug">
-          Three days up to {longDay(date)}:{" "}
-          <strong>
-            {fresh
-              ? snowText(fresh.median) + ", from " + fresh.low.toFixed(1) + " to " + snowText(fresh.high)
-              : "not known"}
-          </strong>
-          .
-        </p>
-        <Soft>
-          New snow of each day. The bar goes from the lowest to the highest forecast, and the dark mark
-          is the middle.
-        </Soft>
-      </section>
-      <section>
-        <Head>Past three weeks</Head>
-        {place.past?.days.length ? <Past days={place.past.days} /> : <p className="mt-1">Not known yet.</p>}
-      </section>
-    </div>
+    <>
+      <NextDays place={place} date={date} />
+      {day && <EachForecast day={day} names={props.names} />}
+      <p className="mt-1 text-base leading-snug">
+        Three days up to {longDay(date)}:{" "}
+        <strong>
+          {fresh ? snowText(fresh.median) + ", from " + fresh.low.toFixed(1) + " to " + snowText(fresh.high) : "not known"}
+        </strong>
+        .
+      </p>
+      <Soft>
+        New snow of each day. The bar goes from the lowest to the highest forecast, and the dark mark is the
+        middle.
+      </Soft>
+    </>
   );
 }
+
+export const pastLine = (place: FlowPlace) =>
+  place.past?.days.length ? pastText(place.past.days, shortDate).head : "Not known yet";
+
+export const PastPart = ({ place }: { place: FlowPlace }) =>
+  place.past?.days.length ? <Past days={place.past.days} /> : <p>Not known yet.</p>;

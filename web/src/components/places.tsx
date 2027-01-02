@@ -1,4 +1,4 @@
-import { ArrowLeft, Clock, CloudOff } from "lucide-react";
+import { Clock, CloudOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DaySummary } from "@/components/day-summary";
 import { Lines, Out, Reason, Soft } from "@/components/detail";
@@ -244,7 +244,6 @@ export function Places(props: {
   onRetry(): void;
   links: { name: string; url: string }[];
   names: Record<string, string>;
-  onBack(): void;
 }) {
   const { data, starts, now } = props;
   const days = data.places[0]?.days.map((d) => d.date) ?? [];
@@ -272,16 +271,8 @@ export function Places(props: {
       ? "Drive: not known"
       : "Asking for the drive";
   return (
-    <main className="mx-auto grid max-w-2xl content-start gap-5 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <main className="mx-auto grid max-w-2xl content-start gap-5 px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))]">
       <header>
-        <button
-          type="button"
-          onClick={props.onBack}
-          className="-ml-2 flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-blue outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <ArrowLeft aria-hidden="true" className="size-4" />
-          Back to the resorts
-        </button>
         <div className="mt-1 flex items-start justify-between gap-3">
           <h1
             ref={title}

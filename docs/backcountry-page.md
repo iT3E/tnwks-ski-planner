@@ -117,17 +117,31 @@ drive of one route alone does not explain it.
 ## Try the screen
 
 The screen for these lists is on `/next/`. So far it gets invented places only. `BACKCOUNTRY_SAMPLE=on`
-puts a button for it on the page. The setting is meant for the dev site, it is off by default, and the
-avalanche part stays off with it.
+fills the side "Backcountry" of the page with it. The setting is meant for the dev site, it is off by
+default, and the avalanche part stays off with it. The two sides are in
+[web.md](web.md#the-two-sides-of-the-new-page).
 
 It has three steps, and the back button of a phone goes one step back:
 
-1. **Kind of day.** With the town, the longest drive and the day it picks the areas, on a map and in a
-   list.
-2. **One area.** Its spots, with the number of routes that fit, the drive, the climb, the new snow and
-   the avalanche part in short.
-3. **One spot.** Four tabs: Beta (the notes of each route), 3D (the mountain with
-   its routes, see [web.md](web.md#the-3d-view-of-a-spot)), Avalanche, Weather.
+1. **The areas.** One sentence holds the filters: "Show me gentler terrain within 3 hours of ...". With
+   the day it picks the areas, on a map and in a list. Each row has the shortest drive to a route that fits
+   and the most new snow of three days at any spot there that we know. Under a row stands why a person
+   must read the avalanche part first. A published High or Extreme has its center, link and valid time
+   there. The words for a High that may apply, and for a place with no data, do not say that there is one.
+2. **One area.** Its spots, with the drive, the climb and the avalanche part in short.
+3. **One spot.** The mountain with its routes on top (see [web.md](web.md#the-3d-view-of-a-spot)) and the
+   source of the ground under it. Then four numbers: drive, climb, new snow and the strongest gust. Then one
+   section for each question: Avalanche, the routes, Forecast, Past three weeks, Getting there, All the
+   notes. Each has an answer in one line, and a tap opens the details.
+
+An area has a number and a spot has a letter, the same in the list and on its pin. A spot has no number,
+because that reads as a rank. The areas that do not fit are behind "Show 2 more that don't fit". The
+spots of one area have no such button: those that do not fit stand below the others with their whole
+avalanche part. When a spot of an area behind the button needs a look at its avalanche part, a line with
+its name and the reason stands below that button without a tap.
+
+The published danger with its credit, and the rank, are in sight while the section Avalanche is closed. Its
+one-line answer never says a level. An address that ends in /avalanche or /weather opens that section.
 
 | Kind | A route fits when |
 | --- | --- |
@@ -140,14 +154,14 @@ It has three steps, and the back button of a phone goes one step back:
 The drive to each route must be in the limit as well. A spot shows the shortest drive of its routes that
 fit, or both ends when they are over 10 minutes apart. A value that is not known never fits. These rules
 read no avalanche danger, so the call of the day stands on the first two steps. A High, or a place that
-may have one, has a frame above the tabs, a dark pin with a warning sign, and a line at its area.
+may have one, has a frame above the four numbers, a dark pin with a warning sign, and a line at its area.
 
 | Question | Answer |
 | --- | --- |
 | Can it run next to real data? | No. The start fails with `on` in `AVALANCHE_DATA`, `TERRAIN_CLASS` or `PLACE_VOTES`, and with any value in `AVALANCHE_ZONES`, `DATABASE_URI` or `PLACES_FILE` |
 | Where do the days come from? | `tests/backcountry_days.py` gives invented input to our rules and writes `ski_planner/web/backcountry_sample.json`. A test fails when the two differ |
 | How does the browser get them? | From `/api/backcountry-sample`, and from no other answer. Day one is the coming ski day |
-| How does a visitor know? | "Sample data, not real conditions" is on a bar at the lower edge of each screen, and on the map or picture |
+| How does a visitor know? | "Sample data, not real conditions" is on a bar at the lower edge of each screen, one time. No scroll moves it, and nothing covers it |
 | And without the setting? | That address gives 404, the HTML has no tag, and the browser asks for nothing |
 
 The five days have a rank beside gaps, a High beside ranked places, two kinds of "No call for this day",
