@@ -6,6 +6,7 @@ import random
 import unittest
 from dataclasses import replace
 from datetime import timedelta
+from unittest import mock
 
 import backcountry_sample as make
 from backcountry_sample import DAY, NOW, ON
@@ -167,7 +168,9 @@ class AHighWithNoClass(unittest.TestCase):
     def test_a_high_that_its_line_does_not_show_still_stops_all(self):
         """The newest forecast of the zone was not read, and it may hold a High."""
         guess = make.level("zone-p", 4, is_guess=True, newest_not_read=True)
-        for levels in ((guess,), (make.level("zone-p", 2), guess)):
+        shown = make.level("zone-p", 4)
+        more = replace(guess, danger=5)  # the line shows one High, and not this one
+        for levels in ((guess,), (make.level("zone-p", 2), guess), (shown, more)):
             found = page([P, Q, R], inputs(*levels, *LOWS, ground="qr"))
             self.assertEqual(set(ranks(found).values()), {None})
             self.assertEqual(found["call"]["text"], words.NO_CALL_TODAY)
@@ -198,6 +201,17 @@ class TheSources(unittest.TestCase):
         given = inputs(*LOWS, HIGH)
         found = page([replace(P, sources_not_read=None), Q, R], given)
         self.assertEqual(set(ranks(found).values()), {None})
+
+    def test_when_the_rules_let_no_number_through(self):
+        """The other places keep their answer, and this one gets no rank."""
+        places = [replace(P, sources_not_read=None), Q, R]
+        with mock.patch.object(place, "is_proven", lambda x: x.bands_proven is True):
+            found = page(places, inputs(make.level("zone-p", 2), *LOWS))
+        item = items(found)["p"]
+        self.assertEqual(item["sources_not_read"], {"count": None, "text": None})
+        self.assertIsNone(item["rank"])
+        self.assertEqual(len(found["places"]), 3)
+        self.assertTrue(found["failed_checks"])
 
     def test_the_words_on_the_bands(self):
         every = "Highest level of the zone, all elevations"
@@ -250,6 +264,25 @@ class TheSecondCheck(unittest.TestCase):
             # Also with no word at all.
             rows["p"] = replace(rows["p"], high_may_apply=(), reasons=("no_band",))
             self.assertEqual(self.names(rows, given), ["high_is_not_seen"])
+
+    def test_a_proof_of_no_center_that_is_old_or_has_no_source(self):
+        """The rules take the place for one with no center, and lose the High."""
+        given = inputs(*LOWS, HIGH)
+        proof = place.NoCenterProof("https://example.org/map", DAY - timedelta(days=9), True)
+        none = Place("p", (), make.LINK, forecast="none", no_center_proof=proof)
+        rows = self.rows([none, Q, R], given)
+        self.assertEqual(self.names(rows, given), [])
+        for bad in (
+            {"read_on": None},
+            {"read_on": DAY - timedelta(days=400)},
+            {"read_on": DAY + timedelta(days=9)},
+            {"source": None},
+            {"source": "http://example.org/map"},
+            {"outside_all_zones": "yes"},
+        ):
+            wrong = replace(none, no_center_proof=replace(proof, **bad))
+            wrong_rows = {**rows, "p": replace(rows["p"], place=wrong)}
+            self.assertIn("high_is_not_seen", self.names(wrong_rows, given), bad)
 
     def test_a_level_at_an_incomplete_place(self):
         given = inputs(make.level("zone-p", 1), *LOWS)

@@ -255,7 +255,7 @@ def _place(row: Row, ski_day: date, now: datetime) -> dict:
 def _sources_not_read(place: Place) -> dict:
     """The number, and the line for a place that counts as complete although it is over 0."""
     number = place.sources_not_read
-    has_text = places_.is_proven(place) and number > 0
+    has_text = places_.is_proven(place) and type(number) is int and number > 0
     return {"count": number, "text": words.SOURCES_NOT_READ.format(number) if has_text else None}
 
 

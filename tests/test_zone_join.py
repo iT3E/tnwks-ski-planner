@@ -1039,11 +1039,20 @@ class ItIsOff(Case):
         self.assertEqual(names, ["area", "zones", "ground"])
 
     def test_nobody_calls_it(self):
-        """The two loaders and place_join use it. Only place_join uses a loader, and only the
-        table of its answers uses place_join. A test there shows that nobody fills the table."""
+        """Each module that uses one of the four, and no more. test_place_zones.py shows who fills
+        the table, and test_zone_caller.py that nothing of it runs while the part is off."""
         package = Path(zone_join.__file__).parent
-        loaders = {"area_file.py", "elevation_file.py"}
-        places = package / "place_join.py"
+        may = {
+            "area_file.py": {"zone_join"},
+            "elevation_file.py": {"zone_join"},
+            "zone_outlines.py": {"zone_join"},
+            "place_join.py": {"zone_join", "area_file", "elevation_file"},
+            "elevation_list.py": {"zone_join", "area_file", "elevation_file", "place_join"},
+            "place_zones.py": {"zone_join", "elevation_file", "place_join"},
+            "zone_inputs.py": {"area_file", "place_join"},
+            "zone_run.py": {"place_join"},
+            "zone_caller.py": {"place_join"},
+        }
         for path in sorted(package.rglob("*.py")):
             names = set()
             for node in ast.walk(ast.parse(path.read_text())):
@@ -1051,13 +1060,10 @@ class ItIsOff(Case):
                     names |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
                 elif isinstance(node, ast.Import):
                     names |= {a.name for a in node.names}
-            table = package / "place_zones.py"  # it compares their numbers with those of today
-            off = set() if path == table else {"ski_planner.place_join"}
-            if path not in (places, table):
-                off |= {"ski_planner.area_file", "ski_planner.elevation_file"}
-                if path.parent != package or path.name not in loaders:
-                    off.add("ski_planner.zone_join")
-            self.assertFalse(names & off, path.name)
+            four = {"zone_join", "area_file", "elevation_file", "place_join"}
+            used = {x for x in four if f"ski_planner.{x}" in names}
+            used |= {x for x in four if x in names or f"None.{x}" in names}  # from . import x
+            self.assertLessEqual(used, may.get(path.name, set()), path.name)
 
     def test_the_fault_of_one_input(self):
         good = leg((100, 200), (300, 700))

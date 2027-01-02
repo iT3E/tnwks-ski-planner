@@ -205,8 +205,9 @@ All of it is needed. Nothing here is set today.
 **Not built yet.** Without these, "on" shows no rating, no class and no rank for a real place.
 `avalanche_state` stays `missing`, and each High of the center stops the call for all places.
 
-- The zones and bands of each place, from its area and the published zone map. The table for them is
-  there and empty ([zone-join.md](zone-join.md)). Nothing shows without them.
+- The zones and bands of each place, from its area and the published zone map. The code is there and
+  off: it needs its settings and files ([zone-join.md](zone-join.md#who-fills-it)). Nothing shows
+  without them.
 - The terrain of each place, from the terrain tool. With the zones and without the terrain, a
   place shows its published rating alone, with "Terrain class not known". It has no rank. A High
   there puts only this place behind the others.
