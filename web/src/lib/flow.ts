@@ -473,7 +473,7 @@ export const SECTION_OF: Record<Tab, string | null> = {
   beta: null,
   "3d": null,
   avalanche: "avalanche",
-  weather: "forecast",
+  weather: null,
 };
 export interface Address {
   area: string | null;

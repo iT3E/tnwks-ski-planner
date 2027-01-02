@@ -1,6 +1,6 @@
 import { Mountain } from "lucide-react";
 import { lazy, type ReactNode, type Ref, Suspense, useState } from "react";
-import { AvalancheHead, AvalancheTab } from "@/components/backcountry-place";
+import { AvalancheTab } from "@/components/backcountry-place";
 import { Out, Soft } from "@/components/detail";
 import { PlaceWarning, Unbroken } from "@/components/flow-parts";
 import { DayBars, ForecastPart, forecastLine, pastLine, PastPart } from "@/components/flow-weather";
@@ -274,7 +274,7 @@ export function SpotScreen(props: {
   return (
     <div className={BODY}>
       {/* The room at the end is for the label of the sample. */}
-      <div data-spot-top className="lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pb-9">
+      <div data-spot-top className="lg:flex lg:h-full lg:min-h-0 lg:flex-col">
         {land ? (
           <Suspense fallback={<div className={"sky " + box} />}>
             <SpotMountain
@@ -299,19 +299,19 @@ export function SpotScreen(props: {
       </div>
       <Column of={props.column}>
         {props.top}
-        {/* Before the numbers, so that a phone shows it without a scroll. */}
-        <PlaceWarning spot={spot} onOpen={toAvalanche} />
         <dl data-numbers className={cn("grid grid-cols-2 gap-x-3.5 gap-y-4.5 pb-5.5", warningOf(spot) && "mt-5")}>
           <Big name={"drive from " + props.town} note={trip.note} value={trip.time} />
           <Big name="climb" value={climbText(place.routes)} />
           <Big name="new snow, three days" value={snowText(fresh)} />
           <Big name="strongest gust" value={gustText(gust)} />
         </dl>
+        {/* Before the numbers, so that a phone shows it without a scroll. */}
+        <PlaceWarning spot={spot} onOpen={toAvalanche} />
         <Section
           {...part("avalanche")}
           name="Avalanche"
           answer={avalancheLine(spot)}
-          always={spot && <AvalancheHead spot={spot} />}
+          always={null}
         >
           {spot && <AvalancheTab spot={spot} day={day} />}
           {route && (
