@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.42.0 - 2027-01-02
+
+### Changed
+
+* The 3D view of a backcountry spot shows the sources of its ground, and draws nothing when they are missing. The sample says that its ground is made up.
+
 ## v0.41.0 - 2027-01-02
 
 ### Added
