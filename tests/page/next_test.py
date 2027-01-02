@@ -2799,7 +2799,7 @@ class NextPage(PageTest):
         expect(page.get_by_role("heading", name="2 spots do not fit")).to_be_visible()
         expect(page.locator("[data-place]")).to_have_count(3)
         meadow = page.locator("[data-place=meadow]")
-        expect(meadow).to_contain_text("No route fits")
+        expect(meadow).to_contain_text("No route for gentler terrain")
         for words in (
             "We could not read 2 of its sources",
             "Considerable",
