@@ -26,6 +26,7 @@ import {
   tripText,
 } from "@/lib/flow";
 import { feet } from "@/lib/words";
+import { groundSources } from "@/scene/pack";
 
 function Fact({ name, value, note }: { name: string; value: string; note?: string }) {
   return (
@@ -202,7 +203,12 @@ function ViewTab({ pick, land }: { pick: Pick; land: string }) {
         className={box}
       />
       {isDrawn && map.state === "ready" && (
-        <RouteLines routes={map.land.about.routes ?? []} chosen={chosen} onChoose={setChosen} />
+        <RouteLines
+          routes={map.land.about.routes ?? []}
+          sources={groundSources(map.land.about) ?? []}
+          chosen={chosen}
+          onChoose={setChosen}
+        />
       )}
     </Suspense>
   );

@@ -61,6 +61,8 @@ class Ground(unittest.TestCase):
                 cells = size["nx"] * size["ny"]
                 self.assertEqual(len(body), cells * 2 + math.ceil(trees["nx"] * trees["ny"] / 4))
                 self.assertEqual((about["schema"], about["runs"], about["lifts"]), (1, [], []))
+                made_up = "Made up for this sample. It is no real mountain"
+                self.assertEqual(about["ground_sources"], [{"title": made_up, "url": None}])
                 rows = heights_of(about, body)
                 steep = max(
                     abs(b - a) / size["cell"] for row in rows for a, b in itertools.pairwise(row)

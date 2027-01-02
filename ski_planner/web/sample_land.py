@@ -25,6 +25,10 @@ NO_CLIMB = 1800  # ft, for the shape of a route whose climb the notes do not hav
 Point = tuple[float, float]
 
 
+# The page shows it under the view, and draws no ground that names no source.
+MADE_UP = "Made up for this sample. It is no real mountain"
+
+
 def soft(low: float, high: float, x: float) -> float:
     t = min(1.0, max(0.0, (x - low) / (high - low)))
     return t * t * (3 - 2 * t)
@@ -254,6 +258,7 @@ def build(place: dict) -> tuple[dict, bytes]:
             }
             for r, w, d, s in zip(place["routes"], ground.ways, downs, sketch, strict=True)
         ],
+        "ground_sources": [{"title": MADE_UP, "url": None}],
         "map_date": "2027-01-01",
     }
     return about, packed + body

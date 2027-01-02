@@ -1,14 +1,18 @@
+import { Out } from "@/components/detail";
 import { cn } from "@/lib/utils";
-import { isSketch, ROUTE_COLORS, type Route } from "@/scene/pack";
+import { link } from "@/lib/why";
+import { type GroundSource, isSketch, ROUTE_COLORS, type Route } from "@/scene/pack";
 
 interface Props {
   routes: Route[];
+  /** They stand under the list, with a link when there is one. */
+  sources: GroundSource[];
   chosen: string | null;
   onChoose(route: string | null): void;
 }
 
-/** The routes of the 3D view as a list. A tap lights up the line, and a tap on a line its row. */
-export function RouteLines({ routes, chosen, onChoose }: Props) {
+/** What stands under the 3D view: its routes as a list, and the sources of its ground. A tap lights up the line, and a tap on a line its row. */
+export function RouteLines({ routes, sources, chosen, onChoose }: Props) {
   const hasNoDown = routes.some((r) => !r.down?.length);
   return (
     <div className="mt-3">
@@ -36,6 +40,11 @@ export function RouteLines({ routes, chosen, onChoose }: Props) {
         {routes.some(isSketch) && " White line with a colored edge: our sketch, not a recorded track."} Heights
         are drawn 1.4 times as tall.
       </p>
+      <ul aria-label="Sources of the ground" className="mt-2 text-sm text-muted-foreground">
+        {sources.map((s, i) => (
+          <li key={i + s.title}>Ground: {link(s.url) ? <Out url={s.url}>{s.title}</Out> : s.title}</li>
+        ))}
+      </ul>
     </div>
   );
 }
