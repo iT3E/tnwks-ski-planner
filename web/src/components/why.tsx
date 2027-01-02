@@ -1,5 +1,6 @@
 import { Lines, Out, Reason, Soft } from "@/components/detail";
 import { CENTERS, type Call, type Resort, type Results, type Row, type Start } from "@/lib/api";
+import { Timed } from "@/components/timed";
 import { cn } from "@/lib/utils";
 import {
   bestOf,
@@ -157,7 +158,7 @@ function Changes({ head, parts }: { head: string; parts: Part[] }) {
             )}
           >
             <span className="text-muted-foreground">
-              {p.what}
+              <Timed text={p.what} />
             </span>
             <strong className="text-right font-semibold">{p.answer}</strong>
           </li>

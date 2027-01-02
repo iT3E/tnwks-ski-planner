@@ -321,7 +321,7 @@ center.
 | --- | --- |
 | `id`, `name` | As in the answer |
 | `points` | The way up, from the start to the end. A solid line |
-| `down` | The way down, from the end to the start. A dashed line. Null: not known, and the list says so |
+| `down` | The way down, from the end to the start. A dashed line. Null: not known, and the note under the view says so |
 | `sketch` | `false` when the line comes from a source. Each other value, or none, makes it a sketch: a white line with a colored edge, and the words "our sketch" on the line and in the list |
 
 `ground_sources` is a list of the sources of the ground, each with a `title` and a `url`. The `url` can be
@@ -339,8 +339,9 @@ Today there is only invented ground. `ski_planner/web/sample_land.py` computes i
 fixed seed when somebody first asks for it, and reads no file. Length and climb fit the notes of each
 route. The lines are invented as well. Some are marked as a sketch, so that the sample shows both kinds.
 
-Heights are drawn 1.4 times as tall here too, and the text under the list says so. The source of
-the sample ground says that it is made up.
+Heights are drawn 1.4 times as tall here too. "How to read this view" under the 3D view says so, and
+what the lines mean. In sight without a tap are the source of the ground and a way down that is not
+known. The source of the sample ground says that it is made up.
 
 ## Tests
 

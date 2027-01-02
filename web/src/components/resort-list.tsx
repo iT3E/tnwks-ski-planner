@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Compare } from "@/components/compare";
+import { Timed } from "@/components/timed";
 import { CENTERS, type Call, type Resort, type Row, type Start } from "@/lib/api";
 import { duration, inches, known, removedText, spokenDuration } from "@/lib/words";
 import { cn } from "@/lib/utils";
@@ -62,7 +63,7 @@ export function ResortList(props: {
         {compare ? (
           <>
             Up is more new snow, left is a shorter drive{props.many && " from " + start.name}. The
-            dashed line is the limit of {duration(start.limit_min)}. Tap a dot for its numbers.
+            dashed line is the limit of <Timed text={duration(start.limit_min)} />. Tap a dot for its numbers.
           </>
         ) : (
           <>

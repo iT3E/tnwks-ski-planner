@@ -7,20 +7,24 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { headline, isHigh, type Lists, linksOf, NO_CALL, type Spot, spotsOf, warningOf } from "@/lib/backcountry";
 import { type Kind, KINDS, LIMITS, type Town, type Wish } from "@/lib/flow";
 import { cn } from "@/lib/utils";
-import { dayNumber, longDay, weekday } from "@/lib/words";
+import { dayNumber, longDay, spokenTimes, weekday } from "@/lib/words";
 
-/** A number stays on one line with its unit. A range may break before its second number. */
+/** A number stays on one line with its unit. A range takes two lines at most: "2 h 20" and "to 2 h 35". */
 export function Unbroken({ text }: { text: string }) {
   const [low = "", high] = text.split(" to ");
+  const spoken = spokenTimes(text);
   return (
     <>
-      <span className="whitespace-nowrap">{low}</span>
-      {high && (
-        <>
-          {" to "}
-          <span className="whitespace-nowrap">{high}</span>
-        </>
-      )}
+      <span data-unbroken aria-hidden={spoken === text ? undefined : "true"}>
+        <span className="whitespace-nowrap">{low}</span>
+        {high && (
+          <>
+            {" "}
+            <span className="whitespace-nowrap">to {high}</span>
+          </>
+        )}
+      </span>
+      {spoken !== text && <span className="sr-only">{spoken}</span>}
     </>
   );
 }
@@ -166,7 +170,7 @@ export function Row(props: {
 }
 
 /** What does not fit stays one tap away. A warning in it is never hidden. */
-export function More(props: { count: number; isOpen: boolean; warning: string | null; onOpen(isOpen: boolean): void }) {
+export function More(props: { count: number; isOpen: boolean; warning: ReactNode; onOpen(isOpen: boolean): void }) {
   return (
     <>
       <button
@@ -178,9 +182,9 @@ export function More(props: { count: number; isOpen: boolean; warning: string | 
         {props.isOpen ? "Hide" : "Show"} {props.count} more that {props.count === 1 ? "doesn’t" : "don’t"} fit
       </button>
       {!props.isOpen && props.warning && (
-        <p data-hidden-warning className="pb-2 text-[15px] leading-snug font-bold">
+        <div data-hidden-warning className="pb-2">
           {props.warning}
-        </p>
+        </div>
       )}
     </>
   );

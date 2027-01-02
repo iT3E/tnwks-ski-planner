@@ -1,5 +1,6 @@
 import { ChevronDown, ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
+import { Timed } from "@/components/timed";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { link } from "@/lib/why";
 
@@ -16,9 +17,9 @@ export function Reason(props: {
     <Collapsible className="border-t first:border-t-0">
       <CollapsibleTrigger className="group/why flex min-h-14 w-full items-center justify-between gap-3 rounded-lg py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
         <span>
-          <span className="block text-[15px] leading-snug font-bold">{props.head}</span>
+          <span className="block text-[15px] leading-snug font-bold"><Timed text={props.head} /></span>
           <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">
-            {props.text}
+            <Timed text={props.text} />
           </span>
         </span>
         <ChevronDown
@@ -68,7 +69,7 @@ export function Lines({ rows }: { rows: [string, string][] }) {
     <dl className="grid gap-1.5">
       {rows.map(([name, value]) => (
         <div key={name} className="flex items-baseline justify-between gap-4">
-          <dt className="text-muted-foreground">{name}</dt>
+          <dt className="text-muted-foreground"><Timed text={name} /></dt>
           <dd className="text-right font-semibold">{value}</dd>
         </div>
       ))}

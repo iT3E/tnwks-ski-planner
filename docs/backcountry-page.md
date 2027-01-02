@@ -125,7 +125,9 @@ It has three steps, and the back button of a phone goes one step back:
 
 1. **The areas.** One sentence holds the filters: "Show me gentler terrain within 3 hours of ...". With
    the day it picks the areas, on a map and in a list. Each row has the shortest drive to a route that fits
-   and the most new snow of three days at any spot there that we know.
+   and the most new snow of three days at any spot there that we know. Under a row stands why a person
+   must read the avalanche part first. A published High or Extreme has its center, link and valid time
+   there. The words for a High that may apply, and for a place with no data, do not say that there is one.
 2. **One area.** Its spots, with the drive, the climb and the avalanche part in short.
 3. **One spot.** The mountain with its routes on top (see [web.md](web.md#the-3d-view-of-a-spot)) and the
    source of the ground under it. Then four numbers: drive, climb, new snow and the strongest gust. Then one

@@ -2730,12 +2730,27 @@ class NextPage(PageTest):
         meadow = page.locator("[data-place=meadow]")
         for words in (
             "All 3 routes fit",
-            "2 h 20 min to 2 h 35 min",
+            "2 h 20 to 2 h 35",
             "Highest level of the zone, all elevations",
             "We could not read 2 of its sources",
             "Challenging terrain",
         ):
             expect(meadow.get_by_text(words)).to_be_visible()
+        # Both ends of the drive, in two lines at most and inside the column.
+        drive = meadow.locator("[data-unbroken]").first
+        lines = drive.evaluate(
+            "e => [...e.children].flatMap(c => [...c.getClientRects()].map(r => Math.round(r.top)))"
+        )
+        self.assertLessEqual(len(set(lines)), 2, "the drive takes more than two lines")
+        wide = drive.evaluate(
+            "e => Math.max(...[...e.children].map(c => c.getBoundingClientRect().width))"
+            " - e.parentElement.getBoundingClientRect().width"
+        )
+        self.assertLessEqual(wide, 0.5, "the drive is wider than its column")
+        row = meadow.get_by_role(
+            "button", name=re.compile("Drive: 2 hours 20 minutes to 2 hours 35 minutes")
+        )
+        expect(row).to_have_count(1)
         rank = meadow.get_by_text(re.compile("^Rank 4$"))
         expect(rank).to_be_visible()
         self.assertLess(rank.bounding_box()["height"], 40, "the rank breaks into two lines")
@@ -2763,10 +2778,21 @@ class NextPage(PageTest):
         self.into(page, "Sample Meadow")
         page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
         note = page.locator("[data-ground-note]")
-        for words in ("Dashed line: way down", "1.4 times as tall", MADE_UP):
-            expect(note).to_contain_text(words)
+        expect(note.get_by_text(MADE_UP)).to_be_visible()
+        # How to read the lines is one tap away, for a finger and for a keyboard.
+        how = note.get_by_role("button", name="How to read this view")
+        legend = note.get_by_text("Dashed line: way down")
+        expect(legend).to_be_hidden()
+        self.assertLess(note.bounding_box()["height"], 100, "too much text before the numbers")
         page.evaluate("scrollTo(0, 0)")
         self.shot(page, "flow-spot-first")
+        how.press("Enter")
+        expect(how).to_have_attribute("aria-expanded", "true")
+        for words in ("Solid line: way up", "Dashed line: way down", "1.4 times as tall"):
+            expect(note.get_by_text(words)).to_be_visible()
+        how.click()
+        expect(legend).to_be_hidden()
+        page.evaluate("scrollTo(0, 0)")
         # From top to bottom: the mountain, its source, four numbers, and then each question.
         tops = [
             page.locator(f"[data-{it}]").bounding_box()["y"]
@@ -2835,12 +2861,23 @@ class NextPage(PageTest):
         self.ski_day(page, 1)
         # The area of the High does not fit this kind of day, and its warning shows all the same.
         expect(page.locator("[data-area=sample-volcano]")).to_have_count(0)
-        expect(page.locator("[data-hidden-warning]")).to_contain_text("Sample Peak")
+        hidden = page.locator("[data-hidden-warning]")
+        expect(hidden).to_contain_text(re.compile("High danger at [^.]*Sample Peak"))
+        expect(hidden).to_contain_text("Read the avalanche part first.")
+        # A published rating never stands without its center and its time.
+        expect(hidden.get_by_role("link", name="Sample Avalanche Center").first).to_be_visible()
+        expect(hidden).to_contain_text(re.compile(r"Valid \w{3} 6 PM to \w{3} 6 PM"))
         self.inspect(page)
         self.parts(page, "flow-high-home", 1)
         self.kind(page, "anything")
         volcano = page.locator("[data-area=sample-volcano]")
-        expect(volcano.get_by_text("Look at the avalanche part first")).to_be_visible()
+        expect(volcano.get_by_text("Read the avalanche part first.")).to_be_visible()
+        expect(volcano).to_contain_text("High danger at")
+        expect(volcano.get_by_role("link", name="Sample Avalanche Center").first).to_be_visible()
+        # Nobody published a High for this one, and the words do not say so.
+        ridge = page.locator("[data-list-warning]").filter(has_text="Sample Ridge")
+        expect(ridge).to_contain_text("A High may apply at Sample Ridge. We cannot tell.")
+        expect(ridge).not_to_contain_text("High danger")
         self.into(page, "Sample Volcano")
         self.inspect(page)
         # Its pin says so in the picture and in its name.
@@ -2897,9 +2934,17 @@ class NextPage(PageTest):
         page.wait_for_selector(SPOT_DRAWN, timeout=240_000)
         self.inspect(page, 1440)
         self.shot(page, "desk-flow-spot")
-        note = page.locator("[data-ground-note]").bounding_box()
-        bar = page.locator("[data-sample-bar]").bounding_box()
-        self.assertLessEqual(note["y"] + note["height"], bar["y"], "the label covers the note")
+        how = page.get_by_role("button", name="How to read this view")
+        for is_open in (False, True):
+            if is_open:
+                how.click()
+                expect(page.get_by_text("Dashed line: way down")).to_be_visible()
+            note = page.locator("[data-ground-note]").bounding_box()
+            bar = page.locator("[data-sample-bar]").bounding_box()
+            self.assertLessEqual(
+                note["y"] + note["height"], bar["y"], f"the label covers the note, open: {is_open}"
+            )
+        how.click()
         name = page.locator("#section-avalanche-name")
         name.focus()
         page.keyboard.press("Enter")

@@ -1,6 +1,6 @@
 import { CloudOff } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Danger, Notice, Rank, Swatch } from "@/components/backcountry-place";
+import { Danger, Notice, Rank, Source, Swatch } from "@/components/backcountry-place";
 import { FlowMap } from "@/components/flow-map";
 import { Ask, Back, DayCall, Days, More, Row, RowHead, Title } from "@/components/flow-parts";
 import { SpotScreen } from "@/components/flow-spot";
@@ -8,7 +8,7 @@ import { Band, BODY, Column, SCREEN } from "@/components/sides";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBackcountry } from "@/components/use-backcountry";
-import { cautionCount, CLASSES, headline, type Lists, linksOf, SAMPLE, sentence, type Spot, spotsOf, warningOf } from "@/lib/backcountry";
+import { cautionCount, CLASSES, headline, type Lists, linksOf, listWarning, SAMPLE, sentence, type Spot, spotsOf, warningOf } from "@/lib/backcountry";
 import {
   type Address,
   type Area,
@@ -66,11 +66,18 @@ const Small = ({ children }: { children: ReactNode }) => (
   <p className="mt-3 text-[15px] leading-snug text-muted-foreground">{children}</p>
 );
 
-/** The places that need a look at the avalanche part, by name. */
-function warningFor(picks: Pick[]): string | null {
-  const names = picks.filter((p) => warningOf(p.spot)).map((p) => p.place.name);
-  if (!names.length) return null;
-  return "Look at the avalanche part first: " + names.join(", ");
+/** The places that need a look at the avalanche part, and why. A published rating has its credit here. */
+function warningFor(picks: Pick[]): ReactNode {
+  const warning = listWarning(picks.map((p) => ({ name: p.place.name, spot: p.spot })));
+  if (!warning) return null;
+  return (
+    <div data-list-warning>
+      <p className="text-[15px] leading-snug font-bold">{warning.text}</p>
+      {warning.quoted.map((spot) => (
+        <Source key={spot.place} spot={spot} />
+      ))}
+    </div>
+  );
 }
 
 /** The shortest drive to any route, also to one that does not fit. */
@@ -97,7 +104,7 @@ function HomeScreen(props: { areas: Area[]; day: Lists; wish: Wish; onArea(slug:
           ]}
           onClick={() => props.onArea(a.slug)}
         />
-        {warning && <p className="pb-3 pl-10 text-[15px] leading-snug font-bold">{warning}</p>}
+        {warning && <div className="pb-3 pl-10">{warning}</div>}
       </li>
     );
   };

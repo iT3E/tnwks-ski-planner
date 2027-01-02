@@ -3,7 +3,7 @@
 // nothing of the avalanche danger, and no text here may sound as if it did.
 
 import { isHigh, type Lists, type Spot, spotsOf } from "./backcountry.ts";
-import { feet } from "./words.ts";
+import { duration, feet } from "./words.ts";
 
 type Maybe = number | null;
 export interface Forecast {
@@ -162,17 +162,13 @@ export function fitsKind(kind: Kind, route: FlowRoute, place: FlowPlace, date: s
   return true;
 }
 
-function hours(min: number): string {
-  const [h, m] = [Math.floor(min / 60), min % 60];
-  return [h ? h + " h" : "", m || !h ? m + " min" : ""].filter(Boolean).join(" ");
-}
 /** The shortest drive. When the longest one takes over 10 minutes more, both show. */
 export const tripText = (trips: Spread | null) =>
   !trips
     ? "not known"
     : trips.high - trips.low > 10
-      ? hours(trips.low) + " to " + hours(trips.high)
-      : hours(trips.low);
+      ? duration(trips.low) + " to " + duration(trips.high)
+      : duration(trips.low);
 
 /** The most new snow at any spot with a route that fits, as far as it is known. */
 export function areaSnow(area: Area, date: string): number | null {

@@ -5,6 +5,7 @@ import { Out, Soft } from "@/components/detail";
 import { PlaceWarning, Unbroken } from "@/components/flow-parts";
 import { DayBars, ForecastPart, forecastLine, pastLine, PastPart } from "@/components/flow-weather";
 import { GroundNote, LineSample } from "@/components/route-lines";
+import { Timed } from "@/components/timed";
 import { BODY, Column, Section } from "@/components/sides";
 import type { SpotMountainProps } from "@/components/spot-mountain";
 import { Badge } from "@/components/ui/badge";
@@ -125,7 +126,7 @@ function Routes(props: {
               <span className="flex-1">
                 <span className="block text-[17px] leading-snug font-bold">{r.name}</span>
                 <span className="mt-0.5 block text-[15px] leading-snug text-muted-foreground">
-                  {routeLine(r, pick.minutes[r.id])}
+                  <Timed text={routeLine(r, pick.minutes[r.id])} />
                   {line && isSketch(line) && ". Our sketch"}
                 </span>
               </span>
