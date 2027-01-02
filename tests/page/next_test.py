@@ -21,6 +21,7 @@ from unittest import mock
 
 from page_test import ASSETS, SHOTS, SOFTWARE_GL, STARTS, PageTest, StubRouter, example
 from playwright.sync_api import expect, sync_playwright
+from test_decide_page import SameOnBothSides  # noqa: F401  (this run has the source of the page)
 from test_summary_ratings import CENTERS, LINK, both, fact, make
 from test_summary_state import HOUR, NAMES, NEXT, rules
 from test_web import CLOSURES, DRY, EXAMPLE, PLACES, SNOWY
