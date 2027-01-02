@@ -54,6 +54,9 @@ class Config:
     elevation_list: Path | None = None
     # Each zone that the maps must have, as our ID of the center and the published name.
     map_zones: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    # Invented places for the backcountry screen, to try it on the dev site. Only the value
+    # "on" counts.
+    backcountry_sample: bool = False
 
     @property
     def joins_zones(self) -> bool:
@@ -65,6 +68,19 @@ class Config:
             and self.elevation_list
             and self.map_zones
         )
+
+
+def _sample(env: Mapping[str, str]) -> bool:
+    """True for the value "on". Ends the start when a setting for real data is there too."""
+    if env.get("BACKCOUNTRY_SAMPLE") != "on":
+        return False
+    real = [
+        *(k for k in ("AVALANCHE_DATA", "TERRAIN_CLASS", "PLACE_VOTES") if env.get(k) == "on"),
+        *(k for k in ("AVALANCHE_ZONES", "DATABASE_URI", "PLACES_FILE") if env.get(k)),
+    ]
+    if real:
+        raise ConfigError("BACKCOUNTRY_SAMPLE is on, and it does not go with " + ", ".join(real))
+    return True
 
 
 def load(env: Mapping[str, str] = os.environ) -> Config:
@@ -107,6 +123,7 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
         places_file=Path(env["PLACES_FILE"]) if env.get("PLACES_FILE") else None,
         place_votes=env.get("PLACE_VOTES") == "on",
         avalanche=avalanche_of(env),
+        backcountry_sample=_sample(env),
         avalanche_zones=tuple(
             sorted({z.strip() for z in (env.get("AVALANCHE_ZONES") or "").split(";")} - {""})
         ),

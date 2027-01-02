@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from .. import place_page
 from ..register import Closure
 from ..router import Router
-from . import api
+from . import api, backcountry_sample
 
 log = logging.getLogger("ski_planner.web")
 
@@ -38,6 +38,7 @@ TYPES = {
     ".mjs": "text/javascript; charset=utf-8",
     ".json": "application/json",
     ".svg": "image/svg+xml",
+    ".png": "image/png",
     ".woff2": "font/woff2",
     ".bin": "application/octet-stream",
     ".txt": "text/plain; charset=utf-8",
@@ -120,13 +121,17 @@ class Server(ThreadingHTTPServer):
         static: Path = STATIC,
         mark: Callable[[bytes], bytes] | None = None,
         places: Places | None = None,
+        sample: backcountry_sample.SampleDays | None = None,
     ):
         self.results = results
         self.router = router
         self.closures = closures
         self.now = now
         self.places = places
+        self.sample = sample  # None: this server knows no invented days
         self.files = load_files(static, assets)
+        if sample and (page := self.files.get("/next/index.html")):
+            page.hold(backcountry_sample.mark(page.body))
         # "/" and "/index.html" are one file, so each file gets the mark one time.
         for file in {id(f): f for f in self.files.values()}.values() if mark else ():
             if file.type == TYPES[".html"]:
@@ -195,6 +200,9 @@ class Handler(BaseHTTPRequestHandler):
             except api.NoResults as e:
                 # The usual state: no list is set, so the page has no entry for it.
                 self._json(200, {"places": None, "reason": str(e)})
+            return path
+        if path == backcountry_sample.PATH and self.server.sample:
+            self._json(200, self.server.sample.get())
             return path
         if file := self.server.files.get(path):
             self._file(file, lasting=path.startswith(("/vendor/", LASTING)))

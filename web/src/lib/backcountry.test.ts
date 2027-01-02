@@ -1,0 +1,255 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  cautionCount,
+  clockIsRight,
+  fairDay,
+  headline,
+  isOver,
+  limitText,
+  type Lists,
+  linksOf,
+  NO_CALL,
+  newSnow,
+  sentence,
+  sourcesText,
+  type Spot,
+  spotsOf,
+  warningOf,
+  withoutRatings,
+} from "./backcountry.ts";
+
+// Invented values.
+const WORD = ["", "Low", "Moderate", "Considerable", "High", "Extreme"];
+const credit = (danger: number) => ({
+  center: "Sample Avalanche Center",
+  zone: "Sample Zone",
+  band: "near_treeline",
+  rating: WORD[danger] ?? "",
+  danger,
+  issued_at: "2027-01-16T02:00:00Z",
+  valid_from: "2027-01-16T02:00:00Z",
+  valid_to: "2027-01-17T02:00:00Z",
+  read_at: "2027-01-16T03:00:00Z",
+  url: "https://example.org/sample-forecast",
+});
+function spot(place: string, rank: number | null, danger: number, more: Partial<Spot> = {}): Spot {
+  return {
+    place,
+    name: "Sample " + place,
+    rank,
+    published: {
+      danger,
+      word: WORD[danger] ?? "",
+      valid_from: "2027-01-16T02:00:00Z",
+      valid_to: "2027-01-17T02:00:00Z",
+      credits: [credit(danger)],
+      bands_text: null,
+    },
+    terrain: { class: "challenging", slope_above: { state: "known", notice: null }, notes: ["Note"] },
+    ours: "Ours",
+    cautions: [],
+    no_caution: null,
+    new_snow: { value: 8.7, unit: "in", text: "New snow", counted: null },
+    reasons: [],
+    high: null,
+    conflicts: [],
+    official_forecast: "https://example.org/sample-forecast",
+    notes: [],
+    incomplete: false,
+    high_may_apply: null,
+    sources_not_read: { count: 0, text: null },
+    ...more,
+  };
+}
+const RANKED = "Lowest published danger first";
+function day(ranked: Spot[], high: Spot[] = [], rest: Spot[] = [], more: Partial<Lists> = {}): Lists {
+  return {
+    ski_day: "2027-01-16",
+    call: { text: ranked.length ? RANKED : NO_CALL },
+    ranked,
+    high_or_extreme: high,
+    not_ranked: rest,
+    list_missing: null,
+    late: "Late",
+    good_until: "2027-01-17T02:00:00Z",
+    ...more,
+  };
+}
+const ranks = (d: Lists) => spotsOf(d).map((s) => s.rank);
+const only = (d: Lists, place: string) => spotsOf(d).find((s) => s.place === place) as Spot;
+
+test("complete data passes through unchanged", () => {
+  const d = day([spot("a", 1, 2), spot("b", 1, 2), spot("c", 3, 3)], [spot("d", null, 4)]);
+  const made = fairDay(d);
+  assert.deepEqual(ranks(made), [1, 1, 3, null]);
+  assert.equal(made.call.text, RANKED);
+  assert.deepEqual(made.high_or_extreme.map((s) => s.place), ["d"]);
+});
+
+test("one gap ends the order for all, and every place is still listed", () => {
+  const broken: [string, Partial<Spot>][] = [
+    ["class is null", { terrain: null }],
+    ["strange class name", { terrain: { class: "easy" } }],
+    ["no slope result", { terrain: { class: "simple", slope_above: null } }],
+    ["strange slope result", { terrain: { class: "simple", slope_above: { state: "x", notice: null } } }],
+    ["has a reason", { reasons: [{ code: "x", text: "Weather not known" }] }],
+    ["completeness not sent", { incomplete: undefined }],
+    ["gaps in the area", { incomplete: true }],
+    ["source count not sent", { sources_not_read: undefined }],
+    ["source count is null", { sources_not_read: { count: null, text: null } }],
+    ["count without its sentence", { sources_not_read: { count: 2, text: null } }],
+    ["open High", { high: { text: "Newer", official_forecast: null, sources: [] } }],
+  ];
+  for (const [name, change] of broken) {
+    const made = fairDay(day([spot("a", 1, 1), spot("b", 2, 2, change)]));
+    assert.deepEqual(ranks(made), [null, null], name);
+    assert.deepEqual(made.ranked, [], name);
+    assert.equal(spotsOf(made).length, 2, name);
+    assert.notEqual(made.call.text, RANKED, name);
+    assert.ok(only(made, "a").reasons.length, name);
+  }
+});
+
+test("no full credit means no rating and no class", () => {
+  const good = spot("a", null, 3);
+  const published = good.published as NonNullable<Spot["published"]>;
+  const broken = [
+    { ...published, credits: [] },
+    { ...published, credits: [{ ...credit(3), center: "" }] },
+    { ...published, credits: [credit(3), { ...credit(3), url: "http://example.org" }] },
+    { ...published, credits: [{ ...credit(3), read_at: "" }] },
+    { ...published, valid_to: "" },
+    { ...published, word: "Low" },
+  ];
+  for (const part of broken) {
+    const made = only(fairDay(day([], [], [{ ...good, published: part }])), "a");
+    assert.equal(made.published, null);
+    assert.equal(made.terrain, null);
+    assert.ok(made.reasons.length);
+  }
+});
+
+test("High without credit turns into a caution and ends the call", () => {
+  const high = spot("b", null, 4);
+  const bare: Spot = {
+    ...high,
+    published: high.published && { ...high.published, credits: [] },
+  };
+  const made = fairDay(day([spot("a", 1, 2)], [bare]));
+  assert.deepEqual(ranks(made), [null, null]);
+  assert.equal(made.call.text, NO_CALL);
+  assert.ok(only(made, "b").high);
+  assert.equal(headline(made).head, NO_CALL);
+});
+
+test('"may be High" hides a milder number', () => {
+  const high = { text: "Newer", official_forecast: null, sources: [] };
+  const made = only(fairDay(day([], [], [spot("a", null, 2, { high })])), "a");
+  assert.equal(made.published, null);
+  assert.equal(made.terrain, null);
+});
+
+test("gaps in the drawn area cost only the place itself", () => {
+  const made = fairDay(
+    day([spot("a", 1, 2)], [], [spot("b", null, 1, { incomplete: true, high_may_apply: "A High may apply here too." })]),
+  );
+  assert.deepEqual(ranks(made), [1, null]);
+  assert.equal(only(made, "b").published, null);
+  assert.equal(only(made, "b").terrain, null);
+});
+
+test("unread sources are always mentioned", () => {
+  assert.equal(sourcesText(spot("a", 1, 2)), null);
+  const two = { count: 2, text: "We could not read 2 of its sources" };
+  assert.equal(sourcesText(spot("a", 1, 2, { sources_not_read: two })), two.text);
+  for (const field of [undefined, null, { count: null, text: null }, { count: 2, text: null }])
+    assert.match(sourcesText(spot("a", 1, 2, { sources_not_read: field })) ?? "", /cannot say/);
+});
+
+test("nothing of a day outlives its end", () => {
+  const d = day([spot("a", 1, 2)], [spot("b", null, 4)]);
+  const end = Date.parse("2027-01-17T02:00:00Z");
+  assert.equal(isOver(d, end - 1), false);
+  assert.equal(isOver(d, end), true);
+  assert.equal(isOver({ ...d, good_until: "x" }, end - 1), true);
+  assert.equal(isOver({ ...d, good_until: null }, end), false);
+  const made = withoutRatings(d);
+  for (const s of spotsOf(made)) {
+    assert.deepEqual([s.rank, s.published, s.terrain], [null, null, null]);
+    assert.deepEqual(s.cautions, []);
+    assert.equal(newSnow(s), "not known");
+  }
+  const calm = withoutRatings(day([spot("a", 1, 2)]));
+  assert.match(calm.call.text, /have ended/);
+  // A High leaves a trace.
+  assert.equal(made.call.text, NO_CALL);
+  assert.ok(only(made, "b").high);
+  assert.equal(only(made, "a").high, null);
+});
+
+test("a device clock that is off by minutes", () => {
+  const at = Date.parse("2027-01-16T05:00:00Z");
+  const min = 60_000;
+  assert.equal(clockIsRight("2027-01-16T05:00:00Z", at, at, at), true);
+  assert.equal(clockIsRight("2027-01-16T05:00:00Z", at + 6 * min, at, at + 6 * min), false);
+  assert.equal(clockIsRight("2027-01-16T05:00:00Z", at, at + 20 * min, at + 10 * min), false);
+  assert.equal(clockIsRight("", at, at, at), false);
+});
+
+test("headline and cause", () => {
+  const made = headline(
+    fairDay(
+      day([spot("a", 1, 2), spot("b", 2, 3)], [], [spot("c", null, 1, { incomplete: true })]),
+    ),
+  );
+  assert.equal(made.head, "Considerable danger");
+  assert.match(made.text, /One place has no rating/);
+  const high = { text: "Something newer exists. Look there", official_forecast: null, sources: [] };
+  const stop = headline(fairDay(day([], [], [spot("a", null, 2), spot("b", null, 2, { high })])));
+  assert.equal(stop.head, NO_CALL);
+  assert.equal(stop.stop, "Something newer exists. Look there.");
+  assert.match(stop.text, /about Sample b\./);
+  const extreme = headline(day([], [spot("a", null, 5)]));
+  assert.equal(extreme.head, NO_CALL);
+  assert.match(extreme.stop ?? "", /Extreme/);
+  assert.equal(headline(day([], [], [], { list_missing: "No list" })).head, NO_CALL);
+});
+
+test("a High at a place with gaps stops the call only when no rank is left", () => {
+  const gap = spot("c", null, 1, { incomplete: true, high_may_apply: "A High may apply here too." });
+  const good = fairDay(day([spot("a", 1, 2)], [], [gap]));
+  assert.equal(good.call.text, RANKED);
+  const held = fairDay(day([spot("a", 1, 2, { sources_not_read: undefined })], [], [gap]));
+  assert.deepEqual(ranks(held), [null, null]);
+  assert.equal(held.call.text, NO_CALL);
+});
+
+test("the words that nobody may miss", () => {
+  assert.equal(warningOf(spot("a", 1, 3)), null);
+  assert.equal(warningOf(spot("a", null, 4)), "High danger");
+  assert.equal(warningOf(spot("a", null, 5)), "Extreme danger");
+  const high = { text: "Newer", official_forecast: null, sources: [] };
+  assert.equal(warningOf(spot("a", null, 2, { published: null, high })), "May be High");
+  assert.equal(warningOf(spot("a", null, 2, { published: null, high_may_apply: "Text" })), "Text");
+  assert.match(warningOf(null) ?? "", /No avalanche data/);
+});
+
+test("counting cautions with and without a class", () => {
+  const snow = { code: "new_snow", name: "New snow", reason: "x", value: 8.7, unit: "in", limit: 3.9, source: "Made up", votes: 5 };
+  assert.equal(cautionCount(spot("a", 1, 2, { cautions: [snow] })), "1 caution");
+  const bare = { terrain: null, cautions: [snow, { ...snow, code: "strong_wind" }] };
+  assert.equal(cautionCount(spot("a", null, 2, bare)), "2 weather cautions. Terrain not looked at");
+  assert.equal(cautionCount(spot("a", null, 2, { terrain: null })), "Terrain not looked at");
+  assert.equal(limitText(snow), "Limit 3.9 in. 5 of 5 forecasts. Source: Made up.");
+});
+
+test("each center once, and shorter reasons", () => {
+  assert.deepEqual(linksOf([spot("a", 1, 2), spot("b", 1, 2)]), [
+    { name: "Sample Avalanche Center", url: "https://example.org/sample-forecast" },
+  ]);
+  assert.equal(
+    sentence("The official danger level is missing: the center gave no rating"),
+    "The center gave no rating.",
+  );
+});

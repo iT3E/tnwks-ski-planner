@@ -24,6 +24,7 @@ page says how sure the answer is. The design is effort 0024 in tnwks-coe.
 | `DATABASE_URI` | empty | Empty stores nothing. An address of PostgreSQL, from a Secret, stores each read, call and score |
 | `PLACES_FILE` | empty | Empty is off. Path of a private list of backcountry places. [docs/places.md](docs/places.md) has the form |
 | `PLACE_VOTES` | empty | `on` adds the five votes of each place for the cautions to `places.json`. Each other value is off. Update the web service first. [docs/places.md](docs/places.md#the-votes-for-the-cautions) |
+| `BACKCOUNTRY_SAMPLE` | empty | `on` shows invented backcountry places on `/next/`, to try the screen on the dev site. Nothing else turns it on. With real data set up as well, the app stops at its start |
 
 The image runs as user 10001 with a read-only file system. It needs no secret
 when it stores nothing. [docs/stored-results.md](docs/stored-results.md) has the tables.

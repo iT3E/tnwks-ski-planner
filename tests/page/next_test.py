@@ -27,7 +27,7 @@ from test_web import CLOSURES, DRY, EXAMPLE, PLACES, SNOWY
 
 from ski_planner import place_page, summary
 from ski_planner.backcountry import slope_above
-from ski_planner.web import api, preview, server
+from ski_planner.web import api, backcountry_sample, preview, server
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = {
@@ -136,6 +136,42 @@ SHEETS = {
         "desk-hidden-high",
     ],
 }
+# Two artifacts of the workflow had a single picture each. Now each is a sheet under its old name:
+# the phone in parts from top to bottom, and the desk with the faults.
+SHEETS["next-pick"] = [
+    "phone-pick",
+    "flow-first",
+    "flow-home-0",
+    "flow-home-1",
+    "flow-area-first",
+    *(f"flow-area-{part}" for part in range(3)),
+    "flow-spot-first",
+    "flow-beta-0",
+    "flow-beta-1",
+    "flow-3d-0",
+    *(f"flow-avalanche-{part}" for part in range(3)),
+    "flow-weather-0",
+    "flow-weather-1",
+    "flow-no-call-0",
+    "flow-area-no-call-0",
+    "flow-area-no-call-1",
+]
+SHEETS["next-desk"] = [
+    "desk-pick",
+    *(
+        f"desk-flow-{name}"
+        for name in ("home", "area", "beta", "3d", "avalanche", "weather", "no-call")
+    ),
+    *(f"flow-high-area-{part}" for part in range(2)),
+    "flow-high-0",
+    *(f"flow-high-tab-{part}" for part in range(2)),
+    "flow-none-0",
+    "flow-clock",
+    "flow-ended",
+    "flow-failed",
+    "flow-small",
+    "flow-small-weather",
+]
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
 SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
 SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
@@ -240,6 +276,8 @@ class NextPage(PageTest):
         cls.at = f"http://127.0.0.1:{cls.server.server_address[1]}"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.addClassCleanup(cls.server.shutdown)
+        # Two more servers with invented days: a plain one, and one like the preview site.
+        cls.invented = [cls.serve(Path(folder.name), mark) for mark in (None, preview.mark)]
         play = sync_playwright().start()
         cls.addClassCleanup(play.stop)
         cls.browser = play.chromium.launch(args=[*SOFTWARE_GL, "--enable-precise-memory-info"])
@@ -249,6 +287,21 @@ class NextPage(PageTest):
         cls.addClassCleanup(
             lambda: (SHOTS / "numbers.txt").write_text(json.dumps(numbers, indent=1))
         )
+
+    @classmethod
+    def serve(cls, folder, mark):
+        made = server.Server(
+            ("127.0.0.1", 0),
+            api.Results(folder),
+            StubRouter(),
+            CLOSURES,
+            ASSETS,
+            mark=mark,
+            sample=backcountry_sample.SampleDays(),
+        )
+        threading.Thread(target=made.serve_forever, daemon=True).start()
+        cls.addClassCleanup(made.shutdown)
+        return f"http://127.0.0.1:{made.server_address[1]}"
 
     @classmethod
     def sheets(cls):
@@ -318,7 +371,7 @@ class NextPage(PageTest):
         self.day(page, SNOWY)
         expect(page.get_by_role("heading", level=1)).to_have_text("Crystal Mountain")
         page.wait_for_selector(DRAWN, timeout=240_000)
-        self.shot(page, "next-pick")
+        self.shot(page, "phone-pick")
         expect(page.get_by_text("Open lifts not known.")).to_be_visible()
         self.assertEqual(page.evaluate(TARGETS), [], "a target is under 44 px")
         body = page.inner_text("body")
@@ -2250,7 +2303,7 @@ class NextPage(PageTest):
         page = self.open(size=DESK, query="?detail=high")
         self.day(page, SNOWY)
         page.wait_for_selector(DRAWN, timeout=240_000)
-        self.shot(page, "next-desk")
+        self.shot(page, "desk-pick")
         self.clean()
 
     def test_8_numbers(self):
@@ -2413,6 +2466,374 @@ class NextPage(PageTest):
             "frame_ms": round(times[len(times) // 2], 1),
             "slowest_ms": round(times[-1], 1),
         }
+
+    LABEL = "Sample data, not real conditions"
+    CALLS = (
+        "Considerable danger",
+        "High danger",
+        "No call for this day",
+        "No call for this day",
+        "Moderate danger",
+    )
+    LABEL_ON_TOP = """() => {
+      const bar = document.querySelector('[data-sample-bar]');
+      const { top, bottom, width, height } = bar.getBoundingClientRect();
+      const hit = document.elementFromPoint(innerWidth / 2, top + height / 2);
+      return top >= 0 && Math.round(bottom) <= innerHeight && width >= innerWidth - 20
+        && bar.contains(hit);
+    }"""
+    COLORED = """() => [...document.querySelectorAll('[data-danger]')].map((dot) => {
+      const ours = [...document.querySelectorAll('p, span')]
+        .filter((p) => p.innerText === 'Ours, not from the center')
+        .some((p) => p.parentElement.contains(dot));
+      return [Number(dot.dataset.danger), dot.parentElement.innerText.trim(), ours];
+    })"""
+    # Each pin in full inside the map, under no other pin, and no part of it or of its name
+    # under the days or the sample label.
+    PINS = """() => {
+      const map = document.querySelector('[data-map-of-areas]').getBoundingClientRect();
+      const over = [...document.querySelectorAll('.glass')].map((box) => box.getBoundingClientRect());
+      const isCovered = (part) => {
+        const a = part.getBoundingClientRect();
+        return a.width > 0 && over.some((b) =>
+          a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+      };
+      return [...document.querySelectorAll('[data-pin]')].filter((pin) => {
+        const { left, right, top, bottom } = pin.getBoundingClientRect();
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return left < map.left || right > map.right || top < map.top || bottom > map.bottom
+          || !pin.contains(hit) || [...pin.children].some(isCovered);
+      }).map((pin) => pin.dataset.pin);
+    }"""
+
+    def enter(self, size=PHONE, site=0, before=None, waits=True):
+        """Starts on the resorts and goes in through the button."""
+        self.at = self.invented[site]
+        page = self.open(size=size, before=before)
+        page.get_by_role("button", name="Backcountry " + self.LABEL).click()
+        if waits:
+            expect(page.get_by_role("heading", level=1)).to_have_text("What kind of day?")
+        return page
+
+    def ski_day(self, page, n):
+        page.locator("[aria-label='Ski day'] [role=radio]").nth(n).click()
+
+    def kind(self, page, name):
+        page.get_by_role("radio", name=name, exact=True).click()
+
+    def into(self, page, name):
+        """Through the row of the list, to an area or to a spot."""
+        page.get_by_role("button", name=re.compile("^" + name)).last.click()
+        expect(page.get_by_role("heading", level=1)).to_have_text(name)
+
+    def parts(self, page, name, most):
+        """The page from top to bottom, in windows of 1,600 pixels."""
+        page.set_viewport_size({"width": 390, "height": 1600})
+        high = page.evaluate("document.documentElement.scrollHeight")
+        count = min(most, -(-(high - 40) // 1560))
+        for part in range(count):
+            page.evaluate("y => scrollTo(0, y)", part * 1560)
+            self.shot(page, f"{name}-{part}")
+        page.set_viewport_size(PHONE["viewport"])
+        page.evaluate("scrollTo(0, 0)")
+
+    def inspect(self, page, width=390):
+        """Run at every stop: label, units, words, tap targets, width, colors, credit."""
+        self.assertTrue(page.evaluate(self.LABEL_ON_TOP), "something hides the label")
+        text = page.inner_text("body")
+        self.assertNotRegex(text, r"\d ?(cm|mm|km|m)\b|null|undefined|NaN|°C")
+        self.assertNotRegex(text, r"(?i)\bsafe")
+        self.assertEqual(page.evaluate(TARGETS), [], "too small for a finger")
+        self.assertLessEqual(
+            page.evaluate("document.documentElement.scrollWidth"), width, "wider than the window"
+        )
+        for number, beside, ours in page.evaluate(self.COLORED):
+            word = ("Low", "Moderate", "Considerable", "High", "Extreme")[number - 1]
+            self.assertIn(word, beside)
+            self.assertFalse(ours, "a danger color in our own box")
+        for card in page.locator("[data-place], [data-warning], [data-call]").all():
+            words = card.inner_text()
+            if "published danger" in words or "highest published rating" in words:
+                self.assertIn("Sample Avalanche Center", words)
+                self.assertRegex(words, r"Valid \w{3} 6 PM to \w{3} 6 PM")
+
+    def test_b1_no_trace_without_the_setting(self):
+        urls = []
+        page = self.open(before=lambda p: p.on("request", lambda r: urls.append(r.url)))
+        page.get_by_role("radio").first.wait_for()
+        page.evaluate("location.hash = '#backcountry'")
+        page.wait_for_timeout(500)
+        self.assertNotIn(self.LABEL, page.inner_text("body"))
+        expect(page.get_by_role("radio").first).to_be_visible()
+        self.assertEqual([u for u in urls if "backcountry" in u or "made-up" in u], [])
+        self.clean()
+
+    def test_b2_the_kind_of_day_picks_the_areas(self):
+        page = self.enter()
+        self.inspect(page)
+        self.assertEqual(page.evaluate(self.PINS), [])
+        self.shot(page, "flow-first")
+        names = page.locator("[data-pin-name]")
+        self.assertEqual(names.count(), 5)
+        for n in range(5):  # a pin with no name is a riddle
+            expect(names.nth(n)).to_be_visible()
+        self.parts(page, "flow-home", 2)
+        found = {}
+        for kind in ("Gentler terrain", "Chill day", "Big workout", "Fresh snow", "Anything"):
+            self.kind(page, kind)
+            self.inspect(page)
+            found[kind] = page.locator("[data-area]").evaluate_all(
+                "all => all.map((a) => a.dataset.area)"
+            )
+        self.assertEqual(found["Gentler terrain"], ["sample-hills", "sample-pass", "sample-crest"])
+        self.assertEqual(found["Big workout"], ["sample-hills", "sample-volcano", "sample-crest"])
+        self.assertEqual(len(found["Anything"]), 5)
+        self.assertNotIn("sample-volcano", found["Fresh snow"])  # the gusts are too strong
+        page.get_by_label("Longest drive").select_option("2 hours")
+        expect(page.locator("[data-area=sample-plateau]")).to_have_count(0)
+        expect(page.get_by_role("button", name="Sample Plateau", exact=True)).to_be_visible()
+        page.get_by_label("Driving from").select_option("Sample Town")
+        expect(page.locator("[data-area]").first).to_contain_text("from Sample Town")
+        self.kind(page, "Fresh snow")
+        self.ski_day(page, 4)
+        expect(page.get_by_role("heading", name="No route fits")).to_be_visible()
+        self.inspect(page)
+        self.parts(page, "flow-none", 1)
+        self.clean()
+
+    def test_b3_the_call_of_each_day(self):
+        page = self.enter()
+        for n, head in enumerate(self.CALLS):
+            self.ski_day(page, n)
+            expect(page.locator("[data-call] h2")).to_have_text(head)
+            self.inspect(page)
+        self.ski_day(page, 2)
+        expect(page.get_by_text("It can be about Sample Meadow.")).to_be_visible()
+        self.parts(page, "flow-no-call", 1)
+        self.clean()
+
+    def test_b4_one_area_and_its_spots(self):
+        page = self.enter()
+        page.locator("[data-pin=sample-crest]").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Sample Crest")
+        self.assertEqual(page.evaluate(self.PINS), [])
+        self.shot(page, "flow-area-first")
+        for share in (0, 0.5, 1):
+            page.evaluate("v => scrollTo(0, v * document.body.scrollHeight)", share)
+            self.inspect(page)
+        self.kind(page, "Anything")
+        self.parts(page, "flow-area", 3)
+        meadow = page.locator("[data-place=meadow]")
+        for words in (
+            "All 3 routes fit",
+            "2 h 20 min to 2 h 35 min",
+            "Highest level of the zone, all elevations",
+            "We could not read 2 of its sources",
+            "Challenging terrain",
+        ):
+            expect(meadow.get_by_text(words)).to_be_visible()
+        expect(meadow.get_by_text(re.compile("^Rank 4$"))).to_be_visible()
+        self.ski_day(page, 2)
+        expect(meadow.get_by_text("May be High")).to_be_visible()
+        expect(page.get_by_text(re.compile("^Rank "))).to_have_count(0)
+        self.inspect(page)
+        self.parts(page, "flow-area-no-call", 2)
+        page.get_by_role("button", name="Back to all areas").click()
+        self.into(page, "Sample Hills")
+        ridge = page.locator("[data-place=ridge]")
+        for words in ("A High may apply here too. We cannot tell.", "No data"):
+            expect(ridge.get_by_text(words, exact=True).first).to_be_visible()
+        expect(ridge.get_by_role("link", name="Official forecast")).to_be_visible()
+        # The back button of the phone goes one step back each time.
+        page.go_back()
+        expect(page.get_by_role("heading", level=1)).to_have_text("What kind of day?")
+        self.clean()
+
+    def test_b5_one_spot_with_its_four_tabs(self):
+        page = self.enter()
+        self.kind(page, "Anything")
+        self.into(page, "Sample Crest")
+        self.into(page, "Sample Meadow")
+        self.shot(page, "flow-spot-first")
+        for name, words in {
+            "Beta": (
+                "Winter access",
+                "Turn around",
+                "Wind slab under the ridge",
+                "Sample guide page",
+            ),
+            "3D": ("No 3D view yet",),
+            "Avalanche": (
+                "The cautions",
+                "What this app cannot know",
+                "Model output, no field check",
+                "Simple terrain can still avalanche",
+                "We could not read 2 of its sources",
+                "Highest level of the zone, all elevations",
+                "This is an upper number for caution",
+            ),
+            "Weather": ("Next five days", "Past three weeks", "One day is not known"),
+        }.items():
+            page.get_by_role("tab", name=name, exact=True).click()
+            for text in words:
+                expect(page.get_by_role("tabpanel").get_by_text(text).first).to_be_visible()
+            for share in (0, 0.5, 1):
+                page.evaluate("v => scrollTo(0, v * document.body.scrollHeight)", share)
+                self.inspect(page)
+            self.parts(page, "flow-" + name.lower(), 3)
+        page.get_by_role("button", name=re.compile("^Each forecast for")).click()
+        expect(page.get_by_role("row")).to_have_count(6)
+        expect(page.locator("[data-past]")).to_have_count(21)
+        expect(page.locator("[data-past=not-known]")).to_have_count(1)
+        page.reload()
+        expect(page.get_by_role("tab", name="Weather")).to_have_attribute("aria-selected", "true")
+        page.get_by_role("button", name="Back to Sample Crest").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("Sample Crest")
+        self.clean()
+
+    def test_b6_a_high_is_in_sight_before_its_tab(self):
+        page = self.enter()
+        self.kind(page, "Anything")
+        self.ski_day(page, 1)
+        volcano = page.locator("[data-area=sample-volcano]")
+        expect(volcano.get_by_text("Look at the avalanche part first")).to_be_visible()
+        self.into(page, "Sample Volcano")
+        self.inspect(page)
+        self.parts(page, "flow-high-area", 2)
+        self.into(page, "Sample Peak")
+        warning = page.locator("[data-warning]")
+        expect(warning).to_contain_text("High danger")
+        self.inspect(page)
+        self.parts(page, "flow-high", 1)
+        for name in ("3D", "Weather", "Beta"):
+            page.get_by_role("tab", name=name, exact=True).click()
+            expect(warning).to_be_visible()
+        warning.get_by_role("button", name="Read the avalanche part").click()
+        tab = page.get_by_role("tab", name="Avalanche")
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(tab).to_be_focused()
+        self.parts(page, "flow-high-tab", 2)
+        self.clean()
+
+    def test_b7_desk_and_keyboard(self):
+        page = self.enter(size=DESK)
+        self.assertEqual(page.evaluate(self.PINS), [])
+        self.inspect(page, 1440)
+        self.shot(page, "desk-flow-home")
+        self.kind(page, "Anything")
+        pin = page.locator("[data-pin=sample-crest]")
+        pin.focus()
+        page.keyboard.press("Enter")
+        title = page.get_by_role("heading", level=1)
+        expect(title).to_have_text("Sample Crest")
+        expect(title).to_be_focused()
+        self.assertEqual(page.evaluate(self.PINS), [])
+        self.inspect(page, 1440)
+        self.shot(page, "desk-flow-area")
+        self.into(page, "Sample Meadow")
+        for name in ("Beta", "3D", "Avalanche", "Weather"):
+            tab = page.get_by_role("tab", name=name, exact=True)
+            expect(tab).to_have_attribute("aria-selected", "true" if name == "Beta" else "false")
+            if name == "Beta":
+                tab.focus()
+            else:
+                page.keyboard.press("ArrowRight")
+                expect(tab).to_have_attribute("aria-selected", "true")
+            self.inspect(page, 1440)
+            self.shot(page, "desk-flow-" + name.lower())
+        self.ski_day(page, 2)
+        page.get_by_role("button", name="Back to Sample Crest").click()
+        self.shot(page, "desk-flow-no-call")
+        page.get_by_role("button", name="Back to all areas").click()
+        page.get_by_role("button", name="Back to the resorts").click()
+        expect(page.get_by_text(self.LABEL)).to_have_count(1)  # the button that leads in
+        self.clean()
+
+    def test_b8_small_phone_on_the_preview_site(self):
+        small = {**PHONE, "viewport": {"width": 320, "height": 640}}
+        page = self.enter(size=small, site=1)
+        self.inspect(page, 320)
+        self.shot(page, "flow-small")
+        self.assertEqual(page.evaluate(self.PINS), [])
+        self.kind(page, "Anything")
+        self.into(page, "Sample Crest")
+        self.inspect(page, 320)
+        self.assertEqual(page.evaluate(self.PINS), [])
+        self.into(page, "Sample Meadow")
+        for name in ("Avalanche", "Weather"):
+            page.get_by_role("tab", name=name).click()
+            self.inspect(page, 320)
+        self.shot(page, "flow-small-weather")
+        self.clean()
+
+    @staticmethod
+    def edited(edit):
+        """Puts an edit between the server and the page."""
+
+        def before(page):
+            def handle(route):
+                data = route.fetch().json()
+                edit(data)
+                route.fulfill(json=data)
+
+            page.route("**" + backcountry_sample.PATH, handle)
+
+        return before
+
+    def all_hidden(self, page):
+        """No level, class or rank is left, and the weather and the notes stay."""
+        self.kind(page, "Anything")
+        for place in ("Sample Crest", "Sample Volcano"):
+            self.into(page, place)
+            text = page.locator("main").inner_text()
+            for words in ("published danger", "Considerable", "Challenging terrain", "Rank "):
+                self.assertNotIn(words, text)
+            expect(page.locator("[data-danger]")).to_have_count(0)
+            expect(page.locator("[data-place]").first).to_contain_text("new snow, three days")
+            self.assertTrue(page.evaluate(self.LABEL_ON_TOP))
+            page.get_by_role("button", name="Back to all areas").click()
+
+    def test_b9_clock_end_and_silence(self):
+        def nine_minutes_off(data):
+            at = datetime.fromisoformat(data["server_time"]) - timedelta(minutes=9)
+            data["server_time"] = at.isoformat()
+
+        page = self.enter(before=self.edited(nine_minutes_off))
+        expect(page.get_by_text("check the clock of this device")).to_be_visible()
+        self.shot(page, "flow-clock")
+        self.all_hidden(page)
+        self.clean()
+
+        def ends_now(data):
+            data["days"][0]["good_until"] = data["server_time"]
+
+        page = self.enter(before=self.edited(ends_now))
+        expect(page.locator("[data-call]")).to_contain_text("have ended")
+        self.shot(page, "flow-ended")
+        self.all_hidden(page)
+        self.clean()
+
+        def silent(page):
+            page.route("**" + backcountry_sample.PATH, lambda route: route.fulfill(status=503))
+
+        page = self.enter(before=silent, waits=False)
+        expect(page.get_by_role("button", name="Try again")).to_be_visible()
+        self.assertTrue(page.evaluate(self.LABEL_ON_TOP))
+        self.shot(page, "flow-failed")
+        self.clean(("503",))
+
+    def test_b10_one_gap_and_the_order_is_gone(self):
+        def drop(data):
+            del data["days"][4]["ranked"][0]["sources_not_read"]
+
+        page = self.enter(before=self.edited(drop))
+        self.kind(page, "Anything")
+        self.ski_day(page, 4)
+        self.into(page, "Sample Hills")
+        expect(page.get_by_text(re.compile("^Rank "))).to_have_count(0)
+        expect(page.get_by_text("We cannot say how many").first).to_be_visible()
+        self.inspect(page)
+        self.clean()
 
 
 if __name__ == "__main__":
