@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.42.2 - 2027-01-02
+
+### Fixed
+
+* Backcountry cautions for new snow (off). When two forecasts of one center have gaps, the choice between them now sees that another center is cold, so no snow caution gets lost. When the number is made of water that counts as snow, the caution now says that it can include rain.
+
 ## v0.42.1 - 2027-01-02
 
 ### Fixed
