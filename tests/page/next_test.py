@@ -2844,10 +2844,18 @@ class NextPage(PageTest):
         self.into(page, "Sample Volcano")
         self.inspect(page)
         # Its pin says so in the picture and in its name.
-        pin = page.locator("[data-map-of-areas]").get_by_role("button", name="High danger")
-        expect(pin.locator("[data-pin-warning]")).to_be_visible()
+        pins = page.locator("[data-map-of-areas]").get_by_role("button", name="High danger")
+        expect(pins).to_have_count(2)
+        expect(pins.locator("[data-pin-warning]")).to_have_count(2)
         self.numbered(page, "place")
         self.parts(page, "flow-high-area", 2)
+        self.clean()
+
+    def test_b6b_a_high_is_in_sight_in_its_spot(self):
+        page = self.enter()
+        self.ski_day(page, 1)
+        self.kind(page, "anything")
+        self.into(page, "Sample Volcano")
         self.into(page, "Sample Peak")
         warning = page.locator("[data-warning]")
         expect(warning).to_contain_text("High danger")
@@ -2856,8 +2864,6 @@ class NextPage(PageTest):
         words = warning.get_by_text("High danger").bounding_box()
         bar = page.locator("[data-sample-bar]").bounding_box()
         self.assertLess(words["y"] + words["height"], bar["y"], "the High needs a scroll")
-        numbers = page.locator("[data-numbers]").bounding_box()
-        self.assertLess(warning.bounding_box()["y"], numbers["y"])
         self.inspect(page)
         self.shot(page, "flow-high-first")
         for name in ("forecast", "notes"):
@@ -2868,6 +2874,8 @@ class NextPage(PageTest):
         expect(part).to_have_attribute("aria-expanded", "true")
         expect(part).to_be_focused()
         self.parts(page, "flow-high", 2)
+        numbers = page.locator("[data-numbers]").bounding_box()
+        self.assertLess(warning.bounding_box()["y"], numbers["y"])
         self.clean()
 
     def test_b7_desk_and_keyboard(self):
