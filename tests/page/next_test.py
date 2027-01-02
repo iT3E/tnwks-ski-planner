@@ -210,7 +210,6 @@ SHEETS["phone-mountain"] = [
             "link",
             "weights",
             "old",
-            "real",
         )
     ),
     *(
@@ -230,7 +229,7 @@ SHEETS["phone-mountain"] = [
     "desk-day-800",
 ]
 MAPS = json.loads((ASSETS / "mountains/index.json").read_text())
-SHEETS["next-moves"] += [f"map-{name}" for name in MAPS]  # on the phone
+SHEETS["next-moves"] += ["day-real", *(f"map-{name}" for name in MAPS)]  # on the phone
 SHEETS["next-faults"] += [f"desk-{name}" for name in MAPS]
 # Seen from behind and low, and from far away: no angle shows a cut side of the land.
 EDGES = (
@@ -4213,13 +4212,10 @@ class NextPage(PageTest):
             self.kept_high(page)
             page.unroute(self.DAY_PATH)
 
-        # Nothing in reach. The answer stands as it comes, with no word of the High.
-        limit.select_option("60")
-        self.call_is(page, "no_call")
-        expect(before).to_have_count(0)
-        fails()
-
         none = {"danger": None, "tour": None, "good_until": None, "warnings": [], "conditions": []}
+
+        def no_reach(data, headers):
+            data |= none | {"call": "no_call", "reason": "nothing_in_reach"}
 
         def too_old(data, headers):
             data |= none | {"call": "no_call", "reason": "forecasts_too_old"}
@@ -4234,7 +4230,8 @@ class NextPage(PageTest):
                 "official_forecast": "https://example.org/sample-forecast",
             }
 
-        for edit in (too_old, no_rating):
+        # Each answer stands as it comes, with no word of the High.
+        for edit in (no_reach, too_old, no_rating):
             with self.subTest(edit=edit.__name__):
                 self.day_edit(edit)(page)
                 limit.select_option("180")
