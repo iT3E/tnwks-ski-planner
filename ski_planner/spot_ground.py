@@ -9,6 +9,7 @@ input gives the same bytes. docs/spot-ground.md has the forms and what the check
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -43,8 +44,16 @@ NO_TILE = "no_elevation_file_for_this_land"
 NO_SOURCE = "elevation_has_no_source"
 OTHER_FILE = "elevation_is_an_other_file"
 HOLE = "ground_has_a_hole"
+TOO_COARSE = "ground_too_coarse"
+TOO_STEEP = "ground_too_steep"
+DISK = "disk_error"
+NOT_CLEAN = "disk_error_folder_not_clean"
 TREES = "trees_broken"
 OTHER_LAND = "trees_of_an_other_land"
+
+
+# The source has cells of 10 m. The rest is for a number that was rounded.
+MOST_READ_M = 10.001
 
 
 class InputError(Exception):
@@ -140,6 +149,8 @@ class Maker:
         self.sources, self.out, self.trees = read_sources(sources), out, trees
         if trees and not trees.is_dir():
             raise InputError("trees_folder_missing")
+        if trees and trees.resolve() == out.resolve():
+            raise InputError("trees_and_out_are_one_folder")
         self._is_right: dict[Path, bool] = {}
 
     def make(self, place_id: str) -> dict:
@@ -148,29 +159,45 @@ class Maker:
         if not places.is_id(place_id) or place_id == INDEX:
             raise NoGround(RESERVED if place_id == INDEX else NO_ENTRY)
         try:
-            about, body = self.build(self.entry(place_id))
-        except NoGround:
-            self.remove(place_id)
+            about, body, read_m = self.build(self.entry(place_id))
+            text = json.dumps(about, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            self.save(place_id, body, text.encode())
+        except (NoGround, OSError) as fault:
+            try:
+                self.remove(place_id)
+            except OSError:
+                raise NoGround(NOT_CLEAN) from None
+            if isinstance(fault, OSError):  # its text has the path
+                raise NoGround(DISK) from None
             raise
-        text = json.dumps(about, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return about | {"bytes": len(body) + len(text.encode()), "read_m": read_m}
+
+    def save(self, place_id: str, body: bytes, text: bytes) -> None:
+        """The index loses the place first and gets it back last, and the text is away while the
+        heights change. So a run that stops in between leaves no old text with new heights, and no
+        place in the index without its files. A page that has the old text already can still get
+        the new heights."""
         self.out.mkdir(parents=True, exist_ok=True)
-        # The text goes first and comes last. So nobody reads it with the heights of an other run.
+        self.write_index(without=place_id)
         (self.out / f"{place_id}.json").unlink(missing_ok=True)
         _write(self.out / f"{place_id}.bin", body)
-        _write(self.out / f"{place_id}.json", text.encode())
+        _write(self.out / f"{place_id}.json", text)
         self.write_index()
-        return about | {"bytes": len(body) + len(text.encode())}
 
     def remove(self, place_id: str) -> None:
         if self.out.is_dir():
+            # The index first, as in save. A full disk takes no new index, and then the files still go.
+            with contextlib.suppress(OSError):
+                self.write_index(without=place_id)
             for kind in ("json", "bin"):
                 (self.out / f"{place_id}.{kind}").unlink(missing_ok=True)
             self.write_index()
 
-    def write_index(self) -> None:
+    def write_index(self, without: str = INDEX) -> None:
         """The places that have both files, from the folder itself."""
         found = {f.stem for f in self.out.glob("*.json")} & {f.stem for f in self.out.glob("*.bin")}
-        _write(self.out / f"{INDEX}.json", json.dumps(sorted(found - {INDEX})).encode())
+        names = sorted(x for x in found - {INDEX, without} if places.is_id(x))
+        _write(self.out / f"{INDEX}.json", json.dumps(names).encode())
 
     def entry(self, place_id: str) -> Place:
         """Only this entry is read in full, so a fault in an other one does not count here."""
@@ -182,10 +209,13 @@ class Maker:
         except PlaceError as fault:
             raise NoGround(f"entry_broken ({fault})") from None
 
-    def build(self, place: Place) -> tuple[dict, bytes]:
+    def build(self, place: Place) -> tuple[dict, bytes, float]:
         land = land_of(place)
-        rows, source = self.heights(land)
-        low, body = mountains.pack_heights(rows)
+        rows, source, read_m = self.heights(land)
+        try:
+            low, body = mountains.pack_heights(rows)
+        except ValueError:  # a jump of thousands of meters from cell to cell
+            raise NoGround(TOO_STEEP) from None
         nx, ny = land.size(land.cell)
         trees, cover, tree_source = self.forest(place.id, land)
         about = {
@@ -217,10 +247,11 @@ class Maker:
             "ground_sources": [s.for_page() for s in (source, tree_source) if s],
             "map_date": source.date,
         }
-        return about, body + cover
+        return about, body + cover, read_m
 
-    def heights(self, land: Land) -> tuple[list[list[float]], Source]:
-        """The height of each cell in meters, rows from south to north, and where they come from.
+    def heights(self, land: Land) -> tuple[list[list[float]], Source, float]:
+        """The height of each cell in meters, rows from south to north, where they come from, and the
+        size of the cells in the file.
 
         elevation_file checks the whole file with its known points first. This is the check of the
         avalanche part, and no second and weaker one."""
@@ -245,7 +276,10 @@ class Maker:
         loaded = elevation_file.load(tile.path, tile.known, tile.stated, box)
         if loaded.ground is None:
             raise NoGround(loaded.fault)
-        return list(_rows(land, loaded.ground)), source
+        read_m = loaded.ground.cell_m
+        if read_m > MOST_READ_M:
+            raise NoGround(f"{TOO_COARSE} ({read_m:g} m)")
+        return list(_rows(land, loaded.ground)), source, read_m
 
     def _is_the_file(self, tile: Tile) -> bool:
         if tile.path not in self._is_right:
@@ -318,8 +352,13 @@ def _flat(land: Land, line: Sequence[tuple[float, float]]) -> list[int]:
 def _write(path: Path, body: bytes) -> None:
     """All of the file or nothing, for a page that reads the folder at the same time."""
     new = path.with_name(f".{path.name}.new")
-    new.write_bytes(body)
-    os.replace(new, path)
+    try:
+        new.write_bytes(body)
+        os.replace(new, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            new.unlink(missing_ok=True)
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -348,7 +387,8 @@ def main(argv: list[str] | None = None) -> int:
         size, trees = made["heights"], "with trees" if made["trees"] else "no trees"
         print(
             f"{place_id}: {made['bytes'] / 1e6:.2f} MB, {size['nx']} x {size['ny']} cells of "
-            f"{size['cell']} m, {len(made['routes'])} lines, {trees}, "
+            f"{size['cell']} m, read from cells of {made['read_m']:g} m, "
+            f"{len(made['routes'])} lines, {trees}, "
             f"{time.perf_counter() - start:.1f} s"
         )
     return 0 if is_good else 1

@@ -48,11 +48,17 @@ gdalwarp -s_srs EPSG:6318 -t_srs EPSG:6339 -tr 10 10 -tap -r bilinear \
   -co COMPRESS=DEFLATE -co TILED=YES SOURCE.tif tile-1.tif
 ```
 
+**Take the 10 m model itself.** A file with larger cells is refused. But the command can not see it when
+somebody made cells of 10 m out of a file with 30 m: such a file looks right, and its cliffs and gullies are
+gone.
+
 **The line of a route** is the field `line` of the route in the list of places:
 
 ```json
-{"line": {"up": [[-150.50, 30.30], [-150.49, 30.31]], "down": null, "sketch": true}}
+{"line": {"up": [[-124.90, 44.00], [-124.89, 44.01]], "down": null, "sketch": true}}
 ```
+
+The line is made up, and its points are in the open sea.
 
 - `up` goes from the start to the end, and `down` from the end to the start. Each point is longitude and
   latitude. `down` can be left out: then nobody knows the way down.
@@ -75,7 +81,10 @@ gives no more cells than the largest resort map. The source has cells of 10 m.
 - **A place that fails** says why, with its ID and no name or point. The others go on, and the command
   ends with 1. The place then has no files, also none of an older run, so no old picture stays beside a
   new entry. To take a place away, take it out of the list and run the command with its ID.
-- **A fault in a file that all places need** ends the command with 2, and nothing changes.
+- **A run that is stopped** leaves no old text beside new heights, and `index.json` names no place
+  without its files. Run the command again.
+- **A fault in a file that all places need** ends the command with 2, and nothing changes. So does one
+  folder for both `--trees` and `--out`.
 
 | Reason | Meaning |
 | --- | --- |
@@ -86,7 +95,22 @@ gives no more cells than the largest resort map. The source has cells of 10 m.
 | `elevation_is_an_other_file` | The file is not there, or it has an other SHA-256 |
 | `known_point_missed` and the others of [zone-join.md](zone-join.md) | The check of the elevation file did not pass |
 | `ground_has_a_hole` | One height of the land is missing. Nothing is filled in |
+| `ground_too_coarse` | The cells of the file are larger than 10 m. The size stands beside it |
+| `ground_too_steep` | The heights jump by thousands of meters from cell to cell. The file is broken there |
+| `disk_error` | The files could not be written. The place has none now |
+| `disk_error_folder_not_clean` | The old files or `index.json` could not be changed either. Look at the folder, and run the command again |
 | `trees_broken`, `trees_of_an_other_land` | Make the trees again. The land changes with the lines |
+
+## Not run yet
+
+The tests use made-up ground only. Nobody has run these yet, so they can be wrong:
+
+- this command with a real file of the USGS;
+- the `gdalwarp` line above;
+- `tools/tree_cover.py` with `--places`;
+- a browser that opens a folder of this command.
+
+Take a line out only when it was run.
 
 ## What the check of the ground shows, and what not
 

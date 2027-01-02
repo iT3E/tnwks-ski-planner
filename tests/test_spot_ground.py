@@ -191,6 +191,15 @@ class TheGround(Case):
         self.assertGreater(cells[-1], cells[0])
         for land in size.values():
             self.assertLessEqual(math.prod(land.size(land.cell)), spot_ground.mountains.MOST_CELLS)
+        for (
+            x,
+            land,
+        ) in size.items():  # 1,000 m of land around the lines, and not more than 100 m over
+            points = [land.plane(*p) for p in (at(-400, 0), at(x, x / 2))]
+            for i, half in enumerate((land.half_x, land.half_y)):
+                most = max(abs(p[i]) for p in points)
+                self.assertGreaterEqual(half, most + 1000)
+                self.assertLessEqual(half, max(1500, most + 1100))
         whole = spot_ground.Land(45, -121, spot_ground.MOST_HALF, spot_ground.MOST_HALF)
         self.assertLess(whole.cell, 51)  # the largest land has a cell too
         self.places(entry("one", [route("east", {"up": [at(0, 0), at(30_000, 0)]})]))
@@ -331,6 +340,197 @@ class TheFile(Case):
         self.tile(rows)
         self.fault("one", "ground_has_a_hole")
 
+    def coarse(self, cell):
+        side = round(SIDE * CELL / cell)
+        rows = [
+            [hill(WEST + (c + 0.5) * cell, NORTH - (r + 0.5) * cell) for c in range(side)]
+            for r in range(side)
+        ]
+        self.tile(rows, tags={33550: (12, [cell, cell, 0.0])})
+
+    def test_a_file_with_larger_cells(self):
+        """The land would look smoother than it is, and no text would say so."""
+        for cell in (10.01, 12.0, 30.0):
+            self.run_it("one")
+            self.coarse(cell)
+            self.fault("one", f"ground_too_coarse ({cell:g} m)")
+        for cell in (10.0005, 9.0):  # a rounded number, and a finer file
+            self.coarse(cell)
+            self.assertEqual(self.run_it("one"), 0, self.wrong)
+            self.assertIn(f", read from cells of {cell:g} m, ", self.said)
+
+    def test_ground_that_does_not_fit_the_form(self):
+        """The heights of two cells side by side have a limit in the file of the page."""
+        rows = [[h + 1900 for h in row] for row in ROWS]
+        for r in range(190, 230):
+            for c in range(65, 95):  # to the west, on the land of "one" and "two" only
+                rows[r][c] = 1.0 if (r // 3 + c // 3) % 2 else 4390.0
+        listed = json.loads((self.folder / "places.json").read_text())["places"]
+        self.places(*listed, entry("next", [route("bare")], x=450))
+        self.assertEqual(self.run_it("one", "two", "next"), 0, self.wrong)
+        before = self.files()
+        known = [p | {"height_m": p["height_m"] + 1900} for p in KNOWN]
+        self.tile(rows, "b.tif", known=known)
+        self.assertEqual(self.run_it("one", "next"), 1)
+        self.assertEqual(self.wrong, "one: no view, ground_too_steep\n")
+        after = self.files()
+        self.assertEqual(json.loads(after["index.json"]), ["next", "two"])
+        self.assertFalse({"one.json", "one.bin"} & set(after))
+        self.assertEqual(after["two.bin"], before["two.bin"])
+        self.assertNotEqual(after["next.json"], before["next.json"])  # made in this run
+        self.tile()
+        self.assertEqual(self.run_it("one", "two"), 0)
+
+
+class TheFolder(Case):
+    """What is in the folder while a run writes, and after one that broke."""
+
+    def named(self):
+        return json.loads((self.out / "index.json").read_text())
+
+    def new_input(self):
+        """All is good, and then the ground is 100 m higher."""
+        self.assertEqual(self.run_it("one", "two"), 0)
+        known = [p | {"height_m": p["height_m"] + 100} for p in KNOWN]
+        self.tile([[h + 100 for h in row] for row in ROWS], known=known)
+
+    def test_a_stopped_run(self):
+        """Killed before each write, so at each place where the disk changes."""
+        write, steps = spot_ground._write, 0
+        while True:
+            self.tile()
+            self.new_input()
+            old, left = self.files(), steps
+
+            def stop(path, body):
+                nonlocal left
+                if left == 0:
+                    raise KeyboardInterrupt
+                left -= 1
+                write(path, body)
+
+            with mock.patch.object(spot_ground, "_write", stop):
+                try:
+                    self.run_it("one")
+                    break
+                except KeyboardInterrupt:
+                    pass
+            files = self.files()
+            for name in self.named():
+                self.assertLessEqual({f"{name}.json", f"{name}.bin"}, set(files), steps)
+            self.assertEqual(files["two.json"], old["two.json"])
+            if "one.json" in files and files["one.bin"] != old["one.bin"]:
+                self.assertNotEqual(files["one.json"], old["one.json"], steps)
+            steps += 1
+        self.assertEqual(steps, 4)  # index, heights, text, index
+
+    def test_a_run_that_is_stopped_while_it_takes_a_place_away(self):
+        self.assertEqual(self.run_it("one", "two"), 0)
+        self.tile(known=[KNOWN[0] | {"height_m": 1.0}, *KNOWN[1:]])  # a fault of the ground
+        unlink = Path.unlink
+
+        def stop(path, **more):
+            unlink(path, **more)
+            if path.name == "one.json":
+                raise KeyboardInterrupt
+
+        with mock.patch.object(Path, "unlink", stop), self.assertRaises(KeyboardInterrupt):
+            self.run_it("one")
+        self.assertEqual(self.named(), ["two"])
+
+    def test_the_old_text_is_away_while_the_heights_change(self):
+        self.new_input()
+        seen, write = [], spot_ground._write
+
+        def look(path, body):
+            if path.name == "one.bin":
+                seen.append(((self.out / "one.json").exists(), self.named()))
+            write(path, body)
+
+        with mock.patch.object(spot_ground, "_write", look):
+            self.assertEqual(self.run_it("one"), 0)
+        self.assertEqual(seen, [(False, ["two"])])
+
+    def test_each_file_comes_in_whole(self):
+        """A page that reads at the same time gets the old file or the new one."""
+        swapped, replace = set(), spot_ground.os.replace
+
+        def look(new, path):
+            self.assertEqual(Path(new).parent, self.out)
+            self.assertNotIn(Path(new).suffix, (".json", ".bin"))
+            swapped.add(Path(path).name)
+            replace(new, path)
+
+        opened, write = [], Path.write_bytes
+        with (
+            mock.patch.object(spot_ground.os, "replace", look),
+            mock.patch.object(
+                Path, "write_bytes", lambda p, b: opened.append(p.name) or write(p, b)
+            ),
+        ):
+            self.assertEqual(self.run_it("one"), 0)
+        self.assertEqual(swapped, {"one.json", "one.bin", "index.json"})
+        self.assertFalse(swapped & set(opened))
+        self.assertEqual(set(self.files()), swapped)  # and nothing else stays
+
+    def test_the_index_has_only_places_with_both_files(self):
+        self.out.mkdir()
+        for name in ("text.json", "heights.bin", "a.trees.json", "a.trees.bin"):
+            (self.out / name).write_text("[]")
+        self.assertEqual(self.run_it("one"), 0)
+        self.assertEqual(self.named(), ["one"])
+
+    def test_a_disk_error_at_one_place(self):
+        write = spot_ground._write
+        for broken in ("one.bin", "one.json"):
+            self.tile()
+            self.new_input()
+
+            def full(path, body, broken=broken):
+                if path.name == broken:
+                    raise OSError(28, "No space left", str(path))
+                write(path, body)
+
+            with mock.patch.object(spot_ground, "_write", full):
+                self.assertEqual(self.run_it("one", "two"), 1)
+            self.assertEqual(self.wrong, "one: no view, disk_error\n")
+            self.assertEqual(set(self.files()), {"two.json", "two.bin", "index.json"})
+            self.assertEqual(self.named(), ["two"])
+
+    def test_a_disk_that_takes_nothing(self):
+        self.new_input()
+        with mock.patch.object(spot_ground, "_write", side_effect=OSError(30, "x", "/a/path")):
+            self.assertEqual(self.run_it("one", "two"), 1)
+        end = "no view, disk_error_folder_not_clean\n"
+        self.assertEqual(self.wrong, f"one: {end}two: {end}")
+
+    def test_a_write_that_breaks_leaves_nothing_behind(self):
+        self.out.mkdir()
+        broken = mock.patch.object(spot_ground.os, "replace", side_effect=OSError)
+        with broken, self.assertRaises(OSError):
+            spot_ground._write(self.out / "one.bin", b"x")
+        self.assertEqual(self.files(), {})
+
+    def test_the_trees_need_a_folder_of_their_own(self):
+        self.out.mkdir()
+        (self.folder / "link").symlink_to(self.out)
+        listed = (self.folder / f"{x}.json" for x in ("places", "elevation", "sources"))
+        files = tuple(listed)
+        for trees in (self.out, self.folder / "land/../land", self.folder / "link"):
+            with self.assertRaisesRegex(spot_ground.InputError, "^trees_and_out_are_one_folder$"):
+                spot_ground.Maker(*files, self.out, trees)
+        spot_ground.Maker(*files, self.out, self.folder)
+
+    def test_what_the_run_says(self):
+        """All of it: no point, no name and no line of the place."""
+        self.assertEqual(self.run_it("one"), 0)
+        self.assertRegex(
+            self.said,
+            r"^one: 0\.\d\d MB, 301 x 301 cells of 10 m, read from cells of 10 m, 1 lines, "
+            r"no trees, \d+\.\d s\n\Z",
+        )
+        self.assertEqual(self.wrong, "")
+
 
 class Trees(Case):
     def trees(self, **more):
@@ -381,6 +581,22 @@ class NothingElse(Case):
         both = [area_file.fingerprint(p, p.routes[0]) for p in (plain, drawn)]
         self.assertEqual(*both)
         self.assertNotIn(str(UP["up"][0][0]), repr(drawn.routes[0]))
+
+    def test_the_size_of_the_list(self):
+        """The lines are most of it, so 2 MB and no more."""
+        path = self.folder / "places.json"
+        text = path.read_text()
+        path.write_text(text.ljust(2_000_000))
+        self.assertEqual(len(places.entries(path)), 2)
+        path.write_text(text.ljust(2_000_001))
+        with self.assertRaisesRegex(places.PlaceError, "file_too_large$"):
+            places.entries(path)
+
+    def test_the_line_in_the_docs_is_a_good_one(self):
+        text = (ROOT / "docs/spot-ground.md").read_text()
+        (line,) = [x for x in text.splitlines() if x.startswith('{"line": ')]
+        found = places.one(entry("one", [route("east") | json.loads(line)])).routes[0].line
+        self.assertEqual((len(found.up), found.down, found.is_sketch), (2, None, True))
 
     def test_a_line_that_is_broken(self):
         good = UP["up"]
