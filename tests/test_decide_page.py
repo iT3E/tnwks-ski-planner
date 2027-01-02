@@ -10,7 +10,8 @@ from ski_planner import day_call
 from ski_planner.web import day_call_page, day_call_sample
 
 WEB = Path(__file__).resolve().parent.parent / "web/src"
-LOGIC = (WEB / "lib/decide.ts").read_text() if WEB.is_dir() else ""
+FILE = WEB / "lib/decide.ts"
+LOGIC = FILE.read_text() if FILE.is_file() else ""
 
 
 def rows(name):
@@ -19,7 +20,7 @@ def rows(name):
     return [re.findall(r'"([^"]*)"', line) for line in block.splitlines()]
 
 
-@unittest.skipUnless(WEB.is_dir(), "the image has no source of the page")
+@unittest.skipUnless(FILE.is_file(), "the image has no source of the page")
 class SameOnBothSides(unittest.TestCase):
     def test_labels_and_start_weights(self):
         server = [[f, day_call.LABELS[f], str(w)] for f, w in day_call.DEFAULT_WEIGHTS.items()]
