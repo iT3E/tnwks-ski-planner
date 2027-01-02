@@ -14,7 +14,15 @@ import fakes  # noqa: F401
 import test_web
 from test_poc import REGISTER, sources
 
-from ski_planner import day_call, forbidden_words, open_meteo, poc, rules, skiday
+from ski_planner import (
+    backcountry_page,
+    day_call,
+    forbidden_words,
+    open_meteo,
+    poc,
+    rules,
+    skiday,
+)
 from ski_planner.backcountry.place import PLACE_INCOMPLETE
 from ski_planner.backcountry.words import HIGH_MAY_APPLY, NO_CALL_TODAY
 from ski_planner.day_call import A_LOT, MATTERS, NO, Danger, Resort, Tour
@@ -554,6 +562,38 @@ class Http(unittest.TestCase):
             text = f"The forecasts for the tours are {age} older than the ones for the resorts."
             self.assertEqual(older, [text] if age else [], run_at)
 
+    def test_a_time_in_the_future_gives_no_age(self):
+        """The call and its facts stay the same. Only the warnings and the two times differ."""
+
+        def ask(resorts, tours):
+            data = json.loads(test_web.EXAMPLE.read_text())
+            self.results.write_text(json.dumps({**data, "run_at": resorts}))
+            self.server.places = Folder(run_at=tours)
+            found = self.post(question())[1]
+            said = {w["code"]: w["text"] for w in found.pop("warnings")}
+            self.assertEqual(found.pop("read_at"), {"resorts": resorts, "tours": tours})
+            return found, said
+
+        good, at_now = "2026-12-30T22:57:00Z", "2026-12-30T23:30:00Z"
+        late, far = "2026-12-30T23:30:01Z", "2031-01-01T00:00:00Z"
+        same, said = ask(good, good)
+        self.assertNotIn("time_not_right", said)
+        self.assertNotIn("time_not_right", ask(at_now, at_now)[1])
+        for resorts, tours, which in (
+            (good, late, "the tours"),
+            (good, far, "the tours"),
+            (far, good, "the resorts"),
+            (far, late, "the resorts and the tours"),
+        ):
+            found, said = ask(resorts, tours)
+            self.assertEqual(found, same)
+            self.assertNotIn("tours_older", said, "no wrong age")
+            text = f"The time of the forecasts for {which} is in the future. "
+            self.assertEqual(
+                said["time_not_right"],
+                text + "That can not be right, so nobody knows how old they are.",
+            )
+
     def test_the_log_has_nothing_of_the_group(self):
         """The server writes the line after the answer, so the test waits for it."""
         self.server.places = Folder()
@@ -633,6 +673,22 @@ class Sample(unittest.TestCase):
             is_there = a["tour"] is not None and a["tour"]["place"] == "ridge"
             self.assertEqual("high_may_apply" in codes, is_there)
 
+    def test_after_a_failed_check_a_place_with_gaps_still_says_it(self):
+        codes = [backcountry_page.reason(c) for c in ("check_failed", "place_incomplete")]
+        for d in self.data["days"]:
+            bare = [
+                {**backcountry_page._bare(i, i, "check_failed", None), "reasons": codes[:n]}
+                for i, n in (("ridge", 2), ("hut", 1))
+            ]
+            d.update(ranked=[], high_or_extreme=[], not_ranked=bare, failed_checks=["x"])
+            d["call"]["text"] = NO_CALL_TODAY
+        for town, place, is_there in (("harbor", "ridge", True), ("city", "hut", False)):
+            a = self.one(0, town)
+            self.assertEqual((a["tour"]["place"], a["danger"]["state"]), (place, "not_known"))
+            said = {"code": "high_may_apply", "text": HIGH_MAY_APPLY} in a["warnings"]
+            self.assertEqual(said, is_there)
+            self.assertNotEqual(a["call"], "backcountry")
+
     def test_a_rating_that_has_ended_leaves_nothing_behind(self):
         for lists in ("ranked", "high_or_extreme", "not_ranked"):
             for x in self.data["days"][0][lists]:
@@ -655,7 +711,7 @@ class Sample(unittest.TestCase):
     def test_the_drive_of_a_group(self):
         """The numbers, the side and the sentence are all about the longest drive. A number shows
         only when the first start has that drive."""
-        seen = set()
+        seen, sides = set(), set()
         towns = self.data["drives"]
         for pair in itertools.permutations(towns, 2):
             starts = [{"town": t, "limit_min": 600} for t in pair]
@@ -673,8 +729,19 @@ class Sample(unittest.TestCase):
             more = max(resorts) - max(tours)
             expected = None if abs(more) < 30 else "backcountry" if more > 0 else "resort"
             self.assertEqual((drive["side"], drive["missing"]), (expected, False))
-            self.assertIn("of your group", drive["text"])
+            words = {
+                None: "The longest drives of your group are less than 30 minutes apart, "
+                "so it counts for nobody.",
+                "resort": "The longest drive of your group is shorter to the resort.",
+                "backcountry": "The longest drive of your group is shorter to the tour.",
+            }
+            self.assertEqual(drive["text"], words[drive["side"]], pair)
+            sides.add(drive["side"])
         self.assertEqual(seen, {True, False})
+        for side, words in (("resort", "to the resort."), ("backcountry", "to the tour.")):
+            one = day_call.Fact("drive", MATTERS, side, 1)
+            self.assertTrue(day_call_page._sentence(day_call_page._why(one, True)).endswith(words))
+        self.assertIn("backcountry", sides)
         alone = self.one(0)["facts"][1]
         self.assertNotIn("group", alone["text"])
         self.assertEqual(alone["tour"]["value"], 70)

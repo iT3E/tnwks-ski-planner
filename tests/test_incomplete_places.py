@@ -172,6 +172,34 @@ class TheCallOfThePage(unittest.TestCase):
                     ):
                         self.assertEqual(self.call(answer), (words.NO_CALL_TODAY, 0, True))
 
+    def test_after_a_fault_a_place_with_gaps_still_says_so(self):
+        """With a High in force and without one. The fault can be in the check of the page, or in
+        the check of the rules."""
+        told = ["check_failed", "place_incomplete"]
+        whole = check.Faults(whole=("rank_order",))
+        for levels in (LOWS, (*LOWS, HIGH)):
+            answer = page([GAP, Q, R], inputs(*levels))
+            for fault in ({"return_value": ["rank_order"]}, {"side_effect": RuntimeError}):
+                with mock.patch.object(backcountry_check, "faults", **fault):
+                    found = items_of(self.part(answer))
+                self.assertEqual([r["code"] for r in found["p"]["reasons"]], told)
+                self.assertIsNone(found["p"]["high"])
+                for other in "qr":
+                    self.assertEqual([r["code"] for r in found[other]["reasons"]], told[:1])
+            with mock.patch.object(check, "faults", return_value=whole):
+                found = items_of(self.part(page([GAP, Q, R], inputs(*levels))))
+            self.assertEqual([r["code"] for r in found["p"]["reasons"]], told)
+            self.assertEqual([r["code"] for r in found["q"]["reasons"]][:1], told[:1])
+            self.assertNotIn(told[1], [r["code"] for r in found["q"]["reasons"]])
+
+    def test_after_a_fault_a_place_with_gaps_is_the_same_with_and_without_a_high(self):
+        with mock.patch.object(backcountry_check, "faults", return_value=["rank_order"]):
+            without, with_one = (
+                items_of(self.part(page([GAP, Q, R], inputs(*levels))))["p"]
+                for levels in (LOWS, (*LOWS, HIGH))
+            )
+        self.assertEqual(without, with_one)
+
     def last_end(self, answer):
         """Just after the last rank ends, and the answer is still the kept one."""
         found = [x["remove_rank_after"] for x in self.part(answer)["ranked"]]

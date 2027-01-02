@@ -38,7 +38,7 @@ shows it yet. `examples/backcountry-sample-page.json` is a sample with invented 
 | `not_ranked` | All other places. **This list has no order.** It goes by the name, and each place has its `reasons` |
 | `list_missing` | Null, or the text that the list of places could not be read. Then the three lists are empty |
 | `late` | The text on the age of a level. It stands beside the link to the official forecast |
-| `failed_checks` | The names of failed checks, and never a value. After a failed check of the page no place has a rank, and `call` is always "No call for this day" |
+| `failed_checks` | The names of failed checks, and never a value. After a failed check of the page no place has a rank, and `call` is always "No call for this day". Each place has the reason `check_failed`, and a place with incomplete data keeps `place_incomplete` beside it |
 | `good_until` | The first end of a rating, a rank, a `new_snow` or the source of a High in the lists. Null: nothing in them ends |
 
 Each place is in exactly one list. It has:

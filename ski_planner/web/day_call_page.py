@@ -50,12 +50,12 @@ WARNINGS = {
     "considerable": "The published avalanche danger for this tour is Considerable",
     "facts_missing": "Some facts are not known, and they count for nobody",
     "drives_missing": "Some tours have no known drive, so a closer one is possible",
-    # As in the lists, where it stands at each place with incomplete data, with a High in force or
-    # not. So it never tells that there is one.
+    # It stands at each place with incomplete data, with a High in force or not. So it never tells
+    # that there is one.
     "high_may_apply": "A High may apply here too. We cannot tell",
 }
 PLACE_INCOMPLETE = "place_incomplete"  # the code of that reason in the lists
-TOURS_OLDER = "tours_older"
+TOURS_OLDER, TIME_NOT_RIGHT = "tours_older", "time_not_right"
 REASONS = {
     day_call.HIGH_DANGER: "Avalanche danger is High or Extreme at the closest tour that fits, "
     "so the app offers no tour for this day",
@@ -105,11 +105,18 @@ class Sides:
     # When the collector read the forecasts of each side. The sample has no such times.
     resorts_at: str | None = None
     tours_at: str | None = None
+    now: datetime | None = None
+
+    @property
+    def in_the_future(self) -> list[str]:
+        """The sides with a time of the read that has not come yet."""
+        times = {"resorts": self.resorts_at, "tours": self.tours_at}
+        return [k for k, at in times.items() if at and datetime.fromisoformat(at) > self.now]
 
     @property
     def minutes_older(self) -> int:
-        """How much older the forecasts of the tours are."""
-        if not self.resorts_at or not self.tours_at:
+        """How much older the forecasts of the tours are. A wrong time gives no age."""
+        if not self.resorts_at or not self.tours_at or self.in_the_future:
             return 0
         resorts, tours = map(datetime.fromisoformat, (self.resorts_at, self.tours_at))
         return max(0, int((resorts - tours).total_seconds() // 60))
@@ -280,7 +287,7 @@ def make(
     if resort:
         own[resort.id,] = minutes[0][resort.id]
     names |= {(r["id"], "resort"): r["name"] for r in results["resorts"]}
-    times = results["run_at"], places["run_at"]
+    times = results["run_at"], places["run_at"], now
     sides = Sides(resort, tours, own, names, _items(part), is_pick, missing, known, *times)
     return _compare(question, sides)
 
@@ -429,6 +436,12 @@ def _answer(
         age = _hours(sides.minutes_older)
         older = f"The forecasts for the tours are {age} older than the ones for the resorts"
         said.append({"code": TOURS_OLDER, "text": _sentence(older)})
+    if sides and (ahead := sides.in_the_future):
+        wrong = (
+            f"The time of the forecasts for the {' and the '.join(ahead)} is in the future. "
+            "That can not be right, so nobody knows how old they are"
+        )
+        said.append({"code": TIME_NOT_RIGHT, "text": _sentence(wrong)})
     is_group = len(question.starts) > 1
     headline, text = _words(call, is_group, resort is not None, danger)
     compared = len(call.each)

@@ -34,7 +34,8 @@ In rule 1 the text says "High or Extreme" only when there is a published level. 
 apply at the closest tour that fits. We cannot tell", and no field and no text names a level.
 
 A tour at a place with incomplete data also carries "A High may apply here too. We cannot tell." It
-stands there with a High in force and without one, as in the lists, so it gives nothing away.
+stands there with a High in force and without one, so it gives nothing away. After a failed check it
+stays.
 
 ## The facts
 
@@ -60,7 +61,8 @@ stands there with a High in force and without one, as in the lists, so it gives 
 - **Ticket cost** has no price. It knows only if the group has a pass for the resort.
 - A fact with a missing number counts for nobody, and the answer marks it.
 - **The age.** `read_at` has the time of both reads. When the forecasts of the tours are older than the
-  ones of the resorts, a warning says by how much. After 24 hours there is no comparison, as on the
+  ones of the resorts, a warning says by how much. A time in the future gives no age, and a warning
+  says that it can not be right. After 24 hours there is no comparison, as on the
   other pages.
 
 The group gives each fact a weight: `no` is 0, `matters` is 1 and `a_lot` is 2 times the number of the
