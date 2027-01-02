@@ -19,6 +19,7 @@ from ski_planner.backcountry.view import (
     NO_CALL_TODAY,
     NO_RANK,
     NOT_READ,
+    PLACE_INCOMPLETE,
     PLACE_NOTES,
     RANK_CHECK_FAILED,
     RANK_HELD_BACK,
@@ -120,13 +121,20 @@ def _new_snow(snow: Mapping, now: datetime) -> dict:
     return dict(NEW_SNOW_NOT_KNOWN if is_over else snow)
 
 
+def _with_gap(reasons: list[dict], row: Mapping) -> list[dict]:
+    """A fault takes the other reasons away. That a place has incomplete data stays beside it,
+    because a High may then apply there, with a High in force and without one."""
+    has_it = any(r["code"] == PLACE_INCOMPLETE for r in reasons)
+    return reasons if has_it or not row["incomplete"] else [*reasons, reason(PLACE_INCOMPLETE)]
+
+
 def _item(row: Mapping, name: str, seen: Result, now: datetime, centers: Mapping) -> dict:
     """One place. Its rank is the one of the rules, or None when something is missing here."""
     if seen.until and not _has_credit(seen, centers):
         seen = without_credit(seen)
     line = row["line"] if seen.until else {}
     land = seen.terrain
-    reasons = list(row["reasons"] if line else seen.reasons)
+    reasons = _with_gap(list(row["reasons"] if line else seen.reasons), row)
     codes = {r["code"] for r in reasons}
     slope_known = bool(land) and land["slope_above"]["state"] == SLOPE_KNOWN
     if line and not land and TERRAIN_NO_DATA not in codes:
@@ -298,6 +306,9 @@ def _held_back(
         _bare(i, name, why, high(i), rows[i]["official_forecast"] if i in rows else None)
         for i, name in _names(rows, names).items()
     ]
+    for item in items:
+        if item["place"] in rows:
+            item["reasons"] = _with_gap(item["reasons"], rows[item["place"]])
     return _part(items, day, NO_CALL_TODAY, failed)
 
 

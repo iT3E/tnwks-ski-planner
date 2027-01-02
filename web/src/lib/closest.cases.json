@@ -1,0 +1,487 @@
+{
+ "about": "Cases for the closest tour that fits. tests/test_day_call.py and closest.test.ts read this file, so the server and the page keep the same rule. All of it is invented. A limit of null is any drive. fits and closest are place/route, and closest has more than one when their drives are equal.",
+ "date": "2027-01-16",
+ "places": [
+  {
+   "id": "a",
+   "five_days": [
+    {
+     "date": "2027-01-16",
+     "fresh_snow_in": {
+      "median": 4,
+      "low": 4,
+      "high": 4,
+      "centers": 5
+     },
+     "forecasts": {
+      "ecmwf": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 39,
+       "model": "sample model"
+      },
+      "noaa": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 30,
+       "model": "sample model"
+      },
+      "canada": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 30,
+       "model": "sample model"
+      },
+      "dwd": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 30,
+       "model": "sample model"
+      },
+      "ukmo": null
+     }
+    }
+   ],
+   "routes": [
+    {
+     "id": "easy",
+     "climb": {
+      "ft": 900,
+      "from": "measured"
+     },
+     "terrain_class": {
+      "class": "simple",
+      "from": "our_reading",
+      "text": "simple"
+     }
+    },
+    {
+     "id": "edge",
+     "climb": {
+      "ft": 1500,
+      "from": "measured"
+     },
+     "terrain_class": {
+      "class": "challenging",
+      "from": "our_reading",
+      "text": "challenging"
+     }
+    },
+    {
+     "id": "long",
+     "climb": {
+      "ft": 3000,
+      "from": "measured"
+     },
+     "terrain_class": {
+      "class": "complex",
+      "from": "our_reading",
+      "text": "complex"
+     }
+    }
+   ]
+  },
+  {
+   "id": "b",
+   "five_days": [
+    {
+     "date": "2027-01-16",
+     "fresh_snow_in": {
+      "median": 3.9,
+      "low": 3.9,
+      "high": 3.9,
+      "centers": 5
+     },
+     "forecasts": {
+      "ecmwf": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 10,
+       "model": "sample model"
+      },
+      "noaa": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 10,
+       "model": "sample model"
+      },
+      "canada": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 10,
+       "model": "sample model"
+      },
+      "dwd": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 10,
+       "model": "sample model"
+      },
+      "ukmo": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 10,
+       "model": "sample model"
+      }
+     }
+    }
+   ],
+   "routes": [
+    {
+     "id": "unknown",
+     "climb": null,
+     "terrain_class": null
+    },
+    {
+     "id": "over",
+     "climb": {
+      "ft": 1501,
+      "from": "measured"
+     },
+     "terrain_class": {
+      "class": "simple",
+      "from": "our_reading",
+      "text": "simple"
+     }
+    },
+    {
+     "id": "no-climb",
+     "climb": null,
+     "terrain_class": {
+      "class": "simple",
+      "from": "our_reading",
+      "text": "simple"
+     }
+    }
+   ]
+  },
+  {
+   "id": "c",
+   "five_days": [
+    {
+     "date": "2027-01-16",
+     "fresh_snow_in": {
+      "median": 9,
+      "low": 9,
+      "high": 9,
+      "centers": 5
+     },
+     "forecasts": {
+      "ecmwf": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 20,
+       "model": "sample model"
+      },
+      "noaa": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 20,
+       "model": "sample model"
+      },
+      "canada": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 40,
+       "model": "sample model"
+      },
+      "dwd": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 20,
+       "model": "sample model"
+      },
+      "ukmo": {
+       "snow_in": 1,
+       "high_f": 28,
+       "low_f": 20,
+       "gust_mph": 20,
+       "model": "sample model"
+      }
+     }
+    }
+   ],
+   "routes": [
+    {
+     "id": "under",
+     "climb": {
+      "ft": 2999,
+      "from": "measured"
+     },
+     "terrain_class": {
+      "class": "challenging",
+      "from": "our_reading",
+      "text": "challenging"
+     }
+    },
+    {
+     "id": "no-class",
+     "climb": {
+      "ft": 3200,
+      "from": "measured"
+     },
+     "terrain_class": null
+    }
+   ]
+  },
+  {
+   "id": "d",
+   "five_days": [],
+   "routes": [
+    {
+     "id": "no-weather",
+     "climb": {
+      "ft": 1000,
+      "from": "measured"
+     },
+     "terrain_class": {
+      "class": "complex",
+      "from": "our_reading",
+      "text": "complex"
+     }
+    }
+   ]
+  }
+ ],
+ "drives": {
+  "a": {
+   "easy": 100,
+   "edge": 95,
+   "long": 90
+  },
+  "b": {
+   "unknown": 60,
+   "over": 70,
+   "no-climb": 80
+  },
+  "c": {
+   "under": 110,
+   "no-class": 55
+  },
+  "d": {
+   "no-weather": 50
+  }
+ },
+ "cases": [
+  {
+   "name": "any route in the limit",
+   "kind": "any",
+   "limit": 120,
+   "fits": [
+    "a/easy",
+    "a/edge",
+    "a/long",
+    "b/unknown",
+    "b/over",
+    "b/no-climb",
+    "c/under",
+    "c/no-class",
+    "d/no-weather"
+   ],
+   "closest": [
+    "d/no-weather"
+   ]
+  },
+  {
+   "name": "a drive equal to the limit fits",
+   "kind": "any",
+   "limit": 55,
+   "fits": [
+    "c/no-class",
+    "d/no-weather"
+   ],
+   "closest": [
+    "d/no-weather"
+   ]
+  },
+  {
+   "name": "one step under the shortest drive",
+   "kind": "any",
+   "limit": 45,
+   "fits": [],
+   "closest": []
+  },
+  {
+   "name": "any drive",
+   "kind": "any",
+   "limit": null,
+   "drives": {
+    "a": {
+     "easy": 600,
+     "edge": 595,
+     "long": 590
+    },
+    "b": {
+     "unknown": 580,
+     "over": 585,
+     "no-climb": 585
+    },
+    "c": {
+     "under": 600,
+     "no-class": 600
+    },
+    "d": {
+     "no-weather": 600
+    }
+   },
+   "fits": [
+    "a/easy",
+    "a/edge",
+    "a/long",
+    "b/unknown",
+    "b/over",
+    "b/no-climb",
+    "c/under",
+    "c/no-class",
+    "d/no-weather"
+   ],
+   "closest": [
+    "b/unknown"
+   ]
+  },
+  {
+   "name": "gentler is simple terrain only",
+   "kind": "gentler",
+   "limit": 120,
+   "fits": [
+    "a/easy",
+    "b/over",
+    "b/no-climb"
+   ],
+   "closest": [
+    "b/over"
+   ]
+  },
+  {
+   "name": "chill is 1,500 ft or less and not complex",
+   "kind": "chill",
+   "limit": 120,
+   "fits": [
+    "a/easy",
+    "a/edge"
+   ],
+   "closest": [
+    "a/edge"
+   ]
+  },
+  {
+   "name": "a workout is 3,000 ft or more",
+   "kind": "workout",
+   "limit": 120,
+   "fits": [
+    "a/long",
+    "c/no-class"
+   ],
+   "closest": [
+    "c/no-class"
+   ]
+  },
+  {
+   "name": "fresh is 4 in or more and each gust under 40 mph",
+   "kind": "fresh",
+   "limit": 120,
+   "fits": [
+    "a/easy",
+    "a/edge",
+    "a/long"
+   ],
+   "closest": [
+    "a/long"
+   ]
+  },
+  {
+   "name": "a drive that nobody knows does not fit",
+   "kind": "gentler",
+   "limit": 120,
+   "drives": {
+    "a": {
+     "easy": 100,
+     "edge": null,
+     "long": null
+    },
+    "b": {
+     "unknown": null,
+     "over": null,
+     "no-climb": null
+    },
+    "c": {
+     "under": null,
+     "no-class": null
+    },
+    "d": {
+     "no-weather": null
+    }
+   },
+   "fits": [
+    "a/easy"
+   ],
+   "closest": [
+    "a/easy"
+   ]
+  },
+  {
+   "name": "a closer route of another kind does not count",
+   "kind": "workout",
+   "limit": 90,
+   "fits": [
+    "a/long",
+    "c/no-class"
+   ],
+   "closest": [
+    "c/no-class"
+   ]
+  },
+  {
+   "name": "equal drives of two routes",
+   "kind": "chill",
+   "limit": 120,
+   "drives": {
+    "a": {
+     "easy": 65,
+     "edge": 65,
+     "long": 20
+    },
+    "b": {
+     "unknown": 30,
+     "over": 30,
+     "no-climb": 30
+    },
+    "c": {
+     "under": 65,
+     "no-class": 30
+    },
+    "d": {
+     "no-weather": 30
+    }
+   },
+   "fits": [
+    "a/easy",
+    "a/edge"
+   ],
+   "closest": [
+    "a/easy",
+    "a/edge"
+   ]
+  },
+  {
+   "name": "no route of this kind in the limit",
+   "kind": "fresh",
+   "limit": 60,
+   "fits": [],
+   "closest": []
+  }
+ ]
+}

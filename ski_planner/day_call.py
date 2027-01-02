@@ -121,11 +121,11 @@ class Call:
     @property
     def score(self) -> int:
         """Over 0 helps the tour, under 0 the resort."""
-        return sum(f.size if f.side == BACKCOUNTRY else -f.size for f in self.facts if f.side)
+        return sum(f.size if f.side == BACKCOUNTRY else -f.size for f in self.facts)
 
     @property
     def edge(self) -> str | None:
-        if self.reason != COMPARED or not self.score:
+        if not self.score:  # as always without facts
             return None
         return "clear" if abs(self.score) >= CLEAR_EDGE else "small"
 
