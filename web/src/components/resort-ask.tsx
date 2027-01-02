@@ -3,6 +3,7 @@ import { Inline } from "@/components/sides";
 import type { Start } from "@/lib/api";
 import { LIMIT, startFrom } from "@/lib/starts";
 import { TOWNS } from "@/lib/towns";
+import { cn } from "@/lib/utils";
 import { spokenDuration } from "@/lib/words";
 
 /** Whole hours, and the limit that a person set with the slider. */
@@ -19,17 +20,24 @@ function towns(now: string): [string, string][] {
 }
 
 /** What the page looks for, as one sentence. With more starts each has its own pair. */
-export function ResortAsk({ starts, onStarts }: { starts: Start[]; onStarts(starts: Start[]): void }) {
+export function ResortAsk(props: { starts: Start[]; onStarts(starts: Start[]): void; isShort?: boolean }) {
+  const { starts, onStarts, isShort } = props;
   const change = (at: number, next: Start) => onStarts(starts.map((s, i) => (i === at ? next : s)));
   return (
-    <p data-ask className="mt-3.5 text-[25px] leading-[1.42] font-medium text-balance text-[#dbe6ff]">
-      The most new snow
+    <p
+      data-ask
+      className={cn(
+        "leading-[1.42] font-medium text-balance text-[#dbe6ff]",
+        isShort ? "mt-1.5 text-xl" : "mt-3.5 text-[25px]",
+      )}
+    >
+      {isShort ? "" : "The most new snow"}
       {!starts.length && " near you"}
       {starts.map((s, i) => {
         const whose = i ? ", start " + (i + 1) : "";
         return (
           <Fragment key={i}>
-            {i ? " and within " : " within "}
+            {i ? " and within " : isShort ? "Within " : " within "}
             <Inline
               label={"Longest drive" + whose}
               value={String(s.limit_min)}

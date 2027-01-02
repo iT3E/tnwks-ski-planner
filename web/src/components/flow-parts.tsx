@@ -10,6 +10,7 @@ import {
   isHigh,
   type Lists,
   NO_CALL,
+  SAMPLE,
   type Spot,
   warningOf,
 } from "@/lib/backcountry";
@@ -36,6 +37,17 @@ export function Unbroken({ text }: { text: string }) {
     </>
   );
 }
+
+/** Fixed to the lower edge of the window, above everything. It is the one label of each screen. */
+export const SampleBar = () => (
+  <p
+    role="note"
+    data-sample-bar
+    className="fixed inset-x-0 bottom-0 z-50 bg-primary px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center text-sm leading-5 font-bold text-primary-foreground"
+  >
+    {SAMPLE}
+  </p>
+);
 
 /** The title of each screen, in the band. It takes the focus when the screen changes. */
 export function Title({ children, isHidden }: { children: ReactNode; isHidden?: boolean }) {

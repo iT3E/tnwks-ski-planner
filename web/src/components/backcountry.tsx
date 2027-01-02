@@ -2,13 +2,13 @@ import { CloudOff } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Danger, Notice, NoRank, Rank, Source, Swatch } from "@/components/backcountry-place";
 import { FlowMap } from "@/components/flow-map";
-import { Ask, Back, DayCall, Days, More, Row, RowHead, Title } from "@/components/flow-parts";
+import { Ask, Back, DayCall, Days, More, Row, RowHead, SampleBar, Title } from "@/components/flow-parts";
 import { SpotScreen } from "@/components/flow-spot";
-import { Band, BODY, Column, SCREEN } from "@/components/sides";
+import { Band, BODY, CantDecide, Column, SCREEN } from "@/components/sides";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBackcountry } from "@/components/use-backcountry";
-import { cautionCount, CLASSES, headline, type Lists, linksOf, listWarning, SAMPLE, sentence, type Spot, spotsOf, warningOf } from "@/lib/backcountry";
+import { cautionCount, CLASSES, headline, type Lists, linksOf, listWarning, sentence, type Spot, spotsOf, warningOf } from "@/lib/backcountry";
 import {
   type Address,
   type Area,
@@ -26,17 +26,6 @@ import {
   type Wish,
 } from "@/lib/flow";
 import { longDay } from "@/lib/words";
-
-/** Fixed to the lower edge of the window, above everything. It is the one label of each screen. */
-const SampleBar = () => (
-  <p
-    role="note"
-    data-sample-bar
-    className="fixed inset-x-0 bottom-0 z-50 bg-primary px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center text-sm leading-5 font-bold text-primary-foreground"
-  >
-    {SAMPLE}
-  </p>
-);
 
 /** Explains once which parts are our work. */
 function OursBox({ spots }: { spots: Spot[] }) {
@@ -217,10 +206,16 @@ function AreaScreen(props: { area: Area; day: Lists; wish: Wish; onPlace(id: str
 }
 
 /** The whole side. It only ever gets invented places and days. */
-export default function Backcountry(props: { address: Address; onGo(next: Address | null): void }) {
-  const { address, onGo } = props;
+export default function Backcountry(props: {
+  address: Address;
+  onGo(next: Address | null): void;
+  /** What a person asked for. The screen that compares the sides uses the same. */
+  asked: Partial<Wish>;
+  onAsked(next: Partial<Wish>): void;
+  onDecide(): void;
+}) {
+  const { address, onGo, asked, onAsked } = props;
   const { answer, days, failed, wrongClock, retry } = useBackcountry();
-  const [asked, setAsked] = useState<Partial<Wish>>({});
   const column = useRef<HTMLElement>(null);
   const day = days.find((d) => d.ski_day === asked.date) ?? days[0];
   const wish: Wish = {
@@ -243,7 +238,7 @@ export default function Backcountry(props: { address: Address; onGo(next: Addres
       document.querySelector<HTMLElement>("[data-headline]")?.focus({ preventScroll: true });
   }, [isReady, screen]);
 
-  const onWish = (next: Partial<Wish>) => setAsked((old) => ({ ...old, ...next }));
+  const onWish = (next: Partial<Wish>) => onAsked({ ...asked, ...next });
   const toArea = (slug: string) => onGo({ ...HOME, area: slug });
   const toPlace = (id: string) => onGo({ ...HOME, place: id });
   const hills = areas.flatMap((a) => (a.point ? [{ slug: a.slug, point: a.point }] : []));
@@ -283,6 +278,7 @@ export default function Backcountry(props: { address: Address; onGo(next: Addres
           </>
         )}
         {day && <Days days={days.map((d) => d.ski_day)} day={day.ski_day} onDay={(date) => onWish({ date })} />}
+        {day && !pick && !area && <CantDecide day={day.ski_day} onOpen={props.onDecide} />}
       </Band>
       {pick && answer && day ? (
         <SpotScreen

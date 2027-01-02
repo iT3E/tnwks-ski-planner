@@ -187,6 +187,8 @@ export interface Trip {
   /** Only for the order inside one rank number. Null when one drive of the place is not known. */
   longest: number | null;
 }
+/** With "any drive" the list also has the routes whose drive nobody knows. So it says how many. */
+const noDrive = (count: number) => count + " with no known drive";
 /** The drives of the routes that fit. When none fits, of all routes of the place. */
 export function tripOf(minutes: Minutes, wish: Wish, place: FlowPlace, fitting: FlowRoute[]): Trip {
   const of = (routes: FlowRoute[]) => routes.map((r) => minutes[wish.town]?.[place.id]?.[r.id]);
@@ -197,7 +199,7 @@ export function tripOf(minutes: Minutes, wish: Wish, place: FlowPlace, fitting: 
   const isOver = trips !== null && wish.limit !== null && trips.low > wish.limit;
   const notes = [
     isOver && "over your limit",
-    trips && gaps > 0 && gaps + (gaps === 1 ? " route" : " routes") + " not known",
+    trips && gaps > 0 && noDrive(gaps),
   ];
   return {
     time: tripText(trips),
@@ -297,13 +299,15 @@ export function areasOf(answer: Answer, wish: Wish, day: Lists): Area[] {
     const picks = inOrder(places.map((p) => pickOf(answer, wish, p, day)));
     const fit = picks.filter((p) => p.routes.length);
     const total = fit.reduce((sum, p) => sum + p.routes.length, 0);
-    const trips = spread(fit.flatMap((p) => p.routes.map((r) => p.minutes[r.id])));
+    const drives = fit.flatMap((p) => p.routes.map((r) => p.minutes[r.id]));
+    const trips = spread(drives);
+    const gaps = drives.length - numbers(drives).length;
     return {
       name,
       slug: slugOf(name),
       picks,
       count: total,
-      countText: total ? count(total) : "No route fits",
+      countText: total ? count(total) + (gaps ? ", " + noDrive(gaps) : "") : "No route fits",
       point: middle(places.map(pointOf)),
       nearest: trips?.low ?? null,
       trips: trips ? tripText(trips) : "Drive not known",

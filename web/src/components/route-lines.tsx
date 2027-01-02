@@ -31,7 +31,7 @@ export function GroundNote({ routes, sources }: { routes: Route[]; sources: Grou
         <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform", isOpen && "rotate-180")} />
       </button>
       <p id={id} hidden={!isOpen} className="pb-3">
-        Solid line: way up. Dashed line: way down.
+        {routes.length > 0 && "Solid line: way up. Dashed line: way down."}
         {routes.some(isSketch) && " White line with a colored edge: our sketch, not a recorded track."} Heights
         are drawn 1.4 times as tall.
       </p>

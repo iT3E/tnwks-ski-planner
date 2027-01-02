@@ -217,7 +217,7 @@ test("only routes that fit count for the drive, and a gap is named", () => {
   const own = drives.city?.meadow as Record<string, number | null>;
   own["meadow-2"] = null;
   const gap = tripOf(drives, wish(), meadow, [near, far]);
-  assert.deepEqual([gap.time, gap.note, gap.longest], ["2 h 20", "1 route not known", null]);
+  assert.deepEqual([gap.time, gap.note, gap.longest], ["2 h 20", "1 with no known drive", null]);
   const empty = tripOf({}, wish(), meadow, []);
   assert.deepEqual([empty.time, empty.note, empty.longest], ["not known", "", null]);
 });

@@ -13,14 +13,15 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ResortAsk } from "@/components/resort-ask";
 import { ResortList } from "@/components/resort-list";
-import { Band, BODY, Column, SCREEN, type Side } from "@/components/sides";
+import { Band, BODY, CantDecide, Column, SCREEN, type Side } from "@/components/sides";
 import { useOpened } from "@/components/use-opened";
 import { hasSample, useAddress } from "@/components/use-backcountry";
+import { goTo, useDayOpen } from "@/components/use-decide";
 import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
 import { Unread, Warnings } from "@/components/warnings";
 import type { Call, Row } from "@/lib/api";
-import { HOME } from "@/lib/flow";
+import { HOME, type Wish } from "@/lib/flow";
 import { usePlanner } from "@/lib/planner";
 import {
   ageOf,
@@ -37,6 +38,7 @@ import type { Choice } from "@/scene/scene";
 
 // Loaded on demand: visitors without the tag never fetch this code.
 const Backcountry = lazy(() => import("@/components/backcountry"));
+const Decide = lazy(() => import("@/components/decide"));
 
 // With no start there is no pick, and the page shows a mountain that has a map.
 const FIRST_MAP = "crystal-mountain";
@@ -71,6 +73,8 @@ export function App() {
   // Needs the tag of the server as well as the address.
   const [flowAt, openFlow] = useAddress();
   const sampleOpen = flowAt !== null && hasSample();
+  const decide = useDayOpen();
+  const [wish, setWish] = useState<Partial<Wish>>({});
   const age = data ? ageOf(data, now) : "new";
   const rows = data?.days.find((d) => d.date === day)?.resorts;
   const names = useMemo(
@@ -102,13 +106,15 @@ export function App() {
   useEffect(() => setChoice(null), [shown]);
   useEffect(() => {
     const name = names[opened ?? call?.pick ?? ""];
-    const head = sampleOpen
-      ? "Backcountry, sample data"
-      : placesOpen && places
-        ? "Backcountry weather"
-        : name;
+    const head = decide.isOpen
+      ? "Resort or backcountry?"
+      : sampleOpen
+        ? "Backcountry, sample data"
+        : placesOpen && places
+          ? "Backcountry weather"
+          : name;
     document.title = head ? head + " | Ski planner" : "Ski planner";
-  }, [call, names, opened, placesOpen, places, sampleOpen]);
+  }, [call, names, opened, placesOpen, places, sampleOpen, decide.isOpen]);
   const up = () => {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
@@ -129,16 +135,32 @@ export function App() {
     return placesOpen ? openPlaces(false) : open(null);
   };
 
+  // With no list of places there is nothing to compare, so the way in is not there.
+  const cantDecide = (hasSample() || places !== null) && <CantDecide day={day} onOpen={() => goTo("#day")} />;
+  if (decide.isOpen)
+    return (
+      <Suspense fallback={null}>
+        <Decide
+          link={decide.settings}
+          plan={plan}
+          asked={wish}
+          onAsked={setWish}
+          onSide={(side) => goTo(side === "resorts" ? "" : hasSample() ? "#backcountry" : "#places")}
+        />
+      </Suspense>
+    );
   if (sampleOpen)
     return (
       <Suspense fallback={null}>
-        <Backcountry address={flowAt} onGo={openFlow} />
+        <Backcountry address={flowAt} onGo={openFlow} asked={wish} onAsked={setWish} onDecide={() => goTo("#day")} />
       </Suspense>
     );
   if (placesOpen)
     return (
       <>
-        <Band side="backcountry" onSide={toSide} />
+        <Band side="backcountry" onSide={toSide}>
+          {cantDecide}
+        </Band>
         {!places && (
           <main className="mx-auto max-w-2xl px-5 pt-8">
             {placesState === "read" && (
@@ -201,6 +223,7 @@ export function App() {
       <Band side="resorts" onSide={toSide}>
         <ResortAsk starts={plan.starts} onStarts={plan.setStarts} />
         {data && day && age !== "too_old" && <DayPicker days={data.days} day={day} onDay={choose} />}
+        {cantDecide}
       </Band>
       <div className={BODY}>
         <div className="relative lg:h-full">
