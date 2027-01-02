@@ -3999,12 +3999,14 @@ class NextPage(PageTest):
         expect(page.locator("[data-day-call]")).not_to_have_attribute("data-day-call", "loading")
         self.clean()
 
-    def test_d11_the_real_side(self):
+    def test_d11_no_way_in_without_a_list_of_places(self):
         page = self.open()
         page.get_by_role("radio").first.wait_for()
+        page.wait_for_timeout(500)
         expect(page.locator("[data-cant-decide]")).to_have_count(0)
         self.clean()
 
+    def test_d11b_the_real_side(self):
         asked, page_text = [], PLACES.read_text()
 
         def before(page):
