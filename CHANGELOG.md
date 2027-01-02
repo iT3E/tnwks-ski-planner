@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.43.0 - 2027-01-02
+
+### Changed
+
+* The elevation reader refuses a file when a known point misses by more than 5 m. Nothing is switched on
+
 ## v0.42.2 - 2027-01-02
 
 ### Fixed
