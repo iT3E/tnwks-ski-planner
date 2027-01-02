@@ -253,6 +253,21 @@ def _of_call(part: Mapping, items: list[Mapping]) -> Iterable[str]:
             yield "call_has_no_credit"
 
 
+def _placed(sources: Iterable[Mapping], link: str) -> list[tuple]:
+    return sorted((s["center"], s["zone"], s["band"], s["valid_to"], s[link]) for s in sources)
+
+
+def _expected(
+    answer: Mapping | None, part: Mapping, now: datetime, centers: Mapping[str, Center]
+) -> list[tuple]:
+    """With no call, each High of the rules that may apply at a place with gaps, until its end."""
+    if not answer or part["call"]["text"] != "No call for this day":
+        return []
+    known = [c.name for c in centers.values()]
+    left = [s for s in answer["call"].get("may_apply", ()) if s["center"] in known]
+    return _placed((s for s in left if now < _at(s["valid_to"])), "link")
+
+
 def faults(
     part: Mapping,
     answer: Mapping | None,
@@ -281,10 +296,18 @@ def faults(
     possible = any(r.get("high_is_possible", r["incomplete"]) for r in rows.values())
     if possible and not part["ranked"] and part["call"]["text"] != "No call for this day":
         found.add("call_is_wrong")
+    beside = part["call"]["sources"]
+    if _placed(beside, "url") != _expected(answer if rows else None, part, now, centers):
+        found.add("call_source_is_wrong")
+    if any("danger" in s or "rating" in s for s in beside):
+        found.add("call_source_has_a_level")
+    if any(s["center"] not in (part["call"]["ours"] or "") for s in beside):
+        found.add("call_has_no_credit")
     ends = [x[k] for x in items for k in ("remove_after", "remove_rank_after") if x[k]]
     ends += [c["valid_to"] for x in items if x["published"] for c in x["published"]["credits"]]
     ends += [x["new_snow"]["remove_after"] for x in items if x["new_snow"]["remove_after"]]
     ends += [s["valid_to"] for x in items if x["high"] for s in x["high"]["sources"]]
+    ends += [s["valid_to"] for s in beside]
     if ends and not (part["good_until"] and _at(part["good_until"]) <= min(map(_at, ends))):
         found.add("end_is_too_late")
     return sorted(found)

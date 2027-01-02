@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Timed } from "@/components/timed";
 import { CENTERS, type Call, type Resort, type Row } from "@/lib/api";
 import { type Dot, placeLabels, tapped, ticks } from "@/lib/chart";
 import { duration, inches, known, removedText, spokenDuration } from "@/lib/words";
@@ -207,7 +208,7 @@ export function Compare(props: {
             )}
           </span>
           <span className="mt-1 block text-[13px] leading-snug text-muted-foreground">
-            {inches(chosen.snow)} in of new snow, {duration(chosen.drive)} drive
+            {inches(chosen.snow)} in of new snow, <Timed text={duration(chosen.drive)} /> drive
             {chosen.removed && ", " + chosen.removed}.{" "}
             {values.length > 1
               ? values.length + " forecasts from " + inches(low) + " to " + inches(high) + " in."

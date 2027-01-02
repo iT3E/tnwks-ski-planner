@@ -230,18 +230,32 @@ Dockerfile builds it to static files, and this server gives them at `/next/`. Th
 image that runs has no Node. The old page stays at `/` until the new one has all
 of it.
 
+### The two sides of the new page
+
+A switch on top of each screen has two sides, **Resorts** and **Backcountry**. They share nothing else: each
+has its own color band, its own filters and its own lists. The filters are one sentence, and each choice in
+it is a plain select.
+
+| Side | What it has |
+| --- | --- |
+| Resorts | The map of a resort, each High or warning, one pick, the sentences of the day, then all resorts with the drive and the new snow |
+| Backcountry | With the sample: [the areas and their spots](backcountry-page.md#try-the-screen). With a list of places: their weather. With none of them it says that it has nothing yet |
+
+A window of 800 px or more shows the map on the left and the text on the right. The colors, the switch, the
+columns and the sections are in web/src/components/sides.tsx.
+
 The page keeps the starts in the browser, under the same name as the old page.
 It computes no pick.
 
-Under the numbers of a resort, each tap gives more: a reason, then its numbers,
+Under the numbers of a resort is "Each forecast", and there each tap gives more: a reason, then its numbers,
 then "Source" with the model, its run, our read and the link. "What would change it"
 shows `flips` as text: the answer of the same rule with less snow at the pick, or
 with another drive limit. The page makes none of these answers. A report that is too
 old, or has no time, shows no numbers.
 
-With a list of backcountry places, the page has the entry "Backcountry weather" at
+With a list of backcountry places, the side "Backcountry" shows their weather, at
 `#places`. It is weather only, in the order of the list, with the link of the
-avalanche center on each place. With no list there is no entry. The places come from
+avalanche center on each place. With no list the side says so. The places come from
 the same source as the results: the database, or `places.json` in `RESULTS_DIR`.
 
 The list "All resorts" has one row for each resort, in the order of `ranking[]`. A
@@ -256,6 +270,9 @@ forecast or no drive time is named under the chart, and never drawn at 0.
 
 To change a version, change `web/package.json` and let npm write the lock file, in
 the image that the Dockerfile names. Nobody writes the lock file by hand.
+
+A button in the band of both sides, "Can't decide?", opens a screen that compares a resort with a tour for a
+day. See [day-call.md](day-call.md#the-screen).
 
 ## The map of a resort
 
@@ -280,7 +297,7 @@ resort with no files there has no map, and the page says so.
 
 `web/src/components/spot-mountain.tsx` shows the mountain of one backcountry spot with its routes. It
 draws with `src/scene/`, like the map of a resort. The page loads it, and the ground, only when somebody
-opens the 3D tab.
+opens a spot.
 
 It is one component for any box. The size comes from `className`, and the rest from five values: a
 label, the map, the ID of the route that stands out, a function that gets the ID of a route that
@@ -291,7 +308,7 @@ The wheel zooms after a click on the view, or with Ctrl. The keys are those of t
 with no WebGL 2 gets a text. A slow device gets a text and a button.
 
 **The ground.** The answer names a folder in `land`, for example `/api/backcountry-sample/land/`. With no
-`land` the tab says that there is no view yet. The folder has three kinds of files, in the form of the
+`land` the page says that there is no view yet. The folder has three kinds of files, in the form of the
 resort maps:
 
 | File | Content |
@@ -307,13 +324,15 @@ center.
 | --- | --- |
 | `id`, `name` | As in the answer |
 | `points` | The way up, from the start to the end. A solid line |
-| `down` | The way down, from the end to the start. A dashed line. Null: not known, and the list says so |
+| `down` | The way down, from the end to the start. A dashed line. Null: not known, and the note under the view says so |
 | `sketch` | `false` when the line comes from a source. Each other value, or none, makes it a sketch: a white line with a colored edge, and the words "our sketch" on the line and in the list |
 
 `ground_sources` is a list of the sources of the ground, each with a `title` and a `url`. The `url` can be
-null. The page shows each title under the view, with a link when the address starts with `https://`. With
+null. The page shows each title under the view, with a link when the address starts with `https://`. An
+address that is no text gives no link. With
 no list, an empty one, or a source with no title, the view draws nothing and says why. The map of a
-resort does not have this field and needs none.
+resort does not have this field and needs none. The view of the resorts does not show sources, so it
+draws no spot at all: nothing from the folder of a spot, and no file with `routes` or `ground_sources`.
 
 The server reads the files at run time, and none of them goes into the image. A real spot needs these
 files and a `land` in its answer, and no change of the page.
@@ -325,8 +344,9 @@ Today there is only invented ground. `ski_planner/web/sample_land.py` computes i
 fixed seed when somebody first asks for it, and reads no file. Length and climb fit the notes of each
 route. The lines are invented as well. Some are marked as a sketch, so that the sample shows both kinds.
 
-Heights are drawn 1.4 times as tall here too, and the text under the list says so. The source of
-the sample ground says that it is made up.
+Heights are drawn 1.4 times as tall here too. "How to read this view" under the 3D view says so, and
+what the lines mean. In sight without a tap are the source of the ground and a way down that is not
+known. The source of the sample ground says that it is made up.
 
 ## Tests
 

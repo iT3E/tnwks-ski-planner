@@ -6,7 +6,7 @@ import type { MapState } from "@/components/use-mountain";
 import { feet, metersToFeet } from "@/lib/words";
 import { FlatScene } from "@/scene/flat";
 import { liftPath, runPath } from "@/scene/land";
-import { type Level, LEVELS, type Lift, type Mountain } from "@/scene/pack";
+import { isResort, type Level, LEVELS, type Lift, type Mountain } from "@/scene/pack";
 import { type Choice, type MapScene, type Options, WebGLScene } from "@/scene/scene";
 
 const LIFT_KINDS: Record<string, string> = {
@@ -65,7 +65,7 @@ interface Props {
   onChoose(choice: Choice | null): void;
 }
 
-export function MountainView({ name, named, map, idle, choice, onChoose }: Props) {
+export function MountainView({ name, named, map: given, idle, choice, onChoose }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<MapScene | null>(null);
   const [drawn, setDrawn] = useState<"no" | "3d" | "flat" | "broken">("no");
@@ -76,6 +76,8 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
   const [mode, setMode] = useState<"auto" | "slow" | "insist">("auto");
   const takeFocus = useRef(false);
   const [hint, setHint] = useState(true);
+  const isOther = given.state === "ready" && !isResort(given.land);
+  const map: MapState = isOther ? { state: "none", id: given.id } : given;
   const land = map.state === "ready" ? map.land : null;
   const choose = useRef(onChoose);
   choose.current = onChoose;
@@ -189,7 +191,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
   return (
     <section
       aria-label="Map of the resort"
-      className="sky relative h-[min(57svh,30rem)] min-h-90 w-full overflow-hidden lg:h-full"
+      className="sky relative h-[min(40svh,22rem)] min-h-75 w-full overflow-hidden lg:h-full"
     >
       <div
         ref={host}
@@ -210,7 +212,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
         <Ridge className="absolute inset-x-0 bottom-0 h-3/5 w-full text-white/70" />
       )}
       {/* The box stays in the page, so that a screen reader hears each change. */}
-      <div className="absolute bottom-22 left-3 grid max-w-[calc(100%-5.5rem)] justify-items-start gap-2 lg:bottom-19 lg:left-5">
+      <div className="absolute bottom-16 left-3 grid max-w-[calc(100%-5.5rem)] justify-items-start gap-2 lg:bottom-19 lg:left-5">
         <div aria-live="polite">
           {(head || text) && (
             <div className="glass rounded-2xl px-3.5 py-2 text-[13px] leading-snug">
@@ -240,7 +242,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
             value={levels}
             onValueChange={(v) => setLevels(LEVELS.filter((l) => v.includes(l)))}
             aria-label="Show runs"
-            className="glass absolute bottom-9 left-3 rounded-2xl p-0.5 lg:bottom-5 lg:left-5"
+            className="glass absolute bottom-3 left-3 rounded-2xl p-0.5 lg:bottom-5 lg:left-5"
           >
             {LEVELS.map((level) => (
               <ToggleGroupItem
@@ -253,7 +255,7 @@ export function MountainView({ name, named, map, idle, choice, onChoose }: Props
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <div className="glass absolute right-3 bottom-9 grid overflow-hidden rounded-2xl lg:right-5 lg:bottom-5">
+          <div className="glass absolute right-3 bottom-3 grid overflow-hidden rounded-2xl lg:right-5 lg:bottom-5">
             {drawn === "3d" && (
               <MapButton
                 label={view.home ? "The needle shows north" : "Back to the first view"}

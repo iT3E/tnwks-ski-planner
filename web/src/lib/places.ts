@@ -77,7 +77,12 @@ export interface PlacesData {
   old_after_hours: number;
   too_old_after_hours: number;
   places: Place[];
+  /** Only an example file has this. */
+  sample?: string;
 }
+/** Is there a tour that a resort can be compared with? The server counts an empty list and an example
+ * as no list (docs/day-call.md), so the way in to the comparison would lead nowhere. */
+export const hasTours = (data: PlacesData | null) => !!data?.places.length && !data.sample;
 type ByRoute<T> = Record<string, Record<string, T>>;
 export interface PlaceDrives {
   date: string;

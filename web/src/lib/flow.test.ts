@@ -22,6 +22,7 @@ import {
   snowOn,
   spread,
   tripOf,
+  letter,
   tripText,
   type Wish,
   writeAddress,
@@ -193,26 +194,30 @@ test("fresh snow needs 4 in and gusts under 40 mph", () => {
 
 test("the shortest drive shows, and both ends when they are over 10 minutes apart", () => {
   const text = (low: number, high: number) => tripText({ low, mid: low, high });
-  assert.equal(text(80, 90), "1 h 20 min");
-  assert.equal(text(80, 91), "1 h 20 min to 1 h 31 min");
-  assert.equal(text(80, 120), "1 h 20 min to 2 h");
+  assert.equal(text(80, 90), "1 h 20");
+  assert.equal(text(80, 91), "1 h 20 to 1 h 31");
+  assert.equal(text(80, 120), "1 h 20 to 2 h");
   assert.equal(text(45, 45), "45 min");
   assert.equal(text(0, 0), "0 min");
   assert.equal(tripText(null), "not known");
 });
 
+test("each spot has a letter of its own, also after Z", () => {
+  assert.deepEqual([0, 1, 25, 26, 27, 52].map(letter), ["A", "B", "Z", "AA", "AB", "BA"]);
+});
+
 test("only routes that fit count for the drive, and a gap is named", () => {
   const [near, far, last] = meadow.routes as [FlowRoute, FlowRoute, FlowRoute];
   const made = tripOf(answer.drives, wish({ limit: 145 }), meadow, [near]);
-  assert.deepEqual([made.time, made.note, made.isOver, made.longest], ["2 h 20 min", "", false, 155]);
-  assert.equal(tripOf(answer.drives, wish(), meadow, [near, far, last]).time, "2 h 20 min to 2 h 35 min");
+  assert.deepEqual([made.time, made.note, made.isOver, made.longest], ["2 h 20", "", false, 155]);
+  assert.equal(tripOf(answer.drives, wish(), meadow, [near, far, last]).time, "2 h 20 to 2 h 35");
   const none = tripOf(answer.drives, wish({ limit: 120 }), meadow, []);
-  assert.deepEqual([none.time, none.note, none.isOver], ["2 h 20 min to 2 h 35 min", "over your limit", true]);
+  assert.deepEqual([none.time, none.note, none.isOver], ["2 h 20 to 2 h 35", "over your limit", true]);
   const drives = structuredClone(answer.drives);
   const own = drives.city?.meadow as Record<string, number | null>;
   own["meadow-2"] = null;
   const gap = tripOf(drives, wish(), meadow, [near, far]);
-  assert.deepEqual([gap.time, gap.note, gap.longest], ["2 h 20 min", "1 route not known", null]);
+  assert.deepEqual([gap.time, gap.note, gap.longest], ["2 h 20", "1 with no known drive", null]);
   const empty = tripOf({}, wish(), meadow, []);
   assert.deepEqual([empty.time, empty.note, empty.longest], ["not known", "", null]);
 });
@@ -221,7 +226,7 @@ test("each route is checked against the limit by itself", () => {
   const crest = areasOf(answer, wish({ limit: 145 }), day).find((a) => a.name === "Sample Crest");
   const pick = crest?.picks.find((p) => p.place.id === "meadow");
   assert.deepEqual(pick?.routes.map((r) => r.id), ["meadow-1"]);
-  assert.equal(pick?.trip.time, "2 h 20 min");
+  assert.equal(pick?.trip.time, "2 h 20");
   assert.equal(pick?.text, "1 of 3 routes fits");
   const two = { ...answer, places: [{ ...meadow, routes: meadow.routes.slice(0, 2) }] };
   assert.equal(areasOf(two, wish(), day)[0]?.picks[0]?.text, "Both routes fit");
@@ -245,8 +250,8 @@ test("areas with a route that fits come first, the nearest on top", () => {
   assert.deepEqual(
     fit.map((a) => [a.name, a.countText, a.trips]),
     [
-      ["Sample Volcano", "1 route", "1 h 50 min"],
-      ["Sample Crest", "1 route", "2 h 25 min"],
+      ["Sample Volcano", "1 route", "1 h 50"],
+      ["Sample Crest", "1 route", "2 h 25"],
     ],
   );
   for (const a of areas.slice(fit.length)) assert.equal(a.countText, "No route fits");
@@ -259,6 +264,8 @@ test("with a limit, a route whose drive is not known does not fit", () => {
   const empty = { ...answer, drives: {} };
   assert.ok(areasOf(empty, wish({ limit: 180 }), day).every((a) => a.count === 0));
   const all = areasOf(empty, wish({ limit: null }), day);
+  for (const { count, countText } of all.filter((a) => a.count))
+    assert.ok(countText.endsWith(", " + count + " with no known drive"), countText);
   assert.ok(all.every((a) => a.count > 0 && a.trips === "Drive not known"));
 });
 

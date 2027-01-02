@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  callLinks,
   cautionCount,
   clockIsRight,
   fairDay,
@@ -9,6 +10,7 @@ import {
   limitText,
   type Lists,
   linksOf,
+  listWarning,
   NO_CALL,
   newSnow,
   sentence,
@@ -255,6 +257,25 @@ test("a High at a place with gaps stops the call only when no rank is left", () 
   assert.equal(held.call.text, NO_CALL);
 });
 
+test("with no call the center of a High at a place with gaps has its name there", () => {
+  const north = { center: "Sample North Center", url: "https://example.org/north" };
+  const same = { center: "Sample Avalanche Center", url: "https://example.org/sample-forecast" };
+  const gap = spot("c", null, 1, { incomplete: true, high_may_apply: "A High may apply here too." });
+  const call = { text: NO_CALL, sources: [north, north, same] };
+  const names = (d: Lists, top: Spot | null = null) => callLinks(d, top).map((l) => l.name);
+  const stopped = fairDay(day([], [], [gap], { call }));
+  assert.deepEqual(names(stopped), [north.center, same.center]);
+  // A center that stands there with the top rating is not named two times.
+  assert.deepEqual(names(stopped, spot("a", null, 2)), [north.center]);
+  // No link without an address that is safe, and no name while there is a call.
+  const bad = [{ ...north, url: "http://example.org" }, { url: north.url }, { center: "x" }];
+  assert.deepEqual(names(fairDay(day([], [], [gap], { call: { ...call, sources: bad } }))), []);
+  assert.deepEqual(names(fairDay(day([spot("a", 1, 2)], [], [gap], { call: { ...call, text: RANKED } }))), []);
+  // An older answer names nobody. When the values run out, the names stay beside the same words.
+  assert.deepEqual(names(fairDay(day([], [], [gap], { call: { text: NO_CALL } }))), []);
+  assert.deepEqual(names(withoutRatings(stopped)), [north.center, same.center]);
+});
+
 test("the words that nobody may miss", () => {
   assert.equal(warningOf(spot("a", 1, 3)), null);
   assert.equal(warningOf(spot("a", null, 4)), "High danger");
@@ -263,6 +284,35 @@ test("the words that nobody may miss", () => {
   assert.equal(warningOf(spot("a", null, 2, { published: null, high })), "May be High");
   assert.equal(warningOf(spot("a", null, 2, { published: null, high_may_apply: "Text" })), "Text");
   assert.match(warningOf(null) ?? "", /No avalanche data/);
+});
+
+test("a list says why a place must be read first, and each cause has its own words", () => {
+  const high = { text: "Newer", official_forecast: null, sources: [] };
+  const place = (name: string, s: Spot | null) => ({ name, spot: s });
+  const calm = place("Calm", spot("a", 1, 3));
+  const peak = place("Peak", spot("b", null, 4));
+  const bowl = place("Bowl", spot("c", null, 4));
+  const top = place("Top", spot("d", null, 5));
+  const held = place("Held", spot("e", null, 2, { published: null, high }));
+  const ridge = place("Ridge", spot("f", null, 2, { published: null, high_may_apply: "Text" }));
+  const bare = place("Bare", null);
+  const end = " Read the avalanche part first.";
+  assert.equal(listWarning([calm]), null);
+  assert.equal(listWarning([calm, peak, bowl])?.text, "High danger at Peak and Bowl." + end);
+  assert.equal(listWarning([top])?.text, "Extreme danger at Top." + end);
+  // No center published a High for these, so the words do not say that there is one.
+  assert.equal(listWarning([held])?.text, "The danger may be High at Held." + end);
+  assert.equal(listWarning([ridge])?.text, "A High may apply at Ridge. We cannot tell." + end);
+  assert.equal(listWarning([bare])?.text, "No avalanche data for Bare." + end);
+  for (const one of [held, ridge, bare]) assert.deepEqual(listWarning([one])?.quoted, []);
+  // Each place with a warning is named, the published ones first, and each credit stands once.
+  const all = listWarning([calm, bare, ridge, held, peak, bowl, top]);
+  assert.match(all?.text ?? "", /^Extreme danger at Top\. High danger at Peak and Bowl\. .*Held.*Ridge.*Bare/);
+  assert.doesNotMatch(all?.text ?? "", /Calm/);
+  assert.equal(all?.quoted.length, 1);
+  const later = spot("g", null, 4);
+  if (later.published) later.published.valid_to = "2027-01-18T02:00:00Z";
+  assert.equal(listWarning([peak, place("Later", later)])?.quoted.length, 2);
 });
 
 test("counting cautions with and without a class", () => {
@@ -282,4 +332,22 @@ test("each center once, and shorter reasons", () => {
     sentence("The official danger level is missing: the center gave no rating"),
     "The center gave no rating.",
   );
+});
+
+test("when the page itself ends the call, the official forecast of the place with gaps is named", () => {
+  const north = "https://example.org/north";
+  const gap = spot("c", null, 1, { incomplete: true, high_may_apply: "A High may apply here too.", official_forecast: north });
+  const links = (d: Lists) => callLinks(d, null);
+  // The server still had a call, so it named nobody.
+  const stopped = fairDay(day([spot("a", 1, 2, { sources_not_read: undefined })], [], [gap]));
+  assert.equal(stopped.call.text, NO_CALL);
+  assert.deepEqual(links(stopped), [{ name: "Official forecast", url: north }]);
+  const plain = fairDay(day([spot("a", 1, 2, { sources_not_read: undefined })], [], [{ ...gap, official_forecast: "http://example.org" }]));
+  assert.deepEqual(links(plain), [], "no address that is not safe");
+  // The values ran out: who the server named for its own "No call" stays there.
+  const call = { text: NO_CALL, sources: [{ center: "North Center", url: north }] };
+  const over = withoutRatings(fairDay(day([], [], [gap], { call })));
+  assert.equal(over.call.text, NO_CALL);
+  assert.deepEqual(links(over), [{ name: "North Center", url: north }]);
+  assert.ok(spotsOf(over).every((s) => s.published === null));
 });

@@ -93,7 +93,7 @@ test("what would change it: one line for each answer", () => {
   const limits = otherLimit(call, 65, NAMES);
   assert.deepEqual(limits.map((p) => p.now), [false, true]);
   assert.equal(limits[0]?.what, "Limit of 1 h");
-  assert.equal(limits[1]?.what, "Limit of 1 h 5 to 1 h 10, as now");
+  assert.equal(limits[1]?.what, "Limit of 1 h 05 to 1 h 10, as now");
   assert.equal(limits[1]?.answer, "Alpha");
 });
 

@@ -72,7 +72,8 @@ export interface Spot {
 }
 export interface Lists {
   ski_day: string;
-  call: { text: string };
+  /** sources: the High that may apply at a place with gaps, when there is no call. No level. */
+  call: { text: string; sources?: { center?: string; url?: string }[] | null };
   ranked: Spot[];
   high_or_extreme: Spot[];
   not_ranked: Spot[];
@@ -107,7 +108,9 @@ const NOT_PLACED = part(
 const NOT_COUNTED = "We cannot say how many of its sources we read";
 const ENDED = part("ended", "This rating has ended, or we could not check its time");
 const DAY_ENDED = "The ratings of this day have ended, or we could not check their time";
-const MAY_HIGH = "The rating before was High, or may have been. Read the official forecast";
+export const MAY_HIGH = "The rating before was High, or may have been. Read the official forecast";
+export const MAY_HIGH_OTHER =
+  "With other drive limits the rating was High, or may have been. Read the official forecast";
 
 export const spotsOf = (day: Lists): Spot[] => [
   ...day.ranked,
@@ -202,7 +205,12 @@ export function fairDay(day: Lists): Lists {
       : day.ranked.length
         ? NO_RANK
         : day.call.text;
-  return { ...day, call: { text }, ranked, high_or_extreme: high, not_ranked: rest };
+  // When the page itself ends the call, the server has named nobody yet. Then the official forecast
+  // of each place with gaps stands beside the call, and no level.
+  const gaps = spots.filter((s) => s.high_may_apply && secure(s.official_forecast));
+  const own = gaps.map((s) => ({ center: "Official forecast", url: s.official_forecast ?? "" }));
+  const sources = text !== NO_CALL ? [] : day.call.text === NO_CALL ? (day.call.sources ?? []) : own;
+  return { ...day, call: { text, sources }, ranked, high_or_extreme: high, not_ranked: rest };
 }
 
 /** True once any value of the day has run out. An unreadable end counts as passed. */
@@ -226,7 +234,7 @@ export function withoutRatings(day: Lists): Lists {
         ? { text: MAY_HIGH, official_forecast: s.official_forecast, sources: [] }
         : null,
   });
-  const call = { text: day.call.text === NO_CALL ? NO_CALL : DAY_ENDED };
+  const call = day.call.text === NO_CALL ? day.call : { text: DAY_ENDED };
   return fairDay({
     ...day,
     call,
@@ -249,9 +257,9 @@ export function reasonText(text: string): string {
 }
 export const sentence = (text: string) => dotted(reasonText(text));
 
-export function listed(names: string[]): string {
+export function listed(names: string[], word = "or"): string {
   if (names.length < 2) return names.join("");
-  return names.slice(0, -1).join(", ") + " or " + names[names.length - 1];
+  return names.slice(0, -1).join(", ") + " " + word + " " + names[names.length - 1];
 }
 
 /** Two lines that sum up the day. */
@@ -315,6 +323,16 @@ export function linksOf(spots: Spot[]): { name: string; url: string }[] {
   return [...found].map(([url, name]) => ({ name, url }));
 }
 
+/** The centers to name beside the call: of each place with an open High, and of a High that may
+ * apply at a place with gaps. Not the ones that stand there already with the top rating. */
+export function callLinks(day: Lists, top: Spot | null): { name: string; url: string }[] {
+  const found = linksOf(spotsOf(day).filter((s) => s.high));
+  for (const { center, url } of day.call.sources ?? [])
+    if (center && secure(url) && !found.some((l) => l.url === url)) found.push({ name: center, url });
+  const shown = top?.published?.credits.map((c) => c.url) ?? [];
+  return found.filter((l) => !shown.includes(l.url));
+}
+
 const TERRAIN_CODES = ["steep_ground", "slope_above", "harder_terrain_near"];
 export const isWeather = (c: Caution) => !TERRAIN_CODES.includes(c.code);
 
@@ -366,4 +384,44 @@ export function warningOf(spot: Spot | null): string | null {
   if (spot.published && isHigh(spot)) return spot.published.word + " danger";
   if (spot.high) return "May be High";
   return spot.high_may_apply || null;
+}
+
+export interface ListWarning {
+  text: string;
+  /** Whose published ratings the text quotes. Show the credit of each next to it. */
+  quoted: Spot[];
+}
+/** Why a person must read the avalanche part of these places first. Each cause has its own words, and
+ * a High stands here as a fact only when a center published it. */
+export function listWarning(places: { name: string; spot: Spot | null }[]): ListWarning | null {
+  const found = places.filter((p) => warningOf(p.spot));
+  if (!found.length) return null;
+  const names = (fits: (spot: Spot | null) => boolean, word?: string) =>
+    listed(found.filter((p) => fits(p.spot)).map((p) => p.name), word);
+  const isPublished = (s: Spot | null): s is Spot => s !== null && isHigh(s);
+  const extreme = names((s) => isPublished(s) && s.published?.danger === 5, "and");
+  const high = names((s) => isPublished(s) && s.published?.danger !== 5, "and");
+  const maybe = names((s) => s !== null && !isHigh(s) && !!s.high);
+  const unclear = names((s) => s !== null && !isHigh(s) && !s.high);
+  const none = names((s) => s === null);
+  const quoted = new Map<string, Spot>();
+  for (const { spot } of found)
+    if (isPublished(spot) && spot.published) {
+      const { valid_from, valid_to } = spot.published;
+      const links = linksOf([{ ...spot, high: null, official_forecast: null }]);
+      quoted.set(JSON.stringify([links, valid_from, valid_to]), spot);
+    }
+  return {
+    text: [
+      extreme && "Extreme danger at " + extreme + ".",
+      high && "High danger at " + high + ".",
+      maybe && "The danger may be High at " + maybe + ".",
+      unclear && "A High may apply at " + unclear + ". We cannot tell.",
+      none && "No avalanche data for " + none + ".",
+      "Read the avalanche part first.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    quoted: [...quoted.values()],
+  };
 }

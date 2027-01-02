@@ -267,7 +267,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(415, {"error": "wrong_type"})
             return path
         length = self.headers.get("Content-Length", "")
-        if not (length.isascii() and length.isdigit()) or int(length) > MAX_BODY:
+        # Python refuses to read a number of thousands of digits, so its length comes first.
+        is_number = length.isascii() and length.isdigit() and len(length) < 10
+        if not is_number or int(length) > MAX_BODY:
             self.close_connection = True
             self._json(413, {"error": "wrong_size"})
             return path

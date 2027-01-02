@@ -1,4 +1,4 @@
-import { ChevronRight, Clock, CloudOff, RefreshCw } from "lucide-react";
+import { Clock, CloudOff, RefreshCw } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Credits } from "@/components/credits";
 import { DayPicker } from "@/components/day-picker";
@@ -11,14 +11,18 @@ import { Starts } from "@/components/starts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ResortAsk } from "@/components/resort-ask";
 import { ResortList } from "@/components/resort-list";
+import { Band, BODY, CantDecide, Column, SCREEN, type Side } from "@/components/sides";
 import { useOpened } from "@/components/use-opened";
 import { hasSample, useAddress } from "@/components/use-backcountry";
+import { goTo, useDayOpen } from "@/components/use-decide";
 import { usePlaces, usePlacesOpen } from "@/components/use-places";
 import { useMountain } from "@/components/use-mountain";
 import { Unread, Warnings } from "@/components/warnings";
+import { hasTours } from "@/lib/places";
 import type { Call, Row } from "@/lib/api";
-import { HOME } from "@/lib/flow";
+import { HOME, type Wish } from "@/lib/flow";
 import { usePlanner } from "@/lib/planner";
 import {
   ageOf,
@@ -35,6 +39,7 @@ import type { Choice } from "@/scene/scene";
 
 // Loaded on demand: visitors without the tag never fetch this code.
 const Backcountry = lazy(() => import("@/components/backcountry"));
+const Decide = lazy(() => import("@/components/decide"));
 
 // With no start there is no pick, and the page shows a mountain that has a map.
 const FIRST_MAP = "crystal-mountain";
@@ -64,11 +69,13 @@ export function App() {
   const top = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
   const [asked, setOpened] = useOpened();
-  const places = usePlaces();
+  const { places, state: placesState, retry: readPlacesAgain } = usePlaces();
   const [placesOpen, openPlaces] = usePlacesOpen();
   // Needs the tag of the server as well as the address.
   const [flowAt, openFlow] = useAddress();
   const sampleOpen = flowAt !== null && hasSample();
+  const decide = useDayOpen();
+  const [wish, setWish] = useState<Partial<Wish>>({});
   const age = data ? ageOf(data, now) : "new";
   const rows = data?.days.find((d) => d.date === day)?.resorts;
   const names = useMemo(
@@ -100,13 +107,15 @@ export function App() {
   useEffect(() => setChoice(null), [shown]);
   useEffect(() => {
     const name = names[opened ?? call?.pick ?? ""];
-    const head = sampleOpen
-      ? "Backcountry, sample data"
-      : placesOpen && places
-        ? "Backcountry weather"
-        : name;
+    const head = decide.isOpen
+      ? "Resort or backcountry?"
+      : sampleOpen
+        ? "Backcountry, sample data"
+        : placesOpen && places
+          ? "Backcountry weather"
+          : name;
     document.title = head ? head + " | Ski planner" : "Ski planner";
-  }, [call, names, opened, placesOpen, places, sampleOpen]);
+  }, [call, names, opened, placesOpen, places, sampleOpen, decide.isOpen]);
   const up = () => {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     top.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
@@ -121,28 +130,84 @@ export function App() {
     up();
   };
 
+  const toSide = (side: Side) => {
+    if (side === "backcountry") return hasSample() ? openFlow(HOME) : openPlaces(true);
+    // The switch leads to the first screen of its side, also from a resort that is open.
+    return placesOpen ? openPlaces(false) : open(null);
+  };
+
+  // With no list of tours there is nothing to compare, so the way in is not there. The same holds while
+  // the list loads and when it never came.
+  const cantDecide = (hasSample() || hasTours(places)) && <CantDecide day={day} onOpen={() => goTo("#day")} />;
+  if (decide.isOpen)
+    return (
+      <Suspense fallback={null}>
+        <Decide
+          link={decide.settings}
+          plan={plan}
+          asked={wish}
+          onAsked={setWish}
+          onSide={(side) => goTo(side === "resorts" ? "" : hasSample() ? "#backcountry" : "#places")}
+        />
+      </Suspense>
+    );
   if (sampleOpen)
     return (
       <Suspense fallback={null}>
-        <Backcountry address={flowAt} onGo={openFlow} />
+        <Backcountry address={flowAt} onGo={openFlow} asked={wish} onAsked={setWish} onDecide={() => goTo("#day")} />
       </Suspense>
     );
-  if (placesOpen && places)
+  if (placesOpen)
     return (
-      <Places
-        data={places}
-        starts={plan.starts}
-        now={now}
-        results={data}
-        wrongClock={plan.wrongClock}
-        hiddenHigh={plan.hiddenHigh}
-        failed={plan.failed}
-        since={plan.since}
-        onRetry={plan.retry}
-        links={links}
-        names={spots}
-        onBack={() => openPlaces(false)}
-      />
+      <>
+        <Band side="backcountry" onSide={toSide}>
+          {cantDecide}
+        </Band>
+        {!places && (
+          <main className="mx-auto max-w-2xl px-5 pt-8">
+            {placesState === "read" && (
+              <>
+                <h1 className="text-[2rem] leading-tight font-extrabold tracking-[-0.03em]">Nothing here yet</h1>
+                <p className="mt-2 text-[17px] leading-snug text-muted-foreground">
+                  This side has no backcountry places yet. The resorts are on the other side.
+                </p>
+              </>
+            )}
+            {placesState === "failed" && (
+              <div role="alert" className="grid justify-items-start gap-3">
+                <CloudOff aria-hidden="true" />
+                <h1 className="text-[2rem] leading-tight font-extrabold tracking-[-0.03em]">No answer</h1>
+                <p className="text-[17px] leading-snug">We could not load the backcountry places.</p>
+                <Button onClick={readPlacesAgain} className="min-h-11">
+                  Try again
+                </Button>
+              </div>
+            )}
+            {placesState === "loading" && (
+              <div role="status" aria-label="Loading" className="grid gap-3">
+                <Skeleton className="h-9 w-3/4" />
+                <Skeleton className="h-5 w-full" />
+                <Skeleton className="h-28 w-full" />
+              </div>
+            )}
+          </main>
+        )}
+        {places && (
+          <Places
+            data={places}
+            starts={plan.starts}
+            now={now}
+            results={data}
+            wrongClock={plan.wrongClock}
+            hiddenHigh={plan.hiddenHigh}
+            failed={plan.failed}
+            since={plan.since}
+            onRetry={plan.retry}
+            links={links}
+            names={spots}
+          />
+        )}
+      </>
     );
   // With old weather there is no day to choose, so each day has its ratings.
   const rated = data?.days.filter((d) => age === "too_old" || d.date === day) ?? [];
@@ -150,194 +215,169 @@ export function App() {
     warn(next);
     plan.setDay(next);
   };
+  const yourDrive = (
+    <section aria-label="Your drive" className={plan.starts.length ? "border-t pt-4" : ""}>
+      <Starts starts={plan.starts} onStarts={plan.setStarts} />
+    </section>
+  );
   return (
-    <div className="lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_27.5rem]">
-      <div ref={top} className="relative lg:h-dvh">
-        <MountainView
-          name={resort?.name ?? null}
-          named={opened !== null || (call?.pick === shown && plan.starts.length > 0)}
-          map={map}
-          idle={plan.failed && !shown}
-          choice={choice}
-          onChoose={setChoice}
-        />
-        {data && day && age !== "too_old" && (
-          <DayPicker days={data.days} day={day} onDay={choose} />
-        )}
-      </div>
-      <main
-        ref={column}
-        data-column
-        className="relative z-10 -mt-6 grid content-start gap-5 rounded-t-[1.75rem] bg-background px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] lg:mt-0 lg:h-dvh lg:overflow-y-auto lg:rounded-none lg:border-l lg:px-7 lg:pt-7"
-      >
-        <Warnings
-          days={rated}
-          names={spots}
-          now={now}
-          missing={ratingsMissing(data, rated.map((d) => d.date))}
-          wrongClock={plan.wrongClock}
-          hiddenHigh={plan.hiddenHigh}
-          links={links}
-          data={data}
-        />
-        {plan.since && <Unread since={plan.since} />}
-        {data && age === "old" && (
-          <Alert className="border-amber-600/30 bg-amber-50 text-amber-950">
-            <Clock />
-            <AlertTitle>These forecasts are old</AlertTitle>
-            <AlertDescription className="text-amber-950/85">
-              We read them {ago(data.run_at, now)}. The next read is late, so look again later.
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {plan.failed ? (
-          <Message
-            icon={<CloudOff />}
-            head="No forecast yet"
-            text="Our server gave no forecast. The first read may still run, or you have no connection."
-            onRetry={plan.retry}
+    <div className={SCREEN} ref={top}>
+      <Band side="resorts" onSide={toSide}>
+        <ResortAsk starts={plan.starts} onStarts={plan.setStarts} />
+        {data && day && age !== "too_old" && <DayPicker days={data.days} day={day} onDay={choose} />}
+        {cantDecide}
+      </Band>
+      <div className={BODY}>
+        <div className="relative lg:h-full">
+          <MountainView
+            name={resort?.name ?? null}
+            named={opened !== null || (call?.pick === shown && plan.starts.length > 0)}
+            map={map}
+            idle={plan.failed && !shown}
+            choice={choice}
+            onChoose={setChoice}
           />
-        ) : !data || !day ? (
-          <Loading />
-        ) : age === "too_old" ? (
-          <>
+        </div>
+        <Column of={column} className="grid content-start gap-5">
+          <Warnings
+            days={rated}
+            names={spots}
+            now={now}
+            missing={ratingsMissing(data, rated.map((d) => d.date))}
+            wrongClock={plan.wrongClock}
+            hiddenHigh={plan.hiddenHigh}
+            links={links}
+            data={data}
+          />
+          {plan.since && <Unread since={plan.since} />}
+          {data && age === "old" && (
+            <Alert className="border-amber-600/30 bg-amber-50 text-amber-950">
+              <Clock />
+              <AlertTitle>These forecasts are old</AlertTitle>
+              <AlertDescription className="text-amber-950/85">
+                We read them {ago(data.run_at, now)}. The next read is late, so look again later.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {plan.failed ? (
             <Message
-              icon={<Clock />}
-              head={NO_PICK.forecasts_too_old[0]}
-              text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
+              icon={<CloudOff />}
+              head="No forecast yet"
+              text="Our server gave no forecast. The first read may still run, or you have no connection."
               onRetry={plan.retry}
             />
-            {/* The avalanche ratings have their own times, so old weather does not hide them. */}
-            {data.days.map((d) => (
-              <DaySummary
-                key={d.date}
-                date={d.date}
-                summary={d.summary}
-                names={spots}
-                now={now}
-                day={longDay(d.date)}
-              />
-            ))}
-          </>
-        ) : (
-          <>
-            {opened && resort && row && (!plan.starts.length || plan.noAnswer) ? (
-              <PickPanel
-                data={data}
-                day={day}
-                resort={resort}
-                row={row}
-                call={null}
-                opened
-                onBack={() => open(null)}
-                busy={false}
-                now={now}
-                names={names}
-                starts={plan.starts}
-              />
-            ) : !plan.starts.length ? (
-              <header>
-                <h1 className="text-[2.15rem] leading-[1.03] font-extrabold tracking-[-0.03em]">
-                  Where do you start?
-                </h1>
-                <p className="mt-2 text-[15px] text-muted-foreground">
-                  We compare the new snow at {data.resorts.length} resorts with your drive.
-                </p>
-              </header>
-            ) : plan.noAnswer ? (
+          ) : !data || !day ? (
+            <Loading />
+          ) : age === "too_old" ? (
+            <>
               <Message
-                icon={<CloudOff />}
-                head="No answer"
-                text="The server could not compare the resorts. Your day and your start are still here."
+                icon={<Clock />}
+                head={NO_PICK.forecasts_too_old[0]}
+                text={"We read them " + ago(data.run_at, now) + ". " + NO_PICK.forecasts_too_old[1]}
                 onRetry={plan.retry}
               />
-            ) : call && resort && row ? (
-              <PickPanel
-                data={data}
-                day={day}
-                resort={resort}
-                row={row}
-                call={call}
-                opened={opened !== null}
-                onBack={() => open(null)}
-                busy={plan.busy}
+              {/* The avalanche ratings have their own times, so old weather does not hide them. */}
+              {data.days.map((d) => (
+                <DaySummary
+                  key={d.date}
+                  date={d.date}
+                  summary={d.summary}
+                  names={spots}
+                  now={now}
+                  day={longDay(d.date)}
+                />
+              ))}
+            </>
+          ) : (
+            <>
+              {opened && resort && row && (!plan.starts.length || plan.noAnswer) ? (
+                <PickPanel
+                  data={data}
+                  day={day}
+                  resort={resort}
+                  row={row}
+                  call={null}
+                  opened
+                  onBack={() => open(null)}
+                  busy={false}
+                  now={now}
+                  names={names}
+                  starts={plan.starts}
+                />
+              ) : !plan.starts.length ? (
+                <header>
+                  <h1 className="text-[2.15rem] leading-[1.03] font-extrabold tracking-[-0.03em]">
+                    Where do you start?
+                  </h1>
+                  <p className="mt-2 text-[15px] text-muted-foreground">
+                    We compare the new snow at {data.resorts.length} resorts with your drive.
+                  </p>
+                </header>
+              ) : plan.noAnswer ? (
+                <Message
+                  icon={<CloudOff />}
+                  head="No answer"
+                  text="The server could not compare the resorts. Your day and your start are still here."
+                  onRetry={plan.retry}
+                />
+              ) : call && resort && row ? (
+                <PickPanel
+                  data={data}
+                  day={day}
+                  resort={resort}
+                  row={row}
+                  call={call}
+                  opened={opened !== null}
+                  onBack={() => open(null)}
+                  busy={plan.busy}
+                  now={now}
+                  names={names}
+                  starts={plan.starts}
+                />
+              ) : (
+                <Loading />
+              )}
+              <DaySummary
+                key={day}
+                date={day}
+                summary={data.days.find((d) => d.date === day)?.summary}
+                names={spots}
                 now={now}
-                names={names}
-                starts={plan.starts}
+                opened={opened !== null}
               />
-            ) : (
-              <Loading />
-            )}
-            <DaySummary
-              key={day}
-              date={day}
-              summary={data.days.find((d) => d.date === day)?.summary}
-              names={spots}
-              now={now}
-              opened={opened !== null}
-            />
-            <section aria-label="Your drive" className={plan.starts.length ? "border-t pt-4" : ""}>
-              <Starts starts={plan.starts} onStarts={plan.setStarts} />
-            </section>
-            {rows && (
-              <ResortList
-                resorts={data.resorts}
-                rows={rows}
-                call={plan.starts.length ? call : null}
-                shown={shown}
-                start={plan.starts[0] ?? null}
-                many={plan.starts.length > 1}
-                onOpen={open}
-              />
-            )}
-            {hasSample() && (
-              <button
-                type="button"
-                onClick={() => openFlow(HOME)}
-                className="flex min-h-14 items-center justify-between gap-3 rounded-xl bg-muted px-3.5 py-2.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                <span>
-                  <span className="block text-[15px] font-bold">Backcountry</span>
-                  <span className="block text-[13px] text-muted-foreground">
-                    Sample data, not real conditions
-                  </span>
-                </span>
-                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              </button>
-            )}
-            {places && (
-              <button
-                type="button"
-                onClick={() => openPlaces(true)}
-                className="flex min-h-14 items-center justify-between gap-3 rounded-xl bg-muted px-3.5 py-2.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                <span>
-                  <span className="block text-[15px] font-bold">Backcountry weather</span>
-                  <span className="block text-[13px] text-muted-foreground">
-                    Weather only, with the link to the official forecast
-                  </span>
-                </span>
-                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              </button>
-            )}
-          </>
-        )}
+              {/* With no start yet, this is the first thing to do. */}
+              {!plan.starts.length && yourDrive}
+              {rows && (
+                <ResortList
+                  resorts={data.resorts}
+                  rows={rows}
+                  call={plan.starts.length ? call : null}
+                  shown={shown}
+                  start={plan.starts[0] ?? null}
+                  many={plan.starts.length > 1}
+                  onOpen={open}
+                />
+              )}
+              {plan.starts.length > 0 && yourDrive}
+            </>
+          )}
 
-        {land && (
-          <>
-            <RunList
-              land={land}
-              choice={choice}
-              onChoose={(c) => {
-                setChoice(c);
-                up();
-              }}
-            />
-            <Credits about={land.about} />
-          </>
-        )}
-      </main>
+          {land && (
+            <>
+              <RunList
+                land={land}
+                choice={choice}
+                onChoose={(c) => {
+                  setChoice(c);
+                  up();
+                }}
+              />
+              <Credits about={land.about} />
+            </>
+          )}
+        </Column>
+      </div>
     </div>
   );
 }

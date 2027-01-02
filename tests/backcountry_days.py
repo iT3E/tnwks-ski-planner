@@ -352,7 +352,9 @@ def past(i) -> dict:
 def sample() -> dict:
     return {
         "note": make.NOTE,
-        "days": days(),
+        "starts": [{"id": i, "name": t[0], **point(*t[1:])} for i, t in TOWNS.items()],
+        "drives": {town: drives(town) for town in TOWNS},
+        "forecast_names": {c: f"Forecast {n + 1}" for n, c in enumerate(SHARES)},
         "places": [
             {
                 "id": i,
@@ -365,32 +367,13 @@ def sample() -> dict:
             }
             for i in PLACES
         ],
-        "starts": [{"id": i, "name": t[0], **point(*t[1:])} for i, t in TOWNS.items()],
-        "drives": {town: drives(town) for town in TOWNS},
-        "forecast_names": {c: f"Forecast {n + 1}" for n, c in enumerate(SHARES)},
+        "days": days(),
     }
 
 
 def text() -> str:
-    """One line for each place, so that a change is easy to see."""
-    made = sample()
-    line = json.JSONEncoder(ensure_ascii=False).encode
-    lists = ("ranked", "high_or_extreme", "not_ranked")
-
-    def rows(items, space) -> str:
-        return ",".join(f"\n{space}{line(x)}" for x in items)
-
-    parts = [
-        "{"
-        + ", ".join(
-            f'"{k}": [{rows(v, "  ")}]' if k in lists else f'"{k}": {line(v)}' for k, v in d.items()
-        )
-        + "}"
-        for d in made.pop("days")
-    ]
-    places = rows(made.pop("places"), " ")
-    rest = ",\n".join(f'"{k}": {line(v)}' for k, v in made.items())
-    return "{\n" + rest + f',\n"places": [{places}],\n"days": [\n' + ",\n".join(parts) + "\n]\n}\n"
+    """One field on each line, so that a change has a small diff that a person can read."""
+    return json.dumps(sample(), ensure_ascii=False, indent=1) + "\n"
 
 
 if __name__ == "__main__":
