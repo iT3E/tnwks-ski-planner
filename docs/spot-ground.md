@@ -105,12 +105,53 @@ gives no more cells than the largest resort map. The source has cells of 10 m.
 
 The tests use made-up ground only. Nobody has run these yet, so they can be wrong:
 
-- this command with a real file of the USGS;
-- the `gdalwarp` line above;
-- `tools/tree_cover.py` with `--places`;
-- a browser that opens a folder of this command.
+- a browser that opens a folder of this command;
+- the trees with the rules below. Their tests use made-up photos, and a few lines stand in for numpy;
+- the trees of a large place. See the next part.
 
 Take a line out only when it was run.
+
+## What ran, and what was wrong
+
+On 2 January 2027 a job ran all steps for three invented places on real ground: a file of the USGS, the
+`gdalwarp` line, `tools/tree_cover.py` with `--places` and this command.
+
+- **The ground was right** for all three. The largest miss at a known point was 1.37 m.
+- **The trees were wrong.** The first rules drew three lakes and some cliffs in the shade as forest.
+- **The large place**, 9.8 x 8 km, did not finish its trees in the 600 s of the job.
+
+**So use `--trees` for a real place only after a new run with the rules below was looked at.** Until then
+leave it out. The ground without trees is a full result: the command ends with 0, and the page draws it.
+
+## The trees, and when there are none
+
+`tools/tree_cover.py` looks for the colors of a conifer. Water, a cliff in the shade and the shade in a
+forest have them too. So two rules come after that, and both only take trees away:
+
+| Rule | Where | Why |
+| --- | --- | --- |
+| A dark spot is forest only where enough crowns stand around it that the sun reaches | `tree_cover.py`, from the photo | In full shade a photo shows no difference between a tree, a rock and water. In a forest some crowns always have sun, also on a north slope. A cliff, a gully and a lake have none |
+| Level water has no trees | This command, from the heights | The USGS makes each lake of 0.8 hectares or more exactly flat. No land is that flat |
+
+**Where the photo can not tell, there are no trees.** The line that the command prints says how much of the
+land that is, and how much is level water. It can take real trees away: in a forest in deep shade, and up to
+one cell of the ground at the shore of a lake. A smaller pond, running water and a lake that the file does not have
+as flat are left to the first rule.
+
+The numbers in the rules are ours, with the reason beside each one in the code. They were compared with the
+public photos of 2023 in 33 small windows, and not yet with a whole map. All 12 windows with no trees,
+on a lake and on a cliff in the shade, had no crown at all. Of 21 windows in a forest on a north slope, 18 had
+enough. The other 3 had too few of the 16 pixels that we looked at.
+
+Files of other rules have an other number in `rules`. The command leaves such trees out, says so, and makes
+the ground.
+
+**How long it takes.** In that run 95 % of the time of the trees was waiting for the photos, at about 3.4 MB/s.
+They have cells of 0.3 m, and the tool read them all for pixels of 1 or 2 m: 738 MB for the small place and
+1,452 MB for the middle one. The large one needed about 6 GB, or half an hour. The files hold smaller
+copies of themselves, and the tool now reads the one that is just fine enough: a quarter of the pixels for the
+first two places, and a sixteenth for the large one. That should be 2 to 3 minutes for the large place. It is
+computed and not measured. The tool prints the time of each photo and of the rules.
 
 ## What the check of the ground shows, and what not
 
@@ -129,5 +170,6 @@ cells to one side.
 - **A small shift** of 1 or 2 cells.
 - **The lines.** Nobody checks here that a line lies on its trail. A line that is no sketch is as good as
   its source.
-- **The trees.** They come from an aerial photo of one summer. They say nothing about today.
+- **The trees.** They come from an aerial photo of one summer. They say nothing about today. No tree in the
+  picture does not mean that there is none.
 - **Snow.** The ground is bare.

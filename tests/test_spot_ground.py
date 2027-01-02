@@ -538,6 +538,7 @@ class Trees(Case):
         nx, ny = land.size(land.tree_cell)
         about = {k: getattr(land, k) for k in ("lat", "lon", "half_x", "half_y")}
         about |= {"nx": nx, "ny": ny, "photo_year": "2026", "source": PHOTOS}
+        about |= {"rules": spot_ground.TREE_RULES, "share_not_told": 0.031}
         self.cover = bytes(i % 251 for i in range((nx * ny + 3) // 4))
         self.write("one.trees.json", {k: v for k, v in (about | more).items() if v is not None})
         (self.folder / "one.trees.bin").write_bytes(zlib.compress(self.cover))
@@ -561,6 +562,8 @@ class Trees(Case):
             {"source": PHOTOS | {"url": "http://x.org"}},
             {"photo_year": None},
             {"photo_year": ""},
+            {"share_not_told": None},
+            {"share_not_told": "x"},
         ):
             self.trees(**more)
             self.fault("one", "trees_broken", trees=True)
@@ -568,6 +571,86 @@ class Trees(Case):
         for bad in (b"x", zlib.compress(self.cover[:-1]), zlib.compress(self.cover + b"x")):
             (self.folder / "one.trees.bin").write_bytes(bad)
             self.fault("one", "trees_broken", trees=True)
+
+    def test_files_of_other_rules_are_no_trees_and_no_fault(self):
+        """The first rules drew a lake as forest. Their files must not come back, and the place
+        keeps its ground: the same bytes as with no trees at all."""
+        self.assertEqual(self.run_it("one"), 0)
+        alone = self.files()
+        for rules in (None, 1, spot_ground.TREE_RULES + 1, "2"):
+            self.trees(rules=rules)
+            self.assertEqual(self.run_it("one", trees=True), 0)
+            self.assertEqual((self.files(), self.wrong), (alone, ""))
+            self.assertIn(" no trees (the files have other rules, make them again), ", self.said)
+        self.write("one.trees.json", [1])
+        self.fault("one", "trees_broken", trees=True)
+
+    def test_ground_alone_is_a_full_result(self):
+        """With no folder of trees, and with one that has no file of this place."""
+        for trees in (False, True):
+            self.assertEqual(self.run_it("one", trees=trees), 0)
+            self.assertEqual(self.wrong, "")
+            self.assertEqual(set(self.files()), {"one.json", "one.bin", "index.json"})
+            self.assertEqual(json.loads(self.files()["index.json"]), ["one"])
+            about = self.about("one")
+            self.assertIsNone(about["trees"])
+            self.assertEqual(len(self.files()["one.bin"]), 2 * 301 * 301)
+            self.assertEqual([s["title"] for s in about["ground_sources"]], [GROUND["title"]])
+
+    def step(self, x, y):
+        """The step of the cell of trees at this point, in meters from the middle of the land."""
+        k = round((y + 1500) / 5) * 601 + round((x + 1500) / 5)
+        return (self.out / "one.bin").read_bytes()[2 * 301 * 301 :][k >> 2] >> (k & 3) * 2 & 3
+
+    def test_level_water_has_no_trees(self):
+        """A lake of 240 m, a pond that the elevation data does not make flat, and a hill. The file
+        of the trees says forest all over, as the first rules did for a real lake."""
+        lake, pond = at(-700, 700), at(800, -700)
+        rows = [list(row) for row in ROWS]
+        for r, row in enumerate(rows):
+            for c in range(SIDE):
+                x, y = (c + 0.5) * CELL - SIDE * CELL / 2, SIDE * CELL / 2 - (r + 0.5) * CELL
+                if math.hypot(x + 700, y - 700) < 120:
+                    row[c] = 1300.0
+                if math.hypot(x - 800, y + 700) < 25:
+                    row[c] = 1500.0
+        self.tile(rows)
+        self.trees()
+        (self.folder / "one.trees.bin").write_bytes(zlib.compress(b"\xff" * len(self.cover)))
+        self.assertEqual(self.run_it("one", trees=True), 0)
+        land = spot_ground.land_of(places.one(entry("one", [route("east", UP)])))
+        x, y = land.plane(*lake)
+        for dx, dy in ((0, 0), (80, 0), (-80, 0), (0, 80), (0, -80), (60, 60), (5, 5)):
+            self.assertEqual(self.step(x + dx, y + dy), 0, (dx, dy))
+        for dx, dy in ((150, 0), (-150, 0), (0, 150), (0, -150)):  # the forest at the shore
+            self.assertEqual(self.step(x + dx, y + dy), 3, (dx, dy))
+        self.assertEqual(self.step(*land.plane(*pond)), 3)  # only the photo can tell this one
+        self.assertIn(
+            " with trees, 3.1% is dark and not told, so without trees, "
+            "0.4% is level water with no trees, ",
+            self.said,
+        )
+
+    def test_what_is_level_water(self):
+        def size(rows, cell=10):
+            return sum(map(sum, spot_ground.level_water(rows, cell)))
+
+        flat = [[7.0] * 30 for _ in range(30)]
+        self.assertEqual(size(flat), 900)
+        self.assertEqual(size([[7.0 + 0.004 * (i % 2) for i in range(30)]] * 30), 900)
+        # A meadow that falls 1 cm in each 10 m: 0.06 degrees, and still no lake. And a slope: it
+        # has long lines of equal heights, and no area.
+        for fall in (0.01, 5):
+            self.assertEqual(size([[7 + fall * i for i in range(30)] for _ in range(300)]), 0)
+        # Under 4000 m2 is no lake, and it says nothing of the land beside it.
+        for side, found in ((6, 0), (7, 49)):
+            rows = [
+                [7.0 if max(i, j) < side else 9.0 + i + 40 * j for i in range(30)]
+                for j in range(30)
+            ]
+            self.assertEqual(size(rows), found)
+        # Two equal heights of a coarse grid are no lake, also where their cells are large.
+        self.assertEqual(size([[5.0, 5.0, 9.0], [1.0, 2.0, 3.0]], 50), 0)
 
 
 class NothingElse(Case):

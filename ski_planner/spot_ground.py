@@ -34,6 +34,14 @@ LEAST_HALF = 1500  # meters from the middle to each side, also for a place with 
 MOST_HALF = 12_400  # a line that goes farther is a wrong point, or too much for one picture
 _BESIDE_M = 100.0  # more ground around the land, for the four cells at its edge
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+# The rules of tools/tree_cover.py. Files with other rules, or with none, count as no trees: the first
+# rules took a lake and a cliff in the shade for forest. A change of a rule there needs a new number.
+TREE_RULES = 2
+# The USGS makes each lake and pond of 0.8 hectares or more flat in its elevation data (Lidar Base
+# Specification, hydro-flattening). No land is flat to 5 mm over such an area. Half of the size is
+# enough here, because the cells at the shore lie between the water and the bank.
+FLAT_M = 0.005
+LEAST_WATER_M2 = 4000
 INDEX = "index"
 
 NO_ENTRY = "place_not_in_the_list"
@@ -159,7 +167,7 @@ class Maker:
         if not places.is_id(place_id) or place_id == INDEX:
             raise NoGround(RESERVED if place_id == INDEX else NO_ENTRY)
         try:
-            about, body, read_m = self.build(self.entry(place_id))
+            about, body, more = self.build(self.entry(place_id))
             text = json.dumps(about, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             self.save(place_id, body, text.encode())
         except (NoGround, OSError) as fault:
@@ -170,7 +178,7 @@ class Maker:
             if isinstance(fault, OSError):  # its text has the path
                 raise NoGround(DISK) from None
             raise
-        return about | {"bytes": len(body) + len(text.encode()), "read_m": read_m}
+        return about | more | {"bytes": len(body) + len(text.encode())}
 
     def save(self, place_id: str, body: bytes, text: bytes) -> None:
         """The index loses the place first and gets it back last, and the text is away while the
@@ -209,7 +217,8 @@ class Maker:
         except PlaceError as fault:
             raise NoGround(f"entry_broken ({fault})") from None
 
-    def build(self, place: Place) -> tuple[dict, bytes, float]:
+    def build(self, place: Place) -> tuple[dict, bytes, dict]:
+        """The text and the numbers for the page, and what only the one who runs this reads."""
         land = land_of(place)
         rows, source, read_m = self.heights(land)
         try:
@@ -217,7 +226,11 @@ class Maker:
         except ValueError:  # a jump of thousands of meters from cell to cell
             raise NoGround(TOO_STEEP) from None
         nx, ny = land.size(land.cell)
-        trees, cover, tree_source = self.forest(place.id, land)
+        trees, cover, tree_source, said = self.forest(place.id, land)
+        if trees:
+            water = level_water(rows, land.cell)
+            cover = without_water(cover, trees["nx"], trees["ny"], water)
+            said = f"{said}, {sum(map(sum, water)) / (nx * ny):.1%} is level water with no trees"
         about = {
             "schema": 1,
             "id": place.id,
@@ -247,7 +260,7 @@ class Maker:
             "ground_sources": [s.for_page() for s in (source, tree_source) if s],
             "map_date": source.date,
         }
-        return about, body + cover, read_m
+        return about, body + cover, {"read_m": read_m, "trees_said": said}
 
     def heights(self, land: Land) -> tuple[list[list[float]], Source, float]:
         """The height of each cell in meters, rows from south to north, where they come from, and the
@@ -291,17 +304,21 @@ class Maker:
             self._is_right[tile.path] = found == tile.sha256
         return self._is_right[tile.path]
 
-    def forest(self, place_id: str, land: Land) -> tuple[dict | None, bytes, Source | None]:
-        """The tree cover that tools/tree_cover.py made for this land. No file: no trees, and the
-        view draws the ground without them. Trees of an other land or with no source are a fault."""
+    def forest(self, place_id: str, land: Land) -> tuple[dict | None, bytes, Source | None, str]:
+        """The tree cover that tools/tree_cover.py made for this land, and one line about it. No
+        file, or one of other rules: no trees, and the ground without them is a full result. Trees
+        of an other land or with no source are a fault."""
         file = self.trees / f"{place_id}.trees.json" if self.trees else None
         if file is None or not file.exists():
-            return None, b"", None
+            return None, b"", None, "no trees"
         nx, ny = land.size(land.tree_cell)
         size = (nx * ny + 3) // 4
         try:
             about = json.loads(file.read_bytes())
+            if about.get("rules") != TREE_RULES:
+                return None, b"", None, "no trees (the files have other rules, make them again)"
             source, year = read_source(about["source"]), about["photo_year"]
+            not_told = f"{about['share_not_told']:.1%}"
             is_same = [about[k] for k in ("lat", "lon", "half_x", "half_y", "nx", "ny")] == [
                 land.lat,
                 land.lon,
@@ -312,13 +329,63 @@ class Maker:
             ]
             unpack = zlib.decompressobj()
             body = unpack.decompress(file.with_suffix(".bin").read_bytes(), size + 1)
-        except (OSError, ValueError, KeyError, TypeError, RecursionError, zlib.error):
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            RecursionError,
+            zlib.error,
+        ):
             raise NoGround(TREES) from None
         if not is_same:
             raise NoGround(OTHER_LAND)
         if len(body) != size or not isinstance(year, str) or not year:
             raise NoGround(TREES)
-        return {"cell": land.tree_cell, "nx": nx, "ny": ny, "photo_year": year}, body, source
+        cover = {"cell": land.tree_cell, "nx": nx, "ny": ny, "photo_year": year}
+        said = f"with trees, {not_told} is dark and not told, so without trees"
+        return cover, body, source, said
+
+
+def level_water(rows: Sequence[Sequence[float]], cell: float) -> list[bytearray]:
+    """1 for each height that is part of a level area as large as a lake. It is the ground that
+    tells it, not the color: a lake can be dark, green or white with ice."""
+    ny, nx = len(rows), len(rows[0])
+    water = [bytearray(nx) for _ in range(ny)]
+    # A height counts with the 8 around it. So a line of equal heights along a slope is no lake.
+    level = set()
+    for j, i in ((j, i) for j in range(1, ny - 1) for i in range(1, nx - 1)):
+        nine = [z for row in rows[j - 1 : j + 2] for z in row[i - 1 : i + 2]]
+        if max(nine) - min(nine) <= FLAT_M:
+            level.add((j, i))
+    while level:
+        grow = [level.pop()]
+        for j, i in grow:  # it gets longer while it runs
+            beside = {(j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)} & level
+            level -= beside
+            grow.extend(beside)
+        area = {(j + b, i + a) for j, i in grow for b in (-1, 0, 1) for a in (-1, 0, 1)}
+        if len(area) * cell**2 >= LEAST_WATER_M2:
+            for j, i in area:
+                water[j][i] = 1
+    return water
+
+
+def without_water(cover: bytes, nx: int, ny: int, water: list[bytearray]) -> bytes:
+    """The same trees, and none where one of the heights beside the cell is level water. There are two
+    cells of trees for each height. So a tree on the bank can go too: a tree less is no harm."""
+    trees, rows, columns = bytearray(cover), len(water), len(water[0])
+    for j in range(ny):
+        low, high = (water[min(k, rows - 1)] for k in (j // 2, (j + 1) // 2))
+        if not (any(low) or any(high)):
+            continue
+        for i in range(nx):
+            a, b = min(i // 2, columns - 1), min((i + 1) // 2, columns - 1)
+            if low[a] or low[b] or high[a] or high[b]:
+                k = j * nx + i
+                trees[k >> 2] &= ~(3 << (k & 3) * 2) & 255
+    return bytes(trees)
 
 
 def _rows(land: Land, ground) -> Iterator[list[float]]:
@@ -384,11 +451,11 @@ def main(argv: list[str] | None = None) -> int:
             is_good = False
             print(f"{place_id}: no view, {fault}", file=sys.stderr)
             continue
-        size, trees = made["heights"], "with trees" if made["trees"] else "no trees"
+        size = made["heights"]
         print(
             f"{place_id}: {made['bytes'] / 1e6:.2f} MB, {size['nx']} x {size['ny']} cells of "
             f"{size['cell']} m, read from cells of {made['read_m']:g} m, "
-            f"{len(made['routes'])} lines, {trees}, "
+            f"{len(made['routes'])} lines, {made['trees_said']}, "
             f"{time.perf_counter() - start:.1f} s"
         )
     return 0 if is_good else 1
