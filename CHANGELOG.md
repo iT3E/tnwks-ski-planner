@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.39.0 - 2027-01-02
+
+### Added
+
+* A first look at the backcountry screen on the new page: choose a kind of day, an area and a spot, with its notes, avalanche part and weather. All places are invented. A setting for the dev site turns it on, and nobody else sees it.
+
 ## v0.38.0 - 2027-01-02
 
 ### Added
