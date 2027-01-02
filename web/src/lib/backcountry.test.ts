@@ -271,9 +271,9 @@ test("with no call the center of a High at a place with gaps has its name there"
   const bad = [{ ...north, url: "http://example.org" }, { url: north.url }, { center: "x" }];
   assert.deepEqual(names(fairDay(day([], [], [gap], { call: { ...call, sources: bad } }))), []);
   assert.deepEqual(names(fairDay(day([spot("a", 1, 2)], [], [gap], { call: { ...call, text: RANKED } }))), []);
-  // An older answer, and one whose values ran out.
+  // An older answer names nobody. When the values run out, the names stay beside the same words.
   assert.deepEqual(names(fairDay(day([], [], [gap], { call: { text: NO_CALL } }))), []);
-  assert.deepEqual(names(withoutRatings(stopped)), []);
+  assert.deepEqual(names(withoutRatings(stopped)), [north.center, same.center]);
 });
 
 test("the words that nobody may miss", () => {
