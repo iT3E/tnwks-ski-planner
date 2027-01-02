@@ -3,6 +3,12 @@
 Notable changes to this repository, newest first. Each PR adds a Changie
 fragment under `.changes/unreleased/`; merging to `main` releases them.
 
+## v0.37.0 - 2027-01-02
+
+### Added
+
+* The list of backcountry places can give each place an area and each route a climb, miles, a terrain class with its origin and what it is good for. The answer has them, five whole days of each forecast, the fresh snow over three days and the past 21 days. All of it is off without a list, and the page does not change
+
 ## v0.36.0 - 2027-01-01
 
 ### Added
