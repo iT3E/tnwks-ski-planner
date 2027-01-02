@@ -164,6 +164,10 @@ test("a High belongs to a day, a start and a kind of tour", () => {
   // With two starts a limit can make another tour the closest one.
   const two = (limit_min: number) => highKey({ ...asked, starts: [city, { ...town, limit_min }] });
   assert.notEqual(two(180), two(240));
+  const wide = (more: Partial<Question>) => highKey({ ...asked, starts: [city, town], ...more }, true);
+  assert.equal(wide({}), wide({ starts: [city, { ...town, limit_min: 240 }] }));
+  for (const more of [{ date: "2027-01-17" }, { kind: "any" as const }, { starts: [city] }, { starts: [city, city] }])
+    assert.notEqual(wide({}), wide(more), inspect(more));
   const at = (lat: number) => highKey({ ...asked, starts: [{ lat, lon: -122, limit_min: 180 }] });
   assert.notEqual(at(47), at(46));
 });

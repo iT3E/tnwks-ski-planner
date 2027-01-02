@@ -52,19 +52,44 @@ export interface Look {
   retry(): void;
 }
 
-/** The last High for each day, start and kind of tour. It stays when the person goes to another screen of
- * the page and comes back. A good answer for the same key replaces it. Nothing of it is stored. */
-const HIGHS = new Map<string, High & Pick<Came, "at" | "ran" | "server">>();
+type Kept = High & Pick<Came, "at" | "ran" | "server">;
+/** What is known of a High for one question. Only a rating that may show replaces it. */
+interface Highs {
+  /** The same day, starts and kind, with any drive limits. */
+  anyLimit: string;
+  /** The last one with its level, until its time is over. */
+  named?: Kept;
+  /** One that names no level: it may have been High, or the clock was wrong. */
+  bare?: Kept;
+}
+/** They stay when the person goes to another screen of the page and comes back. Nothing of it is stored. */
+const HIGHS = new Map<string, Highs>();
 const since = (c: Pick<Came, "at" | "ran">) => Math.max(Date.now() - c.at, performance.now() - c.ran);
 const isClockOff = (c: Pick<Came, "at" | "server">) => !(Math.abs(c.at - c.server) <= CLOCK_OFF_MS);
 
-function highNow(key: string, state: State): Look["high"] {
-  const high = HIGHS.get(key);
-  if (!high || state === "ready") return null;
-  // The time of the rating is over, or nobody can tell: no level, and the official forecast.
-  if (state === "ended" || state === "clock" || isClockOff(high)) return { danger: null, url: high.url };
-  if (high.end !== null && high.server + since(high) >= high.end) return null;
-  return high;
+const isOver = (h: Kept) => h.end !== null && h.server + since(h) >= h.end;
+
+function highNow(key: string, anyLimit: string, state: State): Look["high"] {
+  if (state === "ready") return null;
+  const own = HIGHS.get(key)?.named;
+  // The time of the answer is over, or nobody can tell: no level, and the official forecast.
+  const isUnsure = state === "ended" || state === "clock";
+  if (own && !isUnsure && !isOver(own)) return own;
+  // With other limits another tour can be the closest, so a High from there names no level here.
+  const left = [...HIGHS.values()]
+    .filter((h) => h.anyLimit === anyLimit)
+    .flatMap(({ bare, named }) => [bare, named])
+    .filter((h) => h && (!isOver(h) || (isUnsure && h === own)));
+  return left.length ? { danger: null, url: left.find((h) => h?.url)?.url ?? null } : null;
+}
+
+/** An answer with no rating, or with one that may not show, does not end a High from before. */
+function remember(key: string, anyLimit: string, came: Came, high: High | null) {
+  const isRated = (came.answer?.danger?.level ?? null) !== null && stateOf(came, came.key) === "ready";
+  const now: Highs = isRated ? { anyLimit } : { ...HIGHS.get(key), anyLimit };
+  if (high) now[high.danger && !isClockOff(came) ? "named" : "bare"] = { ...came, ...high };
+  if (now.named || now.bare) HIGHS.set(key, now);
+  else HIGHS.delete(key);
 }
 
 function stateOf(came: Came | null, key: string | null): State {
@@ -84,6 +109,7 @@ export function useDecide(isSample: boolean, question: Question | null): Look {
   const [turn, setTurn] = useState(0);
   const [, setSeen] = useState("");
   const highs = question ? [isSample, highKey(question)].join(" ") : "";
+  const anyLimit = question ? [isSample, highKey(question, true)].join(" ") : "";
   useEffect(() => {
     if (!body) return;
     const stop = new AbortController();
@@ -92,9 +118,7 @@ export function useDecide(isSample: boolean, question: Question | null): Look {
     const end = (answer: DayAnswer | null, server: number, data?: unknown) => {
       if (isGone) return;
       const came = { key: body, answer, at: Date.now(), ran: performance.now(), server };
-      const high = highOf(data, answer !== null);
-      if (high && (answer || !highNow(highs, "failed")?.danger)) HIGHS.set(highs, { ...came, ...high });
-      else if (answer) HIGHS.delete(highs);
+      remember(highs, anyLimit, came, highOf(data, answer !== null));
       setCame(came);
     };
     const read = async () => {
@@ -114,24 +138,25 @@ export function useDecide(isSample: boolean, question: Question | null): Look {
       clearTimeout(late);
       stop.abort();
     };
-  }, [body, highs, isSample, turn]);
+  }, [body, highs, anyLimit, isSample, turn]);
   useEffect(() => {
     const tried = Date.now();
     const look = () => {
       const state = stateOf(came, body);
       // Draws again when the state changes, and when the time of a High is over.
-      setSeen(state + (highNow(highs, state) ? " high" : ""));
+      const high = highNow(highs, anyLimit, state);
+      setSeen(state + (high ? (high.danger ? " high" : " no level") : ""));
       const wait = state === "ready" ? READ_AGAIN_MS : SOON_MS;
       if (body && !document.hidden && Math.abs(Date.now() - tried) >= wait) setTurn((n) => n + 1);
     };
     const every = setInterval(look, LOOK_MS);
     return () => clearInterval(every);
-  }, [came, body, highs, turn]);
+  }, [came, body, highs, anyLimit, turn]);
   const retry = useCallback(() => {
     setCame((old) => old && { ...old, isOld: true });
     setTurn((n) => n + 1);
   }, []);
   const state = stateOf(came, body);
   const answer = state === "ready" ? (came?.answer ?? null) : null;
-  return { state, answer, high: highNow(highs, state), retry };
+  return { state, answer, high: highNow(highs, anyLimit, state), retry };
 }

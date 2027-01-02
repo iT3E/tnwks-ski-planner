@@ -252,13 +252,10 @@ export function highOf(data: unknown, isWhole: boolean): High | null {
 }
 /** A High is about the closest tour for a day, a start and a kind of tour. Weights, passes and the
  * answer on gear do not change it. With one start its limit does not change which tour is the closest.
- * With more starts it can, so there the limits count. */
-export const highKey = ({ date, kind, starts }: Question): string =>
-  JSON.stringify([
-    date,
-    kind,
-    starts.map(({ limit_min, ...at }) => (starts.length > 1 ? { ...at, limit_min } : at)),
-  ]);
+ * With more starts it can, so there the limits count. Without the limits it is the key of all Highs
+ * that can be about this question too. */
+export const highKey = ({ date, kind, starts }: Question, isAnyLimit = starts.length < 2): string =>
+  JSON.stringify([date, kind, starts.map(({ limit_min, ...at }) => (isAnyLimit ? at : { ...at, limit_min }))]);
 
 /** One form for a route with no known drive, here and in the list of the backcountry side. */
 export function fittingText({ fitting, drive_not_known }: Tour): string {

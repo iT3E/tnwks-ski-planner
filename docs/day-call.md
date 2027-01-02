@@ -155,10 +155,15 @@ without a rated tour, an end time and a yes on gear and training.
 
 A High never goes away without a word. When the next read fails, also after a change of the weights, the passes
 or the answer on gear, the last High for the same day, start and kind of tour stays as a warning, with its
-center, link and valid time. A good answer takes its place, or its time ends. It never goes to another day,
-start or kind. With one start its drive limit does not matter for this. With more starts another limit can make
-another tour the closest, so there it counts. When the time of an answer is over, when the clock is wrong, or
-when the answer is not whole, the words name no level and give the link to the official forecast.
+center, link and valid time. It never goes to another day, start or kind. Two things end it: the end of its time,
+or an answer with a rating that may show. An answer that knows no rating, for example because no tour is in reach
+or the forecasts are too old, shows as it comes and does not end it.
+
+With one start its drive limit does not matter for this. With more starts another limit can make another tour the
+closest. So after a change of a limit the warning names no level: it says that the rating before was High, or may
+have been, and gives the link to the official forecast. This holds as long as a High for any limits of the same
+day, starts and kind has time left, also when the last answer for these limits had a lower rating. The words are
+the same when the time of an answer is over, when the clock is wrong, or when the answer is not whole.
 
 What matters to the group, the passes and the answer on gear and training stay in the browser
 (`ski.daycall` in the local storage). The answer on gear holds for one day. A link to share has the weights and

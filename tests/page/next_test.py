@@ -202,6 +202,7 @@ SHEETS["phone-mountain"] = [
             "high",
             "extreme",
             "high-kept",
+            "high-other-limit",
             "failed",
             "clock",
             "clock-high",
@@ -4067,11 +4068,12 @@ class NextPage(PageTest):
         self.clean(["503"])
 
         def calm(data, headers):
-            data |= {"call": "resort", "reason": "compared", "danger": None, "good_until": None}
+            data |= {"call": "resort", "reason": "compared", "warnings": []}
+            data["danger"] |= {"state": "ranked", "level": 2, "word": "Moderate"}
 
         self.day_edit(calm)(page)
         self.weigh(page, "new_snow", "Matters")
-        expect(page.locator("[data-day-danger]")).to_have_count(0)
+        expect(page.locator("[data-danger='2']").first).to_be_visible()
         self.call_is(page, "resort", "Resort day")
         page.unroute(self.DAY_PATH)
         self.no_network(page)
@@ -4106,6 +4108,152 @@ class NextPage(PageTest):
         self.high_before(page)
         self.look_at_day(page)
         self.clean()
+
+    def test_d9f_with_more_starts_another_limit_does_not_hide_a_high(self):
+        """The level belongs to the closest tour, and other limits can make that another tour."""
+        listed = json.loads(PLACES.read_text())
+        del listed["sample"]
+        now = datetime.now(UTC)
+        night = now.replace(hour=2, minute=0, second=0, microsecond=0)
+        url = "https://example.org/sample-forecast"
+        credit = {
+            "center": "Sample Avalanche Center",
+            "zone": "Sample Hut Zone",
+            "band": "near_treeline",
+            "rating": "High",
+            "danger": 4,
+            "issued_at": night.isoformat(),
+            "valid_from": night.isoformat(),
+            "valid_to": (night + timedelta(days=2)).isoformat(),
+            "read_at": night.isoformat(),
+            "url": url,
+        }
+
+        def high(route):
+            route.fulfill(
+                json={
+                    "schema": 1,
+                    "date": json.loads(route.request.post_data)["date"],
+                    "sample": False,
+                    "sample_text": None,
+                    "call": "resort",
+                    "reason": "high_danger",
+                    "score": 0,
+                    "headline": "Resort day",
+                    "text": "The avalanche danger is High for the closest tour.",
+                    "conditions": [],
+                    "warnings": [],
+                    "facts": [],
+                    "danger": {
+                        "state": "high",
+                        "level": 4,
+                        "word": "High",
+                        "credits": [credit],
+                        "official_forecast": url,
+                    },
+                    "resort": None,
+                    "tour": None,
+                    "forecasts": None,
+                    "good_until": (now + timedelta(minutes=20)).isoformat(),
+                },
+                headers={"Date": datetime.now(UTC).strftime("%a, %d %b %Y %H:%M:%S GMT")},
+            )
+
+        def before(page):
+            page.clock.install()
+            page.route("**/api/places", lambda r: r.fulfill(json=listed))
+            page.route("**/api/day-call", high)
+
+        page = self.open(starts=STARTS, before=before)
+        page.locator("[data-cant-decide]").click()
+        self.expect_screen(page)
+        self.call_is(page, "resort", "Resort day")
+        page.unroute("**/api/day-call")
+        page.route("**/api/day-call", lambda r: r.fulfill(status=503))
+        limit = page.get_by_label("Longest drive, start 2")
+        words = page.locator("[data-high-before]")
+        limit.select_option("180")
+        self.call_is(page, "failed", "No answer")
+        self.high_before(page)
+        # Not the level, its center or its time: they can be about another tour.
+        expect(page.locator("[data-danger], [data-day-danger]")).to_have_count(0)
+        self.assertEqual(page.evaluate(TARGETS), [], "too small for a finger")
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.assertEqual([f for f in page.evaluate(self.CONTRAST) if f[1] < 4.5], [])
+        page.evaluate("scrollTo(0, 0)")
+        self.shot(page, "day-high-other-limit")
+        # Never for another kind of tour, and with the limits of before the level is there again.
+        kind = page.get_by_label("Kind of day")
+        was = kind.input_value()
+        kind.select_option("gentler" if was != "gentler" else "any")
+        self.call_is(page, "failed", "No answer")
+        expect(words).to_have_count(0)
+        kind.select_option(was)
+        self.high_before(page)
+        limit.select_option("240")
+        self.kept_high(page)
+        limit.select_option("180")
+        self.high_before(page)
+        # Never for other starts.
+        page.get_by_label("Driving from, start 2").select_option(index=1)
+        self.call_is(page, "failed", "No answer")
+        expect(words).to_have_count(0)
+        self.clean(["503"])
+
+    def test_d9g_an_answer_with_no_rating_does_not_end_a_high(self):
+        page = self.decide()
+        self.ask(page, "city", 3, 240, "any")
+        self.call_is(page, "resort", "Resort day")
+        before, limit = page.locator("[data-high-before]"), page.get_by_label("Longest drive")
+
+        def fails():
+            page.unroute(self.DAY_PATH)
+            self.no_network(page)
+            limit.select_option("240")
+            self.kept_high(page)
+            page.unroute(self.DAY_PATH)
+
+        # Nothing in reach. The answer stands as it comes, with no word of the High.
+        limit.select_option("60")
+        self.call_is(page, "no_call")
+        expect(before).to_have_count(0)
+        fails()
+
+        none = {"danger": None, "tour": None, "good_until": None, "warnings": [], "conditions": []}
+
+        def too_old(data, headers):
+            data |= none | {"call": "no_call", "reason": "forecasts_too_old"}
+
+        def no_rating(data, headers):
+            data |= none | {"call": "no_call", "reason": "no_rating"}
+            data["danger"] = {
+                "state": "no_data",
+                "level": None,
+                "word": None,
+                "credits": [],
+                "official_forecast": "https://example.org/sample-forecast",
+            }
+
+        for edit in (too_old, no_rating):
+            with self.subTest(edit=edit.__name__):
+                self.day_edit(edit)(page)
+                limit.select_option("180")
+                self.call_is(page, "no_call")
+                expect(before).to_have_count(0)
+                fails()
+
+        # A rating that may not show, because the clock is wrong, does not end it either.
+        def wrong_clock(data, headers):
+            data |= {"call": "resort", "reason": "compared", "warnings": []}
+            data["danger"] |= {"state": "ranked", "level": 2, "word": "Moderate"}
+            headers["Date"] = "Fri, 01 Jan 2021 00:00:00 GMT"
+
+        self.day_edit(wrong_clock)(page)
+        limit.select_option("180")
+        self.call_is(page, "clock")
+        self.high_before(page)
+        fails()
+        self.clean(["503"])
 
     def test_d10_no_old_answer_while_the_next_one_loads(self):
         page = self.decide()
