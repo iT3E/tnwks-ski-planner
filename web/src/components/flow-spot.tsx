@@ -275,7 +275,7 @@ export function SpotScreen(props: {
   return (
     <div className={BODY}>
       {/* The room at the end is for the label of the sample. */}
-      <div data-spot-top className="lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pb-9">
+      <div data-spot-top className="lg:flex lg:h-full lg:min-h-0 lg:flex-col">
         {land ? (
           <Suspense fallback={<div className={"sky " + box} />}>
             <SpotMountain
