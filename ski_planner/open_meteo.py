@@ -4,7 +4,7 @@ One request for each model holds all resorts, so one model can fail alone.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlencode
 
 from . import facts, skiday, snow
@@ -30,6 +30,8 @@ WATER_MM = (0.0, 305.0)
 TEMPERATURE_C = (-60.0, 50.0)
 WIND_KMH = (0.0, 400.0)
 HOURLY = "precipitation,temperature_2m,wind_speed_10m"
+# For the day call only, and no part of a vote. The link of a vote does not name it.
+GUSTS = "wind_gusts_10m"
 
 
 @dataclass(frozen=True)
@@ -71,7 +73,7 @@ def forecast_url(model: Model, resorts: tuple[ResortEntry, ...]) -> str:
         "latitude": ",".join(str(r.lat) for r in resorts),
         "longitude": ",".join(str(r.lon) for r in resorts),
         "elevation": ",".join(str(r.middle_m) for r in resorts),
-        "hourly": HOURLY,
+        "hourly": f"{HOURLY},{GUSTS}",
         "models": model.name,
         "forecast_days": FORECAST_DAYS,
         "past_days": PAST_DAYS,
@@ -120,6 +122,23 @@ def parse_hours(place: dict) -> dict[datetime, tuple[float | None, ...]]:
         _utc(at): (_in(p, WATER_MM), _in(c, TEMPERATURE_C), _in(w, WIND_KMH))
         for at, p, c, w in zip(*columns, strict=True)
     }
+
+
+def parse_gusts(place: dict) -> dict[datetime, float | None]:
+    """The gusts of each hour in km/h. They are no part of a vote, so a column that is missing
+    or broken gives an empty answer, and the model still votes."""
+    hourly = place["hourly"]
+    gusts = hourly.get(GUSTS)
+    is_good = isinstance(gusts, list) and len(gusts) == len(hourly["time"])
+    if not is_good or place["hourly_units"].get(GUSTS) != "km/h":
+        return {}
+    return {_utc(at): _in(g, WIND_KMH) for at, g in zip(hourly["time"], gusts, strict=True)}
+
+
+def strongest_gust(gusts: dict[datetime, float | None], day: date) -> float | None:
+    """Of the whole date, as for the places. One missing hour gives None."""
+    values = [gusts.get(at) for at in snow.hours_of(*skiday.whole_date(day))]
+    return None if None in values else max(values)
 
 
 @dataclass(frozen=True)
@@ -174,6 +193,7 @@ def read(
         if len(places) != len(resorts):
             raise SourceError("wrong_number_of_places")
         hours = [parse_hours(p) for p in places]
+        gusts = [parse_gusts(p) for p in places]
         filled = [t for h in hours for t, (p, c, _) in h.items() if p is not None and c is not None]
         if not filled:
             raise SourceError("no_values")
@@ -184,7 +204,7 @@ def read(
         raise SourceError("old_run")
 
     out = []
-    for resort, hourly in zip(resorts, hours, strict=True):
+    for resort, hourly, blows in zip(resorts, hours, gusts, strict=True):
         for day in skiday.days_to_call(now):
             begin, end = skiday.window(day)
             total = snow.window_snow(hourly, begin, end)
@@ -199,6 +219,9 @@ def read(
                 detail["temp_c"] = round(temperature, 1)
             if wind is not None:
                 detail["wind_kmh"] = round(wind, 1)
+            gust = strongest_gust(blows, day)
+            if gust is not None and skiday.whole_date(day)[1] <= source_time + model.horizon:
+                detail["gust_kmh"] = round(gust, 1)
             out.append(
                 facts.Fact(
                     kind=facts.FORECAST_SNOW,

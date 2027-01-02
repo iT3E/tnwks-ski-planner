@@ -25,6 +25,7 @@ time, to 0.1 in. See [web.md](web.md).
 | `median_cm` | The median of the votes that arrived, for a reader of the file. The server computes its own from the votes in inches |
 | `temp_c` | The median of the votes: mean air temperature of the 24 hours at the middle height |
 | `wind_kmh` | The median of the votes: strongest wind of one hour, 10 m above the ground of the model |
+| `gusts_kmh` | For each center: the strongest gust of the whole date at 10 m, or `null`. It is no part of a vote. When the model of the vote ends before midnight, the next model of the center gives it. A file from before version 0.44 does not have the field |
 | `snow_line_m` | Our estimate from `temp_c`: the height where half of the water falls as snow |
 | `station` | New snow at the station in the last 24 hours that are complete. `time` is the time of the last reading, which is at 07:00 or less than 3 hours before it. It is a measured value of the past, and the same for each day |
 | `report` | `state` is `link_only` or `read`, and `url` is the page of the resort. `fields` is empty for `link_only`, and when we could not read the report |
