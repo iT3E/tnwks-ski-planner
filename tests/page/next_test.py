@@ -2911,7 +2911,9 @@ class NextPage(PageTest):
         how = note.get_by_role("button", name="How to read this view")
         legend = note.get_by_text("Dashed line: way down")
         expect(legend).to_be_hidden()
-        self.assertLess(note.bounding_box()["height"], 100, "too much text before the numbers")
+        expect(note.get_by_text("No dashes: we do not know the way down.")).to_be_visible()
+        # Three lines of text and the button. The way to read the lines is not among them.
+        self.assertLess(note.bounding_box()["height"], 110, "too much text before the numbers")
         page.evaluate("scrollTo(0, 0)")
         self.shot(page, "flow-spot-first")
         how.press("Enter")

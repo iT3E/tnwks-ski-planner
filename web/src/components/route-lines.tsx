@@ -18,14 +18,14 @@ export function GroundNote({ routes, sources }: { routes: Route[]; sources: Grou
         ))}
       </ul>
       {routes.some((r) => !r.down?.length) && (
-        <p className="mt-1">A route with no dashed line: we do not know its way down.</p>
+        <p>No dashes: we do not know the way down.</p>
       )}
       <button
         type="button"
         aria-expanded={isOpen}
         aria-controls={id}
         onClick={() => setOpen(!isOpen)}
-        className="flex min-h-11 items-center gap-1.5 rounded-lg text-[15px] font-semibold text-blue outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+        className="-mt-2 flex min-h-11 items-center gap-1.5 rounded-lg text-[15px] font-semibold text-blue outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
       >
         How to read this view
         <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform", isOpen && "rotate-180")} />
